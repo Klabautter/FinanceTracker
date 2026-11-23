@@ -232,7 +232,10 @@ struct AnalyticsView: View {
 
     private func content(for snapshot: AnalyticsSnapshot) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: AppSpacing.l) {
+            LazyVStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
+                #if !os(macOS)
+                mobileDateRangeBar
+                #endif
                 CurrencyConversionNotice(
                     snapshot: snapshot,
                     baseCurrency: model.currency,
@@ -243,7 +246,7 @@ struct AnalyticsView: View {
                 if !model.displayedMonthlyPoints.isEmpty {
                     PageSection(
                         String(localized: "Cashflow"),
-                        subtitle: String(localized: "Monat anklicken für Details")
+                        subtitle: Self.cashflowSubtitle
                     ) {
                         MonthlyCashflowChart(
                             points: model.displayedMonthlyPoints,
@@ -260,6 +263,9 @@ struct AnalyticsView: View {
                 topMerchantsSection()
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #if !os(macOS)
+            .padding(.top, AppLayout.pageVerticalPadding)
+            #endif
             .padding(.bottom, AppSpacing.xl)
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -267,6 +273,45 @@ struct AnalyticsView: View {
         .workspaceCanvas()
         .refreshable { await model.load() }
     }
+
+    private static var cashflowSubtitle: String {
+        #if os(macOS)
+        String(localized: "Monat anklicken für Details")
+        #else
+        String(localized: "Monat antippen für Details")
+        #endif
+    }
+
+    #if !os(macOS)
+    private var mobileDateRangeBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: AppSpacing.xs) {
+                ForEach(AnalyticsModel.DateRange.allCases) { range in
+                    let isSelected = model.range == range
+                    Button {
+                        model.range = range
+                        model.filtersChanged()
+                    } label: {
+                        Text(range.title)
+                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(isSelected ? AppPalette.brand : AppPalette.card)
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(isSelected ? Color.clear : AppPalette.hairline, lineWidth: 0.5)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+        .accessibilityLabel("Zeitraum für die Analyse")
+    }
+    #endif
 
     private var content: some View {
         Group {
@@ -335,7 +380,11 @@ struct AnalyticsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                #if os(macOS)
                 .frame(width: 140)
+                #else
+                .frame(width: 96)
+                #endif
                 .accessibilityLabel("Kategorie-Werte anzeigen")
                 .accessibilityValue(showsPercentages ? Text("Anteil in Prozent") : Text("Betrag in \(model.currency.rawValue)"))
         }

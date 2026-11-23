@@ -62,6 +62,9 @@ struct CategoriesView: View {
             .frame(maxWidth: 360, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #if !os(macOS)
+            .padding(.top, AppLayout.pageVerticalPadding)
+            #endif
             .padding(.bottom, AppSpacing.m)
             .accessibilityLabel("Bereich wählen")
 

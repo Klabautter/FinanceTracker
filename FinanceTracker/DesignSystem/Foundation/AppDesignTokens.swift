@@ -162,12 +162,15 @@ enum AppRadius {
 enum AppLayout {
     #if os(macOS)
     static let pageHorizontalPadding: CGFloat = 28
-    #else
-    static let pageHorizontalPadding: CGFloat = 16
-    #endif
     static let pageVerticalPadding: CGFloat = AppSpacing.xl
     static let sectionSpacing: CGFloat = AppSpacing.xl
     static let contentSpacing: CGFloat = AppSpacing.l
+    #else
+    static let pageHorizontalPadding: CGFloat = 16
+    static let pageVerticalPadding: CGFloat = AppSpacing.s
+    static let sectionSpacing: CGFloat = AppSpacing.m
+    static let contentSpacing: CGFloat = AppSpacing.m
+    #endif
     static let compactContentSpacing: CGFloat = AppSpacing.m
     #if os(macOS)
     static let cardPadding: CGFloat = 20

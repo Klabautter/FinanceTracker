@@ -32,7 +32,8 @@ struct BentoDashboardContent: View {
     }
 
     private var stack: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.l) {
+        VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
+            #if os(macOS)
             PageHeader(
                 monthTitle,
                 subtitle: String(localized: "Alle Konten · Beträge in \(model.currency.rawValue)"),
@@ -59,6 +60,17 @@ struct BentoDashboardContent: View {
             }
             paceHero
             MetricStrip(metrics: headlineMetrics)
+            #else
+            compactIOSHeader
+            if model.reviewSummary.totalCount > 0 {
+                compactIOSReviewBanner
+            }
+            paceHero
+            MetricStrip(metrics: headlineMetrics)
+            if let statusHeader {
+                statusHeader
+            }
+            #endif
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: AppSpacing.l) {
                     // Der laufende Monat steht im Mittelpunkt; der Verlauf über
@@ -79,7 +91,7 @@ struct BentoDashboardContent: View {
                 }
                 .frame(minWidth: 800)
 
-                VStack(alignment: .leading, spacing: AppSpacing.l) {
+                VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
                     if !model.insights.isEmpty { insightsSection }
                     if let liquidity = model.liquidity { liquiditySection(liquidity) }
                     planningSection
@@ -96,6 +108,59 @@ struct BentoDashboardContent: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .workspaceCanvas()
     }
+
+    #if !os(macOS)
+    private var compactIOSHeader: some View {
+        HStack(alignment: .center, spacing: AppSpacing.s) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(monthTitle)
+                    .font(.title2.weight(.bold))
+                    .tracking(-0.4)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Alle Konten · \(model.currency.rawValue)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: AppSpacing.s)
+            monthSwitcher
+                .controlSize(.small)
+        }
+    }
+
+    private var compactIOSReviewBanner: some View {
+        Button(action: onOpenReviewQueue) {
+            HStack(spacing: AppSpacing.s) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(AppPalette.warning)
+                Text(DashboardView.reviewQueueLabel(for: model.reviewSummary))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: AppSpacing.xs)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
+                    .fill(AppPalette.warning.opacity(0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
+                    .strokeBorder(AppPalette.warning.opacity(0.24), lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
+        .accessibilityIdentifier("dashboard-review-queue")
+        .accessibilityHint("Öffnet die Prüfliste zum Kategorisieren und Bestätigen.")
+    }
+    #endif
 
     private var monthTitle: String {
         guard let interval = model.dashboardInterval else { return String(localized: "Dein Monat") }
@@ -161,12 +226,16 @@ struct BentoDashboardContent: View {
                 paceChart
             }
             .frame(minWidth: 640)
-            VStack(alignment: .leading, spacing: AppSpacing.l) {
+            VStack(alignment: .leading, spacing: AppLayout.contentSpacing) {
                 paceSummary
                 paceChart
             }
         }
+        #if os(macOS)
         .financeCard(padding: 22)
+        #else
+        .financeCard(padding: AppLayout.cardPadding)
+        #endif
     }
 
     private var paceSummary: some View {
@@ -305,7 +374,11 @@ struct BentoDashboardContent: View {
                     }
                 }
             }
+            #if os(macOS)
             .frame(minHeight: 170, maxHeight: 190)
+            #else
+            .frame(minHeight: 136, maxHeight: 152)
+            #endif
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Kumulierte Ausgaben dieses Monats im Vergleich zum Vormonat")
             .accessibilityValue(paceAccessibilityValue(pace))

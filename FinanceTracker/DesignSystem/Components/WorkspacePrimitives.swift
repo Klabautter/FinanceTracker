@@ -265,11 +265,19 @@ struct MetricTile: View {
                     .lineLimit(2)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.vertical, Self.verticalPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
+
+    #if os(macOS)
+    private static let horizontalPadding: CGFloat = 18
+    private static let verticalPadding: CGFloat = 14
+    #else
+    private static let horizontalPadding: CGFloat = 14
+    private static let verticalPadding: CGFloat = 10
+    #endif
 }
 
 // MARK: - Hero
@@ -745,6 +753,7 @@ extension View {
         self
         #else
         navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 }

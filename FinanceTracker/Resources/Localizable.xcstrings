@@ -3137,6 +3137,22 @@
         }
       }
     },
+    "Alle Daten bleiben lokal auf diesem Gerät." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Daten bleiben lokal auf diesem Gerät."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All data stays locally on this device."
+          }
+        }
+      }
+    },
     "Alle Daten löschen?" : {
       "localizations" : {
         "en" : {
@@ -3195,6 +3211,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All Accounts"
+          }
+        }
+      }
+    },
+    "Alle Konten · %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Konten · %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All accounts · %@"
           }
         }
       }
@@ -17837,6 +17869,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Click a month for details"
+          }
+        }
+      }
+    },
+    "Monat antippen für Details" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monat antippen für Details"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap a month for details"
           }
         }
       }

@@ -73,7 +73,10 @@ struct IOSRootView: View {
                     }
                 }
             }
+            .contentMargins(.top, 8, for: .scrollContent)
+            .listSectionSpacing(12)
             .navigationTitle("Mehr")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

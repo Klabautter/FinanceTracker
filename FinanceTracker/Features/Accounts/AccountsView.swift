@@ -221,7 +221,7 @@ struct AccountsView: View {
 
     private var accountsContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.l) {
+            VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
                 if let errorMessage = model.loadState.failureMessage {
                     InlineNotice(message: errorMessage, tone: .warning)
                 }
@@ -282,6 +282,9 @@ struct AccountsView: View {
                 }
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #if !os(macOS)
+            .padding(.top, AppLayout.pageVerticalPadding)
+            #endif
             .padding(.bottom, AppSpacing.l)
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)

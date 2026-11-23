@@ -118,9 +118,6 @@ struct DashboardView: View {
             }
         }
         .workspaceNavigationTitle(String(localized: "Übersicht"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .workspaceToolbar {
             ToolbarItemGroup {
                 if bankSync.syncableConnectionCount > 0 {
@@ -214,20 +211,44 @@ struct DashboardView: View {
                     .padding(.top, AppSpacing.m)
                 }
 
-                HStack(alignment: .top, spacing: 0) {
-                    firstRunFeature("01", "Bank verbinden", "Umsätze über Enable Banking abrufen.")
-                    Rectangle().fill(AppPalette.hairline).frame(width: 1)
-                    firstRunFeature("02", "Datei importieren", "CSV-, Excel- oder PDF-Auszüge deiner Bank lokal einlesen.")
-                    Rectangle().fill(AppPalette.hairline).frame(width: 1)
-                    firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben auf diesem Mac.")
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 0) {
+                        firstRunFeature("01", "Bank verbinden", "Umsätze über Enable Banking abrufen.")
+                        Rectangle().fill(AppPalette.hairline).frame(width: 1)
+                        firstRunFeature("02", "Datei importieren", "CSV-, Excel- oder PDF-Auszüge deiner Bank lokal einlesen.")
+                        Rectangle().fill(AppPalette.hairline).frame(width: 1)
+                        #if os(macOS)
+                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben auf diesem Mac.")
+                        #else
+                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben lokal auf diesem Gerät.")
+                        #endif
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 560)
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        firstRunFeature("01", "Bank verbinden", "Umsätze über Enable Banking abrufen.")
+                        Divider()
+                        firstRunFeature("02", "Datei importieren", "CSV-, Excel- oder PDF-Auszüge deiner Bank lokal einlesen.")
+                        Divider()
+                        #if os(macOS)
+                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben auf diesem Mac.")
+                        #else
+                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben lokal auf diesem Gerät.")
+                        #endif
+                    }
                 }
-                .fixedSize(horizontal: false, vertical: true)
                 .appSurface(.groupedContent)
 
             }
             .frame(maxWidth: 820, alignment: .leading)
+            #if os(macOS)
             .padding(.horizontal, 48)
             .padding(.vertical, 56)
+            #else
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            .padding(.vertical, AppSpacing.l)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .workspaceCanvas()

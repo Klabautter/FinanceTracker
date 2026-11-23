@@ -152,6 +152,8 @@ struct SettingsView: View {
         #else
         Form { settingsSections }
             .financeFormStyle()
+            .contentMargins(.top, 8, for: .scrollContent)
+            .listSectionSpacing(12)
         #endif
     }
 

@@ -1145,6 +1145,7 @@ private struct MobileTransactionsContent: View {
                 }
             }
             .navigationTitle("Transaktionen")
+            .navigationBarTitleDisplayMode(.inline)
             .task(id: model.dataRevision) {
                 await model.refresh()
                 consumePendingRoute()
