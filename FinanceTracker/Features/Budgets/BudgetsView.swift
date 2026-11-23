@@ -83,9 +83,6 @@ struct BudgetsView: View {
             eyebrow: String(localized: "Planung")
         )
         .workspaceCanvas()
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .workspaceToolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -389,7 +386,9 @@ struct BudgetsView: View {
                 FXRateStatusView(snapshot: fxSnapshot, isLoading: model.fxIsLoading)
             }
         }
+        #if os(macOS)
         .padding(.horizontal, AppLayout.pageHorizontalPadding)
+        #endif
         .accessibilityLabel("Budgetübersicht")
     }
 

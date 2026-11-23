@@ -195,7 +195,7 @@ struct TagSchemaMigrationTests {
 
         // V7-Store erzeugen (eine Annotation mit tagIDs, wie im bewährten Muster).
         do {
-            let configuration = ModelConfiguration(url: storeURL)
+            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             let container = try ModelContainer(
                 for: Schema(versionedSchema: FinanceTrackerSchemaV7.self),
                 configurations: [configuration]

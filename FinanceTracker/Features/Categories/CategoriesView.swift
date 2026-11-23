@@ -93,6 +93,7 @@ struct CategoriesView: View {
             .accessibilityIdentifier("screen-ready-categories")
             }
         }
+        .workspaceNavigationTitle(String(localized: "Kategorien"))
         .workspaceHeading(
             String(localized: "Kategorien"),
             eyebrow: String(localized: "Organisation")

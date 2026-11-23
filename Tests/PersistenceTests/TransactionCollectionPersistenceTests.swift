@@ -198,7 +198,7 @@ struct TransactionCollectionPersistenceTests {
         do {
             let oldContainer = try ModelContainer(
                 for: Schema(versionedSchema: FinanceTrackerSchemaV9.self),
-                configurations: [ModelConfiguration(url: url)]
+                configurations: [ModelConfiguration(url: url, cloudKitDatabase: .none)]
             )
             let context = ModelContext(oldContainer)
             context.insert(SDAccountEntity(

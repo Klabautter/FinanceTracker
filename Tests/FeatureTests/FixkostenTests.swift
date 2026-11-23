@@ -415,7 +415,7 @@ struct FixkostenTests {
 
         // V4-Store erzeugen (mit einer Zeile, wie im bewährten V2→V3-Muster)
         do {
-            let configuration = ModelConfiguration(url: storeURL)
+            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             let container = try ModelContainer(
                 for: Schema(versionedSchema: FinanceTrackerSchemaV4.self),
                 configurations: [configuration]

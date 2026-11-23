@@ -20388,6 +20388,22 @@
         }
       }
     },
+    "Prüfen (%lld)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfen (%lld)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review (%lld)"
+          }
+        }
+      }
+    },
     "Prüfen · %lld" : {
       "localizations" : {
         "de" : {

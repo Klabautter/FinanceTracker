@@ -176,7 +176,7 @@ struct SharedExpenseSharePersistenceTests {
 
         // 1) V11-Store mit Transaktion schreiben.
         do {
-            let configuration = ModelConfiguration(url: storeURL)
+            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             let oldContainer = try ModelContainer(
                 for: Schema(FinanceTrackerSchemaV11.models),
                 configurations: [configuration]

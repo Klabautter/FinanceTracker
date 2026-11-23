@@ -94,7 +94,7 @@ struct AttachmentsTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         do {
-            let configuration = ModelConfiguration(url: storeURL)
+            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             let container = try ModelContainer(
                 for: Schema(versionedSchema: FinanceTrackerSchemaV6.self),
                 configurations: [configuration]

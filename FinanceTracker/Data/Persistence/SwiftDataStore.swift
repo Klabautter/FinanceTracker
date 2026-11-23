@@ -31,16 +31,20 @@ final class SwiftDataStore {
     }
 
     init(location: StoreLocation) throws {
+        // Explizit `cloudKitDatabase: .none`: Die App nutzt eine eigene
+        // E2EE-CloudKit-Sync-Schicht (`CloudSyncEngine`), nicht SwiftDatas
+        // unverschlüsselte NSPersistentCloudKitContainer-Automatik (die sonst
+        // bei vorhandenem iCloud-Entitlement an `@Attribute(.unique)` scheitert).
         let configuration: ModelConfiguration
         switch location {
         case .live:
-            configuration = ModelConfiguration(url: Self.liveStoreURL())
+            configuration = ModelConfiguration(url: Self.liveStoreURL(), cloudKitDatabase: .none)
         case .inMemory:
-            configuration = ModelConfiguration(isStoredInMemoryOnly: true)
+            configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         case .url(let url):
             let directory = url.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            configuration = ModelConfiguration(url: url)
+            configuration = ModelConfiguration(url: url, cloudKitDatabase: .none)
         }
         container = try ModelContainer(
             for: Self.schema,

@@ -1184,38 +1184,12 @@ private struct MobileTransactionsContent: View {
     private var mobileToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button {
-                Task { await model.undo() }
-            } label: {
-                Label("Rückgängig", systemImage: "arrow.uturn.backward")
-            }
-            .disabled(!model.canUndo)
-            .accessibilityLabel(model.undoActionName.map { String(localized: "„\($0)“ rückgängig machen") } ?? String(localized: "Rückgängig machen (keine Aktion verfügbar)"))
-            .accessibilityIdentifier("transaction-undo-button")
-
-            Button {
-                Task { await model.redo() }
-            } label: {
-                Label("Wiederholen", systemImage: "arrow.uturn.forward")
-            }
-            .disabled(!model.canRedo)
-            .accessibilityLabel(model.redoActionName.map { String(localized: "„\($0)“ wiederholen") } ?? String(localized: "Wiederholen (keine Aktion verfügbar)"))
-            .accessibilityIdentifier("transaction-redo-button")
-
-            Button {
                 activeSheet = .addTransaction
             } label: {
                 Label("Neue Transaktion", systemImage: "plus")
             }
             .accessibilityLabel("Neue Transaktion erfassen")
             .accessibilityIdentifier("transaction-add-button")
-
-            Button {
-                activeSheet = .reviewQueue
-            } label: {
-                Label("Prüfen", systemImage: "checkmark.circle")
-            }
-            .accessibilityLabel(reviewCount.map { String(localized: "Prüfliste öffnen, \($0) offen") } ?? String(localized: "Prüfliste öffnen"))
-            .accessibilityIdentifier("transaction-review-queue-button")
 
             Button {
                 activeSheet = .filters
@@ -1230,6 +1204,44 @@ private struct MobileTransactionsContent: View {
             .accessibilityLabel("Filter und Sortierung öffnen")
 
             PrivacyToggleToolbarButton()
+
+            Menu {
+                Button {
+                    activeSheet = .reviewQueue
+                } label: {
+                    if let reviewCount, reviewCount > 0 {
+                        Label("Prüfen (\(reviewCount))", systemImage: "checkmark.circle")
+                    } else {
+                        Label("Prüfen", systemImage: "checkmark.circle")
+                    }
+                }
+                .accessibilityLabel(reviewCount.map { String(localized: "Prüfliste öffnen, \($0) offen") } ?? String(localized: "Prüfliste öffnen"))
+                .accessibilityIdentifier("transaction-review-queue-button")
+
+                Divider()
+
+                Button {
+                    Task { await model.undo() }
+                } label: {
+                    Label("Rückgängig", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!model.canUndo)
+                .accessibilityLabel(model.undoActionName.map { String(localized: "„\($0)“ rückgängig machen") } ?? String(localized: "Rückgängig machen (keine Aktion verfügbar)"))
+                .accessibilityIdentifier("transaction-undo-button")
+
+                Button {
+                    Task { await model.redo() }
+                } label: {
+                    Label("Wiederholen", systemImage: "arrow.uturn.forward")
+                }
+                .disabled(!model.canRedo)
+                .accessibilityLabel(model.redoActionName.map { String(localized: "„\($0)“ wiederholen") } ?? String(localized: "Wiederholen (keine Aktion verfügbar)"))
+                .accessibilityIdentifier("transaction-redo-button")
+            } label: {
+                Label("Weitere Aktionen", systemImage: "ellipsis.circle")
+            }
+            .accessibilityLabel("Weitere Aktionen")
+            .accessibilityIdentifier("transaction-more-actions-button")
         }
     }
 

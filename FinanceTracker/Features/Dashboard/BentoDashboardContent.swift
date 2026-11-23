@@ -38,10 +38,18 @@ struct BentoDashboardContent: View {
                 subtitle: String(localized: "Alle Konten · Beträge in \(model.currency.rawValue)"),
                 eyebrow: String(localized: "Alltag")
             ) {
-                HStack(spacing: AppSpacing.m) {
-                    monthSwitcher
-                    if model.reviewSummary.totalCount > 0 {
-                        reviewButton
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: AppSpacing.m) {
+                        monthSwitcher
+                        if model.reviewSummary.totalCount > 0 {
+                            reviewButton
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: AppSpacing.s) {
+                        monthSwitcher
+                        if model.reviewSummary.totalCount > 0 {
+                            reviewButton
+                        }
                     }
                 }
             }
@@ -133,7 +141,10 @@ struct BentoDashboardContent: View {
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(AppPalette.warning)
                 Text(DashboardView.reviewQueueLabel(for: model.reviewSummary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.bordered)
         .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))

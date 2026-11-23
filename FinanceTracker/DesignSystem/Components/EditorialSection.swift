@@ -32,6 +32,8 @@ struct LabeledMetric: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .eyebrowStyle()
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
             Text(value)
                 .font(AppTypography.metric)
                 .monospacedDigit()
@@ -90,7 +92,11 @@ struct PlanningSummaryHero: View {
                 InlineNotice(message: notice, tone: .warning)
             }
         }
+        #if os(macOS)
         .financeCard(padding: 22)
+        #else
+        .financeCard(padding: AppLayout.cardPadding)
+        #endif
         .accessibilityElement(children: .contain)
     }
 

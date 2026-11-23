@@ -118,6 +118,9 @@ struct DashboardView: View {
             }
         }
         .workspaceNavigationTitle(String(localized: "Übersicht"))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .workspaceToolbar {
             ToolbarItemGroup {
                 if bankSync.syncableConnectionCount > 0 {

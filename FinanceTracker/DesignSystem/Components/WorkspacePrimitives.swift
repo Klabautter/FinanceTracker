@@ -751,7 +751,9 @@ extension View {
 
 /// A stable title above native tables and forms, including their empty states.
 extension View {
+    @ViewBuilder
     func workspaceHeading(_ title: String, subtitle: String? = nil, eyebrow: String? = nil) -> some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             PageHeader(title, subtitle: subtitle, eyebrow: eyebrow)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -761,5 +763,9 @@ extension View {
             self
         }
         .background(AppPalette.canvas)
+        #else
+        self
+            .background(AppPalette.canvas)
+        #endif
     }
 }

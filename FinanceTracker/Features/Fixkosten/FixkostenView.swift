@@ -91,9 +91,6 @@ struct FixkostenView: View {
             eyebrow: String(localized: "Planung")
         )
         .workspaceCanvas()
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         #if os(macOS)
         .modifier(SuggestionUndoFocusedAction(model: model))
@@ -445,7 +442,7 @@ struct FixkostenView: View {
                     .listRowSeparator(.hidden)
             }
             if !model.upcomingWithin30Days.isEmpty {
-                Section("Als Nächstes") {
+                Section {
                     upcomingPayments
                         .listRowInsets(EdgeInsets())
                 }
@@ -508,7 +505,9 @@ struct FixkostenView: View {
             metrics: recurringSummaryMetrics,
             notice: recurringCurrencyNotice
         )
+        #if os(macOS)
         .padding(.horizontal, AppLayout.pageHorizontalPadding)
+        #endif
         .accessibilityLabel("Monatlicher Überblick")
     }
 
@@ -721,9 +720,40 @@ struct FixkostenView: View {
     }
 
     private func suggestionRow(_ series: RecurringSeries) -> some View {
+        #if os(macOS)
+        HStack(spacing: AppSpacing.s) {
+            IconTile(systemName: "sparkles", color: AppPalette.brand, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(series.displayName)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                Text("\(FixkostenPresentation.suggestionSubtitle(cadence: series.cadence.displayName, occurrenceCount: series.occurrences.count)) · \(model.accountLabel(for: series))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            MoneyText(money: Money(amount: series.medianAmount, currency: series.currency))
+            Button("Bestätigen") {
+                Task { await model.confirmSuggestion(series, categoryID: series.categoryID) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Button("Nicht anzeigen") {
+                Task { await model.dismissSuggestion(series) }
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, AppSpacing.m)
+        .padding(.vertical, AppSpacing.s)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Vorschlag für \(series.displayName)")
+        #else
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
             HStack(spacing: AppSpacing.s) {
                 IconTile(systemName: "sparkles", color: AppPalette.brand, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(series.displayName)
                         .fontWeight(.medium)
                         .lineLimit(1)
@@ -732,8 +762,12 @@ struct FixkostenView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-                Spacer()
+                Spacer(minLength: AppSpacing.s)
                 MoneyText(money: Money(amount: series.medianAmount, currency: series.currency))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            HStack(spacing: AppSpacing.s) {
                 Button("Bestätigen") {
                     Task { await model.confirmSuggestion(series, categoryID: series.categoryID) }
                 }
@@ -745,10 +779,13 @@ struct FixkostenView: View {
                 .buttonStyle(.borderless)
                 .controlSize(.small)
             }
-            .padding(.horizontal, AppSpacing.m)
-            .padding(.vertical, AppSpacing.s)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Vorschlag für \(series.displayName)")
+            .padding(.leading, 30 + AppSpacing.s)
+        }
+        .padding(.horizontal, AppSpacing.m)
+        .padding(.vertical, AppSpacing.s)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Vorschlag für \(series.displayName)")
+        #endif
     }
 
     private func commitmentRow(_ row: FixkostenOverviewRow) -> some View {

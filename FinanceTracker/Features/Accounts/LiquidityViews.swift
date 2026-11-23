@@ -166,16 +166,22 @@ struct LiquidityLegendRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             if share.isConverted {
                 Text("≈ \(PrivacyAwareMoney.string(share.converted, privacy: privacyState))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Text(PrivacyAwareMoney.string(share.balance, privacy: privacyState))
                 .font(AppTypography.amount)
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(share.balance.amount < 0 ? AppPalette.critical : Color.primary)
         }
         .accessibilityElement(children: .combine)

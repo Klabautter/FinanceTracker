@@ -160,12 +160,20 @@ enum AppRadius {
 /// Layout values are semantic rather than screen-specific. Feature views can
 /// compose these values without owning a second spacing system.
 enum AppLayout {
+    #if os(macOS)
     static let pageHorizontalPadding: CGFloat = 28
+    #else
+    static let pageHorizontalPadding: CGFloat = 16
+    #endif
     static let pageVerticalPadding: CGFloat = AppSpacing.xl
     static let sectionSpacing: CGFloat = AppSpacing.xl
     static let contentSpacing: CGFloat = AppSpacing.l
     static let compactContentSpacing: CGFloat = AppSpacing.m
+    #if os(macOS)
     static let cardPadding: CGFloat = 20
+    #else
+    static let cardPadding: CGFloat = 16
+    #endif
     static let controlMinimumHeight: CGFloat = 32
     static let metricMinimumWidth: CGFloat = 136
     /// Horizontal title/action layout only applies when the actual page

@@ -112,7 +112,7 @@ struct SchemaVersioningTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         do {
-            let configuration = ModelConfiguration(url: storeURL)
+            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
             let oldContainer = try ModelContainer(
                 for: Schema(FinanceTrackerSchemaV1.models),
                 configurations: [configuration]

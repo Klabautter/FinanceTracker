@@ -430,34 +430,53 @@ struct AccountsView: View {
     }
 
     private func row(for summary: AccountSummary) -> some View {
+        #if os(macOS)
         HStack(spacing: AppSpacing.s) {
-            Button {
-                activeSheet = .account(summary.account)
-            } label: {
-                accountRowContent(summary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(RowHighlightButtonStyle())
-            .accessibilityIdentifier("account-detail-" + summary.account.id.uuidString)
-            .accessibilityLabel(
-                summary.balance.map { balance in
-                    String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), aktueller Stand: \(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
-                } ?? String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), Netto der erfassten Buchungen, kein aktueller Kontostand: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
-            )
+            accountRowButton(for: summary)
             // Ohne Stand lässt er sich hier direkt festlegen, ohne den Weg
             // über „Bearbeiten“ im Detail. Eigener Button neben der Zeile:
             // Buttons im Zeilen-Label blockieren auf macOS den Zeilen-Klick.
             if summary.balance == nil {
-                Button("Stand festlegen") {
-                    activeSheet = .setBalance(summary.account)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .accessibilityLabel("Kontostand für \(summary.account.name) festlegen")
-                .accessibilityIdentifier("account-set-balance-" + summary.account.id.uuidString)
+                setBalanceButton(for: summary)
             }
         }
+        #else
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            accountRowButton(for: summary)
+            if summary.balance == nil {
+                setBalanceButton(for: summary)
+                    .padding(.leading, 36 + AppSpacing.m + 6)
+                    .padding(.bottom, AppSpacing.xs)
+            }
+        }
+        #endif
+    }
+
+    private func accountRowButton(for summary: AccountSummary) -> some View {
+        Button {
+            activeSheet = .account(summary.account)
+        } label: {
+            accountRowContent(summary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowHighlightButtonStyle())
+        .accessibilityIdentifier("account-detail-" + summary.account.id.uuidString)
+        .accessibilityLabel(
+            summary.balance.map { balance in
+                String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), aktueller Stand: \(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
+            } ?? String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), Netto der erfassten Buchungen, kein aktueller Kontostand: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
+        )
+    }
+
+    private func setBalanceButton(for summary: AccountSummary) -> some View {
+        Button("Stand festlegen") {
+            activeSheet = .setBalance(summary.account)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityLabel("Kontostand für \(summary.account.name) festlegen")
+        .accessibilityIdentifier("account-set-balance-" + summary.account.id.uuidString)
     }
 
     private func accountRowContent(_ summary: AccountSummary) -> some View {
@@ -490,20 +509,28 @@ struct AccountsView: View {
                 if let balance = summary.balance {
                     MoneyText(money: balance, signed: true, tintsNegative: true)
                         .font(AppTypography.rowMetric)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text(LiquidityPresentation.asOfText(summary, privacy: privacyState) ?? String(localized: "Stand"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                     if summary.account.excludedFromTotal {
                         Text("Nicht im Gesamtstand")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 } else {
                     MoneyText(money: summary.netMovement, signed: true)
                         .font(AppTypography.rowMetric)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text("Summe der Transaktionen")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .help(String(localized: "Kein Kontostand: Die Bank oder ein Kontoauszug mit Saldo liefert ihn, sonst im Konto einen Anfangsbestand festlegen."))
                 }
             }
