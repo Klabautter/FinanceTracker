@@ -136,7 +136,17 @@ struct FinanceTrackerApp: App {
                                 Self.quitAfterSmokeTest()
                                 return
                             }
+                            if Self.allowsAutomaticBankSync {
+                                await dependencies.cloudSyncCoordinator.startIfEnabled(dependencies: dependencies)
+                            }
                             await runAutomaticBankSync(dependencies)
+                        }
+                        .onChange(of: dependencies.changeTracker.revision) { _, revision in
+                            guard startupFinished, Self.allowsAutomaticBankSync else { return }
+                            dependencies.cloudSyncCoordinator.handleLocalChange(
+                                revision: revision,
+                                dependencies: dependencies
+                            )
                         }
                         // Widgets (Roadmap 10.4): Stand nach jeder Änderung und
                         // bei Umschalten des Privatsphäre-Modus neu schreiben.
@@ -158,6 +168,7 @@ struct FinanceTrackerApp: App {
                             // nächste Zeitprüfung zu warten.
                             guard startupFinished, Self.allowsAutomaticBankSync else { return }
                             Task {
+                                await dependencies.cloudSyncCoordinator.syncNow(dependencies: dependencies)
                                 await dependencies.bankSyncCoordinator.syncAll(trigger: .automatic, dependencies: dependencies)
                             }
                         }

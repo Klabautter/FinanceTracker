@@ -1,0 +1,374 @@
+import Foundation
+import Testing
+
+@testable import FinanceTracker
+
+/// Simuliert eine private CloudKit-Datenbank im Speicher. Der Server sieht
+/// ausschließlich `EncryptedSyncRecord`s – niemals Klartext.
+private actor InMemoryCloudRelay {
+    private var records: [SyncRecordID: EncryptedSyncRecord] = [:]
+    private var tombstones: [SyncRecordID: Date] = [:]
+
+    func allEncryptedBlobs() -> [Data] {
+        records.values.flatMap { record -> [Data] in
+            var blobs = [record.encryptedPayload]
+            if let asset = record.encryptedAttachmentData {
+                blobs.append(asset)
+            }
+            return blobs
+        }
+    }
+
+    func fetch(excluding alreadySeen: inout [SyncRecordID: Date]) -> CloudSyncFetchResult {
+        var saves: [EncryptedSyncRecord] = []
+        var deletions: [SyncRecordID] = []
+
+        for (id, record) in records {
+            if alreadySeen[id] != record.modifiedAt {
+                saves.append(record)
+                alreadySeen[id] = record.modifiedAt
+            }
+        }
+        for (id, deletedAt) in tombstones {
+            if alreadySeen[id] != deletedAt {
+                deletions.append(id)
+                alreadySeen[id] = deletedAt
+            }
+        }
+        return CloudSyncFetchResult(savedRecords: saves, deletedRecordIDs: deletions)
+    }
+
+    func push(
+        saves: [EncryptedSyncRecord],
+        deletions: [SyncRecordID],
+        alreadySeen: inout [SyncRecordID: Date]
+    ) -> CloudSyncPushResult {
+        var savedIDs: [SyncRecordID] = []
+        var deletedIDs: [SyncRecordID] = []
+        var conflicts: [EncryptedSyncRecord] = []
+
+        for record in saves {
+            if let existing = records[record.recordID],
+               let seen = alreadySeen[record.recordID],
+               existing.modifiedAt != seen {
+                conflicts.append(existing)
+                alreadySeen[record.recordID] = existing.modifiedAt
+                continue
+            }
+            records[record.recordID] = record
+            tombstones.removeValue(forKey: record.recordID)
+            alreadySeen[record.recordID] = record.modifiedAt
+            savedIDs.append(record.recordID)
+        }
+
+        let now = Date()
+        for id in deletions {
+            records.removeValue(forKey: id)
+            tombstones[id] = now
+            alreadySeen[id] = now
+            deletedIDs.append(id)
+        }
+
+        return CloudSyncPushResult(
+            savedRecordIDs: savedIDs,
+            deletedRecordIDs: deletedIDs,
+            serverConflicts: conflicts
+        )
+    }
+}
+
+private actor RelayDeviceTransport: CloudSyncTransporting {
+    private let relay: InMemoryCloudRelay
+    private var availability: CloudSyncAvailability
+    private var seenByDevice: [SyncRecordID: Date] = [:]
+
+    init(relay: InMemoryCloudRelay, availability: CloudSyncAvailability = .available) {
+        self.relay = relay
+        self.availability = availability
+    }
+
+    func checkAvailability() async -> CloudSyncAvailability {
+        availability
+    }
+
+    func fetchChanges() async throws -> CloudSyncFetchResult {
+        var seen = seenByDevice
+        let result = await relay.fetch(excluding: &seen)
+        seenByDevice = seen
+        return result
+    }
+
+    func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
+        var seen = seenByDevice
+        let result = await relay.push(saves: saves, deletions: deletions, alreadySeen: &seen)
+        seenByDevice = seen
+        return result
+    }
+
+    func stop() async {}
+}
+
+@MainActor
+@Suite("CloudSyncPipeline")
+struct CloudSyncPipelineTests {
+    private func makeDevice(
+        relay: InMemoryCloudRelay,
+        keyStore: InMemorySyncKeyStore,
+        availability: CloudSyncAvailability = .available
+    ) throws -> (
+        dependencies: AppDependencies,
+        engine: CloudSyncEngine,
+        attachmentsDir: URL,
+        transport: RelayDeviceTransport
+    ) {
+        let store = try SwiftDataStore(inMemory: true)
+        let attachmentsDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ft-sync-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+
+        let transport = RelayDeviceTransport(relay: relay, availability: availability)
+        let stateStore = SyncStateStore.inMemory()
+        let coordinator = CloudSyncCoordinator(
+            stateStore: stateStore,
+            keyStore: keyStore,
+            transport: transport
+        )
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            preferences: InMemoryAppPreferences(),
+            cloudSyncCoordinator: coordinator
+        )
+        let engine = CloudSyncEngine(
+            dependencies: dependencies,
+            stateStore: stateStore,
+            keyStore: keyStore,
+            transport: transport,
+            attachmentsDirectoryURL: attachmentsDir
+        )
+        return (dependencies, engine, attachmentsDir, transport)
+    }
+
+    @Test("Zwei Geräte (Mac ↔ iPhone) synchronisieren verschlüsselt inkl. Belegdateien, Updates und Löschungen")
+    func twoWayEncryptedSyncBetweenDevices() async throws {
+        let relay = InMemoryCloudRelay()
+        let sharedKeyStore = InMemorySyncKeyStore()
+
+        let mac = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+
+        // 1. Mac legt Konto (inkl. gemeldetem Stand), Kategorie, Buchung, Notiz, Split und Beleg an.
+        let category = Category(name: "Lebensmittel", systemIconName: "cart")
+        let account = Account(name: "Kreditkarte", type: .creditCard, currency: .eur, source: .csvImport)
+        let balance = ReportedBalance(
+            amount: Money(amount: Decimal(string: "1234.56")!, currency: .eur),
+            asOf: Date(timeIntervalSince1970: 1_780_000_000),
+            source: .file
+        )
+        let txn = Transaction(
+            accountID: account.id,
+            source: .manual,
+            status: .booked,
+            kind: .purchase,
+            amount: Money(amount: Decimal(string: "-43.27")!, currency: .eur),
+            bookedAt: Date(timeIntervalSince1970: 1_780_000_000),
+            rawDescription: "REWE MARKT BERLIN",
+            rawMerchantName: "REWE",
+            merchantDisplayName: "REWE",
+            categoryID: category.id,
+            updatedAt: Date(timeIntervalSince1970: 1_780_000_100)
+        )
+        let annotation = TransactionAnnotation(
+            transactionID: txn.id,
+            note: "Geheimer Wocheneinkauf",
+            updatedAt: Date(timeIntervalSince1970: 1_780_000_200)
+        )
+        let splitA = TransactionSplitLine(parentTransactionID: txn.id, amount: 30, categoryID: category.id, note: "Essen")
+        let splitB = TransactionSplitLine(parentTransactionID: txn.id, amount: Decimal(string: "13.27")!, categoryID: category.id, note: "Haushalt")
+
+        let macAttachments = AttachmentService(attachmentsBaseDirectory: mac.attachmentsDir)
+        let receiptBytes = Data("GEHEIMER-PDF-BELEG-INHALT".utf8)
+        let storedReceipt = try macAttachments.store(
+            data: receiptBytes,
+            fileName: "beleg.pdf",
+            mimeType: "application/pdf",
+            transactionID: txn.id
+        )
+        let attachment = TransactionAttachment(
+            id: storedReceipt.attachmentID,
+            transactionID: txn.id,
+            fileName: "beleg.pdf",
+            mimeType: "application/pdf",
+            localRelativePath: storedReceipt.relativePath
+        )
+
+        try await mac.dependencies.categoryRepository.upsert([category])
+        try await mac.dependencies.accountRepository.upsert([account])
+        try await mac.dependencies.accountRepository.saveReportedBalance(balance, accountID: account.id)
+        try await mac.dependencies.transactionRepository.upsert([txn])
+        try await mac.dependencies.transactionAnnotationRepository.upsert([annotation])
+        try await mac.dependencies.transactionSplitRepository.upsert([splitA, splitB])
+        try await mac.dependencies.transactionAttachmentRepository.add(attachment)
+
+        // Mac synct hoch
+        let macPush = try await mac.engine.synchronize()
+        #expect(macPush.uploaded == 6) // Konto, Kategorie, Buchung, Notiz, Split-Gruppe, Beleg
+
+        // Sicherheitsprüfung: Auf dem Relay darf KEIN Klartext liegen!
+        let blobs = await relay.allEncryptedBlobs()
+        #expect(!blobs.isEmpty)
+        for secret in ["REWE", "-43.27", "Geheimer Wocheneinkauf", "Kreditkarte", "GEHEIMER-PDF-BELEG-INHALT"] {
+            let needle = Data(secret.utf8)
+            #expect(blobs.allSatisfy { $0.range(of: needle) == nil }, "Klartext '\(secret)' darf niemals unverschlüsselt im Cloud-Relay landen")
+        }
+
+        // 2. iPhone synct herunter -> alle Daten + Belegdatei sind da!
+        let iphonePull = try await iphone.engine.synchronize()
+        #expect(iphonePull.downloaded == 6)
+        #expect(iphonePull.uploaded == 0)
+
+        let iphoneAccounts = try await iphone.dependencies.accountRepository.accounts()
+        #expect(iphoneAccounts.first?.id == account.id)
+        #expect(iphoneAccounts.first?.reportedBalance?.amount.amount == Decimal(string: "1234.56")!)
+
+        let iphoneTxns = try await iphone.dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(iphoneTxns.count == 1)
+        #expect(iphoneTxns.first?.merchantDisplayName == "REWE")
+
+        let iphoneNote = try await iphone.dependencies.transactionAnnotationRepository.annotation(transactionID: txn.id)
+        #expect(iphoneNote?.note == "Geheimer Wocheneinkauf")
+
+        let iphoneSplits = try await iphone.dependencies.transactionSplitRepository.splitLines(parentTransactionID: txn.id)
+        #expect(iphoneSplits.count == 2)
+
+        let iphoneAttachmentService = AttachmentService(attachmentsBaseDirectory: iphone.attachmentsDir)
+        let decryptedReceipt = try iphoneAttachmentService.data(forRelativePath: storedReceipt.relativePath)
+        #expect(decryptedReceipt == receiptBytes)
+
+        // 3. iPhone importiert neue Karten-Buchung, ändert die Notiz und löscht die alte Buchung.
+        let cardTxn = Transaction(
+            accountID: account.id,
+            source: .genericCSV,
+            status: .booked,
+            kind: .purchase,
+            amount: Money(amount: Decimal(string: "-9.90")!, currency: .eur),
+            bookedAt: Date(timeIntervalSince1970: 1_780_100_000),
+            rawDescription: "CAFE AM ECK",
+            merchantDisplayName: "Café am Eck",
+            categoryID: category.id,
+            updatedAt: Date(timeIntervalSince1970: 1_780_100_100)
+        )
+        try await iphone.dependencies.transactionRepository.upsert([cardTxn])
+        try await iphone.dependencies.transactionRepository.deleteTransactions(ids: [txn.id])
+
+        let iphonePush = try await iphone.engine.synchronize()
+        #expect(iphonePush.uploaded == 1)
+        #expect(iphonePush.deletedRemotely >= 1)
+
+        // 4. Mac synct erneut -> bekommt neue iPhone-Buchung und übernimmt Löschung!
+        let macPull = try await mac.engine.synchronize()
+        #expect(macPull.downloaded == 1)
+        #expect(macPull.deletedLocally >= 1)
+
+        let macTxns = try await mac.dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(macTxns.map(\.id) == [cardTxn.id])
+    }
+
+    @Test("Konflikt bei paralleler Bearbeitung: der neuere Zeitstempel gewinnt deterministisch")
+    func conflictResolutionUsesLatestTimestamp() async throws {
+        let relay = InMemoryCloudRelay()
+        let sharedKeyStore = InMemorySyncKeyStore()
+
+        let mac = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let txn = Transaction(
+            accountID: account.id,
+            source: .manual,
+            status: .booked,
+            kind: .purchase,
+            amount: Money(amount: -15, currency: .eur),
+            bookedAt: Date(timeIntervalSince1970: 1_780_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_780_000_000)
+        )
+        let initial = TransactionAnnotation(
+            transactionID: txn.id,
+            note: "Initial",
+            updatedAt: Date(timeIntervalSince1970: 1_780_000_000)
+        )
+        try await mac.dependencies.accountRepository.upsert([account])
+        try await mac.dependencies.transactionRepository.upsert([txn])
+        try await mac.dependencies.transactionAnnotationRepository.upsert([initial])
+
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        // Beide Geräte bearbeiten offline dieselbe Notiz – iPhone ist neuer.
+        var macEdit = initial
+        macEdit.note = "Mac-Änderung (älter)"
+        macEdit.updatedAt = Date(timeIntervalSince1970: 1_780_000_500)
+        try await mac.dependencies.transactionAnnotationRepository.upsert([macEdit])
+
+        var iphoneEdit = initial
+        iphoneEdit.note = "iPhone-Änderung (neuer)"
+        iphoneEdit.updatedAt = Date(timeIntervalSince1970: 1_780_000_900)
+        try await iphone.dependencies.transactionAnnotationRepository.upsert([iphoneEdit])
+
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        _ = try await mac.engine.synchronize()
+
+        let macFinal = try await mac.dependencies.transactionAnnotationRepository.annotation(transactionID: txn.id)
+        let iphoneFinal = try await iphone.dependencies.transactionAnnotationRepository.annotation(transactionID: txn.id)
+        #expect(macFinal?.note == "iPhone-Änderung (neuer)")
+        #expect(iphoneFinal?.note == "iPhone-Änderung (neuer)")
+    }
+
+    @Test("Gesperrter Schlüsselbund erzeugt niemals einen neuen Sync-Schlüssel")
+    func lockedKeychainDoesNotOverwriteMasterKey() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore(masterKey: SyncEncryption.generateMasterKey())
+        keyStore.forcedReadError = .keychainUnavailable(-25308)
+
+        let device = try makeDevice(relay: relay, keyStore: keyStore)
+        defer { try? FileManager.default.removeItem(at: device.attachmentsDir) }
+
+        await #expect(throws: SyncKeyStoreError.keychainUnavailable(-25308)) {
+            _ = try await device.engine.synchronize()
+        }
+    }
+
+    @Test("CloudSyncCoordinator respektiert Opt-in und meldet fehlende iCloud-Verfügbarkeit sauber")
+    func coordinatorRespectsOptInAndReportsUnavailable() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let device = try makeDevice(
+            relay: relay,
+            keyStore: keyStore,
+            availability: .unavailable("Kein iCloud-Konto")
+        )
+        defer { try? FileManager.default.removeItem(at: device.attachmentsDir) }
+
+        let coordinator = device.dependencies.cloudSyncCoordinator
+        await coordinator.configure(with: device.dependencies)
+        #expect(!coordinator.isEnabled)
+        #expect(coordinator.status == .disabled)
+
+        await coordinator.setEnabled(true, dependencies: device.dependencies)
+        #expect(coordinator.isEnabled)
+        #expect(coordinator.status == .unavailable("Kein iCloud-Konto"))
+
+        await coordinator.setEnabled(false, dependencies: device.dependencies)
+        #expect(!coordinator.isEnabled)
+        #expect(coordinator.status == .disabled)
+    }
+}

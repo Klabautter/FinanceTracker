@@ -117,6 +117,7 @@ struct FrozenSchemaTests {
         #endif
     }
 
+    #if os(macOS)
     @Test("Migration V16 → V17 legt die Indizes der Buchungstabelle an")
     func v17AddsIndexes() throws {
         let fixture = Self.fixturesDirectory.appendingPathComponent("FinanceTracker-v16.store")
@@ -147,4 +148,5 @@ struct FrozenSchemaTests {
         let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         return output.split(separator: "\n").map(String.init)
     }
+    #endif
 }

@@ -24,6 +24,20 @@
 	<array>
 		<string>$(AppIdentifierPrefix)de.klabautter.FinanceTracker</string>
 	</array>
+	<!-- Privater CloudKit-Container für Ende-zu-Ende-verschlüsselten Sync
+	     zwischen Mac und iPhone (Client-Side AES-256-GCM). -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.de.klabautter.FinanceTracker</string>
+	</array>
+	<key>com.apple.developer.icloud-container-environment</key>
+	<string>Production</string>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<key>com.apple.developer.aps-environment</key>
+	<string>production</string>
 	<!-- Sparkle: Verbindung zum Installer-Dienst, der das Update außerhalb
 	     der Sandbox einspielt (sparkle-project.org/documentation/sandboxing). -->
 	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>

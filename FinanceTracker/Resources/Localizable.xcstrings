@@ -4469,6 +4469,16 @@
         }
       }
     },
+    "Auf diesem Gerät ist kein iCloud-Konto angemeldet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No iCloud account is signed in on this device."
+          }
+        }
+      }
+    },
     "Aufgefallen" : {
       "localizations" : {
         "en" : {
@@ -6223,6 +6233,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search sections, accounts, categories, transactions"
+          }
+        }
+      }
+    },
+    "Bereit für den ersten Abgleich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready for the first sync"
           }
         }
       }
@@ -9277,6 +9297,16 @@
         }
       }
     },
+    "Der Sync-Schlüssel hat ein ungültiges Format." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sync key has an invalid format."
+          }
+        }
+      }
+    },
     "Der Tag wird von %lld Transaktionen entfernt." : {
       "localizations" : {
         "en" : {
@@ -9378,6 +9408,16 @@
         }
       }
     },
+    "Der gespeicherte Sync-Schlüssel im Schlüsselbund ist beschädigt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The stored sync key in Keychain is damaged."
+          }
+        }
+      }
+    },
     "Der gewählte Monat konnte nicht ermittelt werden." : {
       "localizations" : {
         "de" : {
@@ -9406,6 +9446,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The selected period couldn't be processed."
+          }
+        }
+      }
+    },
+    "Der iCloud-Schlüsselbund ist derzeit nicht erreichbar (Fehler %d)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Keychain is currently unavailable (error %d)."
+          }
+        }
+      }
+    },
+    "Der iCloud-Status konnte nicht ermittelt werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The iCloud status could not be determined."
+          }
+        }
+      }
+    },
+    "Der iCloud-Zugriff ist auf diesem Gerät eingeschränkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud access is restricted on this device."
           }
         }
       }
@@ -11169,6 +11239,26 @@
         }
       }
     },
+    "Ein synchronisierter Datensatz konnte nicht entschlüsselt werden. Prüfe, ob beide Geräte denselben iCloud-Schlüsselbund nutzen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A synced record could not be decrypted. Make sure both devices use the same iCloud Keychain."
+          }
+        }
+      }
+    },
+    "Ein synchronisierter Datensatz stammt aus einer neueren Version der App." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A synced record was created by a newer version of the app."
+          }
+        }
+      }
+    },
     "Eine Auswahl kann als Regel für ähnliche Händler gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -11610,6 +11700,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Enable Banking Key…"
+          }
+        }
+      }
+    },
+    "Enable-Banking-Schlüssel über iCloud-Schlüsselbund teilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Enable Banking key via iCloud Keychain"
           }
         }
       }
@@ -13913,6 +14013,16 @@
         }
       }
     },
+    "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps Mac and iPhone in sync via your private iCloud storage. All transactions and receipts are encrypted on your device with AES-256-GCM before upload; the key stays exclusively in your iCloud Keychain."
+          }
+        }
+      }
+    },
     "Händler" : {
       "localizations" : {
         "de" : {
@@ -14692,6 +14802,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Check for Updates Now…"
+          }
+        }
+      }
+    },
+    "Jetzt synchronisieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync Now"
           }
         }
       }
@@ -22747,6 +22867,26 @@
         }
       }
     },
+    "Synchronisation fehlgeschlagen. Bitte später erneut versuchen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync failed. Please try again later."
+          }
+        }
+      }
+    },
+    "Synchronisiere verschlüsselt …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing encrypted…"
+          }
+        }
+      }
+    },
     "Tabelle der Fixkosten und wiederkehrenden Einnahmen" : {
       "localizations" : {
         "de" : {
@@ -27038,6 +27178,16 @@
         }
       }
     },
+    "Zuletzt synchronisiert: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last synced: %@"
+          }
+        }
+      }
+    },
     "Zum Beispiel „dienstlich“ oder „erstattbar“." : {
       "localizations" : {
         "en" : {
@@ -27522,6 +27672,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "down %@ percent"
+          }
+        }
+      }
+    },
+    "iCloud ist derzeit nicht erreichbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud is currently unavailable."
+          }
+        }
+      }
+    },
+    "iCloud ist derzeit vorübergehend nicht erreichbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud is temporarily unavailable."
+          }
+        }
+      }
+    },
+    "iCloud-Sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Sync"
+          }
+        }
+      }
+    },
+    "iCloud-Sync (Ende-zu-Ende-verschlüsselt)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Sync (End-to-End Encrypted)"
+          }
+        }
+      }
+    },
+    "iCloud-Sync benötigt eine signierte Version der App mit aktiviertem iCloud-Container." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Sync requires a signed build of the app with the iCloud container enabled."
           }
         }
       }

@@ -17,14 +17,28 @@ enum KeychainError: Error {
 /// und danach prompt-frei laufen.
 struct KeychainStore: Sendable {
     let service: String
+    /// Synchronisiert den Eintrag Ende-zu-Ende-verschlüsselt über den
+    /// iCloud-Schlüsselbund (Mac ↔ iPhone). Erfordert Data-Protection-Keychain.
+    let synchronizable: Bool
+
+    init(service: String, synchronizable: Bool = false) {
+        self.service = service
+        self.synchronizable = synchronizable
+    }
 
     /// Speichert per Aktualisieren, nur wenn es noch keinen Eintrag gibt
     /// per Anlegen. Nie erst löschen: Scheiterte danach das Anlegen, wäre
     /// der vorhandene Wert verloren.
     func save(_ value: String, account: String) throws {
         let data = Data(value.utf8)
-        if upsert(data, account: account, dataProtection: true) == errSecSuccess {
+        let dpStatus = upsert(data, account: account, dataProtection: true)
+        if dpStatus == errSecSuccess {
             return
+        }
+        // Synchronisierbare iCloud-Keychain-Einträge dürfen nie still in den
+        // lokalen Legacy-Schlüsselbund fallen (sie würden sonst nicht syncen).
+        if synchronizable {
+            throw KeychainError.unexpectedStatus(dpStatus)
         }
         // Fallback: klassische Login-Keychain (ohne passende Berechtigung).
         let status = upsert(data, account: account, dataProtection: false)
@@ -70,6 +84,9 @@ struct KeychainStore: Sendable {
         if dpStatus == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) {
             return .found(value)
         }
+        if synchronizable {
+            return dpStatus == errSecItemNotFound ? .notFound : .failed(dpStatus)
+        }
 
         var legacyResult: AnyObject?
         let legacyStatus = SecItemCopyMatching(
@@ -90,7 +107,9 @@ struct KeychainStore: Sendable {
 
     func delete(account: String) {
         SecItemDelete(query(account: account, dataProtection: true) as CFDictionary)
-        SecItemDelete(query(account: account, dataProtection: false) as CFDictionary)
+        if !synchronizable {
+            SecItemDelete(query(account: account, dataProtection: false) as CFDictionary)
+        }
     }
 
     func query(
@@ -112,6 +131,9 @@ struct KeychainStore: Sendable {
         // auf BEIDE Schlüsselbunde. Das Löschen des alten Eintrags nach dem
         // Umzug hätte sonst auch die neue Kopie entfernt (0.5.3).
         query[kSecUseDataProtectionKeychain as String] = dataProtection
+        if synchronizable {
+            query[kSecAttrSynchronizable as String] = kCFBooleanTrue
+        }
         return query
     }
 
@@ -147,5 +169,21 @@ extension KeychainStore {
     func deleteEnableBankingCredentials() {
         delete(account: "application_id")
         delete(account: "private_key")
+    }
+
+    /// Synchronisierter Schlüsselbund für Enable-Banking-Zugangsdaten
+    /// (optional über iCloud-Schlüsselbund zwischen Mac und iPhone geteilt).
+    static let enableBankingSyncService = "de.klabautter.FinanceTracker.enablebanking.sync"
+
+    static var enableBankingSync: KeychainStore {
+        KeychainStore(service: enableBankingSyncService, synchronizable: true)
+    }
+
+    /// Synchronisierter E2EE-Hauptschlüssel für iCloud-Sync (256-Bit AES-GCM,
+    /// verlässt niemals den iCloud-Schlüsselbund).
+    static let syncMasterKeyService = "de.klabautter.FinanceTracker.sync"
+
+    static var syncMasterKey: KeychainStore {
+        KeychainStore(service: syncMasterKeyService, synchronizable: true)
     }
 }

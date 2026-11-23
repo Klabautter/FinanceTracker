@@ -1,0 +1,58 @@
+import Foundation
+
+enum SyncKeyStoreError: LocalizedError, Equatable, Sendable {
+    case keychainUnavailable(Int32)
+    case invalidStoredKey
+
+    var errorDescription: String? {
+        switch self {
+        case .keychainUnavailable(let status):
+            String(localized: "Der iCloud-Schlüsselbund ist derzeit nicht erreichbar (Fehler \(status)).")
+        case .invalidStoredKey:
+            String(localized: "Der gespeicherte Sync-Schlüssel im Schlüsselbund ist beschädigt.")
+        }
+    }
+}
+
+/// Abstraktion für den E2EE-Master-Key im iCloud-Schlüsselbund.
+/// Wichtig: Bei einem Lese-Fehler darf niemals still ein neuer Schlüssel
+/// erzeugt werden, da bestehende Cloud-Daten sonst unlesbar würden.
+protocol SyncKeyStoring: Sendable {
+    func loadOrCreateMasterKey() throws -> Data
+    func readMasterKey() throws -> Data?
+    func saveMasterKey(_ key: Data) throws
+    func deleteMasterKey()
+}
+
+/// Ergebnis eines Fetch-Schritts vom Cloud-Transport.
+struct CloudSyncFetchResult: Sendable {
+    let savedRecords: [EncryptedSyncRecord]
+    let deletedRecordIDs: [SyncRecordID]
+}
+
+/// Ergebnis eines Push-Schritts an den Cloud-Transport.
+struct CloudSyncPushResult: Sendable {
+    let savedRecordIDs: [SyncRecordID]
+    let deletedRecordIDs: [SyncRecordID]
+    /// Server-Datensätze bei Konflikten (`.serverRecordChanged`), die lokal
+    /// entschlüsselt und nach Last-Write-Wins aufgelöst werden.
+    let serverConflicts: [EncryptedSyncRecord]
+}
+
+enum CloudSyncAvailability: Equatable, Sendable {
+    case available
+    case unavailable(String)
+}
+
+/// Transport-Abstraktion für den verschlüsselten Sync: in Produktion durch
+/// Apples `CKSyncEngine` (CloudKit Private DB) implementiert, in Tests durch
+/// ein reines In-Memory-Relay ohne Netzwerk oder Apple-ID.
+protocol CloudSyncTransporting: Sendable {
+    func checkAvailability() async -> CloudSyncAvailability
+    func fetchChanges() async throws -> CloudSyncFetchResult
+    func push(
+        saves: [EncryptedSyncRecord],
+        deletions: [SyncRecordID]
+    ) async throws -> CloudSyncPushResult
+    func stop() async
+}

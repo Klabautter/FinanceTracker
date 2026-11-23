@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     @State private var confirmsDeleteAll = false
@@ -49,6 +49,7 @@ struct SettingsView: View {
         .workspaceCanvas()
         .task { await model.loadFXRates() }
         .task { await model.loadCashAccounts() }
+        .task { await dependencies.cloudSyncCoordinator.configure(with: dependencies) }
         .fileImporter(isPresented: $showsBackupImporter, allowedContentTypes: [.init(exportedAs: "de.klabautter.ftbackup")]) { result in
             switch result {
             case .success(let url):
@@ -194,7 +195,6 @@ struct SettingsView: View {
                     Spacer()
                     Text(appVersion).foregroundStyle(.secondary)
                 }
-                #if os(macOS)
                 Picker("Erscheinungsbild", selection: $appearance) {
                     ForEach(AppearancePreference.allCases) { option in
                         Text(option.title).tag(option.rawValue)
@@ -204,7 +204,6 @@ struct SettingsView: View {
                     (AppearancePreference(rawValue: raw) ?? .system).apply()
                 }
                 .accessibilityIdentifier("settings-appearance")
-                #endif
             }
 
             if let updatesContent {
@@ -298,6 +297,8 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var dataSections: some View {
+            iCloudSyncSection
+
             settingsSection(String(localized: "Daten & Export", comment: "Settings-Sektion: Daten und Export")) {
                 Menu {
                     Button("Transaktionen als CSV exportieren", systemImage: "square.and.arrow.up") {
@@ -390,6 +391,86 @@ struct SettingsView: View {
                 }
             }
 
+    }
+
+    @ViewBuilder
+    private var iCloudSyncSection: some View {
+        let coordinator = dependencies.cloudSyncCoordinator
+        settingsSection(String(localized: "iCloud-Sync", comment: "Settings-Sektion: Ende-zu-Ende-verschlüsselter iCloud-Sync")) {
+            Toggle(isOn: Binding(
+                get: { coordinator.isEnabled },
+                set: { newValue in
+                    Task { await coordinator.setEnabled(newValue, dependencies: dependencies) }
+                }
+            )) {
+                Label("iCloud-Sync (Ende-zu-Ende-verschlüsselt)", systemImage: "lock.icloud")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("settings-icloud-sync-toggle")
+
+            Text("Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            if coordinator.isEnabled {
+                Toggle(isOn: Binding(
+                    get: { coordinator.syncBankCredentialsEnabled },
+                    set: { newValue in
+                        Task { await coordinator.setSyncBankCredentialsEnabled(newValue, dependencies: dependencies) }
+                    }
+                )) {
+                    Label("Enable-Banking-Schlüssel über iCloud-Schlüsselbund teilen", systemImage: "key.icloud")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("settings-icloud-bank-credentials-toggle")
+
+                iCloudSyncStatusRow(status: coordinator.status)
+
+                Button {
+                    Task { await coordinator.syncNow(dependencies: dependencies) }
+                } label: {
+                    Label("Jetzt synchronisieren", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(coordinator.status == .syncing)
+                .accessibilityIdentifier("settings-icloud-sync-now")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func iCloudSyncStatusRow(status: CloudSyncStatus) -> some View {
+        switch status {
+        case .disabled:
+            EmptyView()
+        case .syncing:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Synchronisiere verschlüsselt …")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        case .idle(let lastSyncedAt):
+            if let lastSyncedAt {
+                Label(
+                    String(localized: "Zuletzt synchronisiert: \(lastSyncedAt.formatted(date: .abbreviated, time: .shortened))"),
+                    systemImage: "checkmark.icloud"
+                )
+                .font(.footnote)
+                .foregroundStyle(AppPalette.positive)
+            } else {
+                Label("Bereit für den ersten Abgleich", systemImage: "icloud")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        case .unavailable(let reason):
+            Label(reason, systemImage: "icloud.slash")
+                .font(.footnote)
+                .foregroundStyle(AppPalette.warning)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.icloud")
+                .font(.footnote)
+                .foregroundStyle(AppPalette.critical)
+        }
     }
 
     @ViewBuilder

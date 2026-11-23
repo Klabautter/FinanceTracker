@@ -58,6 +58,8 @@ struct AppDependencies: Sendable {
     /// Eine Instanz pro App: reiht alle Bankabrufe (Knopf, „Alle
     /// aktualisieren“, Automatik) hintereinander und hält ihren Zustand.
     let bankSyncCoordinator: BankSyncCoordinator
+    /// Ende-zu-Ende-verschlüsselter iCloud-Sync zwischen Mac und iPhone.
+    let cloudSyncCoordinator: CloudSyncCoordinator
 
     init(
         transactionRepository: any TransactionRepository,
@@ -89,7 +91,8 @@ struct AppDependencies: Sendable {
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
         enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore(),
         bankInstitutionCache: BankInstitutionCache = BankInstitutionCache(),
-        bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator()
+        bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(),
+        cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator()
     ) {
         self.transactionRepository = transactionRepository
         self.transactionAnnotationRepository = transactionAnnotationRepository
@@ -121,6 +124,7 @@ struct AppDependencies: Sendable {
         self.enableBankingCredentialStore = enableBankingCredentialStore
         self.bankInstitutionCache = bankInstitutionCache
         self.bankSyncCoordinator = bankSyncCoordinator
+        self.cloudSyncCoordinator = cloudSyncCoordinator
     }
 
     /// Basiswährung für Summen und Prognosen (Einstellungen → Allgemein).
@@ -174,7 +178,10 @@ struct AppDependencies: Sendable {
             fxRateProvider: ECBFXRateProvider(loadsHistory: AppDataDirectory.unitTestRoot() == nil),
             userDefaultsSuiteName: userDefaultsSuiteName,
             categoryAdvisor: MerchantCategoryAdvisorFactory.systemAdvisor(),
-            questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter()
+            questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter(),
+            cloudSyncCoordinator: AppDataDirectory.unitTestRoot() == nil
+                ? CloudSyncCoordinator()
+                : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore())
         )
     }
 
@@ -188,7 +195,8 @@ struct AppDependencies: Sendable {
         preferences: (any AppPreferences)? = nil,
         userDefaultsSuiteName: String? = nil,
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
-        questionInterpreter: (any FinanceQuestionInterpreter)? = nil
+        questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
+        cloudSyncCoordinator: CloudSyncCoordinator? = nil
     ) -> AppDependencies {
         let enableBankingCredentialStore = KeychainEnableBankingCredentialStore()
         return AppDependencies(
@@ -225,7 +233,11 @@ struct AppDependencies: Sendable {
             userDefaultsSuiteName: userDefaultsSuiteName,
             categoryAdvisor: categoryAdvisor,
             questionInterpreter: questionInterpreter,
-            enableBankingCredentialStore: enableBankingCredentialStore
+            enableBankingCredentialStore: enableBankingCredentialStore,
+            cloudSyncCoordinator: cloudSyncCoordinator ?? CloudSyncCoordinator(
+                stateStore: .inMemory(),
+                keyStore: InMemorySyncKeyStore()
+            )
         )
     }
 }

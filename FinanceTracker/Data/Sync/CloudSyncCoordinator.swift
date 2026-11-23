@@ -1,0 +1,153 @@
+import Foundation
+import os
+
+/// Koordiniert den Ende-zu-Ende-verschlüsselten iCloud-Sync für die UI und
+/// den App-Lebenszyklus (kein Singleton: eine Instanz pro `AppDependencies`).
+@MainActor
+@Observable
+final class CloudSyncCoordinator {
+    typealias Dependencies = any HasAccountRepository & HasBankSyncCoordinator & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
+
+    private nonisolated static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "cloud-sync")
+
+    private(set) var status: CloudSyncStatus = .disabled
+    private(set) var isEnabled: Bool = false
+    private(set) var syncBankCredentialsEnabled: Bool = true
+    private(set) var lastSyncedAt: Date?
+    private(set) var lastSummary: SyncSummary?
+
+    @ObservationIgnored private let stateStore: SyncStateStore
+    @ObservationIgnored private let keyStore: any SyncKeyStoring
+    @ObservationIgnored private let transport: any CloudSyncTransporting
+
+    @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    @ObservationIgnored private var isSyncing = false
+    /// Verhindert eine Rückkopplung, wenn der Sync selbst `changeTracker.markChanged()`
+    /// nach dem Einspielen entfernter Daten aufruft.
+    @ObservationIgnored private var lastRevisionFromRemoteSync: Int?
+
+    nonisolated init(
+        stateStore: SyncStateStore = SyncStateStore(),
+        keyStore: any SyncKeyStoring = KeychainSyncKeyStore(),
+        transport: (any CloudSyncTransporting)? = nil
+    ) {
+        self.stateStore = stateStore
+        self.keyStore = keyStore
+        self.transport = transport ?? CloudKitSyncTransport(stateStore: stateStore)
+    }
+
+    func configure(with dependencies: Dependencies) async {
+        isEnabled = dependencies.preferences.iCloudSyncEnabled
+        syncBankCredentialsEnabled = dependencies.preferences.iCloudBankCredentialsSyncEnabled
+        let savedState = await stateStore.load()
+        lastSyncedAt = savedState.lastSyncedAt
+        status = isEnabled ? .idle(lastSyncedAt: lastSyncedAt) : .disabled
+    }
+
+    func startIfEnabled(dependencies: Dependencies) async {
+        await configure(with: dependencies)
+        guard isEnabled else { return }
+        await syncNow(dependencies: dependencies)
+    }
+
+    func setEnabled(_ enabled: Bool, dependencies: Dependencies) async {
+        dependencies.preferences.setICloudSyncEnabled(enabled)
+        isEnabled = enabled
+        debounceTask?.cancel()
+        debounceTask = nil
+
+        if !enabled {
+            status = .disabled
+            await transport.stop()
+            return
+        }
+
+        await syncNow(dependencies: dependencies)
+    }
+
+    func setSyncBankCredentialsEnabled(_ enabled: Bool, dependencies: Dependencies) async {
+        dependencies.preferences.setICloudBankCredentialsSyncEnabled(enabled)
+        syncBankCredentialsEnabled = enabled
+        guard isEnabled else { return }
+        if enabled {
+            await syncBankCredentials(dependencies: dependencies)
+        } else {
+            let store = dependencies.enableBankingCredentialStore
+            await Task.detached(priority: .utility) {
+                store.deleteCloudKeychainCopy()
+            }.value
+        }
+    }
+
+    /// Reagiert auf lokale Datenänderungen mit 3 s Debounce.
+    func handleLocalChange(revision: Int, dependencies: Dependencies) {
+        guard isEnabled else { return }
+        if revision == lastRevisionFromRemoteSync { return }
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            await self.syncNow(dependencies: dependencies)
+        }
+    }
+
+    func syncNow(dependencies: Dependencies) async {
+        guard isEnabled, !isSyncing else { return }
+        isSyncing = true
+        status = .syncing
+        defer { isSyncing = false }
+
+        if syncBankCredentialsEnabled {
+            await syncBankCredentials(dependencies: dependencies)
+        }
+
+        let engine = CloudSyncEngine(
+            dependencies: dependencies,
+            stateStore: stateStore,
+            keyStore: keyStore,
+            transport: transport
+        )
+
+        do {
+            let summary = try await dependencies.bankSyncCoordinator.runExclusively {
+                try await engine.synchronize()
+            }
+            lastSummary = summary
+            let savedState = await stateStore.load()
+            lastSyncedAt = savedState.lastSyncedAt
+            status = .idle(lastSyncedAt: lastSyncedAt)
+
+            if summary.downloaded > 0 || summary.deletedLocally > 0 {
+                dependencies.changeTracker.markChanged()
+                lastRevisionFromRemoteSync = dependencies.changeTracker.revision
+            }
+        } catch let error as CloudSyncEngineError {
+            switch error {
+            case .unavailable(let reason):
+                status = .unavailable(reason)
+            }
+        } catch let error as SyncKeyStoreError {
+            Self.logger.error("iCloud-Sync-Schlüsselbundfehler: \(String(reflecting: error), privacy: .private)")
+            status = .failed(error.localizedDescription)
+        } catch let error as SyncEncryptionError {
+            Self.logger.error("iCloud-Sync-Entschlüsselung fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
+            status = .failed(error.localizedDescription)
+        } catch {
+            Self.logger.error("iCloud-Sync fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
+            status = .failed(String(localized: "Synchronisation fehlgeschlagen. Bitte später erneut versuchen."))
+        }
+    }
+
+    private func syncBankCredentials(dependencies: Dependencies) async {
+        let store = dependencies.enableBankingCredentialStore
+        await Task.detached(priority: .utility) {
+            do {
+                _ = try store.pullFromCloudKeychainIfNeeded()
+                try store.pushToCloudKeychainIfPresent()
+            } catch {
+                // Bank-Schlüssel-Sync blockiert den Daten-Sync nicht; Fehler wird geloggt.
+                Self.logger.error("Enable-Banking-Schlüsselbund-Sync fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
+            }
+        }.value
+    }
+}

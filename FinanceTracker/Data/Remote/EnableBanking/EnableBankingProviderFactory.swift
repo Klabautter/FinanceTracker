@@ -34,6 +34,20 @@ protocol EnableBankingCredentialStoring: Sendable {
     func readApplicationID() -> String?
     func readPrivateKey() -> String?
     func deleteAll()
+    /// Spiegelt vorhandene lokale Zugangsdaten in den iCloud-Schlüsselbund.
+    func pushToCloudKeychainIfPresent() throws
+    /// Übernimmt Zugangsdaten aus dem iCloud-Schlüsselbund, wenn lokal noch keine vorliegen.
+    @discardableResult
+    func pullFromCloudKeychainIfNeeded() throws -> Bool
+    /// Entfernt die synchronisierte Kopie im iCloud-Schlüsselbund (lokale Kopie bleibt).
+    func deleteCloudKeychainCopy()
+}
+
+extension EnableBankingCredentialStoring {
+    func pushToCloudKeychainIfPresent() throws {}
+    @discardableResult
+    func pullFromCloudKeychainIfNeeded() throws -> Bool { false }
+    func deleteCloudKeychainCopy() {}
 }
 
 /// Zugangsdaten im Schlüsselbund, pro App-Lauf einmal gelesen.
@@ -52,11 +66,16 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
     private static let combinedAccount = "credentials"
 
     private let keychain: KeychainStore
+    private let cloudKeychain: KeychainStore
     private let lock = NSLock()
 
     /// `keychain`: nur Tests geben einen Wegwerf-Dienst an.
-    init(keychain: KeychainStore = .enableBanking) {
+    init(
+        keychain: KeychainStore = .enableBanking,
+        cloudKeychain: KeychainStore = .enableBankingSync
+    ) {
         self.keychain = keychain
+        self.cloudKeychain = cloudKeychain
     }
     private var cached: Stored?
     private var hasLoaded = false
@@ -79,10 +98,38 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
     func deleteAll() {
         keychain.delete(account: Self.combinedAccount)
         keychain.deleteEnableBankingCredentials()
+        cloudKeychain.delete(account: Self.combinedAccount)
         lock.withLock {
             cached = nil
             hasLoaded = true
         }
+    }
+
+    func pushToCloudKeychainIfPresent() throws {
+        guard let stored = load() else { return }
+        let json = String(decoding: try JSONEncoder().encode(stored), as: UTF8.self)
+        try cloudKeychain.save(json, account: Self.combinedAccount)
+    }
+
+    @discardableResult
+    func pullFromCloudKeychainIfNeeded() throws -> Bool {
+        if load() != nil { return false }
+        switch cloudKeychain.readResult(account: Self.combinedAccount) {
+        case .found(let json):
+            guard let stored = try? JSONDecoder().decode(Stored.self, from: Data(json.utf8)) else {
+                return false
+            }
+            try save(applicationID: stored.applicationID, privateKeyPEM: stored.privateKeyPEM)
+            return true
+        case .notFound:
+            return false
+        case .failed(let status):
+            throw KeychainError.unexpectedStatus(status)
+        }
+    }
+
+    func deleteCloudKeychainCopy() {
+        cloudKeychain.delete(account: Self.combinedAccount)
     }
 
     private func load() -> Stored? {

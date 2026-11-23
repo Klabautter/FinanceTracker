@@ -1,10 +1,15 @@
+#if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 import Foundation
 import Testing
 
 @testable import FinanceTracker
 
 /// WP13: Kuratierter Icon-Katalog: Integrität und Renderbarkeit.
+@MainActor
 @Suite("FinanceIconPickerCatalog")
 struct FinanceIconPickerCatalogTests {
 
@@ -24,14 +29,20 @@ struct FinanceIconPickerCatalogTests {
         }
     }
 
-    @Test("Jedes Katalog-Symbol existiert in SF Symbols (macOS)")
+    @Test("Jedes Katalog-Symbol existiert in SF Symbols")
     func allSymbolsRender() {
         for entry in FinanceIconPicker.catalog {
-            let image = NSImage(
+            #if os(macOS)
+            let exists = NSImage(
                 systemSymbolName: entry.symbol,
                 accessibilityDescription: entry.label
-            )
-            #expect(image != nil, "SF Symbol '\(entry.symbol)' existiert nicht")
+            ) != nil
+            #elseif os(iOS)
+            let exists = UIImage(systemName: entry.symbol) != nil
+            #else
+            let exists = true
+            #endif
+            #expect(exists, "SF Symbol '\(entry.symbol)' existiert nicht")
         }
     }
 

@@ -4,6 +4,11 @@ struct IOSRootView: View {
     let dependencies: AppDependencies
     private static let primaryTabSections: Set<AppSection> = [.overview, .transactions, .analytics]
 
+    @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
+    /// Optional: Vorschauen und Tests bauen den Root ohne Eingangsfach.
+    @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
+    @State private var pendingImportFile: ImportFileInbox.PendingFile?
+
     var body: some View {
         TabView {
             Tab("Übersicht", systemImage: "square.grid.2x2") {
@@ -27,6 +32,20 @@ struct IOSRootView: View {
             Tab("Mehr", systemImage: "ellipsis.circle") {
                 moreTab
             }
+        }
+        .preferredColorScheme((AppearancePreference(rawValue: appearance) ?? .system).colorScheme)
+        .sheet(item: $pendingImportFile) { file in
+            AddDataSourceView(
+                dependencies: dependencies,
+                onDismiss: { pendingImportFile = nil },
+                initialImportFile: file.url
+            )
+        }
+        // Dateien aus anderen iOS-Apps („Öffnen in“ / Teilen): öffnet den Import
+        // direkt mit der übergebenen CSV-, Excel- oder PDF-Datei.
+        .onChange(of: importFileInbox?.pending, initial: true) { _, pending in
+            guard pending != nil, let file = importFileInbox?.take() else { return }
+            pendingImportFile = file
         }
     }
 

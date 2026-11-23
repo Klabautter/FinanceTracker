@@ -1,0 +1,185 @@
+import Foundation
+import os
+
+enum CloudSyncEngineError: LocalizedError, Equatable, Sendable {
+    case unavailable(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unavailable(let reason): reason
+        }
+    }
+}
+
+/// Vollständige, Ende-zu-Ende-verschlüsselte Zwei-Wege-Sync-Pipeline:
+///
+/// 1. Prüft Verfügbarkeit & lädt den 256-Bit-Hauptschlüssel aus dem
+///    iCloud-Schlüsselbund (ohne jemals bei Lesefehlern einen neuen zu erzeugen).
+/// 2. Holt verschlüsselte Änderungen vom Transport, entschlüsselt sie lokal
+///    und übernimmt Gewinner nach deterministischem Last-Write-Wins.
+/// 3. Bildet den Diff des lokalen Bestands gegen das SHA-256-Manifest
+///    (`SyncStateStore`), verschlüsselt neue/geänderte Datensätze (inkl.
+///    Belegdateien) und sendet sie zusammen mit Löschungen.
+/// 4. Löst eventuelle Server-Konflikte sofort auf und aktualisiert das Manifest.
+actor CloudSyncEngine {
+    private static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "cloud-sync")
+
+    private let mapper: SyncRecordMapper
+    private let stateStore: SyncStateStore
+    private let keyStore: any SyncKeyStoring
+    private let transport: any CloudSyncTransporting
+
+    init(
+        dependencies: BackupService.Dependencies,
+        stateStore: SyncStateStore,
+        keyStore: any SyncKeyStoring,
+        transport: any CloudSyncTransporting,
+        attachmentsDirectoryURL: URL? = nil
+    ) {
+        self.mapper = SyncRecordMapper(
+            dependencies: dependencies,
+            attachmentsDirectoryURL: attachmentsDirectoryURL
+        )
+        self.stateStore = stateStore
+        self.keyStore = keyStore
+        self.transport = transport
+    }
+
+    func synchronize(now: Date = Date()) async throws -> SyncSummary {
+        if case .unavailable(let reason) = await transport.checkAvailability() {
+            throw CloudSyncEngineError.unavailable(reason)
+        }
+
+        let masterKey = try keyStore.loadOrCreateMasterKey()
+        var state = await stateStore.load()
+        var summary = SyncSummary()
+
+        // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
+        let fetched = try await transport.fetchChanges()
+        let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps)
+
+        var appliedRemoteIDs = Set<SyncRecordID>()
+        let decryptedSaves: [(SyncRecordID, SyncRecordMapper.DecryptedRecord)] = try fetched.savedRecords
+            .sorted { $0.recordID < $1.recordID }
+            .map { ($0.recordID, try mapper.decrypt($0, masterKey: masterKey)) }
+
+        for (recordID, decrypted) in decryptedSaves {
+            let local = localBefore[recordID]
+            let lastHash = state.syncedHashes[recordID.recordName]
+            if SyncRecordMapper.remoteWins(
+                remoteModifiedAt: decrypted.envelope.modifiedAt,
+                remoteHash: decrypted.contentHash,
+                local: local,
+                lastSyncedHash: lastHash
+            ) {
+                try await mapper.apply(decrypted: decrypted)
+                state.syncedHashes[recordID.recordName] = decrypted.contentHash
+                state.syncedTimestamps[recordID.recordName] = decrypted.envelope.modifiedAt
+                appliedRemoteIDs.insert(recordID)
+                summary.downloaded += 1
+            }
+        }
+
+        var remotelyDeletedIDs = Set<SyncRecordID>()
+        // Kind-Objekte vor Eltern-Objekten löschen (umgekehrte applyOrder).
+        for deletedID in fetched.deletedRecordIDs.sorted(by: >) {
+            guard !appliedRemoteIDs.contains(deletedID) else { continue }
+            let local = localBefore[deletedID]
+            let lastHash = state.syncedHashes[deletedID.recordName]
+            // Nur löschen, wenn lokal seit dem letzten Sync nicht verändert wurde.
+            if local == nil || local?.contentHash == lastHash {
+                if local != nil {
+                    try await mapper.applyDeletion(recordID: deletedID)
+                    summary.deletedLocally += 1
+                }
+                state.syncedHashes.removeValue(forKey: deletedID.recordName)
+                state.syncedTimestamps.removeValue(forKey: deletedID.recordName)
+                remotelyDeletedIDs.insert(deletedID)
+            }
+        }
+
+        // 2. Lokalen Stand erneut erfassen und Diff zum Manifest berechnen.
+        let localAfterMerge = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps)
+        var toUpload: [EncryptedSyncRecord] = []
+        var uploadedRecordHashes: [String: (hash: String, modifiedAt: Date)] = [:]
+
+        for recordID in localAfterMerge.keys.sorted() {
+            guard let local = localAfterMerge[recordID] else { continue }
+            if state.syncedHashes[recordID.recordName] != local.contentHash {
+                let encrypted = try mapper.encrypt(local, masterKey: masterKey, now: now)
+                toUpload.append(encrypted)
+                uploadedRecordHashes[recordID.recordName] = (local.contentHash, encrypted.modifiedAt)
+            }
+        }
+
+        var toDelete: [SyncRecordID] = []
+        for recordName in state.syncedHashes.keys {
+            guard let recordID = SyncRecordID(recordName: recordName) else { continue }
+            if localAfterMerge[recordID] == nil, !remotelyDeletedIDs.contains(recordID) {
+                toDelete.append(recordID)
+            }
+        }
+
+        // 3. Änderungen verschlüsselt hochladen.
+        if !toUpload.isEmpty || !toDelete.isEmpty {
+            let pushResult = try await transport.push(saves: toUpload, deletions: toDelete)
+            for savedID in pushResult.savedRecordIDs {
+                if let meta = uploadedRecordHashes[savedID.recordName] {
+                    state.syncedHashes[savedID.recordName] = meta.hash
+                    state.syncedTimestamps[savedID.recordName] = meta.modifiedAt
+                }
+                summary.uploaded += 1
+            }
+            for deletedID in pushResult.deletedRecordIDs {
+                state.syncedHashes.removeValue(forKey: deletedID.recordName)
+                state.syncedTimestamps.removeValue(forKey: deletedID.recordName)
+                summary.deletedRemotely += 1
+            }
+
+            // 4. Konflikte auflösen (Server hat zwischenzeitlich geändert).
+            if !pushResult.serverConflicts.isEmpty {
+                var reuploads: [EncryptedSyncRecord] = []
+                for conflict in pushResult.serverConflicts.sorted(by: { $0.recordID < $1.recordID }) {
+                    let decrypted = try mapper.decrypt(conflict, masterKey: masterKey)
+                    let local = localAfterMerge[conflict.recordID]
+                    if SyncRecordMapper.remoteWins(
+                        remoteModifiedAt: decrypted.envelope.modifiedAt,
+                        remoteHash: decrypted.contentHash,
+                        local: local,
+                        lastSyncedHash: state.syncedHashes[conflict.recordID.recordName]
+                    ) {
+                        try await mapper.apply(decrypted: decrypted)
+                        state.syncedHashes[conflict.recordID.recordName] = decrypted.contentHash
+                        state.syncedTimestamps[conflict.recordID.recordName] = decrypted.envelope.modifiedAt
+                        summary.downloaded += 1
+                    } else if let local {
+                        let encrypted = try mapper.encrypt(local, masterKey: masterKey, now: now)
+                        reuploads.append(encrypted)
+                        uploadedRecordHashes[conflict.recordID.recordName] = (local.contentHash, encrypted.modifiedAt)
+                    }
+                }
+                if !reuploads.isEmpty {
+                    let retry = try await transport.push(saves: reuploads, deletions: [])
+                    for savedID in retry.savedRecordIDs {
+                        if let meta = uploadedRecordHashes[savedID.recordName] {
+                            state.syncedHashes[savedID.recordName] = meta.hash
+                            state.syncedTimestamps[savedID.recordName] = meta.modifiedAt
+                        }
+                        summary.uploaded += 1
+                    }
+                }
+            }
+        }
+
+        state.lastSyncedAt = now
+        try await stateStore.save(state)
+        Self.logger.info(
+            "iCloud-Sync abgeschlossen: hoch=\(summary.uploaded, privacy: .public), runter=\(summary.downloaded, privacy: .public), lokalGeloescht=\(summary.deletedLocally, privacy: .public), remoteGeloescht=\(summary.deletedRemotely, privacy: .public)"
+        )
+        return summary
+    }
+
+    func stop() async {
+        await transport.stop()
+    }
+}

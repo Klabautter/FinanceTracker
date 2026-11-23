@@ -26,6 +26,13 @@ accounts. There is no central service behind the app.
   install an update. This uses the open-source Sparkle framework; no personal
   data or system profile is sent. Automatic checks can be turned off in the
   app menu.
+- **Optional end-to-end encrypted iCloud Sync.** Off by default. If you turn on
+  iCloud Sync in Settings to keep your Mac and iPhone in sync, all financial
+  records and receipts are encrypted on your device with AES-256-GCM before
+  being stored in your private iCloud database (CloudKit). The 256-bit
+  encryption key is stored exclusively in your iCloud Keychain and never leaves
+  your Apple devices unencrypted; neither the app's developers nor Apple can
+  read your synced financial data.
 - **No tracking.** No analytics, no advertising, no tracking SDKs.
 
 ## Who is responsible
@@ -64,6 +71,13 @@ zentralen Dienst hinter der App gibt es nicht.
   GitHub-Releases. Dafür nutzt sie das quelloffene Sparkle-Framework; es werden
   keine personenbezogenen Daten und kein Systemprofil gesendet. Die
   automatische Prüfung lässt sich im App-Menü abschalten.
+- **Optionaler Ende-zu-Ende-verschlüsselter iCloud-Sync.** Standardmäßig aus.
+  Wenn du den iCloud-Sync in den Einstellungen aktivierst, um Mac und iPhone
+  abzugleichen, werden alle Finanzdaten und Belege vor dem Hochladen auf deinem
+  Gerät mit AES-256-GCM verschlüsselt und in deiner privaten iCloud-Datenbank
+  (CloudKit) abgelegt. Der 256-Bit-Schlüssel liegt ausschließlich in deinem
+  iCloud-Schlüsselbund; weder die Entwickler noch Apple können die
+  synchronisierten Daten im Klartext lesen.
 - **Kein Tracking**, keine Werbung, keine Analyse-Dienste.
 
 Verantwortlich ist die Person, die die App betreibt und die Enable-Banking-

@@ -28,6 +28,14 @@ enum AppearancePreference: String, CaseIterable, Identifiable, Sendable {
         defaults.string(forKey: defaultsKey).flatMap(AppearancePreference.init(rawValue:)) ?? .system
     }
 
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+
     @MainActor
     func apply() {
         #if os(macOS)
