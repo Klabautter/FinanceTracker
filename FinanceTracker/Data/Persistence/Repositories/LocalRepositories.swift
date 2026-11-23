@@ -66,48 +66,50 @@ final class LocalTransactionRepository: TransactionRepository {
     func transactions(matching query: TransactionQuery) async throws -> [Transaction] {
         // WP19/WP9: Tag-Pushdown über die Join-Tabelle (ANY=Union,
         // ALL=Intersection), dann in-memory Intersect (Korrektheitsnetz).
-        let taggedIDs: Set<UUID> = query.tagIDs.isEmpty
-            ? []
+        let taggedIDs: Set<UUID>? = query.tagIDs.isEmpty
+            ? nil
             : (try await persistence.loadTransactionIDs(tagIDs: query.tagIDs, mode: query.tagMatchMode))
+        if let taggedIDs, taggedIDs.isEmpty {
+            return []
+        }
 
         if let interval = query.dateInterval {
             // Query-Pushdown (Roadmap #179): Datum, Konten und Quelle werden
             // in der DB gefiltert; matches() hält die Ergebnis-Korrektheit.
             let sourceRaw: String? = query.sources.count == 1 ? query.sources.first?.rawValue : nil
             let fetched: [Transaction]
-            switch query.accountIDs.count {
-            case 0 where sourceRaw != nil:
-                fetched = try await persistence.loadTransactionsBySource(
-                    intervalStart: interval.start,
-                    intervalEnd: interval.end,
-                    sourceRaw: sourceRaw!
-                )
-            case 0:
-                fetched = try await loadTransactionsInParallel(interval: interval)
-            case 1:
-                fetched = try await persistence.loadTransactionsByAccount(
-                    intervalStart: interval.start,
-                    intervalEnd: interval.end,
-                    accountID: query.accountIDs.first!,
-                    sourceRaw: sourceRaw
-                )
-            default:
+            if query.accountIDs.isEmpty {
                 if let sourceRaw {
-                    fetched = try await persistence.loadTransactionsByAccountsAndSource(
+                    fetched = try await persistence.loadTransactionsBySource(
                         intervalStart: interval.start,
                         intervalEnd: interval.end,
-                        accountIDs: query.accountIDs,
                         sourceRaw: sourceRaw
                     )
                 } else {
-                    fetched = try await persistence.loadTransactionsByAccounts(
-                        intervalStart: interval.start,
-                        intervalEnd: interval.end,
-                        accountIDs: query.accountIDs
-                    )
+                    fetched = try await loadTransactionsInParallel(interval: interval)
                 }
+            } else if query.accountIDs.count == 1, let singleAccountID = query.accountIDs.first {
+                fetched = try await persistence.loadTransactionsByAccount(
+                    intervalStart: interval.start,
+                    intervalEnd: interval.end,
+                    accountID: singleAccountID,
+                    sourceRaw: sourceRaw
+                )
+            } else if let sourceRaw {
+                fetched = try await persistence.loadTransactionsByAccountsAndSource(
+                    intervalStart: interval.start,
+                    intervalEnd: interval.end,
+                    accountIDs: query.accountIDs,
+                    sourceRaw: sourceRaw
+                )
+            } else {
+                fetched = try await persistence.loadTransactionsByAccounts(
+                    intervalStart: interval.start,
+                    intervalEnd: interval.end,
+                    accountIDs: query.accountIDs
+                )
             }
-            let scoped = taggedIDs.isEmpty ? fetched : fetched.filter { taggedIDs.contains($0.id) }
+            let scoped = taggedIDs.map { ids in fetched.filter { ids.contains($0.id) } } ?? fetched
             return try await matchingCategories(scoped, query: query)
         }
 
@@ -116,7 +118,7 @@ final class LocalTransactionRepository: TransactionRepository {
         let all = query.accountIDs.isEmpty
             ? try await persistence.loadAllTransactions()
             : try await persistence.loadTransactions(accountIDs: query.accountIDs)
-        let scoped = taggedIDs.isEmpty ? all : all.filter { taggedIDs.contains($0.id) }
+        let scoped = taggedIDs.map { ids in all.filter { ids.contains($0.id) } } ?? all
         var refinement = query
         refinement.categoryIDs = []
         return refinement.refining(try await matchingCategories(scoped, query: query))
@@ -735,6 +737,10 @@ final class LocalTransactionSplitRepository: TransactionSplitRepository {
 
     func upsert(_ lines: [TransactionSplitLine]) async throws {
         try await persistence.upsertSplitLines(lines)
+    }
+
+    func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
+        try await persistence.replaceSplitLines(parentTransactionID: parentTransactionID, with: lines)
     }
 
     func deleteAll() async throws {

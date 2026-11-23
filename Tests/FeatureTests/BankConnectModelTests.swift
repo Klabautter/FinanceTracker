@@ -29,120 +29,9 @@ struct BankConnectModelTests {
         )
     }
 
-    @Test("Autorisierte Verbindung synchronisiert exakt einmal und zeigt echte Kontenanzahl")
-    func syncRunsExactlyOnce() async throws {
-        let dependencies = try makeDependencies()
-        let credentials = InMemoryGoCardlessCredentialStore(secretID: "id-1", secretKey: "key-1")
-        let provider = MockBankDataProvider()
-        provider.stubbedTransactions = [
-            sampleTxn("T1", "-43.27"),
-            sampleTxn("T2", "-12.00")
-        ]
-
-        let model = BankConnectModel(
-            kind: .gocardless,
-            dependencies: dependencies,
-            credentialStore: credentials,
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
-        #expect(credentials.readSecretID() == "id-1")
-
-        // Credentials vorhanden -> Institutionen laden (Mock, kein Netzwerk)
-        await model.loadStoredCredentialsIfNeeded()
-        #expect(model.phase == .institutions || model.isLoadingInstitutions)
-
-        // Verbindung starten (Requisition + Waiting-State)
-        await model.startConnection(for: provider.stubbedInstitutions[0])
-        guard case .waitingForAuthorization(let url, let name) = model.phase else {
-            Issue.record("Expected waitingForAuthorization, got \(model.phase)")
-            return
-        }
-        #expect(url != nil)
-        #expect(name == "Sandbox Finance")
-
-        // Autorisierung bestätigen -> GENAU EIN Sync
-        await model.checkAuthorizationAndFinish()
-
-        guard case .success(let accountsCreated) = model.phase else {
-            Issue.record("Expected success, got \(model.phase)")
-            return
-        }
-        #expect(accountsCreated == 1)
-        #expect(provider.fetchAccountDataCallCount == 1, "Sync darf nur einmal laufen")
-
-        let batches = try await dependencies.importBatchRepository.batches()
-        #expect(batches.count == 1, "Doppelter Sync würde zwei Batches erzeugen")
-
-        #expect(try await dependencies.transactionRepository.count() == 2)
-    }
-
-    @Test("Nicht autorisierte Verbindung: kein Sync, zurück zum Warten")
-    func unauthorizedDoesNotSync() async throws {
-        let dependencies = try makeDependencies()
-        let credentials = InMemoryGoCardlessCredentialStore(secretID: "id-1", secretKey: "key-1")
-        let provider = MockBankDataProvider()
-        await provider.setAuthorization(.pending)
-
-        let model = BankConnectModel(
-            kind: .gocardless,
-            dependencies: dependencies,
-            credentialStore: credentials,
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
-        await model.startConnection(for: provider.stubbedInstitutions[0])
-        await provider.setAuthorization(.pending)
-
-        await model.checkAuthorizationAndFinish()
-
-        guard case .waitingForAuthorization = model.phase else {
-            Issue.record("Expected waiting state for unauthorized, got \(model.phase)")
-            return
-        }
-        #expect(provider.fetchAccountDataCallCount == 0)
-        #expect(try await dependencies.importBatchRepository.batches().isEmpty)
-    }
-
-    /// Sandbox-First (Spec: Bank Account Data Sandbox): Der Shortcut verbindet
-    /// SANDBOXFINANCE_SFIN0000 direkt, ohne Institutionsliste, mit
-    /// Mock-Bank-Hinweis, und läuft über denselben Sync-Pipeline-Pfad.
-    @Test("Sandbox-Shortcut verbindet SANDBOXFINANCE_SFIN0000 direkt und synchronisiert")
-    func sandboxShortcutStartsDirectConnection() async throws {
-        let dependencies = try makeDependencies()
-        let credentials = InMemoryGoCardlessCredentialStore(secretID: "sandbox-id", secretKey: "sandbox-key")
-        let provider = MockBankDataProvider()
-        provider.stubbedTransactions = [sampleTxn("S1", "-20.00")]
-
-        let model = BankConnectModel(
-            kind: .gocardless,
-            dependencies: dependencies,
-            credentialStore: credentials,
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
-
-        await model.startSandboxConnection()
-
-        guard case .waitingForAuthorization(let url, let name) = model.phase else {
-            Issue.record("Expected waitingForAuthorization, got \(model.phase)")
-            return
-        }
-        #expect(name == "Sandbox Finance")
-        #expect(model.isWaitingForSandbox, "Sandbox-Verbindung muss den Mock-Bank-Hinweis zeigen")
-        #expect(BankConnectModel.isSandbox(provider.stubbedInstitutions[0]) == false, "Mock-Institution ist nicht die Sandbox")
-
-        await model.checkAuthorizationAndFinish()
-
-        guard case .success(let accountsCreated) = model.phase else {
-            Issue.record("Expected success, got \(model.phase)")
-            return
-        }
-        #expect(accountsCreated == 1)
-        #expect(provider.fetchAccountDataCallCount == 1)
-        #expect(try await dependencies.transactionRepository.count() == 1)
-    }
-
     /// Enable-Banking-Code-Flow: startConnection → .codeExchange-Phase →
     /// Redirect-URL einfügen → Session → Sync (der produktive Weg).
-    @Test("Enable Banking: Code-Exchange finalisiert die Verbindung und synchronisiert")
+    @Test("Enable Banking: Code-Exchange finalisiert die Verbindung und synchronisiert genau einmal")
     func enableBankingCodeExchangeFlow() async throws {
         let dependencies = try makeDependencies()
         let credentials = InMemoryEnableBankingCredentialStore(
@@ -154,7 +43,6 @@ struct BankConnectModelTests {
         provider.stubbedTransactions = [sampleTxn("EB1", "-25.00")]
 
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: credentials,
             providerFactory: StaticProviderFactory(provider: provider)
@@ -163,7 +51,7 @@ struct BankConnectModelTests {
         #expect(model.phase == .institutions)
 
         await model.startConnection(for: provider.stubbedInstitutions[0])
-        guard case .codeExchange(let authorizationID, let name, let authURL) = model.phase else {
+        guard case .codeExchange(_, let name, let authURL) = model.phase else {
             Issue.record("Expected codeExchange, got \(model.phase)")
             return
         }
@@ -182,6 +70,7 @@ struct BankConnectModelTests {
         // Connection muss dem Enable-Banking-Provider zugeordnet sein.
         let connections = try await dependencies.connectionRepository.connections()
         #expect(connections.first?.provider == .enablebanking)
+        #expect(try await dependencies.importBatchRepository.batches().count == 1)
         #expect(try await dependencies.transactionRepository.count() == 1)
     }
 
@@ -189,7 +78,6 @@ struct BankConnectModelTests {
     func appRedirectOnlyWhenRegistered() throws {
         let dependencies = try makeDependencies()
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key")
         )
@@ -211,7 +99,6 @@ struct BankConnectModelTests {
         provider.identifier = ConnectionProvider.enablebanking.rawValue
         provider.stubbedLinkedAccountIDs = []
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
             providerFactory: StaticProviderFactory(provider: provider)
@@ -251,7 +138,6 @@ struct BankConnectModelTests {
         provider.stubbedLinkedAccountIDs = []
 
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
             providerFactory: StaticProviderFactory(provider: provider)
@@ -318,7 +204,6 @@ struct BankConnectModelTests {
         provider.identifier = ConnectionProvider.enablebanking.rawValue
 
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: credentials,
             providerFactory: StaticProviderFactory(provider: provider)
@@ -341,7 +226,6 @@ struct BankConnectModelTests {
         let provider = MockBankDataProvider()
         provider.identifier = ConnectionProvider.enablebanking.rawValue
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
             providerFactory: StaticProviderFactory(provider: provider)
@@ -377,19 +261,16 @@ struct BankConnectModelTests {
         #expect(failure.contains("HTTP 401"))
     }
 
-    @Test("Credential-Löschung betrifft nur den gewählten Provider")
-    func credentialDeletionIsProviderScoped() throws {
+    @Test("Credential-Löschung leert Enable-Banking-Schlüssel und setzt zurück auf Zugangsdaten")
+    func credentialDeletionClearsCredentials() throws {
         let dependencies = try makeDependencies()
-        let goCardless = InMemoryGoCardlessCredentialStore(secretID: "existing-id", secretKey: "existing-key")
         let enableBanking = InMemoryEnableBankingCredentialStore(
             applicationID: "existing-app",
             privateKeyPEM: "existing-pem"
         )
         let provider = MockBankDataProvider()
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
-            credentialStore: goCardless,
             enableBankingCredentialStore: enableBanking,
             providerFactory: StaticProviderFactory(provider: provider)
         )
@@ -398,8 +279,6 @@ struct BankConnectModelTests {
 
         #expect(enableBanking.readApplicationID() == nil)
         #expect(enableBanking.readPrivateKey() == nil)
-        #expect(goCardless.readSecretID() == "existing-id")
-        #expect(goCardless.readSecretKey() == "existing-key")
         #expect(model.phase == .credentials)
     }
 
@@ -423,7 +302,6 @@ struct BankConnectModelTests {
         try await dependencies.connectionRepository.upsert([old])
 
         let model = BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app", privateKeyPEM: "key"),
             providerFactory: StaticProviderFactory(provider: provider)
@@ -456,15 +334,14 @@ struct BankConnectModelTests {
     func validationStaysInCredentialsAndBackClearsRenewal() async throws {
         let dependencies = try makeDependencies()
         let provider = MockBankDataProvider()
-        let credentials = InMemoryGoCardlessCredentialStore()
+        let credentials = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         let model = BankConnectModel(
-            kind: .gocardless,
             dependencies: dependencies,
-            credentialStore: credentials,
+            enableBankingCredentialStore: credentials,
             providerFactory: StaticProviderFactory(provider: provider)
         )
-        model.secretIDInput = ""
-        model.secretKeyInput = ""
+        model.applicationIDInput = ""
+        model.privateKeyInput = ""
 
         await model.saveCredentialsAndContinue()
 

@@ -87,12 +87,9 @@ struct ConnectionNameTests {
 struct BankProviderExistentialRoutingTests {
     @Test("Routing greift auch über den Protokolltyp: Enable-Banking-Verbindungen gehen an Enable Banking")
     func routesThroughExistential() {
-        let factory: any BankProviderResolving = RoutedBankProviderFactory(
-            enableBanking: EnableBankingProviderFactory(
-                redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
-                credentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
-            ),
-            goCardless: GoCardlessPoCProviderFactory(credentialStore: InMemoryGoCardlessCredentialStore())
+        let factory: any BankProviderResolving = EnableBankingProviderFactory(
+            redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
+            credentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         )
         let connection = Connection(
             id: UUID(), userID: UUID(), provider: .enablebanking, providerConnectionID: "s",

@@ -35,7 +35,7 @@ struct BankSyncService: Sendable {
         institution: BankInstitution,
         providerConnectionID: String,
         linkedAccountIDs: [String],
-        providerRaw: ConnectionProvider = .gocardless,
+        providerRaw: ConnectionProvider = .enablebanking,
         consentDays: Int? = nil,
         consentExpiresAt: Date? = nil
     ) async throws -> Connection {

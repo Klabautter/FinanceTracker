@@ -92,7 +92,7 @@ struct BankInstitutionCacheTests {
 
         #expect(await cache.institutions(provider: "enablebanking", country: "DE", now: start.addingTimeInterval(30)) == list)
         #expect(await cache.institutions(provider: "enablebanking", country: "AT", now: start) == nil)
-        #expect(await cache.institutions(provider: "gocardless", country: "DE", now: start) == nil)
+        #expect(await cache.institutions(provider: "other_provider", country: "DE", now: start) == nil)
         #expect(await cache.institutions(provider: "enablebanking", country: "DE", now: start.addingTimeInterval(61)) == nil)
     }
 }

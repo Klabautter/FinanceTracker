@@ -131,7 +131,10 @@ final class TransactionSplitEditorModel {
             let currentIDs = Set(validatedLines.map(\.id))
             let removedExistingLine = originalLines.contains { !currentIDs.contains($0.id) }
             if removedExistingLine {
-                try await replaceLinesWithRollback(validatedLines)
+                try await dependencies.transactionSplitRepository.replaceAll(
+                    parentTransactionID: parent.id,
+                    with: validatedLines
+                )
             } else {
                 // Reine Änderungen und Ergänzungen können ohne vorheriges Löschen upserted werden.
                 try await dependencies.transactionSplitRepository.upsert(validatedLines)
@@ -178,21 +181,6 @@ final class TransactionSplitEditorModel {
             validated[index].amount = amount
         }
         return validated
-    }
-
-    private func replaceLinesWithRollback(_ replacement: [TransactionSplitLine]) async throws {
-        let previous = originalLines
-        // Erst nach einem erfolgreichen Upsert der validierten Daten löschen.
-        // Alte, entfernte IDs bleiben bis dahin als rückholbarer Bestand erhalten.
-        try await dependencies.transactionSplitRepository.upsert(replacement)
-        try await dependencies.transactionSplitRepository.deleteAll(parentTransactionID: parent.id)
-        do {
-            try await dependencies.transactionSplitRepository.upsert(replacement)
-        } catch {
-            try? await dependencies.transactionSplitRepository.deleteAll(parentTransactionID: parent.id)
-            try? await dependencies.transactionSplitRepository.upsert(previous)
-            throw error
-        }
     }
 }
 

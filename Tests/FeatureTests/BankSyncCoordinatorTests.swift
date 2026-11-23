@@ -41,7 +41,7 @@ struct BankSyncCoordinatorTests {
     private struct ThrowingProvider: BankDataProvider {
         let bankError: BankProviderError
         let log: CallLog
-        var identifier: String = ConnectionProvider.gocardless.rawValue
+        var identifier: String = ConnectionProvider.enablebanking.rawValue
         var displayName: String = "Test"
         func institutions(country: String) async throws -> [BankInstitution] { throw bankError }
         func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { throw bankError }
@@ -56,7 +56,7 @@ struct BankSyncCoordinatorTests {
 
     private struct OfflineProvider: BankDataProvider {
         let log: CallLog
-        var identifier: String = ConnectionProvider.gocardless.rawValue
+        var identifier: String = ConnectionProvider.enablebanking.rawValue
         var displayName: String = "Offline"
         func institutions(country: String) async throws -> [BankInstitution] { [] }
         func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { ("x", nil) }
@@ -75,7 +75,7 @@ struct BankSyncCoordinatorTests {
     private final class SwitchableProvider: BankDataProvider, @unchecked Sendable {
         let log: CallLog
         var fails = false
-        let identifier: String = ConnectionProvider.gocardless.rawValue
+        let identifier: String = ConnectionProvider.enablebanking.rawValue
         let displayName: String = "Schaltbar"
         init(log: CallLog) { self.log = log }
         func institutions(country: String) async throws -> [BankInstitution] { [] }
@@ -93,7 +93,7 @@ struct BankSyncCoordinatorTests {
     /// Bleibt kurz im Abruf stehen, damit sich überlappende Abrufe zeigen.
     private struct SlowProvider: BankDataProvider {
         let log: CallLog
-        var identifier: String = ConnectionProvider.gocardless.rawValue
+        var identifier: String = ConnectionProvider.enablebanking.rawValue
         var displayName: String = "Langsam"
         func institutions(country: String) async throws -> [BankInstitution] { [] }
         func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { ("x", nil) }
@@ -159,7 +159,7 @@ struct BankSyncCoordinatorTests {
         return Connection(
             id: UUID(),
             userID: UUID(),
-            provider: .gocardless,
+            provider: .enablebanking,
             providerConnectionID: session,
             institutionID: "inst-\(session)",
             status: status,

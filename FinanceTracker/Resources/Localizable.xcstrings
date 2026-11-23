@@ -288,6 +288,16 @@
         }
       }
     },
+    "%@ kopieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy %@"
+          }
+        }
+      }
+    },
     "%@ mehr als im Vormonat" : {
       "localizations" : {
         "de" : {
@@ -849,22 +859,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, usually around %@."
-          }
-        }
-      }
-    },
-    "%@-Zugang für alle Banken entfernen?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@-Zugang für alle Banken entfernen?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove %@ access for all banks?"
           }
         }
       }
@@ -5453,22 +5447,6 @@
         }
       }
     },
-    "Bankabruf (GoCardless)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bankabruf (GoCardless)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bank Refresh (GoCardless)"
-          }
-        }
-      }
-    },
     "Bankabruf fertig" : {
       "localizations" : {
         "en" : {
@@ -6394,22 +6372,6 @@
         }
       }
     },
-    "Bestandszugang (Sign-ups pausiert)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bestandszugang (Sign-ups pausiert)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Existing Access (sign-ups paused)"
-          }
-        }
-      }
-    },
     "Bestätigen" : {
       "localizations" : {
         "de" : {
@@ -6846,22 +6808,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please Select"
-          }
-        }
-      }
-    },
-    "Bitte beide Felder ausfüllen." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte beide Felder ausfüllen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please fill in both fields."
           }
         }
       }
@@ -9274,22 +9220,6 @@
         }
       }
     },
-    "Der Schlüssel deiner %@-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Der Schlüssel deiner %1$@-Anwendung wird von diesem Mac entfernt. %2$@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The key of your %@ application is removed from this Mac. %@ until you load it again. Accounts and transactions are kept."
-          }
-        }
-      }
-    },
     "Der Schlüssel deiner %@-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.\n\nNur eine Bank entfernen? Dann bei der Bank „Trennen“ wählen." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -9313,6 +9243,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The key of your Enable Banking application is missing on this Mac. Load the .pem file again under Accounts → Add Data Source."
+          }
+        }
+      }
+    },
+    "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key for your Enable Banking application will be removed from this Mac. %@ until you load it again. Accounts and transactions will be kept."
           }
         }
       }
@@ -10674,6 +10614,16 @@
         }
       }
     },
+    "Die lokalen Daten konnten nicht geöffnet werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local data could not be opened."
+          }
+        }
+      }
+    },
     "Die lokalen Daten konnten nicht geöffnet werden. Es wurden keine Daten gelöscht oder verändert." : {
       "localizations" : {
         "de" : {
@@ -11660,6 +11610,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Enable Banking Key…"
+          }
+        }
+      }
+    },
+    "Enable-Banking-Zugang für alle Banken entfernen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Enable Banking access for all banks?"
           }
         }
       }
@@ -12885,16 +12845,6 @@
         }
       }
     },
-    "Funktioniert nur mit einem bestehenden Bank-Account-Data-Konto." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only works with an existing Bank Account Data account."
-          }
-        }
-      }
-    },
     "Für Bargeld oder ein Konto ohne Bankanbindung" : {
       "localizations" : {
         "de" : {
@@ -13480,22 +13430,6 @@
         }
       }
     },
-    "Gespeicherte User Secrets öffnen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gespeicherte User Secrets öffnen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Saved User Secrets"
-          }
-        }
-      }
-    },
     "Gesundheit" : {
       "localizations" : {
         "de" : {
@@ -13647,38 +13581,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Identical rows on a different account are intentionally not treated as duplicates (account-specific fingerprint from account, source, currency, and amount/text)."
-          }
-        }
-      }
-    },
-    "GoCardless Zugangsdaten" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoCardless Zugangsdaten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoCardless Credentials"
-          }
-        }
-      }
-    },
-    "GoCardless-Zugangsdaten entfernen …" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoCardless-Zugangsdaten entfernen …"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove GoCardless Credentials…"
           }
         }
       }
@@ -13895,22 +13797,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dismiss Notice"
-          }
-        }
-      }
-    },
-    "Hinweis zu GoCardless" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hinweis zu GoCardless"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Note About GoCardless"
           }
         }
       }
@@ -14359,16 +14245,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your bank opens in the browser. Sign in and grant access to your accounts."
-          }
-        }
-      }
-    },
-    "Im Login einfach beliebige Werte eingeben." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter any values at the sign-in."
           }
         }
       }
@@ -17819,39 +17695,6 @@
         }
       }
     },
-    "Mock-Bank von GoCardless: im Login einfach beliebige Werte eingeben. Kein echtes Bankkonto, keine PSD2-Authentifizierung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mock-Bank von GoCardless: im Login einfach beliebige Werte eingeben. Kein echtes Bankkonto, keine PSD2-Authentifizierung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoCardless mock bank: just enter any values at login. No real bank account, no PSD2 authentication."
-          }
-        }
-      }
-    },
-    "Mock-Bank: im Login einfach beliebige Werte eingeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mock-Bank: im Login einfach beliebige Werte eingeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mock bank: just enter any values at login."
-          }
-        }
-      }
-    },
     "Monat" : {
       "localizations" : {
         "de" : {
@@ -18098,22 +17941,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "After choosing, you sign in to your bank and grant read access."
-          }
-        }
-      }
-    },
-    "Nach der Auswahl öffnet sich der Bank-Login. Danach hier bestätigen." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nach der Auswahl öffnet sich der Bank-Login. Danach hier bestätigen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After choosing, the bank login opens. Then confirm here."
           }
         }
       }
@@ -21467,38 +21294,6 @@
         }
       }
     },
-    "Sandbox Finance" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sandbox Finance"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sandbox Finance"
-          }
-        }
-      }
-    },
-    "Sandbox Finance mit Testdaten verbinden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sandbox Finance mit Testdaten verbinden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect Sandbox Finance with test data"
-          }
-        }
-      }
-    },
     "Sandbox-Anwendung: Es kommen nur Testdaten (Mock ASPSP), keine echten Konten." : {
       "localizations" : {
         "de" : {
@@ -21697,38 +21492,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Variable Amount"
-          }
-        }
-      }
-    },
-    "Secret ID" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secret ID"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secret ID"
-          }
-        }
-      }
-    },
-    "Secret Key" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secret Key"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Secret Key"
           }
         }
       }
@@ -24907,22 +24670,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh Connection"
-          }
-        }
-      }
-    },
-    "Verbindung geprüft, weiter" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindung geprüft, weiter"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connection verified, continue"
           }
         }
       }

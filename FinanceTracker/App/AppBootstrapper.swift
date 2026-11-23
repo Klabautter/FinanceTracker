@@ -1,5 +1,11 @@
 import Foundation
+import os
 import SwiftUI
+
+/// Fehler beim Öffnen der lokalen Datenbank (z. B. für App Intents).
+enum AppBootstrapError: Error {
+    case storageUnavailable
+}
 
 /// Simulierter Storage-Fehler für den Launch State `-ui-testing-error-storage`.
 enum AppBootstrapSimulatedError: Error {
@@ -9,6 +15,8 @@ enum AppBootstrapSimulatedError: Error {
 @MainActor
 @Observable
 final class AppBootstrapper {
+    private static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "storage")
+
     enum State {
         case loading
         case ready(AppDependencies)
@@ -36,7 +44,7 @@ final class AppBootstrapper {
         while true {
             switch state {
             case .ready(let dependencies): return dependencies
-            case .failed: throw AppBootstrapSimulatedError.simulatedStorageFailure
+            case .failed: throw AppBootstrapError.storageUnavailable
             case .loading: try await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -57,8 +65,9 @@ final class AppBootstrapper {
             switch result {
             case .success(let dependencies):
                 self.state = .ready(dependencies)
-            case .failure:
-                self.state = .failed(String(localized: "Die lokalen Daten konnten nicht geöffnet werden. Es wurden keine Daten gelöscht oder verändert."))
+            case .failure(let error):
+                Self.logger.error("Lokale Datenbank konnte nicht geöffnet werden: \(String(reflecting: error), privacy: .private)")
+                self.state = .failed(String(localized: "Die lokalen Daten konnten nicht geöffnet werden."))
             }
         }
     }

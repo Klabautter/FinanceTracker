@@ -97,7 +97,7 @@ struct UITestStoreIsolationTests {
             Connection(
                 id: UUID(),
                 userID: UUID(),
-                provider: .gocardless,
+                provider: .enablebanking,
                 providerConnectionID: "reset-test-connection",
                 institutionID: "reset-bank",
                 status: .active,

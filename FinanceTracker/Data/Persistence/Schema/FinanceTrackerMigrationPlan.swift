@@ -363,6 +363,17 @@ enum FinanceTrackerSchemaV15: VersionedSchema {
     }
 }
 
+/// V16: Anzeige-Einstellung je Konto („In der Kontenliste ausblenden"),
+/// neue 1:1-Sidecar-Tabelle `SDAccountVisibilityEntity`. Rein additiv →
+/// lightweight.
+enum FinanceTrackerSchemaV16: VersionedSchema {
+    static let versionIdentifier = Schema.Version(16, 0, 0)
+
+    static var models: [any PersistentModel.Type] {
+        FinanceTrackerSchemaV15.models + [SDAccountVisibilityEntity.self]
+    }
+}
+
 /// V17: Indizes auf der Buchungstabelle (Datum, Konto + Datum, Import,
 /// Bank-ID). Ein Index allein ändert die Prüfsumme nicht; der Hash-Modifier
 /// an `effectiveDateValue` löst eine Leichtgewicht-Migration aus, bei der
@@ -374,17 +385,6 @@ enum FinanceTrackerSchemaV17: VersionedSchema {
         FinanceTrackerSchemaV16.models.map { model in
             model == FinanceTrackerSchemaV16.SDTransactionEntity.self ? SDTransactionEntity.self : model
         }
-    }
-}
-
-/// V16: Anzeige-Einstellung je Konto („In der Kontenliste ausblenden"),
-/// neue 1:1-Sidecar-Tabelle `SDAccountVisibilityEntity`. Rein additiv →
-/// lightweight.
-enum FinanceTrackerSchemaV16: VersionedSchema {
-    static let versionIdentifier = Schema.Version(16, 0, 0)
-
-    static var models: [any PersistentModel.Type] {
-        FinanceTrackerSchemaV15.models + [SDAccountVisibilityEntity.self]
     }
 }
 

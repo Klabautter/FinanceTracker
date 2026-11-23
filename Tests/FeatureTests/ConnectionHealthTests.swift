@@ -43,9 +43,7 @@ struct ConnectionHealthTests {
 
     private func makeModel(dependencies: AppDependencies) -> BankConnectModel {
         BankConnectModel(
-            kind: .enablebanking,
             dependencies: dependencies,
-            credentialStore: InMemoryGoCardlessCredentialStore(),
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
             providerFactory: StaticFactory(provider: MockBankDataProvider())
         )

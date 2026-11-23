@@ -11,7 +11,7 @@ struct BankInstitution: Sendable, Hashable, Identifiable {
 
 struct RemoteBankAccount: Sendable, Hashable, Identifiable {
     let id: String
-    /// Provider-seitige Account-Kennung (z.B. GoCardless Account Resource ID).
+    /// Provider-seitige Account-Kennung (z. B. Enable Banking Account UID).
     let providerAccountID: String?
     let ownerName: String?
     let maskedIBAN: String?

@@ -1,7 +1,7 @@
 import Foundation
 
 final class MockBankDataProvider: BankDataProvider, @unchecked Sendable {
-    var identifier: String = ConnectionProvider.gocardless.rawValue
+    var identifier: String = ConnectionProvider.enablebanking.rawValue
     var displayName: String = "Mock Bank"
 
     var stubbedInstitutions: [BankInstitution] = [

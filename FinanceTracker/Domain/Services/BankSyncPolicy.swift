@@ -107,7 +107,7 @@ extension ConnectionProvider {
     /// Anbieter, über die die App Umsätze online abrufen kann.
     var supportsRemoteSync: Bool {
         switch self {
-        case .enablebanking, .gocardless: true
+        case .enablebanking: true
         case .local, .tink, .future, .mock: false
         }
     }

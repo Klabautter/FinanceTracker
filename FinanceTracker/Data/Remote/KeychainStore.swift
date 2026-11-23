@@ -132,19 +132,6 @@ struct KeychainStore: Sendable {
 }
 
 extension KeychainStore {
-    static let goCardlessCredentialsService = "de.klabautter.FinanceTracker.gocardless"
-
-    static var goCardless: KeychainStore {
-        KeychainStore(service: goCardlessCredentialsService)
-    }
-
-    func saveGoCardlessSecretID(_ value: String) throws { try save(value, account: "secret_id") }
-    func saveGoCardlessSecretKey(_ value: String) throws { try save(value, account: "secret_key") }
-    func readGoCardlessSecretID() -> String? { read(account: "secret_id") }
-    func readGoCardlessSecretKey() -> String? { read(account: "secret_key") }
-}
-
-extension KeychainStore {
     /// Enable Banking: Application ID + privater PEM-Schlüssel
     /// (ausschließlich Keychain, nie Source/Logs).
     static let enableBankingCredentialsService = "de.klabautter.FinanceTracker.enablebanking"

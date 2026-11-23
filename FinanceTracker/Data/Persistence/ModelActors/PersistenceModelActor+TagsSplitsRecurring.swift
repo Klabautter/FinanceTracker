@@ -68,6 +68,7 @@ extension PersistenceModelActor {
     ///   Schneiden, vollständige Semantik ohne Seiten-Cap).
     func loadTransactionIDs(tagIDs: Set<UUID>, mode: TagMatchMode) throws -> Set<UUID> {
         guard !tagIDs.isEmpty else { return [] }
+        try ensureTagJoinBackfill()
         switch mode {
         case .any:
             let descriptor = FetchDescriptor<SDTransactionTagEntity>(
@@ -141,6 +142,32 @@ extension PersistenceModelActor {
         let existingByID = Dictionary(
             uniqueKeysWithValues: try modelContext.fetch(descriptor).map { ($0.id, $0) }
         )
+        for line in lines {
+            if let entity = existingByID[line.id] {
+                entity.update(from: line)
+            } else {
+                modelContext.insert(SDTransactionSplitLineEntity(from: line))
+            }
+        }
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+    }
+
+    func replaceSplitLines(parentTransactionID: UUID, with lines: [TransactionSplitLine]) throws {
+        let descriptor = FetchDescriptor<SDTransactionSplitLineEntity>(
+            predicate: #Predicate { $0.parentTransactionID == parentTransactionID }
+        )
+        let existing = try modelContext.fetch(descriptor)
+        let targetIDs = Set(lines.map(\.id))
+        var existingByID: [UUID: SDTransactionSplitLineEntity] = [:]
+        for entity in existing {
+            if targetIDs.contains(entity.id) {
+                existingByID[entity.id] = entity
+            } else {
+                modelContext.delete(entity)
+            }
+        }
         for line in lines {
             if let entity = existingByID[line.id] {
                 entity.update(from: line)

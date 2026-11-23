@@ -217,6 +217,7 @@ protocol TransactionSplitRepository: Sendable {
     func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine]
     func splitLines(parentTransactionIDs: Set<UUID>) async throws -> [TransactionSplitLine]
     func upsert(_ lines: [TransactionSplitLine]) async throws
+    func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws
     func deleteAll(parentTransactionID: UUID) async throws
 }
 

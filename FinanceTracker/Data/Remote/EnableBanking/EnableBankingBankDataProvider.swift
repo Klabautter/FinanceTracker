@@ -454,7 +454,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
     }
 
     static func date(fromString raw: String?) -> Date? {
-        GoCardlessDateCodec.parse(raw)
+        EnableBankingDateCodec.parse(raw)
     }
 
     private static func isCurrencyCode(_ raw: String) -> Bool {

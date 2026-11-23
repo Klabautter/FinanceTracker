@@ -96,17 +96,6 @@ enum CSVExportService {
         }.value
     }
 
-    /// Off-main: Der String-Bau für große Exporte blockiert nicht den MainActor.
-    private static func buildCSV(input: TransactionsCSVExporter.Input) async throws -> String {
-        let exporter = TransactionsCSVExporter(input: input)
-        let transactions = input.transactions
-        return await Task.detached(priority: .userInitiated) {
-            PerfSignpost.measure("CSVExport") {
-                exporter.makeCSV(transactions: transactions)
-            }
-        }.value
-    }
-
     static func defaultFileName(now: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"

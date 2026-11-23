@@ -55,6 +55,10 @@ private struct FailingSplitRepository: TransactionSplitRepository {
         try await base.upsert(lines)
     }
 
+    func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
+        try await base.replaceAll(parentTransactionID: parentTransactionID, with: lines)
+    }
+
     func deleteAll(parentTransactionID: UUID) async throws {
         try await base.deleteAll(parentTransactionID: parentTransactionID)
     }

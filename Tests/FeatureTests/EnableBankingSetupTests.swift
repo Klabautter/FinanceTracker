@@ -15,7 +15,6 @@ struct EnableBankingSetupTests {
     private func makeModel() throws -> BankConnectModel {
         let store = try SwiftDataStore(inMemory: true)
         return BankConnectModel(
-            kind: .enablebanking,
             dependencies: AppDependencies.make(container: store.container, baseCurrency: .eur),
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
             providerFactory: NoProviderFactory()

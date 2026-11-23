@@ -208,14 +208,9 @@ struct AppDependencies: Sendable {
             sharedExpenseShareRepository: LocalSharedExpenseShareRepository(modelContainer: container),
             recurringCommitmentRepository: LocalRecurringCommitmentRepository(modelContainer: container),
             transactionAttachmentRepository: LocalTransactionAttachmentRepository(modelContainer: container),
-            bankProviderFactory: bankProviderFactory ?? RoutedBankProviderFactory(
-                enableBanking: EnableBankingProviderFactory(
-                    redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
-                    credentialStore: enableBankingCredentialStore
-                ),
-                goCardless: GoCardlessPoCProviderFactory(
-                    credentialStore: KeychainGoCardlessCredentialStore()
-                )
+            bankProviderFactory: bankProviderFactory ?? EnableBankingProviderFactory(
+                redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
+                credentialStore: enableBankingCredentialStore
             ),
             importProviders: importProviders.isEmpty
                 ? [GenericCSVProvider(fallbackCurrency: baseCurrency)]

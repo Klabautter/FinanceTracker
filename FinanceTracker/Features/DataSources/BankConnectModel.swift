@@ -6,39 +6,10 @@ final class BankConnectModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
-    /// GoCardless Sandbox Finance (Spec: Bank Account Data Sandbox):
-    /// Mock-Bank für den kompletten Integrationstest ohne PSD2-Login:
-    /// beliebige Werte für User-ID und Code-Generator im Auth-Flow.
-    static let sandboxInstitutionID = "SANDBOXFINANCE_SFIN0000"
-
-    static let sandboxInstitution = BankInstitution(
-        id: sandboxInstitutionID,
-        name: "Sandbox Finance",
-        bic: nil,
-        transactionTotalDays: 90
-    )
-
-    /// Aggregator-Auswahl: Enable Banking (Production oder Sandbox);
-    /// GoCardless-Sign-ups sind eingefroren, der Provider bleibt als Code
-    /// erhalten. Salt Edge später über denselben `BankDataProvider`-Slot.
-    enum ProviderKind: String, CaseIterable {
-        case enablebanking
-        case gocardless
-
-        var displayName: String {
-            switch self {
-            case .enablebanking: "Enable Banking"
-            case .gocardless: "GoCardless"
-            }
-        }
-    }
-
     enum Phase: Equatable {
         case credentials
         case institutions
         case connecting
-        /// GoCardless: Nutzer autorisiert in der Bank, dann Status-Check.
-        case waitingForAuthorization(url: URL?, institutionName: String)
         /// Enable Banking: Redirect-URL mit `?code=` zurück in die App
         /// einfügen (`POST /sessions`).
         case codeExchange(authorizationID: String, institutionName: String, authURL: URL?)
@@ -61,16 +32,10 @@ final class BankConnectModel {
     }
 
     private let dependencies: Dependencies
-    private let credentialStore: any GoCardlessCredentialStoring
     private let enableBankingCredentialStore: any EnableBankingCredentialStoring
     private let providerFactory: any BankProviderResolving
 
-    let kind: ProviderKind
     private(set) var phase: Phase = .credentials
-
-    // GoCardless
-    var secretIDInput: String = ""
-    var secretKeyInput: String = ""
 
     // Enable Banking
     var applicationIDInput: String = ""
@@ -127,29 +92,18 @@ final class BankConnectModel {
     private(set) var isCheckingApplication = false
 
     init(
-        kind: ProviderKind = .enablebanking,
         dependencies: Dependencies,
-        credentialStore: any GoCardlessCredentialStoring = KeychainGoCardlessCredentialStore(),
         enableBankingCredentialStore: (any EnableBankingCredentialStoring)? = nil,
         providerFactory: (any BankProviderResolving)? = nil
     ) {
-        self.kind = kind
         self.dependencies = dependencies
-        self.credentialStore = credentialStore
         let enableBankingCredentialStore = enableBankingCredentialStore ?? dependencies.enableBankingCredentialStore
         self.enableBankingCredentialStore = enableBankingCredentialStore
-        self.canSwitchToAppRedirect = kind == .enablebanking && providerFactory == nil
-        switch kind {
-        case .enablebanking:
-            self.providerFactory = providerFactory ?? EnableBankingProviderFactory(
-                redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
-                credentialStore: enableBankingCredentialStore
-            )
-        case .gocardless:
-            self.providerFactory = providerFactory ?? GoCardlessPoCProviderFactory(
-                credentialStore: credentialStore
-            )
-        }
+        self.canSwitchToAppRedirect = providerFactory == nil
+        self.providerFactory = providerFactory ?? EnableBankingProviderFactory(
+            redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
+            credentialStore: enableBankingCredentialStore
+        )
         self.provider = self.providerFactory.makeBankDataProvider()
     }
 
@@ -237,8 +191,7 @@ final class BankConnectModel {
     }
 
     private func renew(_ connection: Connection, purpose: RenewalPurpose) async {
-        guard kind == .enablebanking,
-              let institutionID = connection.institutionID,
+        guard let institutionID = connection.institutionID,
               let name = institutionID.split(separator: "|", maxSplits: 1).last.map(String.init),
               !name.isEmpty else { return }
         renewalPurpose = purpose
@@ -355,31 +308,20 @@ final class BankConnectModel {
         guard phase == .credentials, !isLoadingStoredCredentials else { return }
         isLoadingStoredCredentials = true
         defer { isLoadingStoredCredentials = false }
-        switch kind {
-        case .gocardless:
-            let store = credentialStore
-            let hasCredentials = await Task.detached {
-                store.readSecretID() != nil && store.readSecretKey() != nil
-            }.value
-            guard hasCredentials, phase == .credentials else { return }
-            phase = .institutions
-            await loadInstitutions()
-        case .enablebanking:
-            let store = enableBankingCredentialStore
-            let hasCredentials = await Task.detached {
-                store.readApplicationID() != nil && store.readPrivateKey() != nil
-            }.value
-            guard hasCredentials, phase == .credentials else { return }
-            phase = .institutions
-            await loadInstitutions()
-            await checkApplication()
-        }
+        let store = enableBankingCredentialStore
+        let hasCredentials = await Task.detached {
+            store.readApplicationID() != nil && store.readPrivateKey() != nil
+        }.value
+        guard hasCredentials, phase == .credentials else { return }
+        phase = .institutions
+        await loadInstitutions()
+        await checkApplication()
     }
 
     /// Prüft Zugangsdaten und Setup der Anwendung ohne Bankkontakt. Fehler
     /// blockieren den Ablauf nicht, werden aber sichtbar gemacht.
     func checkApplication() async {
-        guard kind == .enablebanking, let checker = provider as? BankApplicationInfoProviding else { return }
+        guard let checker = provider as? BankApplicationInfoProviding else { return }
         guard !isCheckingApplication else { return }
         isCheckingApplication = true
         defer { isCheckingApplication = false }
@@ -455,74 +397,45 @@ final class BankConnectModel {
     }
 
     func saveCredentialsAndContinue() async {
-        switch kind {
-        case .gocardless:
-            let trimmedID = secretIDInput.trimmingCharacters(in: .whitespaces)
-            let trimmedKey = secretKeyInput.trimmingCharacters(in: .whitespaces)
-            guard !trimmedID.isEmpty, !trimmedKey.isEmpty else {
-                credentialsValidationMessage = String(localized: "Bitte beide Felder ausfüllen.")
-                return
-            }
-            credentialsValidationMessage = nil
-            do {
-                try credentialStore.save(secretID: trimmedID, secretKey: trimmedKey)
-                secretIDInput = ""
-                secretKeyInput = ""
-                phase = .institutions
-                await loadInstitutions()
-            } catch {
-                phase = .failed(String(localized: "Die Zugangsdaten konnten nicht gespeichert werden."), retry: .credentials)
-            }
-
-        case .enablebanking:
-            let trimmedAppID = applicationIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedKey = privateKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedAppID.isEmpty, !trimmedKey.isEmpty else {
-                credentialsValidationMessage = String(localized: "Bitte Application ID und privaten Schlüssel einfügen.")
-                return
-            }
-            credentialsValidationMessage = nil
-            // Schlüssel validieren BEVOR er gespeichert wird: ein kaputter
-            // PEM soll nicht erst beim Auth-Aufruf auffallen.
-            do {
-                _ = try EnableBankingJWTSigner.loadPrivateKey(pem: trimmedKey)
-            } catch {
-                credentialsValidationMessage = String(localized: "Der private Schlüssel konnte nicht gelesen werden. Bitte die komplette .pem-Datei (inkl. BEGIN/END-Zeilen) einfügen.")
-                return
-            }
-            do {
-                try enableBankingCredentialStore.save(applicationID: trimmedAppID, privateKeyPEM: trimmedKey)
-                applicationIDInput = ""
-                privateKeyInput = ""
-                phase = .institutions
-                await loadInstitutions()
-                await checkApplication()
-            } catch {
-                phase = .failed(String(localized: "Die Zugangsdaten konnten nicht gespeichert werden."), retry: .credentials)
-            }
+        let trimmedAppID = applicationIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = privateKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAppID.isEmpty, !trimmedKey.isEmpty else {
+            credentialsValidationMessage = String(localized: "Bitte Application ID und privaten Schlüssel einfügen.")
+            return
+        }
+        credentialsValidationMessage = nil
+        // Schlüssel validieren BEVOR er gespeichert wird: ein kaputter
+        // PEM soll nicht erst beim Auth-Aufruf auffallen.
+        do {
+            _ = try EnableBankingJWTSigner.loadPrivateKey(pem: trimmedKey)
+        } catch {
+            credentialsValidationMessage = String(localized: "Der private Schlüssel konnte nicht gelesen werden. Bitte die komplette .pem-Datei (inkl. BEGIN/END-Zeilen) einfügen.")
+            return
+        }
+        do {
+            try enableBankingCredentialStore.save(applicationID: trimmedAppID, privateKeyPEM: trimmedKey)
+            applicationIDInput = ""
+            privateKeyInput = ""
+            phase = .institutions
+            await loadInstitutions()
+            await checkApplication()
+        } catch {
+            phase = .failed(String(localized: "Die Zugangsdaten konnten nicht gespeichert werden."), retry: .credentials)
         }
     }
 
     /// Banken, die vom Löschen des Anbieter-Schlüssels betroffen wären; der
     /// Schlüssel gilt für alle Verbindungen dieses Anbieters.
     var banksUsingCredentials: [String] {
-        let provider: ConnectionProvider = kind == .enablebanking ? .enablebanking : .gocardless
-        return connections.filter { $0.provider == provider }.map(\.displayName)
+        connections.filter { $0.provider == .enablebanking }.map(\.displayName)
     }
 
     func deleteCredentials() {
         applicationInfo = nil
         applicationCheckMessage = nil
-        switch kind {
-        case .enablebanking:
-            enableBankingCredentialStore.deleteAll()
-        case .gocardless:
-            credentialStore.deleteAll()
-        }
+        enableBankingCredentialStore.deleteAll()
         applicationIDInput = ""
         privateKeyInput = ""
-        secretIDInput = ""
-        secretKeyInput = ""
         credentialsValidationMessage = nil
         selectedInstitution = nil
         pendingConnectionID = nil
@@ -534,7 +447,8 @@ final class BankConnectModel {
     func loadInstitutions() async {
         let requestedCountry = country
         let cache = dependencies.bankInstitutionCache
-        if let cached = await cache.institutions(provider: kind.rawValue, country: requestedCountry) {
+        let providerKey = ConnectionProvider.enablebanking.rawValue
+        if let cached = await cache.institutions(provider: providerKey, country: requestedCountry) {
             institutions = cached
             return
         }
@@ -544,7 +458,7 @@ final class BankConnectModel {
 
         do {
             let loaded = try await provider.institutions(country: requestedCountry)
-            await cache.store(loaded, provider: kind.rawValue, country: requestedCountry)
+            await cache.store(loaded, provider: providerKey, country: requestedCountry)
             // Wurde inzwischen ein anderes Land gewählt, gilt dessen Liste.
             guard country == requestedCountry else { return }
             institutions = loaded
@@ -632,37 +546,15 @@ final class BankConnectModel {
             let state = UUID().uuidString
             let result = try await provider.createConnection(institutionID: institution.id, redirectURL: nil, state: state)
             pendingConnectionID = result.connectionID
-            pendingAuthorizationState = kind == .enablebanking ? state : nil
-            switch kind {
-            case .gocardless:
-                phase = .waitingForAuthorization(url: result.authorizationURL, institutionName: institution.name)
-            case .enablebanking:
-                phase = .codeExchange(
-                    authorizationID: result.connectionID,
-                    institutionName: institution.name,
-                    authURL: result.authorizationURL
-                )
-            }
+            pendingAuthorizationState = state
+            phase = .codeExchange(
+                authorizationID: result.connectionID,
+                institutionName: institution.name,
+                authURL: result.authorizationURL
+            )
         } catch {
             phase = .failed(String(localized: "Die Verbindung zur Bank konnte nicht initialisiert werden."))
         }
-    }
-
-    /// Sandbox-First-Shortcut (GoCardless-Sandbox ist pausiert; der
-    /// Shortcut bleibt für Bestands-Keys erhalten).
-    func startSandboxConnection() async {
-        await startConnection(for: Self.sandboxInstitution)
-    }
-
-    /// UI-Hinweis im Warte-Screen: Sandbox nutzt den Mock-Bank-Login.
-    var isWaitingForSandbox: Bool {
-        selectedInstitution.map(Self.isSandbox) ?? false
-    }
-
-    /// `true`, wenn die Institution die GoCardless Sandbox ist; die UI
-    /// zeigt dann Mock-Bank-Hinweise statt PSD2-Login-Erwartung.
-    static func isSandbox(_ institution: BankInstitution) -> Bool {
-        institution.id == sandboxInstitutionID
     }
 
     // MARK: - Enable Banking: App-Rücksprung
@@ -799,41 +691,6 @@ final class BankConnectModel {
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : URLComponents(string: trimmed)
-    }
-
-    // MARK: - GoCardless: Status-Check-Flow
-
-    func checkAuthorizationAndFinish() async {
-        guard kind == .gocardless,
-              let connectionID = pendingConnectionID,
-              let institution = selectedInstitution else { return }
-
-        phase = .checking
-        do {
-            let service = BankSyncService(dependencies: dependencies, provider: provider)
-            let connection = try await service.connect(
-                institution: institution,
-                providerConnectionID: connectionID,
-                linkedAccountIDs: []
-            )
-
-            let state = try await provider.connectionStatus(connectionID: connectionID)
-
-            guard state.authorization == .ready else {
-                phase = .waitingForAuthorization(url: nil, institutionName: institution.name)
-                return
-            }
-
-            let result = try await dependencies.bankSyncCoordinator.sync(
-                connection,
-                provider: provider,
-                dependencies: dependencies
-            )
-            phase = .success(accountsCreated: result.accountsSynced)
-            dependencies.changeTracker.markChanged()
-        } catch {
-            phase = .failed(String(localized: "Die Verbindung konnte nicht geprüft werden."))
-        }
     }
 
     /// Zurück zur Bankauswahl, ohne die Freigabe abzuschließen. Die bei

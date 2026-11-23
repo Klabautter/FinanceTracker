@@ -11,6 +11,8 @@ struct URLSessionTransport: HTTPTransport {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 120
         return URLSession(configuration: configuration)
     }()
 
@@ -36,11 +38,16 @@ struct APIClient: Sendable {
         body: (some Encodable)? = nil as String?,
         bearerToken: String? = nil
     ) async throws -> Data {
-        var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false)!
+        guard var components = URLComponents(url: baseURL.appending(path: path), resolvingAgainstBaseURL: false) else {
+            throw BankProviderError.invalidResponse(endpoint: path)
+        }
         if !queryItems.isEmpty {
             components.queryItems = queryItems
         }
-        var request = URLRequest(url: components.url!)
+        guard let url = components.url else {
+            throw BankProviderError.invalidResponse(endpoint: path)
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method.rawValue
 
         if let body {

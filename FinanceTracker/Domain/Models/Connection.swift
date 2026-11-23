@@ -2,7 +2,6 @@ import Foundation
 
 enum ConnectionProvider: String, Codable, Sendable, CaseIterable {
     case local
-    case gocardless
     case enablebanking
     case tink
     case future
@@ -11,7 +10,6 @@ enum ConnectionProvider: String, Codable, Sendable, CaseIterable {
     var displayName: String {
         switch self {
         case .local: String(localized: "Lokal")
-        case .gocardless: "GoCardless"
         case .enablebanking: "Enable Banking"
         case .tink: "Tink"
         case .future: String(localized: "Zukünftig")

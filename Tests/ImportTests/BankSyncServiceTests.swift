@@ -64,7 +64,7 @@ struct BankSyncServiceTests {
 
         let batches = try await dependencies.importBatchRepository.batches()
         #expect(batches.count == 1)
-        #expect(batches[0].providerIdentifier == ConnectionProvider.gocardless.rawValue)
+        #expect(batches[0].providerIdentifier == ConnectionProvider.enablebanking.rawValue)
     }
 
     @Test("BankSync persistiert kanonische Merchant-Identität, Alias und Kategorie")
@@ -119,7 +119,7 @@ struct BankSyncServiceTests {
     @Test("Gebuchter Umsatz ohne jedes Datum wird bei keinem Provider mit dem Abrufzeitpunkt gespeichert")
     func bookedWithoutAnyDateFailsTheFetch() async throws {
         let dependencies = try makeDependencies()
-        let provider = MockBankDataProvider() // meldet sich als GoCardless
+        let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(
             institution: provider.stubbedInstitutions[0],

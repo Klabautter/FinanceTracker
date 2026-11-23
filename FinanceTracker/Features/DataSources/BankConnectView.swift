@@ -1,9 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Bank-Verbindungs-Flow, provider-fähig: Enable Banking (eigene Production-
-/// Konten oder Sandbox; GoCardless-Sign-ups sind eingefroren) und GoCardless
-/// (Bestands-Keys). Salt Edge später über denselben Provider-Slot.
+/// Bank-Verbindungs-Flow über Enable Banking (eigene Production-Konten
+/// oder Sandbox). Weitere Anbieter lassen sich über `BankDataProvider` anbinden.
 struct BankConnectView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
@@ -35,7 +34,6 @@ struct BankConnectView: View {
         if AppLaunchEnvironment.live.requiresIsolatedStore {
             _model = State(initialValue: BankConnectModel(
                 dependencies: dependencies,
-                credentialStore: InMemoryGoCardlessCredentialStore(),
                 enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(
                     applicationID: nil,
                     privateKeyPEM: nil
@@ -99,8 +97,6 @@ struct BankConnectView: View {
 
             case .institutions:
                 institutionsList
-            case .waitingForAuthorization(let url, let institutionName):
-                waitingForAuthorization(url: url, institutionName: institutionName)
             case .codeExchange(let authorizationID, let institutionName, let authURL):
                 codeExchange(authorizationID: authorizationID, institutionName: institutionName, authURL: authURL)
             case .success(let accountsCreated):
@@ -132,7 +128,7 @@ struct BankConnectView: View {
                 revealsPrivateKey = false
             }
         }
-        .alert("\(model.kind.displayName)-Zugang für alle Banken entfernen?", isPresented: $confirmsCredentialDeletion) {
+        .alert("Enable-Banking-Zugang für alle Banken entfernen?", isPresented: $confirmsCredentialDeletion) {
             Button("Für alle Banken entfernen", role: .destructive) {
                 revealsPrivateKey = false
                 model.deleteCredentials()
@@ -164,7 +160,7 @@ struct BankConnectView: View {
         let affected = banks.isEmpty
             ? String(localized: "Danach kann die App keine Umsätze mehr abrufen")
             : String(localized: "Danach kann die App bei keiner Bank mehr Umsätze abrufen (\(ListFormatter.localizedString(byJoining: banks)))")
-        return String(localized: "Der Schlüssel deiner \(model.kind.displayName)-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.")
+        return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.")
     }
 
     // MARK: - Consent-Health (P1, PSD2 read-only)
@@ -178,7 +174,7 @@ struct BankConnectView: View {
             (String(localized: "Bankkonto verbinden"), String(localized: "Einmalig: deine eigene Enable-Banking-Anwendung einrichten."))
         case .institutions, .connecting, .checking, .failed:
             (String(localized: "Bankkonto verbinden"), String(localized: "Wähle deine Bank."))
-        case .codeExchange(_, let institutionName, _), .waitingForAuthorization(_, let institutionName):
+        case .codeExchange(_, let institutionName, _):
             model.renewalPurpose == .reauthorize
                 ? (String(localized: "\(institutionName) neu autorisieren"), String(localized: "Verlängert den Lesezugriff auf die volle Dauer, die deine Bank erlaubt."))
                 : (String(localized: "\(institutionName) freigeben"), String(localized: "Melde dich bei deiner Bank an und gib den Lesezugriff frei."))
@@ -332,12 +328,8 @@ struct BankConnectView: View {
 
     // MARK: - Credentials
 
-    @ViewBuilder
     private var credentialsForm: some View {
-        switch model.kind {
-        case .enablebanking: enableBankingCredentialsForm
-        case .gocardless: goCardlessCredentialsForm
-        }
+        enableBankingCredentialsForm
     }
 
     /// Geführte Einrichtung: Anwendung und Konten entstehen im Control Panel
@@ -530,7 +522,7 @@ struct BankConnectView: View {
                 Label(copiedValue == value ? String(localized: "Kopiert") : String(localized: "Kopieren"), systemImage: copiedValue == value ? "checkmark" : "doc.on.doc")
             }
             .controlSize(.small)
-            .accessibilityLabel("\(String(localized: label)): kopieren")
+            .accessibilityLabel(String(localized: "\(String(localized: label)) kopieren"))
         }
     }
 
@@ -593,87 +585,15 @@ struct BankConnectView: View {
         }
     }
 
-    private var goCardlessCredentialsForm: some View {
-        Form {
-            Section {
-                Label("Bestandszugang (Sign-ups pausiert)", systemImage: "wrench.and.screwdriver.fill")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AppPalette.warning)
-
-                TextField("Secret ID", text: $model.secretIDInput)
-                    .textContentType(.username)
-                SecureField("Secret Key", text: $model.secretKeyInput)
-
-                DisclosureGroup("Hinweis zu GoCardless") {
-                    VStack(alignment: .leading, spacing: AppSpacing.s) {
-                        Text("Funktioniert nur mit einem bestehenden Bank-Account-Data-Konto.")
-                        Link(
-                            "Gespeicherte User Secrets öffnen",
-                            destination: URL(string: "https://bankaccountdata.gocardless.com/user-secrets/")!
-                        )
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, AppSpacing.xs)
-                }
-            } header: {
-                Text("GoCardless Zugangsdaten")
-            }
-
-            Button {
-                Task { await model.saveCredentialsAndContinue() }
-            } label: {
-                Label("Speichern & Institute laden", systemImage: "key.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            if let validation = model.credentialsValidationMessage {
-                Label(validation, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(AppPalette.warning)
-                    .font(.callout)
-            }
-
-            Button(role: .destructive) {
-                confirmsCredentialDeletion = true
-            } label: {
-                Label(credentialDeletionTitle, systemImage: "key.slash")
-            }
-        }
-        .financeFormStyle()
-    }
-
     // MARK: - Institutions
 
     private var institutionsList: some View {
         Form {
             consentHealthSection
 
-            if model.kind == .gocardless {
-                Section {
-                    Button {
-                        Task { await model.startSandboxConnection() }
-                    } label: {
-                        HStack(spacing: AppSpacing.s) {
-                            Label("Sandbox Finance", systemImage: "testtube.2")
-                            Spacer()
-                            Text("Testdaten")
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(AppPalette.warning.opacity(0.15)))
-                                .foregroundStyle(AppPalette.warning)
-                        }
-                    }
-                    .accessibilityLabel("Sandbox Finance mit Testdaten verbinden")
-                } header: {
-                    Text("Sandbox")
-                } footer: {
-                    Text("Im Login einfach beliebige Werte eingeben.")
-                }
-            }
-
             // Probleme mit der Anwendung gehören nach oben, sonst scheitert
             // der Bank-Login erst im Browser.
-            if model.kind == .enablebanking, applicationNeedsAttention {
+            if applicationNeedsAttention {
                 Section {
                     applicationStatus
                 } header: {
@@ -683,30 +603,28 @@ struct BankConnectView: View {
 
             // Vor der Liste: Ohne Verknüpfung im Control Panel läuft die
             // Bankanmeldung durch, liefert aber keine Konten.
-            if model.kind == .enablebanking {
-                Section {
-                    Label {
-                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            Text("Neue Bank? Zuerst bei Enable Banking verknüpfen")
-                                .fontWeight(.medium)
-                            Text("1. Im Control Panel bei deiner bestehenden Anwendung unten Land und Bank wählen und „Link“ klicken. Keine neue Anwendung anlegen.")
+            Section {
+                Label {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text("Neue Bank? Zuerst bei Enable Banking verknüpfen")
+                            .fontWeight(.medium)
+                        Text("1. Im Control Panel bei deiner bestehenden Anwendung unten Land und Bank wählen und „Link“ klicken. Keine neue Anwendung anlegen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("2. Danach die Bank hier auswählen. Ohne Schritt 1 klappt die Anmeldung, es kommen aber keine Konten an.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Link(destination: BankConnectModel.controlPanelURL) {
+                            Label("Control Panel öffnen", systemImage: "arrow.up.right.square")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text("2. Danach die Bank hier auswählen. Ohne Schritt 1 klappt die Anmeldung, es kommen aber keine Konten an.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Link(destination: BankConnectModel.controlPanelURL) {
-                                Label("Control Panel öffnen", systemImage: "arrow.up.right.square")
-                                    .font(.caption)
-                            }
                         }
-                    } icon: {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(AppPalette.information)
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("bank-connect-link-first-hint")
+                } icon: {
+                    Image(systemName: "info.circle")
+                        .foregroundStyle(AppPalette.information)
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("bank-connect-link-first-hint")
             }
 
             Section {
@@ -721,7 +639,7 @@ struct BankConnectView: View {
             Section {
                 DisclosureGroup("Erweitert") {
                     VStack(alignment: .leading, spacing: AppSpacing.m) {
-                        if model.kind == .enablebanking, !applicationNeedsAttention {
+                        if !applicationNeedsAttention {
                             applicationStatus
                         }
                         Divider()
@@ -744,7 +662,7 @@ struct BankConnectView: View {
     }
 
     private var credentialDeletionTitle: String {
-        model.kind == .enablebanking ? String(localized: "Enable-Banking-Schlüssel entfernen …") : String(localized: "GoCardless-Zugangsdaten entfernen …")
+        String(localized: "Enable-Banking-Schlüssel entfernen …")
     }
 
     /// Suchfeld mit Länderwahl, sichtbar im Dialog, nicht in der Toolbar.
@@ -863,9 +781,7 @@ struct BankConnectView: View {
     }
 
     private var connectFooter: String {
-        model.kind == .enablebanking
-            ? String(localized: "Nach der Auswahl meldest du dich bei deiner Bank an und gibst den Lesezugriff frei.")
-            : String(localized: "Nach der Auswahl öffnet sich der Bank-Login. Danach hier bestätigen.")
+        String(localized: "Nach der Auswahl meldest du dich bei deiner Bank an und gibst den Lesezugriff frei.")
     }
 
     /// „Sparkasse, Volksbank oder PSD Bank?“: Gruppen als Frage, „oder“ vor
@@ -892,8 +808,6 @@ struct BankConnectView: View {
                         Text("Bereits verbunden. Erneut auswählen gibt neu frei")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    } else if model.kind == .gocardless, let bic = institution.bic {
-                        Text(bic).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
@@ -905,40 +819,6 @@ struct BankConnectView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(connected ? String(localized: "\(institution.name), bereits verbunden") : String(localized: "\(institution.name) verbinden"))
-    }
-
-    // MARK: - Waiting (GoCardless)
-
-    private func waitingForAuthorization(url: URL?, institutionName: String) -> some View {
-        VStack(spacing: AppSpacing.l) {
-            Image(systemName: "lock.shield")
-                .font(AppTypography.stateSymbol)
-            Text("\(institutionName) verbinden")
-                .font(.headline)
-
-            if url != nil, model.isWaitingForSandbox {
-                Label("Mock-Bank: im Login einfach beliebige Werte eingeben.", systemImage: "testtube.2")
-                    .font(.callout)
-                    .foregroundStyle(AppPalette.warning)
-            }
-
-            if let url {
-                Button("Bank-Login öffnen") {
-                    openURL(url)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-
-            Button {
-                Task { await model.checkAuthorizationAndFinish() }
-            } label: {
-                Label("Verbindung geprüft, weiter", systemImage: "checkmark.seal")
-            }
-
-
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(AppSpacing.xl)
     }
 
     // MARK: - Code Exchange (Enable Banking)
