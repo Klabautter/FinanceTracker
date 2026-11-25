@@ -7098,6 +7098,22 @@
         }
       }
     },
+    "Bitte in den Systemeinstellungen bei iCloud anmelden." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitte in den Systemeinstellungen bei iCloud anmelden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please sign in to iCloud in System Settings."
+          }
+        }
+      }
+    },
     "Bitte mindestens ein aktives Konto oder eine aktive Karte auswählen." : {
       "localizations" : {
         "de" : {
@@ -8842,6 +8858,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your month starts\nwith real data."
+          }
+        }
+      }
+    },
+    "Dein iCloud-Speicher ist voll." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein iCloud-Speicher ist voll."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your iCloud storage is full."
           }
         }
       }
@@ -15861,6 +15893,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No results for “%@”."
+          }
+        }
+      }
+    },
+    "Keine Verbindung zu iCloud. Bitte Internetverbindung prüfen." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Verbindung zu iCloud. Bitte Internetverbindung prüfen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connection to iCloud. Please check your internet connection."
           }
         }
       }
@@ -27760,6 +27808,22 @@
         }
       }
     },
+    "iCloud ist vorübergehend ausgelastet. Bitte gleich erneut versuchen." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud ist vorübergehend ausgelastet. Bitte gleich erneut versuchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud is temporarily busy. Please try again in a moment."
+          }
+        }
+      }
+    },
     "iCloud-Sync" : {
       "localizations" : {
         "en" : {
@@ -27786,6 +27850,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud Sync requires a signed build of the app with the iCloud container enabled."
+          }
+        }
+      }
+    },
+    "iCloud-Synchronisation fehlgeschlagen (Code %lld). Bitte später erneut versuchen." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud-Synchronisation fehlgeschlagen (Code %lld). Bitte später erneut versuchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync failed (code %lld). Please try again later."
           }
         }
       }

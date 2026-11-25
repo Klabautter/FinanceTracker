@@ -114,7 +114,8 @@ struct CloudSyncPipelineTests {
     private func makeDevice(
         relay: InMemoryCloudRelay,
         keyStore: InMemorySyncKeyStore,
-        availability: CloudSyncAvailability = .available
+        availability: CloudSyncAvailability = .available,
+        stateStore: SyncStateStore = .inMemory()
     ) throws -> (
         dependencies: AppDependencies,
         engine: CloudSyncEngine,
@@ -127,7 +128,6 @@ struct CloudSyncPipelineTests {
         try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
 
         let transport = RelayDeviceTransport(relay: relay, availability: availability)
-        let stateStore = SyncStateStore.inMemory()
         let coordinator = CloudSyncCoordinator(
             stateStore: stateStore,
             keyStore: keyStore,
@@ -370,5 +370,39 @@ struct CloudSyncPipelineTests {
         await coordinator.setEnabled(false, dependencies: device.dependencies)
         #expect(!coordinator.isEnabled)
         #expect(coordinator.status == .disabled)
+    }
+
+    @Test("Wiederholter Sync ohne Änderungen ist fehlerfrei idempotent und überschreibt engineStateData nicht")
+    func repeatedResyncPreservesEngineStateAndIsNoOp() async throws {
+        let relay = InMemoryCloudRelay()
+        let sharedKey = SyncEncryption.generateMasterKey()
+        let keyStore = InMemorySyncKeyStore(masterKey: sharedKey)
+        let stateStore = SyncStateStore.inMemory()
+
+        let device = try makeDevice(relay: relay, keyStore: keyStore, stateStore: stateStore)
+        defer { try? FileManager.default.removeItem(at: device.attachmentsDir) }
+
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await device.dependencies.accountRepository.upsert([account])
+
+        let first = try await device.engine.synchronize()
+        #expect(first.uploaded >= 1)
+
+        // Simuliere, dass CKSyncEngine State & Systemfelder im StateStore ablegt.
+        let fakeEngineState = Data("engine-token-v1".utf8)
+        let fakeSystemFields = Data("ck-system-fields-v1".utf8)
+        let recordName = SyncRecordID(entityKind: .account, entityKey: account.id.uuidString.lowercased()).recordName
+        try await stateStore.updateEngineState(fakeEngineState)
+        try await stateStore.updateRecordSystemFields(saved: [recordName: fakeSystemFields], deleted: [])
+
+        let second = try await device.engine.synchronize()
+        #expect(second.uploaded == 0)
+        #expect(second.downloaded == 0)
+        #expect(second.deletedLocally == 0)
+        #expect(second.deletedRemotely == 0)
+
+        let persisted = await stateStore.load()
+        #expect(persisted.engineStateData == fakeEngineState)
+        #expect(persisted.recordSystemFields[recordName] == fakeSystemFields)
     }
 }

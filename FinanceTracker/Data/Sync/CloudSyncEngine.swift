@@ -77,6 +77,11 @@ actor CloudSyncEngine {
                 state.syncedTimestamps[recordID.recordName] = decrypted.envelope.modifiedAt
                 appliedRemoteIDs.insert(recordID)
                 summary.downloaded += 1
+            } else if let local, local.contentHash == decrypted.contentHash {
+                // Identischer Inhalt auf beiden Geräten: im Manifest festhalten,
+                // damit der nächste Schritt den Datensatz nicht redundant hochlädt.
+                state.syncedHashes[recordID.recordName] = local.contentHash
+                state.syncedTimestamps[recordID.recordName] = max(local.modifiedAt, decrypted.envelope.modifiedAt)
             }
         }
 
@@ -171,8 +176,11 @@ actor CloudSyncEngine {
             }
         }
 
-        state.lastSyncedAt = now
-        try await stateStore.save(state)
+        try await stateStore.updateManifest(
+            syncedHashes: state.syncedHashes,
+            syncedTimestamps: state.syncedTimestamps,
+            lastSyncedAt: now
+        )
         Self.logger.info(
             "iCloud-Sync abgeschlossen: hoch=\(summary.uploaded, privacy: .public), runter=\(summary.downloaded, privacy: .public), lokalGeloescht=\(summary.deletedLocally, privacy: .public), remoteGeloescht=\(summary.deletedRemotely, privacy: .public)"
         )

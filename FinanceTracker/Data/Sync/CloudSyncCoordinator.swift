@@ -133,8 +133,9 @@ final class CloudSyncCoordinator {
             Self.logger.error("iCloud-Sync-Entschlüsselung fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
             status = .failed(error.localizedDescription)
         } catch {
-            Self.logger.error("iCloud-Sync fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
-            status = .failed(String(localized: "Synchronisation fehlgeschlagen. Bitte später erneut versuchen."))
+            let nsError = error as NSError
+            Self.logger.error("iCloud-Sync fehlgeschlagen: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
+            status = .failed(CloudKitSyncTransport.userFacingErrorMessage(for: error))
         }
     }
 
