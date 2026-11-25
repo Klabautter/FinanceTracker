@@ -28,8 +28,11 @@ struct AddDataSourceView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    // iOS nennt den Dialog bereits in der Leiste.
+                    #if os(macOS)
                     PageHeader(String(localized: "Daten hinzufügen"))
+                    #endif
                     Button {
                         path.append(.bank)
                     } label: {
@@ -58,7 +61,7 @@ struct AddDataSourceView: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .padding(AppSpacing.xl)
+                .padding(Self.pagePadding)
             }
             .workspaceCanvas()
             // macOS zeigt den Stack-Titel als zweite Überschrift direkt über
@@ -71,7 +74,7 @@ struct AddDataSourceView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { onDismiss() }
+                    SheetCancelButton { onDismiss() }
                 }
             }
             .task {
@@ -93,17 +96,22 @@ struct AddDataSourceView: View {
                 switch route {
                 case .bank:
                     BankConnectView(dependencies: dependencies, onDone: { onDismiss() })
+                        // iOS zeigt bereits den Zurück-Pfeil des Stacks.
+                        #if os(macOS)
                         .toolbar {
                             ToolbarItem(placement: .navigation) {
                                 Button("Zurück") { path.removeLast() }
                             }
                         }
+                        #endif
                 case .fileImport:
                     ImportView(dependencies: dependencies, initialFile: initialImportFile)
                         .toolbar {
+                            #if os(macOS)
                             ToolbarItem(placement: .navigation) {
                                 Button("Zurück") { path.removeLast() }
                             }
+                            #endif
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Fertig") { onDismiss() }
                             }
@@ -126,18 +134,28 @@ struct AddDataSourceView: View {
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
                 Text(subtitle)
-                    .font(.callout)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
-        .padding(AppSpacing.xl)
+        .padding(Self.rowPadding)
         .appSurface(.groupedContent)
         .contentShape(Rectangle())
     }
+
+    #if os(macOS)
+    private static let rowSpacing = AppSpacing.xl
+    private static let pagePadding = AppSpacing.xl
+    private static let rowPadding = AppSpacing.xl
+    #else
+    private static let rowSpacing = AppSpacing.m
+    private static let pagePadding = AppLayout.pageHorizontalPadding
+    private static let rowPadding = AppLayout.cardPadding
+    #endif
 }

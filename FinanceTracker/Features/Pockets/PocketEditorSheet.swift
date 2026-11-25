@@ -90,7 +90,7 @@ struct PocketEditorSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                         .disabled(model.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {

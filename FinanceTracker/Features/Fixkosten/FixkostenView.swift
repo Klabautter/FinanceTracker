@@ -575,22 +575,32 @@ struct FixkostenView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.commitment.name)
                         .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.9)
                     Text(upcomingSubtitle(entry))
                         .font(.caption)
                         .foregroundStyle(entry.isOverdue ? AnyShapeStyle(AppPalette.warning) : AnyShapeStyle(.secondary))
+                        .lineLimit(2)
                 }
-                Spacer()
+                .layoutPriority(1)
+                Spacer(minLength: AppSpacing.s)
                 Text(PrivacyAwareMoney.signedTotal(
                     entry.commitment.expectedAmount,
                     kind: entry.commitment.direction == .expense ? .expense : .income,
                     currency: entry.commitment.currency, privacy: privacyState
                 ))
                 .font(AppTypography.amount.monospacedDigit())
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(entry.commitment.direction == .income ? AppPalette.positive : Color.primary)
+                #if os(macOS)
                 Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                #endif
             }
             .padding(.vertical, 8)
+            #if os(macOS)
             .padding(.horizontal, 8)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -606,9 +616,15 @@ struct FixkostenView: View {
         let date = AppDateFormatter.weekdayDay(entry.scheduledDate)
         let cadence = entry.commitment.cadence.displayName
         let direction = upcomingDirectionText(entry)
-        return entry.isOverdue
-            ? String(localized: "Überfällig seit \(date) · \(cadence) · \(direction)")
-            : "\(date) · \(cadence) · \(direction)"
+        if entry.isOverdue {
+            return String(localized: "Überfällig seit \(date) · \(cadence) · \(direction)")
+        }
+        #if os(iOS)
+        // Vorzeichen und Farbe des Betrags zeigen die Richtung bereits.
+        return "\(date) · \(cadence)"
+        #else
+        return "\(date) · \(cadence) · \(direction)"
+        #endif
     }
 
     private func upcomingAccessibilityLabel(_ entry: FixkostenModel.UpcomingEntry) -> String {
@@ -791,26 +807,36 @@ struct FixkostenView: View {
     }
 
     private func commitmentRow(_ row: FixkostenOverviewRow) -> some View {
-        HStack(spacing: AppSpacing.s) {
-            Image(systemName: row.status.systemImage)
-                .foregroundStyle(row.status.color)
-                .accessibilityHidden(true)
+        HStack(spacing: AppSpacing.m) {
+            IconTile(systemName: row.status.tileSymbol, color: row.status.color, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name)
-                    .fontWeight(.medium)
-                Text("\(row.commitment.cadence.displayName) · \(row.nextDate.map { AppDateFormatter.day($0) } ?? String(localized: "kein Termin")) · \(row.statusTitle)")
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                // Der Status steht rechts unter dem Betrag: zu dritt passt die
+                // Zeile auf dem iPhone nicht in eine Zeile.
+                Text("\(row.commitment.cadence.displayName) · \(row.nextDate.map { AppDateFormatter.day($0) } ?? String(localized: "kein Termin"))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 if model.orphanedCommitmentIDs.contains(row.id) {
                     Label("Konto nicht mehr vorhanden: Zahlungen werden nicht erkannt", systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(AppPalette.warning)
                 }
             }
-            Spacer()
-            Text(PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState))
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(row.direction == .income ? AppPalette.positive : .primary)
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.s)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState))
+                    .font(AppTypography.amount.monospacedDigit())
+                    .foregroundStyle(row.direction == .income ? AppPalette.positive : .primary)
+                Text(row.statusTitle)
+                    .font(.caption)
+                    .foregroundStyle(row.status.color)
+            }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
@@ -876,6 +902,16 @@ enum FixkostenOverviewStatus: Int, Comparable, Sendable {
         case .partial: "circle.lefthalf.filled"
         case .paid: "checkmark.circle.fill"
         case .paused: "pause.circle.fill"
+        }
+    }
+
+    /// Symbol ohne eigenen Kreis, für die runde Symbolkachel einer Zeile.
+    var tileSymbol: String {
+        switch self {
+        case .open: "calendar"
+        case .partial: "circle.lefthalf.filled"
+        case .paid: "checkmark"
+        case .paused: "pause.fill"
         }
     }
 
@@ -1037,7 +1073,7 @@ struct FixkostenCreateSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {

@@ -185,9 +185,15 @@ struct TransactionFactsContent: View {
                 Text(txn.effectiveMerchantName)
                     .font(.title3.weight(.semibold))
                     .lineLimit(2)
-                Text("\(AppDateFormatter.day(txn.displayDate)) · \(category?.name ?? String(localized: "Ohne Kategorie"))")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                // Passt Datum und Kategorie nicht in eine Zeile, bleibt das
+                // Datum: die Kategorie steht direkt darunter in der Karte.
+                ViewThatFits(in: .horizontal) {
+                    Text("\(AppDateFormatter.day(txn.displayDate)) · \(category?.name ?? String(localized: "Ohne Kategorie"))")
+                    Text(AppDateFormatter.day(txn.displayDate))
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
             Spacer(minLength: AppSpacing.s)
             VStack(alignment: .trailing, spacing: 4) {

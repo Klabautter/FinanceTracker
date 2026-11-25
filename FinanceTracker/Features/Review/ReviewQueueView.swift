@@ -103,7 +103,11 @@ struct ReviewQueueView: View {
                     color: AppPalette.positive
                 )
             }
+            #if os(macOS)
             .padding(.horizontal, AppSpacing.xl)
+            #else
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #endif
             .padding(.vertical, AppSpacing.l)
         }
         .background(AppPalette.canvas)
@@ -159,11 +163,20 @@ struct ReviewQueueView: View {
                     if action == .categorize, model.isAdvising {
                         HStack(spacing: AppSpacing.xs) {
                             ProgressView().controlSize(.small)
+                            // Schmale Breite: nur der Ladekreis, der Text
+                            // drängt sonst die Erklärung auf drei Zeilen.
+                            #if os(macOS)
                             Text("Vorschläge werden ermittelt …")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            #endif
                         }
+                        #if os(macOS)
                         .accessibilityElement(children: .combine)
+                        #else
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Vorschläge werden ermittelt …")
+                        #endif
                     }
                     if action == .categorize {
                         let suggested = model.bulkAcceptableEntries

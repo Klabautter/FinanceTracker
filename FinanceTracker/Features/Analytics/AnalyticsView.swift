@@ -10,6 +10,9 @@ struct AnalyticsFilterControls: View {
                 Text(range.title).tag(range)
             }
         }
+        // Die Reihe läuft bis zum Bildschirmrand statt an der Seitenkante
+        // hart abgeschnitten zu werden.
+        .scrollClipDisabled()
         .accessibilityLabel("Zeitraum für die Analyse")
         .onChange(of: model.range) { _, _ in
             model.filtersChanged()
@@ -284,29 +287,40 @@ struct AnalyticsView: View {
 
     #if !os(macOS)
     private var mobileDateRangeBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: AppSpacing.xs) {
-                ForEach(AnalyticsModel.DateRange.allCases) { range in
-                    let isSelected = model.range == range
-                    Button {
-                        model.range = range
-                        model.filtersChanged()
-                    } label: {
-                        Text(range.title)
-                            .font(.caption.weight(isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule().fill(isSelected ? AppPalette.brand : AppPalette.card)
-                            )
-                            .overlay(
-                                Capsule().strokeBorder(isSelected ? Color.clear : AppPalette.hairline, lineWidth: 0.5)
-                            )
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: AppSpacing.xs) {
+                    ForEach(AnalyticsModel.DateRange.allCases) { range in
+                        let isSelected = model.range == range
+                        Button {
+                            model.range = range
+                            model.filtersChanged()
+                        } label: {
+                            Text(range.title)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(
+                                    Capsule().fill(isSelected ? AppPalette.brand : AppPalette.card)
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(isSelected ? Color.clear : AppPalette.hairline, lineWidth: 0.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .id(range)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
+            }
+            // Die Reihe läuft bis zum Bildschirmrand, statt an der Seitenkante
+            // hart abgeschnitten zu werden; der Inhalt bleibt eingerückt.
+            .contentMargins(.horizontal, AppLayout.pageHorizontalPadding, for: .scrollContent)
+            .padding(.horizontal, -AppLayout.pageHorizontalPadding)
+            .onAppear { proxy.scrollTo(model.range, anchor: .center) }
+            .onChange(of: model.range) { _, range in
+                withAnimation { proxy.scrollTo(range, anchor: .center) }
             }
         }
         .accessibilityLabel("Zeitraum für die Analyse")

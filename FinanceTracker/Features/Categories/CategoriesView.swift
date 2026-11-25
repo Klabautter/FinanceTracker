@@ -303,9 +303,7 @@ struct CategoriesView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") {
-                        activeSheet = nil
-                    }
+                    SheetCancelButton { activeSheet = nil }
                 }
             }
         }

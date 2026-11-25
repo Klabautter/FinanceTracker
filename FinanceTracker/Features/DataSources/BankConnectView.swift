@@ -46,6 +46,11 @@ struct BankConnectView: View {
 
     var body: some View {
         content
+            #if os(iOS)
+            .navigationTitle(headerText?.title ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .background(AppPalette.canvas.ignoresSafeArea())
+            #endif
             .onReceive(NotificationCenter.default.publisher(for: .financeTrackerOpenURL)) { notification in
                 guard let url = notification.object as? URL else { return }
                 Task { await model.handleIncomingURL(url) }
@@ -55,10 +60,23 @@ struct BankConnectView: View {
     private var content: some View {
         VStack(spacing: 0) {
             if let header = headerText {
+                #if os(iOS)
+                // Der Titel steht in der Navigationsleiste; hier nur der
+                // erklärende Satz, auf derselben Arbeitsfläche wie der Inhalt.
+                Text(header.subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, AppLayout.pageHorizontalPadding + 4)
+                    .padding(.top, AppSpacing.xs)
+                    .padding(.bottom, AppSpacing.xs)
+                #else
                 PageHeader(header.title, subtitle: header.subtitle)
                     .padding(.horizontal, AppSpacing.xl)
                     .padding(.top, AppSpacing.m)
                     .padding(.bottom, AppSpacing.xs)
+                #endif
             }
             Group {
                 switch model.phase {
@@ -522,6 +540,12 @@ struct BankConnectView: View {
                 Label(copiedValue == value ? String(localized: "Kopiert") : String(localized: "Kopieren"), systemImage: copiedValue == value ? "checkmark" : "doc.on.doc")
             }
             .controlSize(.small)
+            #if os(iOS)
+            // Nur das Symbol: Der Platz gehört dem Wert, der sonst bis zur
+            // Unkenntlichkeit gekürzt wird.
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            #endif
             .accessibilityLabel(String(localized: "\(String(localized: label)) kopieren"))
         }
     }

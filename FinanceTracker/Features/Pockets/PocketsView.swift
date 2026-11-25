@@ -311,13 +311,21 @@ struct PocketsView: View {
                                     onAddTransaction: { activeSheet = .addTransaction }
                                 )
                             } label: {
-                                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                                    Label(item.collection.name, systemImage: item.collection.systemIconName)
-                                        .fontWeight(.semibold)
-                                    Text("\(periodText(item.collection)) · \(pocketAccountCountText(item.collection.accountIDs.count))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                HStack(spacing: AppSpacing.m) {
+                                    IconTile(systemName: item.collection.systemIconName, color: AppPalette.brand, size: 34)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.collection.name)
+                                            .font(.callout.weight(.medium))
+                                            .lineLimit(1)
+                                        Text("\(periodText(item.collection)) · \(pocketAccountCountText(item.collection.accountIDs.count))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
+                                    }
                                 }
+                                .padding(.vertical, 2)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                     }
@@ -649,7 +657,9 @@ private struct PocketMobileDetail: View {
                         ForEach(PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)) { summary in
                             LabeledContent(summary.currency.rawValue) {
                                 Text(PrivacyAwareMoney.decimalString(summary.netCashflow, currency: summary.currency, privacy: privacyState))
+                                    .font(AppTypography.amount)
                                     .monospacedDigit()
+                                    .foregroundStyle(.primary)
                             }
                         }
                     }
@@ -683,11 +693,18 @@ private struct PocketMobileDetail: View {
                         }
                     }
                     Section {
-                        Button("Sammlung bearbeiten", action: onEdit)
                         Button("Sammlung löschen", role: .destructive, action: onDelete)
                     }
                 }
+                .financeFormStyle()
                 .navigationTitle(item.collection.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Bearbeiten", action: onEdit)
+                            .accessibilityLabel("Sammlung bearbeiten")
+                    }
+                }
             } else {
                 LoadingStateView()
             }
@@ -696,22 +713,31 @@ private struct PocketMobileDetail: View {
     }
 
     private func transactionRow(_ row: PocketTransactionRow) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text(row.merchant).fontWeight(.medium)
+        HStack(spacing: AppSpacing.m) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.merchant)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
                 Text("\(AppDateFormatter.day(row.date)) · \(row.account)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 if row.isManuallyAdded {
                     Label("Manuell hinzugefügt", systemImage: "hand.tap")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.s)
             Text(PrivacyAwareMoney.signed(row.transaction.amount, privacy: privacyState))
+                .font(AppTypography.amount)
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(row.transaction.amount.isPositive ? AppPalette.positive : Color.primary)
         }
+        .padding(.vertical, 2)
     }
 }
 #endif

@@ -27,11 +27,10 @@ struct TransactionDetailView: View {
         }
     }
 
-    @ViewBuilder
+    /// Dieselbe Kartenfolge auf beiden Plattformen. Eine `Form` würde auf
+    /// iOS alle Karten in eine einzige Zeile legen (Karte in Karte) und
+    /// dehnt Knöpfe in `ViewThatFits`-Zeilen auf volle Höhe.
     private func content(_ txn: Transaction) -> some View {
-        #if os(macOS)
-        // Statische Fakten-Liste statt Form: Forms zentrieren im macOS-26-
-        // Sheet/Inspector-Chrome und reservieren große Leerräume.
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 TransactionFactsContent(
@@ -70,14 +69,20 @@ struct TransactionDetailView: View {
                 .financeCard(padding: AppSpacing.l)
                 manualActions(txn)
             }
+            #if os(macOS)
             .padding(.horizontal, AppSpacing.xl)
+            #else
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #endif
             .padding(.vertical, AppSpacing.l)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(AppPalette.canvas)
         .accessibilityIdentifier("transaction-detail-content")
-        #else
-        iOSForm(txn)
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Transaktionsdetails")
+        .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 
@@ -113,48 +118,4 @@ struct TransactionDetailView: View {
         }
     }
 
-    #if os(iOS)
-    private func iOSForm(_ txn: Transaction) -> some View {
-        Form {
-            TransactionFactsContent(
-                txn: txn,
-                category: model.category(for: txn),
-                assignableCategories: model.assignableCategories,
-                accountName: model.accountLabelsByID[txn.accountID] ?? model.account(for: txn)?.name,
-                allTags: model.allTags,
-                onAssignCategory: { categoryID, rememberMerchant in
-                    Task { await model.assignCategory(txn, to: categoryID, rememberMerchant: rememberMerchant) }
-                },
-                onCreateCategory: { model.categoryCreationTarget = .transaction(txn) },
-                onToggleTag: { tagID in
-                    Task { await model.toggleTag(tagID, on: txn) }
-                },
-                onToggleReviewed: { reviewed in
-                    Task { await model.toggleReviewed(txn, reviewed: reviewed) }
-                },
-                onToggleExcluded: { excluded in
-                    Task { await model.toggleExcluded(txn, excluded: excluded) }
-                },
-                onUpdateNote: { note in
-                    Task { await model.updateNote(txn, note: note) }
-                },
-                categoryFooter: merchantCategoryOffer(for: txn)
-            )
-            GroupExpenseSectionView(transaction: txn, dependencies: dependencies)
-                .id(txn.id)
-            Section {
-                TransactionAttachmentSection(
-                    transaction: txn,
-                    dependencies: dependencies,
-                    baseDirectory: model.attachmentsBaseDirectory
-                )
-                .id(txn.id)
-            }
-            manualActions(txn)
-        }
-        .accessibilityIdentifier("transaction-detail-content")
-        .navigationTitle("Transaktionsdetails")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    #endif
 }

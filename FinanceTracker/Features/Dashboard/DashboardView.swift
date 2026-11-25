@@ -117,7 +117,7 @@ struct DashboardView: View {
                 .padding(.top, AppSpacing.m)
             }
         }
-        .workspaceNavigationTitle(String(localized: "Übersicht"))
+        .workspaceNavigationTitle(navigationTitle)
         .workspaceToolbar {
             ToolbarItemGroup {
                 if bankSync.syncableConnectionCount > 0 {
@@ -183,6 +183,19 @@ struct DashboardView: View {
                     #endif
             }
         }
+    }
+
+    /// iOS: Der Tab heißt bereits „Übersicht“; die Leiste nennt deshalb den
+    /// gezeigten Monat, statt den Tab-Namen zu wiederholen.
+    private var navigationTitle: String {
+        #if os(macOS)
+        String(localized: "Übersicht")
+        #else
+        if showsDashboardContent, let interval = model.dashboardInterval {
+            return AppDateFormatter.monthYear(interval.start)
+        }
+        return String(localized: "Übersicht")
+        #endif
     }
 
     private var firstRunContent: some View {

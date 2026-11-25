@@ -13,6 +13,7 @@ struct AccountsView: View {
     @State private var accountPendingDeletion: AccountSummary?
     @State private var showsHiddenAccounts = false
     @Environment(PrivacyPresentationState.self) private var privacyState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// WP24: Ausstehende Palette-Route (Konto-Detail).
     var pendingRoute: Binding<PaletteRoute?>
 
@@ -131,13 +132,26 @@ struct AccountsView: View {
                     .frame(width: 520, height: 620)
                     #endif
             case .renewal(let connection, let purpose):
+                #if os(macOS)
                 BankConnectView(dependencies: dependencies, renewal: (connection, purpose)) {
                     activeSheet = nil
                     Task { await model.load() }
                 }
-                    #if os(macOS)
-                    .frame(width: 520, height: 620)
-                    #endif
+                .frame(width: 520, height: 620)
+                #else
+                // iOS: Titel und Schließen-Knopf kommen aus der Leiste.
+                NavigationStack {
+                    BankConnectView(dependencies: dependencies, renewal: (connection, purpose)) {
+                        activeSheet = nil
+                        Task { await model.load() }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            SheetCancelButton { activeSheet = nil }
+                        }
+                    }
+                }
+                #endif
             case .editor(let account):
                 AccountEditorSheet(
                     dependencies: dependencies,
@@ -482,6 +496,55 @@ struct AccountsView: View {
         .accessibilityIdentifier("account-set-balance-" + summary.account.id.uuidString)
     }
 
+    /// Kennung, Kontoart und (wo Platz ist) die Zahl der Transaktionen. Auf
+    /// dem iPhone bleibt die Zeile einzeilig; die Anzahl steht im Kontodetail.
+    private static func accountSubtitle(_ summary: AccountSummary) -> String {
+        var parts = [
+            summary.account.hasExternalIdentifier ? summary.account.presentationIdentifier : nil,
+            summary.account.type.displayName
+        ].compactMap { $0 }
+        #if !os(iOS)
+        parts.append(String(localized: "\(summary.transactionCount) Transaktionen"))
+        #endif
+        return parts.joined(separator: " · ")
+    }
+
+    /// Woher der Betrag der Zeile stammt (Stand vom …, Summe der Buchungen).
+    private func accountBalanceHints(_ summary: AccountSummary) -> [String] {
+        guard summary.balance != nil else { return [String(localized: "Summe der Transaktionen")] }
+        var hints = [LiquidityPresentation.asOfText(summary, privacy: privacyState) ?? String(localized: "Stand")]
+        if summary.account.excludedFromTotal {
+            hints.append(String(localized: "Nicht im Gesamtstand"))
+        }
+        return hints
+    }
+
+    /// iPhone mit großer Schrift: Der Betrag rückt unter den Text, damit Name
+    /// und Beschreibung die ganze Zeilenbreite bekommen statt gekürzt zu werden.
+    private var stacksAccountAmount: Bool {
+        #if os(iOS)
+        dynamicTypeSize >= .xxLarge
+        #else
+        false
+        #endif
+    }
+
+    // Mit Anfangsbestand gibt es einen echten Stand (Minus = rot). Netto der
+    // Buchungen ist kein Kontostand: Minus bleibt neutral, damit eine Karte
+    // mit Ausgaben nicht wie ein Problem aussieht.
+    private func accountAmount(_ summary: AccountSummary) -> some View {
+        Group {
+            if let balance = summary.balance {
+                MoneyText(money: balance, signed: true, tintsNegative: true)
+            } else {
+                MoneyText(money: summary.netMovement, signed: true)
+            }
+        }
+        .font(AppTypography.rowMetric)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func accountRowContent(_ summary: AccountSummary) -> some View {
         HStack(spacing: AppSpacing.m) {
             IconTile(systemName: summary.account.type.systemImage, color: accountColor(summary.account.type), size: 36)
@@ -489,53 +552,56 @@ struct AccountsView: View {
                 Text(summary.account.name)
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
-                Text(
-                    [
-                        summary.account.hasExternalIdentifier ? summary.account.presentationIdentifier : nil,
-                        summary.account.type.displayName,
-                        String(localized: "\(summary.transactionCount) Transaktionen")
-                    ].compactMap { $0 }.joined(separator: " · ")
-                )
+                    .lineLimit(stacksAccountAmount ? 2 : 1)
+                Text(Self.accountSubtitle(summary))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .lineLimit(stacksAccountAmount ? 2 : 1)
+                    #endif
+                #if os(iOS)
+                // Schmale Breite: Der Hinweis zum Betrag steht links unter der
+                // Beschreibung, damit rechts nur der Betrag Platz braucht.
+                Text(accountBalanceHints(summary).joined(separator: " · "))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(stacksAccountAmount ? 2 : 1)
+                    .minimumScaleFactor(0.85)
+                #endif
                 if !summary.foreignCurrencies.isEmpty {
                     Text("Fremdwährungen (\(summary.foreignCurrencies.map(\.rawValue).sorted().joined(separator: ", "))) sind nicht enthalten")
                         .font(.caption2)
                         .foregroundStyle(AppPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if stacksAccountAmount {
+                    accountAmount(summary)
+                        .padding(.top, 2)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: AppSpacing.s)
-            // Mit Anfangsbestand gibt es einen echten Stand (Minus = rot).
-            // Netto der Buchungen ist kein Kontostand: Minus bleibt neutral,
-            // damit eine Karte mit Ausgaben nicht wie ein Problem aussieht.
             VStack(alignment: .trailing, spacing: 2) {
-                if let balance = summary.balance {
-                    MoneyText(money: balance, signed: true, tintsNegative: true)
-                        .font(AppTypography.rowMetric)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Text(LiquidityPresentation.asOfText(summary, privacy: privacyState) ?? String(localized: "Stand"))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                    if summary.account.excludedFromTotal {
-                        Text("Nicht im Gesamtstand")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                } else {
-                    MoneyText(money: summary.netMovement, signed: true)
-                        .font(AppTypography.rowMetric)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                if !stacksAccountAmount {
+                    accountAmount(summary)
+                }
+                #if os(macOS)
+                if summary.balance == nil {
                     Text("Summe der Transaktionen")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .help(String(localized: "Kein Kontostand: Die Bank oder ein Kontoauszug mit Saldo liefert ihn, sonst im Konto einen Anfangsbestand festlegen."))
+                } else {
+                    ForEach(accountBalanceHints(summary), id: \.self) { hint in
+                        Text(hint)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
                 }
+                #endif
             }
             Image(systemName: "chevron.right")
                 .font(.caption)
@@ -590,7 +656,7 @@ private struct AccountBalanceSheet: View {
             .financeFormStyle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {

@@ -111,18 +111,12 @@ struct BentoDashboardContent: View {
 
     #if !os(macOS)
     private var compactIOSHeader: some View {
+        // Der Monat steht als Titel in der Navigationsleiste.
         HStack(alignment: .center, spacing: AppSpacing.s) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(monthTitle)
-                    .font(.title2.weight(.bold))
-                    .tracking(-0.4)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Alle Konten · \(model.currency.rawValue)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text("Alle Konten · \(model.currency.rawValue)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             Spacer(minLength: AppSpacing.s)
             monthSwitcher
                 .controlSize(.small)
@@ -137,8 +131,9 @@ struct BentoDashboardContent: View {
                 Text(DashboardView.reviewQueueLabel(for: model.reviewSummary))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: AppSpacing.xs)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -848,18 +843,50 @@ struct BentoDashboardContent: View {
                     Text(transaction.effectiveMerchantName)
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
+                    #if os(macOS)
                     Text("\(category?.name ?? String(localized: "Ohne Kategorie")) · \(AppDateFormatter.day(transaction.displayDate))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    #else
+                    // Schmale Breite: „Vorgemerkt“ steht in der zweiten Zeile
+                    // statt als Marke neben dem Betrag und ersetzt dort das
+                    // Datum; alle drei Angaben passen nicht in eine Zeile.
+                    // Bei großer Schrift fällt die zweite Angabe weg, statt
+                    // dass beide gekürzt werden.
+                    ViewThatFits(in: .horizontal) {
+                        if transaction.status == .pending {
+                            HStack(spacing: 4) {
+                                Text("Vorgemerkt").foregroundStyle(AppPalette.warning)
+                                Text(verbatim: "· \(category?.name ?? String(localized: "Ohne Kategorie"))")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text("Vorgemerkt").foregroundStyle(AppPalette.warning)
+                        } else {
+                            Text("\(category?.name ?? String(localized: "Ohne Kategorie")) · \(AppDateFormatter.weekdayDay(transaction.displayDate))")
+                                .foregroundStyle(.secondary)
+                            Text(category?.name ?? String(localized: "Ohne Kategorie"))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.caption)
+                    .lineLimit(1)
+                    #endif
                 }
+                // Text vor dem Abstandhalter bedienen, sonst bekommt er nur
+                // die halbe Restbreite und wird trotz Platz gekürzt.
+                .layoutPriority(1)
                 Spacer(minLength: AppSpacing.m)
+                #if os(macOS)
                 if transaction.status == .pending {
                     StatusBadge(title: String(localized: "Vorgemerkt"), tone: .warning)
                 }
+                #endif
                 Text(PrivacyAwareMoney.signed(transaction.amount, privacy: privacyState))
                     .font(AppTypography.amount)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(isIncome ? AppPalette.positive : Color.primary)
             }
             .padding(.vertical, 8)

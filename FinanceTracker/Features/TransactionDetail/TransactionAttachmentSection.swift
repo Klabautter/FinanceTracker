@@ -52,9 +52,11 @@ struct TransactionAttachmentSection: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("attachment-add-empty")
+                #if os(macOS)
                 Text("Oder eine Datei aus dem Finder hierher ziehen.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                #endif
             case .content:
                 ForEach(model.attachments) { attachment in
                     row(attachment)

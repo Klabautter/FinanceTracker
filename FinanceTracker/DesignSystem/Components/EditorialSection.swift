@@ -153,14 +153,30 @@ struct PlanningSummaryHero: View {
         }
     }
 
+    /// Nebeneinander, solange jede Beschriftung ungekürzt passt; sonst (große
+    /// Schrift, lange Wörter) als Zeilen mit Beschriftung links, Wert rechts.
     private var compactMetrics: some View {
-        LazyVGrid(
-            columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
-            alignment: .leading,
-            spacing: AppSpacing.m
-        ) {
-            ForEach(metrics) { metric in
-                metricView(metric)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: AppSpacing.m) {
+                ForEach(metrics) { metric in
+                    metricView(metric)
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            VStack(spacing: AppSpacing.s) {
+                ForEach(metrics) { metric in
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
+                        Text(metric.label).eyebrowStyle()
+                        Spacer(minLength: AppSpacing.s)
+                        Text(metric.value)
+                            .font(AppTypography.compactMetric)
+                            .monospacedDigit()
+                            .foregroundStyle(metric.valueColor)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
     }

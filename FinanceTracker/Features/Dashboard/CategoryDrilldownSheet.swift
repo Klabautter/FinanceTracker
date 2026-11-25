@@ -74,7 +74,7 @@ struct CategoryDrilldownSheet: View {
     private var transactionList: some View {
         Form {
             ForEach(model.transactions) { txn in
-                TransactionRowView(transaction: txn, category: nil)
+                TransactionRowView(transaction: txn, category: nil, detail: .description)
                     .accessibilityElement(children: .combine)
             }
             if model.canLoadMore {

@@ -19,12 +19,40 @@ struct FixkostenDetailSheet: View {
         _model = State(initialValue: FixkostenDetailModel(commitment: commitment, dependencies: dependencies))
     }
 
+    /// Auf iOS in Zeilengröße: als Fußnote ist die Aktion kaum zu treffen.
+    #if os(iOS)
+    private static let assignActionFont = Font.body
+    #else
+    private static let assignActionFont = Font.caption
+    #endif
+
+    /// iPhone: Neben Schließen und „Speichern“ passt nur ein kurzer Titel;
+    /// was bearbeitet wird, nennt die Überschrift des ersten Abschnitts.
+    private var sheetTitle: String {
+        #if os(iOS)
+        String(localized: "Bearbeiten")
+        #else
+        model.direction == .expense ? String(localized: "Zahlungsplan bearbeiten") : String(localized: "Einnahme bearbeiten")
+        #endif
+    }
+
     var body: some View {
-        AdaptiveSheet(title: model.direction == .expense ? String(localized: "Zahlungsplan bearbeiten") : String(localized: "Einnahme bearbeiten")) {
+        AdaptiveSheet(title: sheetTitle) {
             Form {
                 Section {
+                    #if os(iOS)
+                    LabeledContent(String(localized: "Name")) {
+                        TextField("Name", text: $model.name)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    #else
                     TextField("Name", text: $model.name)
-                    DecimalInputField(title: String(localized: "Betrag"), value: $model.amount)
+                    #endif
+                    DecimalInputField(
+                        title: String(localized: "Betrag"),
+                        rowLabel: String(localized: "Betrag"),
+                        value: $model.amount
+                    )
                     Picker("Richtung", selection: $model.direction) {
                         ForEach(RecurringCommitment.Direction.allCases, id: \.self) { direction in
                             Text(direction.displayName).tag(direction)
@@ -120,12 +148,12 @@ struct FixkostenDetailSheet: View {
                             }
                         }
                         Button("Zuordnen abbrechen") { model.showsAssignList = false }
-                            .font(.caption)
+                            .font(Self.assignActionFont)
                     } else {
                         Button("Transaktion manuell zuordnen…") {
                             model.showsAssignList = true
                         }
-                        .font(.caption)
+                        .font(Self.assignActionFont)
                     }
                 }
 
@@ -146,7 +174,7 @@ struct FixkostenDetailSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     // WP5 (§36-37): Sheet schließt erst NACH bestätigter

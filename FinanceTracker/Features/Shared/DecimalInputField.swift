@@ -10,20 +10,26 @@ import SwiftUI
 struct DecimalInputField: View {
 
     let title: String
+    /// Beschriftung der Zeile. Ein ausgefülltes Feld zeigt auf iOS keinen
+    /// Platzhalter mehr; ohne Beschriftung stünde dort nur eine Zahl.
+    /// macOS-Formulare beschriften das Feld bereits über `title`.
+    var rowLabel: String?
     @Binding var value: Decimal?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField(title, text: $text)
-                #if os(iOS)
-                .keyboardType(.decimalPad)
-                #endif
-                .onChange(of: text) { _, newValue in
-                    syncValue(from: newValue)
+            #if os(iOS)
+            if let rowLabel {
+                LabeledContent(rowLabel) {
+                    field(prompt: Text(verbatim: Self.display(0)))
+                        .multilineTextAlignment(.trailing)
                 }
-                .onChange(of: value) { _, newValue in
-                    syncText(from: newValue)
-                }
+            } else {
+                field(prompt: nil)
+            }
+            #else
+            field(prompt: nil)
+            #endif
 
             if isInvalid {
                 Label("Bitte einen gültigen Betrag eingeben.", systemImage: "exclamationmark.triangle")
@@ -35,12 +41,28 @@ struct DecimalInputField: View {
         }
     }
 
+    /// `prompt`: kurzer Platzhalter neben einer Zeilenbeschriftung, die den
+    /// langen Titel („Monatliches Limit (z. B. 500)“) sonst wiederholt.
+    private func field(prompt: Text?) -> some View {
+        TextField(title, text: $text, prompt: prompt)
+            #if os(iOS)
+            .keyboardType(.decimalPad)
+            #endif
+            .onChange(of: text) { _, newValue in
+                syncValue(from: newValue)
+            }
+            .onChange(of: value) { _, newValue in
+                syncText(from: newValue)
+            }
+    }
+
     @State private var text: String = ""
     @State private var isInvalid = false
 
     /// Initialisiert das Feld mit dem Rohwert (ohne Währungssymbol).
-    init(title: String, value: Binding<Decimal?>) {
+    init(title: String, rowLabel: String? = nil, value: Binding<Decimal?>) {
         self.title = title
+        self.rowLabel = rowLabel
         _value = value
         if let initial = value.wrappedValue {
             _text = State(initialValue: Self.editText(initial))

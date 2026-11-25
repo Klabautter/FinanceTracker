@@ -12,12 +12,25 @@ import UIKit
 /// Achtung. Interaktion folgt der Akzentfarbe aus den macOS-Einstellungen.
 /// Jede Farbe ist adaptiv (hell/dunkel) und wird ausschließlich hier definiert.
 enum AppPalette {
+    #if os(iOS)
+    // iOS: die Systemfarben gruppierter Listen. Eigene Karten und native
+    // `List`/`Form`-Gruppen stehen oft auf demselben Bildschirm und müssen
+    // in Hell, Dunkel und in Sheets (angehobene Ebene) identisch aussehen.
+    /// Arbeitsfläche hinter allen Inhalten.
+    static let canvas = Color(uiColor: .systemGroupedBackground)
+    /// Inhaltskarten.
+    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    /// Vertiefte Flächen (Eingaben, Hinweise, Chips): durchscheinend, damit
+    /// sie auf Karte und Arbeitsfläche gleichermaßen sichtbar bleiben.
+    static let sunken = Color(uiColor: .tertiarySystemFill)
+    #else
     /// Arbeitsfläche hinter allen Inhalten.
     static let canvas = Color(AppPaletteValues.canvas)
     /// Inhaltskarten.
     static let card = Color(AppPaletteValues.card)
     /// Vertiefte Flächen (Eingaben, Hinweise, Chips).
     static let sunken = Color(AppPaletteValues.sunken)
+    #endif
     /// Hover/hervorgehobene Zeile.
     static let raised = Color(AppPaletteValues.raised)
     /// Trennlinien und Kartenränder; bei „Kontrast erhöhen" deutlich kräftiger.
@@ -152,7 +165,13 @@ enum AppRadius {
     static let small: CGFloat = 6
     static let medium: CGFloat = 8
     static let large: CGFloat = 12
+    #if os(iOS)
+    /// Entspricht dem Eckenradius nativer gruppierter Listen, damit Karten
+    /// und Listen auf einem Bildschirm dieselbe Form haben.
+    static let card: CGFloat = 26
+    #else
     static let card: CGFloat = 14
+    #endif
     static let sheet: CGFloat = 14
     static let pill: CGFloat = 1_000
 }
@@ -197,13 +216,26 @@ enum AppLayout {
 enum AppTypography {
     static let pageTitle = Font.system(size: 26, weight: .bold)
     static let sheetTitle = Font.system(size: 17, weight: .semibold)
+    #if os(iOS)
+    // iOS: Textstile statt fester macOS-Größen. Überschriften stehen über
+    // 16–17-pt-Zeilen und folgen der eingestellten Schriftgröße.
+    static let sectionTitle = Font.headline
+    static let sectionSubtitle = Font.footnote
+    static let eyebrow = Font.caption.weight(.medium)
+    static let amount = Font.callout.weight(.medium)
+    static let rowMetric = Font.callout.weight(.semibold)
+    #else
     static let sectionTitle = Font.system(size: 13, weight: .semibold)
+    static let sectionSubtitle = Font.caption
     static let eyebrow = Font.system(size: 10.5, weight: .medium)
+    static let amount = Font.system(size: 13, weight: .medium)
+    /// Betrag in einer Kontozeile.
+    static let rowMetric = Font.system(size: 16, weight: .semibold)
+    #endif
     static let heroMetric = Font.system(size: 40, weight: .semibold)
     static let largeMetric = Font.system(size: 28, weight: .semibold)
     static let metric = Font.system(size: 21, weight: .semibold)
     static let compactMetric = Font.system(size: 15, weight: .semibold)
-    static let amount = Font.system(size: 13, weight: .medium)
     static let label = Font.subheadline.weight(.medium)
     static let body = Font.body
     static let supporting = Font.callout
@@ -215,8 +247,6 @@ enum AppTypography {
     static let chartAxis = Font.system(size: 9, weight: .medium)
     /// Schrittnummer in Einrichtungs-Abläufen.
     static let stepNumber = Font.system(size: 11, weight: .medium).monospacedDigit()
-    /// Betrag in einer Kontozeile.
-    static let rowMetric = Font.system(size: 16, weight: .semibold)
 }
 
 // MARK: - Tone
@@ -295,6 +325,11 @@ private struct AppSurfaceModifier: ViewModifier {
         case .plain:
             content
         case .groupedContent:
+            #if os(iOS)
+            // Flach wie eine native Listengruppe: kein Schatten, kein Rand.
+            content
+                .background(shape.fill(AppPalette.card))
+            #else
             content
                 .background(
                     shape
@@ -302,6 +337,7 @@ private struct AppSurfaceModifier: ViewModifier {
                         .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
                         .overlay { shape.strokeBorder(AppPalette.hairline, lineWidth: 1) }
                 )
+            #endif
         case .insetContent:
             content
                 .background(shape.fill(AppPalette.sunken))
@@ -339,6 +375,10 @@ extension View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(AppPalette.canvas)
+            #if os(iOS)
+            // Wie die übrigen Listen: Inhalt beginnt dicht unter der Leiste.
+            .contentMargins(.top, 8, for: .scrollContent)
+            #endif
     }
 
     /// Kleine Versalien-Überschrift („Eyebrow").

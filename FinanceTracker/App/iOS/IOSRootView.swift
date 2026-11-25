@@ -13,19 +13,19 @@ struct IOSRootView: View {
         TabView {
             Tab("Übersicht", systemImage: "square.grid.2x2") {
                 NavigationStack {
-                    DashboardView(dependencies: dependencies)
+                    tabRoot(DashboardView(dependencies: dependencies))
                 }
             }
 
             Tab("Transaktionen", systemImage: "list.bullet.rectangle") {
                 NavigationStack {
-                    TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil))
+                    tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
             Tab("Analyse", systemImage: "chart.pie") {
                 NavigationStack {
-                    AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil))
+                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
@@ -59,8 +59,9 @@ struct IOSRootView: View {
                         ForEach(group.sections.filter { !Self.primaryTabSections.contains($0) }) { section in
                             NavigationLink {
                                 destination(for: section)
+                                    .background(AppPalette.canvas.ignoresSafeArea())
                             } label: {
-                                Label(section.title, systemImage: section.systemImage)
+                                moreRow(section.title, systemImage: Self.moreSymbol(for: section), color: Self.moreColor(for: section))
                             }
                         }
                     }
@@ -69,14 +70,55 @@ struct IOSRootView: View {
                     NavigationLink {
                         SettingsView(dependencies: dependencies)
                     } label: {
-                        Label("Einstellungen", systemImage: "gearshape")
+                        moreRow(String(localized: "Einstellungen"), systemImage: "gearshape.fill", color: .gray)
                     }
                 }
             }
             .contentMargins(.top, 8, for: .scrollContent)
             .listSectionSpacing(12)
+            .scrollContentBackground(.hidden)
+            .background(AppPalette.canvas.ignoresSafeArea())
             .navigationTitle("Mehr")
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(.inlineLarge)
+        }
+    }
+
+    /// Wurzel eines Tabs: Arbeitsfläche auch hinter Lade-, Leer- und
+    /// Fehlerzuständen und der linksbündige große Titel der Hauptbereiche.
+    private func tabRoot<Content: View>(_ content: Content) -> some View {
+        content
+            .background(AppPalette.canvas.ignoresSafeArea())
+            .environment(\.prefersProminentNavigationTitle, true)
+    }
+
+    /// Zeile im „Mehr“-Tab: farbige Symbolkachel wie in den iOS-Einstellungen.
+    private func moreRow(_ title: String, systemImage: String, color: Color) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            IconTile(systemName: systemImage, color: color, size: 30, filled: true, shape: .roundedSquare)
+        }
+    }
+
+    private static func moreSymbol(for section: AppSection) -> String {
+        switch section {
+        case .accounts: "building.columns.fill"
+        case .budgets: "chart.bar.fill"
+        case .recurring: "calendar"
+        case .pockets: "square.stack.3d.up.fill"
+        case .categories: "tag.fill"
+        default: section.systemImage
+        }
+    }
+
+    private static func moreColor(for section: AppSection) -> Color {
+        switch section {
+        case .accounts: .blue
+        case .budgets: .green
+        case .recurring: .orange
+        case .pockets: .purple
+        case .categories: .pink
+        default: .gray
         }
     }
 

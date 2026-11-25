@@ -67,7 +67,7 @@ struct CommandPaletteView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Abbrechen") { dismiss() }
+                            SheetCancelButton { dismiss() }
                         }
                     }
             }

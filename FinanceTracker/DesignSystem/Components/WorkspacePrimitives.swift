@@ -120,7 +120,7 @@ struct PageSection<Content: View, Accessory: View>: View {
                         .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
-                            .font(AppTypography.metadata)
+                            .font(AppTypography.sectionSubtitle)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -226,18 +226,43 @@ struct MetricStrip: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(minWidth: CGFloat(metrics.count) * 160, alignment: .leading)
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 160), spacing: 0, alignment: .leading)],
-                alignment: .leading,
-                spacing: 0
-            ) {
-                ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
-                    MetricTile(metric: metric, isEmphasized: emphasizesFirstMetric && index == 0)
-                }
-            }
+            pairedRows
         }
         .appSurface(.groupedContent)
         .accessibilityElement(children: .contain)
+    }
+
+    /// Schmale Breite: je zwei Kennzahlen pro Zeile, gleich hoch und durch
+    /// Haarlinien getrennt; eine übrige Kennzahl nimmt die ganze Zeile ein.
+    private var pairedRows: some View {
+        let rows = Self.pairs(metrics)
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                if rowIndex > 0 {
+                    Rectangle().fill(AppPalette.hairline).frame(height: 1)
+                        .padding(.horizontal, MetricTile.horizontalPadding)
+                }
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(row.enumerated()), id: \.element.id) { columnIndex, metric in
+                        if columnIndex > 0 {
+                            Rectangle().fill(AppPalette.hairline).frame(width: 1)
+                                .padding(.vertical, MetricTile.verticalPadding)
+                        }
+                        MetricTile(
+                            metric: metric,
+                            isEmphasized: emphasizesFirstMetric && rowIndex == 0 && columnIndex == 0
+                        )
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    static func pairs(_ metrics: [MetricStripItem]) -> [[MetricStripItem]] {
+        stride(from: 0, to: metrics.count, by: 2).map { start in
+            Array(metrics[start..<min(start + 2, metrics.count)])
+        }
     }
 }
 
@@ -272,11 +297,11 @@ struct MetricTile: View {
     }
 
     #if os(macOS)
-    private static let horizontalPadding: CGFloat = 18
-    private static let verticalPadding: CGFloat = 14
+    static let horizontalPadding: CGFloat = 18
+    static let verticalPadding: CGFloat = 14
     #else
-    private static let horizontalPadding: CGFloat = 14
-    private static let verticalPadding: CGFloat = 10
+    static let horizontalPadding: CGFloat = 16
+    static let verticalPadding: CGFloat = 14
     #endif
 }
 
@@ -406,11 +431,18 @@ extension HeroPanel where Footer == EmptyView {
 
 /// Kreisförmiges Symbol mit getönter Fläche (Kategorien, Konten).
 struct IconTile: View {
+    enum TileShape {
+        case circle
+        /// Abgerundetes Quadrat (Navigationszeilen wie in den Einstellungen).
+        case roundedSquare
+    }
+
     let systemName: String
     var color: Color = .secondary
     var size: CGFloat = 28
     /// Kräftige Variante: volle Farbe, weißes Symbol.
     var filled = false
+    var shape: TileShape = .circle
 
     var body: some View {
         Image(systemName: systemName)
@@ -418,7 +450,13 @@ struct IconTile: View {
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(filled ? Color.white : color)
             .frame(width: size, height: size)
-            .background(Circle().fill(filled ? color : color.opacity(0.15)))
+            .background {
+                let fill = filled ? color : color.opacity(0.15)
+                switch shape {
+                case .circle: Circle().fill(fill)
+                case .roundedSquare: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(fill)
+                }
+            }
             .accessibilityHidden(true)
     }
 }
@@ -574,11 +612,19 @@ struct FinanceSearchField: View {
             }
         }
         .padding(.horizontal, 10)
-        .frame(minHeight: 28)
+        .frame(minHeight: Self.minimumHeight)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(AppPalette.sunken)
+            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(AppPalette.sunken)
         )
     }
+
+    #if os(iOS)
+    private static let minimumHeight: CGFloat = 38
+    private static let cornerRadius: CGFloat = 12
+    #else
+    private static let minimumHeight: CGFloat = 28
+    private static let cornerRadius: CGFloat = 7
+    #endif
 }
 
 /// Search and filters share one responsive functional row.
@@ -598,6 +644,17 @@ struct FilterBar<FilterContent: View>: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        // Eine Zeile: Suche füllt die Breite, der Filter steht als Menü
+        // daneben und zeigt nur die aktuelle Auswahl.
+        HStack(spacing: AppSpacing.s) {
+            FinanceSearchField(text: $searchText, prompt: searchPrompt)
+            filterContent
+                .labelsHidden()
+                .fixedSize()
+        }
+        .accessibilityElement(children: .contain)
+        #else
         ViewThatFits(in: .horizontal) {
             HStack(spacing: AppSpacing.m) {
                 filterContent
@@ -614,6 +671,7 @@ struct FilterBar<FilterContent: View>: View {
             }
         }
         .accessibilityElement(children: .contain)
+        #endif
     }
 }
 
@@ -644,6 +702,21 @@ struct SheetHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// „Abbrechen“ in der Leiste eines Sheets. Auf dem iPhone als Schließen-
+/// Symbol: Zwei Textknöpfe lassen dem Titel dazwischen zu wenig Platz
+/// („Neue Transa…“).
+struct SheetCancelButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        #if os(iOS)
+        Button(String(localized: "Abbrechen"), systemImage: "xmark", role: .cancel, action: action)
+        #else
+        Button("Abbrechen", action: action)
+        #endif
     }
 }
 
@@ -752,11 +825,37 @@ extension View {
         #if os(macOS)
         self
         #else
-        navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+        modifier(WorkspaceNavigationTitle(title: title))
         #endif
     }
 }
+
+#if !os(macOS)
+/// Hauptbereiche (Tabs) tragen ihren Titel groß und linksbündig in der
+/// Leiste; Unterseiten mit Zurück-Knopf zentriert und klein.
+private struct WorkspaceNavigationTitle: ViewModifier {
+    @Environment(\.prefersProminentNavigationTitle) private var isProminent
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .toolbarTitleDisplayMode(isProminent ? .inlineLarge : .inline)
+    }
+}
+
+private struct ProminentNavigationTitleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// `true` an der Wurzel eines Tabs (siehe `IOSRootView`).
+    var prefersProminentNavigationTitle: Bool {
+        get { self[ProminentNavigationTitleKey.self] }
+        set { self[ProminentNavigationTitleKey.self] = newValue }
+    }
+}
+#endif
 
 /// A stable title above native tables and forms, including their empty states.
 extension View {

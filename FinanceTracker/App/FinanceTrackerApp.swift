@@ -109,6 +109,11 @@ struct FinanceTrackerApp: App {
                 switch bootstrapper.state {
                 case .loading:
                     ProgressView("Öffne lokale Datenbank…")
+                        #if os(iOS)
+                        // Dieselbe Arbeitsfläche wie danach, kein Weiß-Blitz.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(AppPalette.canvas.ignoresSafeArea())
+                        #endif
 
                 case .ready(let dependencies):
                     RootView(dependencies: dependencies)

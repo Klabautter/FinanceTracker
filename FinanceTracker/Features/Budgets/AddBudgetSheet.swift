@@ -46,7 +46,7 @@ struct AddBudgetSheet: View {
                     // er zeigt das gewählte Symbol selbst.
                     FinanceIconPicker(selection: $model.iconInput)
 
-                    DecimalInputField(title: String(localized: "Monatliches Limit (z. B. 500)"), value: $model.amount)
+                    DecimalInputField(title: String(localized: "Monatliches Limit (z. B. 500)"), rowLabel: String(localized: "Limit"), value: $model.amount)
                 }
 
                 Section("Kategorien") {
@@ -147,7 +147,7 @@ struct AddBudgetSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {

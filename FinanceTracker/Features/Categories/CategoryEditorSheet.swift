@@ -44,9 +44,18 @@ struct CategoryEditorSheet: View {
                 Section("Icon") {
                     // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe.
                     HStack {
+                        #if os(iOS)
+                        // Vorschau so, wie die Kategorie in Listen erscheint.
+                        IconTile(
+                            systemName: model.iconInput.isEmpty ? "tag" : model.iconInput,
+                            color: model.colorToken.color,
+                            size: 34
+                        )
+                        #else
                         Image(systemName: model.iconInput.isEmpty ? "tag" : model.iconInput)
                             .foregroundStyle(model.colorToken.color)
                             .frame(width: 28)
+                        #endif
                         FinanceIconPicker(selection: $model.iconInput)
                     }
                 }
@@ -90,7 +99,7 @@ struct CategoryEditorSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") { save() }

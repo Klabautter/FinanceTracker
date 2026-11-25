@@ -46,20 +46,29 @@ struct ColorSwatchPicker<Token: Hashable>: View {
     let name: (Token) -> String
     var size: CGFloat = 20
 
+    #if os(iOS)
+    /// Mit dem Finger treffbar: mindestens 28 pt, etwas mehr Abstand.
+    private var swatchSize: CGFloat { max(size, 28) }
+    private let swatchSpacing: CGFloat = 9
+    #else
+    private var swatchSize: CGFloat { size }
+    private let swatchSpacing: CGFloat = 6
+    #endif
+
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: swatchSpacing) {
             ForEach(tokens, id: \.self) { token in
                 Button {
                     selection = token
                 } label: {
                     Circle()
                         .fill(color(token))
-                        .frame(width: size, height: size)
+                        .frame(width: swatchSize, height: swatchSize)
                         .overlay {
                             if selection == token {
                                 Circle().strokeBorder(Color.white, lineWidth: 2).padding(2)
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: size * 0.42, weight: .bold))
+                                    .font(.system(size: swatchSize * 0.42, weight: .bold))
                                     .foregroundStyle(.white)
                             }
                         }
@@ -116,9 +125,26 @@ struct AdaptiveSheet<Content: View>: View {
         }
         .background(AppPalette.canvas)
         #else
+        // Sheets tragen ihren Titel immer klein in der Leiste; ein Untertitel
+        // (z. B. der Kontoname) steht als zweite Zeile darunter.
         NavigationStack {
             content
                 .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if let subtitle {
+                        ToolbarItem(placement: .principal) {
+                            VStack(spacing: 0) {
+                                Text(title).font(.headline).lineLimit(1)
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
         }
         #endif
     }

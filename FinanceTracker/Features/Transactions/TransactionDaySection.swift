@@ -1,0 +1,50 @@
+import Foundation
+
+/// Buchungen eines Kalendertags als Abschnitt einer Liste.
+///
+/// Reine Darstellungshilfe: Die Reihenfolge der Buchungen bleibt unverändert,
+/// aufeinanderfolgende Buchungen desselben Tags werden zusammengefasst. Bei
+/// einer Sortierung nach Datum ergibt das genau einen Abschnitt pro Tag.
+struct TransactionDaySection: Identifiable {
+    /// Beginn des Tages in der verwendeten Zeitzone.
+    let day: Date
+    /// Laufende Nummer, damit die ID auch dann eindeutig bleibt, wenn ein Tag
+    /// bei anderer Sortierung mehrfach vorkommt.
+    let index: Int
+    var transactions: [Transaction]
+
+    var id: String { "\(index)-\(day.timeIntervalSinceReferenceDate)" }
+
+    static func sections(_ transactions: [Transaction], calendar: Calendar = .current) -> [TransactionDaySection] {
+        var sections: [TransactionDaySection] = []
+        for transaction in transactions {
+            let day = calendar.startOfDay(for: transaction.displayDate)
+            if let last = sections.indices.last, sections[last].day == day {
+                sections[last].transactions.append(transaction)
+            } else {
+                sections.append(TransactionDaySection(day: day, index: sections.count, transactions: [transaction]))
+            }
+        }
+        return sections
+    }
+
+    /// „Heute“, „Gestern“, sonst Wochentag und Datum; außerhalb des laufenden
+    /// Jahres mit Jahreszahl.
+    static func title(
+        for day: Date,
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        if calendar.isDate(day, inSameDayAs: now) {
+            return String(localized: "Heute", comment: "Abschnittstitel der Transaktionsliste: Buchungen von heute")
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
+            return String(localized: "Gestern", comment: "Abschnittstitel der Transaktionsliste: Buchungen von gestern")
+        }
+        if calendar.isDate(day, equalTo: now, toGranularity: .year) {
+            return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
+        }
+        return day.formatted(.dateTime.weekday(.abbreviated).day().month().year().locale(locale))
+    }
+}

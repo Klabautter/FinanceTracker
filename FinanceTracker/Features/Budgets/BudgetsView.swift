@@ -469,27 +469,55 @@ struct BudgetProgressRow: View {
         SavingsGoalCalculator().goalProgress(for: row.progress)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            HStack {
-                Label(row.name, systemImage: row.progress.budget.systemIconName)
-                    .fontWeight(.medium)
-                Spacer()
-                Text(row.status.title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(row.status.color)
+    private var statusText: some View {
+        Text(row.status.title)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(row.status.color)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func header(statusBeside: Bool) -> some View {
+        HStack(spacing: AppSpacing.m) {
+            IconTile(systemName: row.progress.budget.systemIconName, color: row.status.color, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(statusBeside ? 1 : 2)
+                    .fixedSize(horizontal: statusBeside, vertical: false)
+                Text(row.periodLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if !statusBeside { statusText }
             }
-            HStack {
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.s)
+            if statusBeside { statusText }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
+            // Passt der Status nicht neben den ungekürzten Namen (große
+            // Schrift), rückt er unter den Zeitraum.
+            ViewThatFits(in: .horizontal) {
+                header(statusBeside: true)
+                header(statusBeside: false)
+            }
+            FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6)
+            HStack(spacing: 4) {
                 Text(PrivacyAwareMoney.decimalString(row.spent, currency: row.currency, privacy: privacyState))
                 Text("von")
                     .foregroundStyle(.secondary)
                 Text(PrivacyAwareMoney.decimalString(row.progress.effectiveLimit, currency: row.currency, privacy: privacyState))
-                Spacer()
-                Text(row.periodLabel)
-                    .foregroundStyle(.secondary)
+                Spacer(minLength: AppSpacing.s)
+                Text(BentoDashboardContent.percentText(spent: row.progress.spent, limit: row.progress.effectiveLimit))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(row.status.color)
             }
             .font(.caption.monospacedDigit())
-            FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6)
+            .lineLimit(1)
             if let savingsGoal {
                 HStack {
                     Image(systemName: "target")

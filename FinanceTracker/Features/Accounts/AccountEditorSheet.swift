@@ -103,7 +103,7 @@ struct AccountEditorSheet: View {
             .financeFormStyle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen") { dismiss() }
+                    SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(editing == nil ? String(localized: "Anlegen") : String(localized: "Speichern")) {

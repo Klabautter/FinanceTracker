@@ -1144,8 +1144,7 @@ private struct MobileTransactionsContent: View {
                     ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
                 }
             }
-            .navigationTitle("Transaktionen")
-            .navigationBarTitleDisplayMode(.inline)
+            .workspaceNavigationTitle(String(localized: "Transaktionen"))
             .task(id: model.dataRevision) {
                 await model.refresh()
                 consumePendingRoute()
@@ -1204,9 +1203,11 @@ private struct MobileTransactionsContent: View {
             }
             .accessibilityLabel("Filter und Sortierung öffnen")
 
-            PrivacyToggleToolbarButton()
-
             Menu {
+                // Im Menü statt als vierter Knopf: Sonst bleibt neben den
+                // Aktionen kein Platz für den Titel.
+                PrivacyToggleToolbarButton()
+
                 Button {
                     activeSheet = .reviewQueue
                 } label: {
@@ -1257,46 +1258,34 @@ private struct MobileTransactionsContent: View {
         activeSheet = .reviewQueue
     }
 
+    /// Nach Datum sortiert gliedert die Liste nach Tagen; bei Sortierung nach
+    /// Betrag stünde derselbe Tag mehrfach da, dann bleibt es eine Gruppe.
+    private var groupsByDay: Bool {
+        model.selectedSort == .dateDescending || model.selectedSort == .dateAscending
+    }
+
     private var transactionList: some View {
         List {
-            ForEach(model.visibleTransactions) { txn in
-                NavigationLink(value: txn.id) {
-                    TransactionRowView(transaction: txn, category: model.category(for: txn))
-                        .accessibilityElement(children: .combine)
-                        .onAppear {
-                            Task { await model.loadMoreIfNeeded(for: txn) }
+            if groupsByDay {
+                ForEach(TransactionDaySection.sections(model.visibleTransactions)) { section in
+                    Section {
+                        ForEach(section.transactions) { txn in
+                            transactionLink(txn, showsDate: false)
                         }
-                }
-                .contextMenu {
-                    categoryContextMenu(for: txn)
-                }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button {
-                        Task { await model.changeCategory(txn, to: nil) }
-                    } label: {
-                        Label("Kategorie entfernen", systemImage: "tag.slash")
+                    } header: {
+                        Text(TransactionDaySection.title(for: section.day))
                     }
-                    .tint(.secondary)
-
-                    Menu {
-                        // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
-                        ForEach(model.assignableCategories) { category in
-                            Button(category.name) {
-                                Task { await model.changeCategory(txn, to: category.id) }
-                            }
-                        }
-                        Divider()
-                        Button("Neue Kategorie …") {
-                            model.categoryCreationTarget = .transaction(txn)
-                        }
-                    } label: {
-                        Label("Kategorie ändern", systemImage: "tag")
-                    }
-                    .tint(.accentColor)
+                }
+            } else {
+                ForEach(model.visibleTransactions) { txn in
+                    transactionLink(txn, showsDate: true)
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .scrollContentBackground(.hidden)
+        .background(AppPalette.canvas)
         .overlay(alignment: .bottom) {
             if model.isLoadingPage {
                 ProgressView()
@@ -1319,6 +1308,43 @@ private struct MobileTransactionsContent: View {
         }
         .onChange(of: model.filterCategoryID) { _, _ in
             model.filterChanged()
+        }
+    }
+
+    private func transactionLink(_ txn: Transaction, showsDate: Bool) -> some View {
+        NavigationLink(value: txn.id) {
+            TransactionRowView(transaction: txn, category: model.category(for: txn), showsDate: showsDate)
+                .accessibilityElement(children: .combine)
+                .onAppear {
+                    Task { await model.loadMoreIfNeeded(for: txn) }
+                }
+        }
+        .contextMenu {
+            categoryContextMenu(for: txn)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                Task { await model.changeCategory(txn, to: nil) }
+            } label: {
+                Label("Kategorie entfernen", systemImage: "tag.slash")
+            }
+            .tint(.secondary)
+
+            Menu {
+                // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
+                ForEach(model.assignableCategories) { category in
+                    Button(category.name) {
+                        Task { await model.changeCategory(txn, to: category.id) }
+                    }
+                }
+                Divider()
+                Button("Neue Kategorie …") {
+                    model.categoryCreationTarget = .transaction(txn)
+                }
+            } label: {
+                Label("Kategorie ändern", systemImage: "tag")
+            }
+            .tint(.accentColor)
         }
     }
 
