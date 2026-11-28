@@ -37,7 +37,9 @@ struct ImportPipelineTests {
             importedCount: 3,
             updatedCount: 0,
             duplicateCount: 0,
-            failedCount: 0
+            failedCount: 0,
+            earliestTransactionDate: CSVDateParser.parse("2026-08-05"),
+            latestTransactionDate: CSVDateParser.parse("2026-08-07")
         ))
         #expect(try await dependencies.transactionRepository.count() == 3)
 
