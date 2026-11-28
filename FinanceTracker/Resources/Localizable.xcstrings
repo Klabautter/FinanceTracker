@@ -10816,6 +10816,22 @@
         }
       }
     },
+    "Diese Datei wurde nicht als unterstützter Kontoauszug erkannt. Unterstützt werden CSV-, Excel- und textbasierte PDF-Exporte mit eindeutiger Datums- und Betragsspalte." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei wurde nicht als unterstützter Kontoauszug erkannt. Unterstützt werden CSV-, Excel- und textbasierte PDF-Exporte mit eindeutiger Datums- und Betragsspalte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file was not recognized as a supported bank statement. Supported formats are CSV, Excel, and text-based PDF exports with an unambiguous date and amount column."
+          }
+        }
+      }
+    },
     "Diese Kategorie kann Transaktionen nicht direkt zugewiesen werden." : {
       "localizations" : {
         "de" : {

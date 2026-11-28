@@ -14,12 +14,6 @@ struct ImportView: View {
     private static let collapsedBatchCount = 5
 
     @State private var newAccountName = ""
-    @State private var mapDate = ""
-    @State private var mapAmount = ""
-    @State private var mapDescription = ""
-    @State private var mapMerchant = ""
-    @State private var mapCurrency = ""
-    @State private var mapExternalID = ""
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     /// Datei, mit der der Import beginnt (aufs Fenster oder Dock gezogen).
@@ -105,7 +99,7 @@ struct ImportView: View {
         Section("Ziel-Konto") {
             Picker("Konto", selection: Binding(
                 get: { model.selectedAccountID ?? model.accounts.first?.id },
-                set: { model.selectedAccountID = $0 }
+                set: { model.selectTargetAccount($0) }
             )) {
                 ForEach(model.accounts) { account in
                     Text(account.hasExternalIdentifier ? "\(account.name) · \(account.presentationIdentifier)" : account.name)
@@ -169,91 +163,10 @@ struct ImportView: View {
                     model.reset()
                 }
 
-            case .needsMapping:
-                mappingContent
-
             default:
                 selectFileButton(title: "Neue Datei auswählen…")
             }
         }
-    }
-
-    private var mappingContent: some View {
-        Group {
-            Text("Spalten konnten nicht automatisch erkannt werden. Bitte zuordnen:")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            columnPicker("Datums-Spalte *", selection: $mapDate, allowsEmpty: true, placeholder: "Bitte auswählen")
-            columnPicker("Betrag-Spalte *", selection: $mapAmount, allowsEmpty: true, placeholder: "Bitte auswählen")
-            columnPicker("Beschreibung", selection: $mapDescription, allowsEmpty: true)
-            columnPicker("Händler", selection: $mapMerchant, allowsEmpty: true)
-            columnPicker("Währung", selection: $mapCurrency, allowsEmpty: true)
-            columnPicker("Referenz-ID", selection: $mapExternalID, allowsEmpty: true)
-
-            HStack {
-                Button {
-                    Task {
-                        await model.applyManualMapping(
-                            dateColumn: mapDate,
-                            amountColumn: mapAmount,
-                            descriptionColumn: optionalColumn(mapDescription),
-                            merchantColumn: optionalColumn(mapMerchant),
-                            currencyColumn: optionalColumn(mapCurrency),
-                            externalIDColumn: optionalColumn(mapExternalID)
-                        )
-                    }
-                } label: {
-                    Label("Vorschau erzeugen", systemImage: "tablecells")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!isMappingValid)
-
-                Button("Abbrechen") {
-                    resetMappingSelections()
-                    model.reset()
-                }
-            }
-        }
-    }
-
-    private func columnPicker(
-        _ title: LocalizedStringKey,
-        selection: Binding<String>,
-        allowsEmpty: Bool = false,
-        placeholder: LocalizedStringKey? = nil
-    ) -> some View {
-        Picker(title, selection: selection) {
-            if let placeholder {
-                Text(placeholder).tag("")
-            } else if allowsEmpty {
-                Text("– keine –").tag("")
-            }
-            ForEach(model.mappingHeaders, id: \.self) { header in
-                Text(header).tag(header)
-            }
-        }
-    }
-
-    private var isMappingValid: Bool {
-        let date = mapDate
-        let amount = mapAmount
-        guard !date.isEmpty, !amount.isEmpty else { return false }
-        guard date != amount else { return false }
-        return true
-    }
-
-    private func optionalColumn(_ value: String) -> String? {
-        value.isEmpty ? nil : value
-    }
-
-    private func resetMappingSelections() {
-        mapDate = ""
-        mapAmount = ""
-        mapDescription = ""
-        mapMerchant = ""
-        mapCurrency = ""
-        mapExternalID = ""
     }
 
     private func selectFileButton(title: LocalizedStringKey) -> some View {
@@ -534,6 +447,15 @@ struct ImportView: View {
                         "Kontostand übernommen",
                         value: "\(PrivacyAwareMoney.string(balance.amount, privacy: privacyState)) · \(AppDateFormatter.day(balance.asOf))"
                     )
+                }
+                if let accountName = model.lastCompletedAccountName {
+                    LabeledContent("Konto", value: accountName)
+                }
+                if let earliest = result.earliestTransactionDate, let latest = result.latestTransactionDate {
+                    let rangeText = Calendar.current.isDate(earliest, inSameDayAs: latest)
+                        ? AppDateFormatter.day(earliest)
+                        : "\(AppDateFormatter.day(earliest)) – \(AppDateFormatter.day(latest))"
+                    LabeledContent("Zeitraum", value: rangeText)
                 }
                 LabeledContent("Datensätze", value: "\(result.totalRows)")
                 LabeledContent("Importiert", value: "\(result.importedCount)")

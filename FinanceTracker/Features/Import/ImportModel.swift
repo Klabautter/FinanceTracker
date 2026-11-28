@@ -11,7 +11,6 @@ final class ImportModel {
         case running
         case reviewing(fileName: String?, providerName: String)
         case needsAccount(suggestedName: String)
-        case needsMapping
         case completed(ImportResult)
         case failed(String)
     }
@@ -22,14 +21,21 @@ final class ImportModel {
     private(set) var accounts: [Account] = []
     private(set) var preparedImport: PreparedImport?
     private(set) var lastCompletedBatchID: UUID?
+    private(set) var lastCompletedAccountName: String?
     private(set) var recentBatches: [ImportBatch] = []
     /// Laden des Import-Verlaufs (AGENTS #37). Ein Fehler erscheint als
     /// Hinweis, nicht als „keine Importe".
     private(set) var historyLoadState: LoadState = .idle
-    private(set) var mappingHeaders: [String] = []
     private(set) var isRollingBack = false
 
     var selectedAccountID: UUID?
+    /// Merkt sich, ob der Nutzer das Zielkonto bewusst im Picker umgestellt hat.
+    private var hasExplicitAccountSelection = false
+
+    func selectTargetAccount(_ accountID: UUID?) {
+        selectedAccountID = accountID
+        hasExplicitAccountSelection = accountID != nil
+    }
 
     var preparedTargetAccountName: String? {
         guard let targetAccountID = preparedImport?.targetAccountID else { return nil }
@@ -121,6 +127,18 @@ final class ImportModel {
             }.value
             pendingFile = file
 
+            // Wenn der Nutzer noch kein Zielkonto ausdrücklich gewählt hat,
+            // ordnet die App die Datei eindeutig über Endziffern oder Namen zu.
+            if !hasExplicitAccountSelection {
+                let candidateAccounts = accounts
+                let matchedAccountID = await Task.detached(priority: .userInitiated) {
+                    ImportAccountMatcher.matchAccountID(for: file, accounts: candidateAccounts)
+                }.value
+                if let matchedAccountID {
+                    selectedAccountID = matchedAccountID
+                }
+            }
+
             let pipelineSnapshot = pipeline
             let detected = try await Task.detached(priority: .userInitiated) {
                 try await pipelineSnapshot.detectProvider(for: file)
@@ -192,58 +210,13 @@ final class ImportModel {
             return
         }
 
-        // XLSX-Normalisierung (XLSXConverter.csvText) +
-        // CSV-Parsing (CSVReader.parse) laufen synchron und CPU-lastig,
-        // deshalb im Hintergrund, nicht auf dem MainActor.
-        let pipelineSnapshot = pipeline
-        let headers = await Task.detached(priority: .userInitiated) {
-            pipelineSnapshot.headers(of: file)
-        }.value
-        guard let headers, !headers.isEmpty else {
-            phase = .failed(String(localized: "Die Datei konnte nicht gelesen werden: keine Tabellenstruktur erkannt."))
-            return
-        }
-
-        mappingHeaders = headers
-        phase = .needsMapping
-    }
-
-    func applyManualMapping(
-        dateColumn: String,
-        amountColumn: String,
-        descriptionColumn: String?,
-        merchantColumn: String?,
-        currencyColumn: String?,
-        externalIDColumn: String?
-    ) async {
-        guard let file = pendingFile else { return }
-        phase = .running
-
-        let mapping = GenericCSVMapping(
-            dateColumn: dateColumn,
-            amountColumn: amountColumn,
-            descriptionColumn: emptyToNil(descriptionColumn),
-            merchantColumn: emptyToNil(merchantColumn),
-            currencyColumn: emptyToNil(currencyColumn),
-            externalIDColumn: emptyToNil(externalIDColumn)
+        // Klare Akzeptanzgrenze (Option A): Keine manuelle Spaltenzuordnung;
+        // Dateien ohne eindeutig erkennbare Datums- und Betragsspalte werden
+        // nachvollziehbar abgelehnt statt geraten (#17).
+        pendingFile = nil
+        phase = .failed(
+            String(localized: "Diese Datei wurde nicht als unterstützter Kontoauszug erkannt. Unterstützt werden CSV-, Excel- und textbasierte PDF-Exporte mit eindeutiger Datums- und Betragsspalte.")
         )
-
-        let forcedProvider = GenericCSVProvider(
-            fallbackCurrency: targetCurrency,
-            forcedMapping: mapping
-        )
-
-        do {
-            try await runPreparation(
-                file,
-                providerDisplayName: String(localized: "Spalten manuell zugeordnet"),
-                provider: forcedProvider
-            )
-        } catch let error as ImportError {
-            phase = .failed(error.userFacingMessage)
-        } catch {
-            phase = .failed(String(localized: "Die Zuordnung konnte nicht angewendet werden."))
-        }
     }
 
     /// Bedeutung unbekannter Buchungsarten, die der Nutzer pro Konto
@@ -447,6 +420,7 @@ final class ImportModel {
         phase = .running
         do {
             let result = try await pipeline.commit(prepared)
+            lastCompletedAccountName = accounts.first(where: { $0.id == prepared.targetAccountID })?.name
             phase = .completed(result)
             if let batch = prepared.batch {
                 lastCompletedBatchID = batch.id
@@ -542,13 +516,8 @@ final class ImportModel {
         preparedImport = nil
         lastPreparation = nil
         lastCompletedBatchID = nil
-        mappingHeaders = []
+        lastCompletedAccountName = nil
         phase = .idle
-    }
-
-    private func emptyToNil(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespaces), !trimmed.isEmpty else { return nil }
-        return trimmed
     }
 }
 

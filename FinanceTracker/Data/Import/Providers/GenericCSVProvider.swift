@@ -82,16 +82,16 @@ struct GenericCSVMapping: Sendable, Equatable {
 
         guard let date = find([
             "buchungstag", "buchungsdatum", "datum", "date", "booking date", "transaction date",
-            "datetime", "timestamp", "completed date", "started date",
-            "valuta", "valutadatum", "wertstellung", "value date"
+            "datetime", "timestamp", "completed date", "started date", "posted", "settled",
+            "valuta", "valutadatum", "wertstellung", "value date", "fecha"
         ]) else {
             return nil
         }
 
         // Mehrdeutige Wörter gelten nur als ganze Überschrift („Wert" steckt
         // sonst auch in „Wertstellung").
-        let amount = find(["betrag", "amount", "umsatz"], excluding: notTheAmount)
-            ?? find(["value", "wert", "summe", "total"], .exact)
+        let amount = find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag"], excluding: notTheAmount)
+            ?? find(["value", "wert", "summe", "total", "net", "net amount", "movement"], .exact)
         let debit = find(
             ["soll", "debit", "belastung", "ausgang", "zahlungsausgang", "ausgaben", "soll eur", "debit amount", "betrag soll", "money out", "paid out"],
             .exact
@@ -181,9 +181,9 @@ struct GenericCSVMapping: Sendable, Equatable {
         }
     }
 
-    /// Sucht die Überschriftenzeile: die erste der oberen Zeilen, in der sich
-    /// Datum und Betrag erkennen lassen. Kopfzeilen davor (Kontoname,
-    /// Zeitraum, Saldo) werden übersprungen.
+    /// Sucht die Überschriftenzeile: zuerst über Spaltennamen, sonst über
+    /// eindeutige Inhaltsmuster (Datum, genau eine eindeutige Betragsspalte).
+    /// Bei Mehrdeutigkeit wird nicht geraten (#17).
     static func locate(in rows: [[String]]) -> (document: CSVDocument, mapping: GenericCSVMapping)? {
         for index in rows.indices.prefix(30) {
             let document = CSVDocument(
@@ -194,7 +194,158 @@ struct GenericCSVMapping: Sendable, Equatable {
                 return (document, mapping)
             }
         }
+        for index in rows.indices.prefix(30) {
+            let headers = rows[index].map { $0.trimmingCharacters(in: .whitespaces) }
+            guard headers.count >= 2,
+                  headers.allSatisfy({ !$0.isEmpty }),
+                  Set(headers.map { $0.lowercased() }).count == headers.count else { continue }
+            let document = CSVDocument(headers: headers, records: Array(rows[(index + 1)...]))
+            if let mapping = inferFromContent(in: document), mapping.matchesData(in: document) {
+                return (document, mapping)
+            }
+        }
         return nil
+    }
+
+    /// Stufe 2 (inhaltsbasierter Auto-Mapper): Erkennt Datum, Betrag, Währung,
+    /// Referenz und Beschreibung direkt aus den Datenzeilen, wenn eine Bank
+    /// unübliche oder fremdsprachige Überschriften nutzt. Bricht bei
+    /// Mehrdeutigkeit (z. B. zwei unbenannte Betragsspalten) strikt ab (#17).
+    static func inferFromContent(in document: CSVDocument) -> GenericCSVMapping? {
+        let headers = document.headers
+        guard headers.count >= 2 else { return nil }
+        let sample = Array(
+            document.records
+                .filter { $0.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+                .prefix(25)
+        )
+        guard !sample.isEmpty else { return nil }
+
+        let keys = headers.map(CSVDetection.comparisonKey)
+        let excludedAmountHints = [
+            "original", "fremd", "saldo", "balance", "fee", "gebuhr", "tax", "steuer",
+            "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
+            "local", "lokal", "cashback", "crypto", "currency", "wahrung"
+        ]
+
+        func columnValues(_ columnIndex: Int) -> [String] {
+            sample.compactMap { row -> String? in
+                guard columnIndex < row.count else { return nil }
+                let trimmed = row[columnIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : trimmed
+            }
+        }
+
+        // 1. Datumsspalte: ≥ 80 % der nicht-leeren Zellen sind gültige Daten.
+        var dateIndices: [Int] = []
+        for idx in headers.indices {
+            let values = columnValues(idx)
+            guard !values.isEmpty else { continue }
+            let monthFirst = CSVDateParser.prefersMonthFirst(in: values)
+            let parsedCount = values.filter { CSVDateParser.parse($0, monthFirst: monthFirst) != nil }.count
+            if Double(parsedCount) / Double(values.count) >= 0.8 {
+                dateIndices.append(idx)
+            }
+        }
+        guard let dateIndex = dateIndices.first else { return nil }
+        let dateIndexSet = Set(dateIndices)
+
+        // 2. Währungsspalte: ≥ 80 % bekannte 3-stellige ISO-Codes.
+        var currencyIndex: Int?
+        for idx in headers.indices where !dateIndexSet.contains(idx) {
+            let values = columnValues(idx)
+            guard !values.isEmpty else { continue }
+            let currencyCount = values.filter { value in
+                value.count == 3 && value.allSatisfy(\.isLetter) && CSVMoneyParser.statedCurrency(in: value.uppercased()) != nil
+            }.count
+            if Double(currencyCount) / Double(values.count) >= 0.8 {
+                currencyIndex = idx
+                break
+            }
+        }
+
+        // 3. Betragsspalte: ≥ 80 % gültige Geldbeträge mit Dezimal-, Währungs-
+        //    oder Vorzeichen-Hinweis (schließt reine Laufnummern/PLZ aus).
+        struct AmountCandidate {
+            let index: Int
+            let hasSignedValues: Bool
+            let hasMonetaryShape: Bool
+        }
+        var amountCandidates: [AmountCandidate] = []
+        for idx in headers.indices where !dateIndexSet.contains(idx) && idx != currencyIndex {
+            guard !excludedAmountHints.contains(where: { keys[idx].contains($0) }) else { continue }
+            let values = columnValues(idx)
+            guard !values.isEmpty else { continue }
+            let separator = CSVMoneyParser.decimalSeparator(in: values)
+            let parsed = values.compactMap { CSVMoneyParser.parse($0, decimalSeparator: separator) }
+            guard Double(parsed.count) / Double(values.count) >= 0.8 else { continue }
+
+            let hasSigned = parsed.contains { $0 < 0 } && parsed.contains { $0 > 0 } || parsed.contains { $0 < 0 }
+            let hasMonetaryShape = values.contains { value in
+                value.contains(".") || value.contains(",")
+                    || value.contains("-") || value.contains("+") || value.contains("\u{2212}")
+                    || CSVMoneyParser.statedCurrency(in: value) != nil
+            }
+            guard hasMonetaryShape else { continue }
+            amountCandidates.append(AmountCandidate(index: idx, hasSignedValues: hasSigned, hasMonetaryShape: hasMonetaryShape))
+        }
+
+        // Sicherheitsgrenze: Genau eine eindeutige Betragsspalte – oder exakt
+        // eine vorzeichenbehaftete Spalte neben einer rein positiven Saldo-Spalte.
+        let amountIndex: Int
+        if amountCandidates.count == 1 {
+            amountIndex = amountCandidates[0].index
+        } else {
+            let signedOnly = amountCandidates.filter(\.hasSignedValues)
+            guard signedOnly.count == 1 else { return nil }
+            amountIndex = signedOnly[0].index
+        }
+
+        let usedIndices = dateIndexSet.union([amountIndex] + (currencyIndex.map { [$0] } ?? []))
+
+        // 4. Optionale Referenz-/ID-Spalte (eindeutige, leerzeichenfreie IDs).
+        var externalIDIndex: Int?
+        if sample.count >= 2 {
+            for idx in headers.indices where !usedIndices.contains(idx) {
+                let values = columnValues(idx)
+                guard values.count >= 2, Set(values).count == values.count else { continue }
+                let idLikeCount = values.filter { value in
+                    value.count >= 8
+                        && !value.contains(where: \.isWhitespace)
+                        && value.contains(where: \.isNumber)
+                        && (value.contains(where: \.isLetter) || value.contains("-"))
+                }.count
+                if Double(idLikeCount) / Double(values.count) >= 0.8 {
+                    externalIDIndex = idx
+                    break
+                }
+            }
+        }
+
+        let textExcluded = usedIndices.union(externalIDIndex.map { [$0] } ?? [])
+
+        // 5. Beschreibungsspalte: Textspalte mit der höchsten mittleren Wort-/Zeichenlänge.
+        var bestDescription: (index: Int, score: Double)?
+        for idx in headers.indices where !textExcluded.contains(idx) {
+            let values = columnValues(idx)
+            guard !values.isEmpty else { continue }
+            let letterBearing = values.filter { $0.contains(where: \.isLetter) }
+            guard Double(letterBearing.count) / Double(values.count) >= 0.6 else { continue }
+            let avgLength = Double(letterBearing.map(\.count).reduce(0, +)) / Double(letterBearing.count)
+            guard avgLength >= 2 else { continue }
+            if bestDescription == nil || avgLength > bestDescription!.score {
+                bestDescription = (idx, avgLength)
+            }
+        }
+
+        return GenericCSVMapping(
+            dateColumn: headers[dateIndex],
+            amountColumn: headers[amountIndex],
+            descriptionColumn: bestDescription.map { headers[$0.index] },
+            merchantColumn: nil,
+            currencyColumn: currencyIndex.map { headers[$0] },
+            externalIDColumn: externalIDIndex.map { headers[$0] }
+        )
     }
 }
 

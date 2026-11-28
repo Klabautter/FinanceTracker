@@ -23,6 +23,11 @@ struct ImportResult: Sendable, Equatable {
     /// Im `updatedCount` enthaltene Vormerkungen, die der Bankabruf
     /// storniert hat, weil die Bank sie nicht mehr meldet.
     var cancelledPendingCount: Int = 0
+    /// Frühestes und spätestes Buchungsdatum der importierten/aktualisierten
+    /// Buchungen, damit nach dem Import sofort klar ist, in welchem Zeitraum
+    /// sie erscheinen.
+    var earliestTransactionDate: Date? = nil
+    var latestTransactionDate: Date? = nil
 
     /// UI-Label für Duplikate, bewusst identisch mit der ImportView-Preview
     /// („Duplikate übersprungen: N"), damit Summary + Preview konsistent bleiben (#5).
@@ -161,7 +166,8 @@ struct PreparedImport: Sendable, Equatable {
     }
 
     var importResultPreview: ImportResult {
-        ImportResult(
+        let dates = (transactions + updates).map(\.displayDate)
+        return ImportResult(
             providerIdentifier: providerIdentifier,
             totalRows: totalRows,
             importedCount: transactions.count,
@@ -171,7 +177,9 @@ struct PreparedImport: Sendable, Equatable {
             isExactFileReplay: isExactFileReplay,
             crossSourceHintCount: crossSourceHints.count,
             crossSourceDuplicateCount: crossSourceDuplicates.count,
-            cancelledPendingCount: cancelledPendingCount
+            cancelledPendingCount: cancelledPendingCount,
+            earliestTransactionDate: dates.min(),
+            latestTransactionDate: dates.max()
         )
     }
 }
@@ -1053,6 +1061,7 @@ struct ImportPipeline: Sendable {
             }
         }
 
+        let committedDates = (prepared.transactions + prepared.updates).map(\.displayDate)
         return ImportResult(
             providerIdentifier: prepared.providerIdentifier,
             totalRows: prepared.totalRows,
@@ -1064,7 +1073,9 @@ struct ImportPipeline: Sendable {
             crossSourceHintCount: prepared.crossSourceHints.count,
             crossSourceDuplicateCount: prepared.crossSourceDuplicates.count,
             savedBalance: savedBalance,
-            cancelledPendingCount: prepared.cancelledPendingCount
+            cancelledPendingCount: prepared.cancelledPendingCount,
+            earliestTransactionDate: committedDates.min(),
+            latestTransactionDate: committedDates.max()
         )
     }
 
