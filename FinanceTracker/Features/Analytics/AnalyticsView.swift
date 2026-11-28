@@ -10,9 +10,6 @@ struct AnalyticsFilterControls: View {
                 Text(range.title).tag(range)
             }
         }
-        // Die Reihe läuft bis zum Bildschirmrand statt an der Seitenkante
-        // hart abgeschnitten zu werden.
-        .scrollClipDisabled()
         .accessibilityLabel("Zeitraum für die Analyse")
         .onChange(of: model.range) { _, _ in
             model.filtersChanged()
@@ -149,7 +146,9 @@ struct AnalyticsView: View {
                         // Klick wechseln statt über ein Sheet.
                         // Im schmalen Fenster brechen die Filter um, statt
                         // aus dem Fenster zu ragen.
-                        FlowLayout(spacing: AppSpacing.s) {
+                        // Schmiegt sich an die Filter, damit die Reihe rechts
+                        // bündig mit den Karten darunter abschließt.
+                        FlowLayout(spacing: AppSpacing.s, hugsContent: true) {
                             AnalyticsFilterControls(model: model)
                         }
                         .controlSize(.regular)

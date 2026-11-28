@@ -16178,6 +16178,16 @@
         }
       }
     },
+    "Konten und Verbindungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts and connections"
+          }
+        }
+      }
+    },
     "Konten und Verbindungen öffnen" : {
       "localizations" : {
         "de" : {

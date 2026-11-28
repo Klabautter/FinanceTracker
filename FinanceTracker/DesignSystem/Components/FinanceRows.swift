@@ -153,12 +153,16 @@ struct AdaptiveSheet<Content: View>: View {
 /// Umbrechendes Layout für Chips (Tags, Filter).
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    /// `true`: nur so breit wie die breiteste Zeile statt der ganzen
+    /// angebotenen Breite. Für Reihen, die neben einem Abstandhalter rechts
+    /// bündig abschließen sollen (Filter in einer Kopfzeile).
+    var hugsContent = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(maxWidth: proposal.width ?? .infinity, subviews: subviews)
         let height = rows.last.map { $0.y + $0.height } ?? 0
         let width = rows.map { $0.width }.max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: hugsContent ? width : (proposal.width ?? width), height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

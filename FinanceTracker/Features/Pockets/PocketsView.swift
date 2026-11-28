@@ -369,6 +369,7 @@ private struct PocketMacDetail: View {
     @State private var displayMode: DisplayMode = .included
     @State private var selection: Set<PocketTransactionRow.ID> = []
     @State private var sortOrder = [KeyPathComparator(\PocketTransactionRow.date, order: .reverse)]
+    @State private var tableWidth: CGFloat = 1000
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     private enum DisplayMode: String, CaseIterable, Identifiable {
@@ -556,6 +557,9 @@ private struct PocketMacDetail: View {
         }
     }
 
+    private static let accountColumnMinTableWidth: CGFloat = 640
+    private static let categoryColumnMinTableWidth: CGFloat = 500
+
     private var transactionTable: some View {
         Table(visibleRows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Datum", value: \.date) { row in
@@ -563,7 +567,7 @@ private struct PocketMacDetail: View {
                     Text(AppDateFormatter.weekdayDay(row.date))
                 }
             }
-            .width(min: 84, ideal: 110, max: 150)
+            .width(min: 84, ideal: 96, max: 150)
             TableColumn("Händler", value: \.merchant) { row in
                 actionMenu(for: row) {
                     HStack(spacing: AppSpacing.xs) {
@@ -578,15 +582,21 @@ private struct PocketMacDetail: View {
                     }
                 }
             }
-            .width(min: 100, ideal: 180)
-            TableColumn("Konto", value: \.account) { row in
-                Text(row.account).foregroundStyle(.secondary)
+            .width(min: 100, ideal: 160)
+            // Schmale Detailspalte: erst das Konto, dann die Kategorie
+            // weglassen, damit der Betrag nie aus dem Bild rutscht.
+            if tableWidth >= Self.accountColumnMinTableWidth {
+                TableColumn("Konto", value: \.account) { row in
+                    Text(row.account).foregroundStyle(.secondary)
+                }
+                .width(min: 60, ideal: 110, max: 200)
             }
-            .width(min: 60, ideal: 120, max: 200)
-            TableColumn("Kategorie", value: \.category) { row in
-                Text(row.category).foregroundStyle(.secondary)
+            if tableWidth >= Self.categoryColumnMinTableWidth {
+                TableColumn("Kategorie", value: \.category) { row in
+                    Text(row.category).foregroundStyle(.secondary)
+                }
+                .width(min: 80, ideal: 120, max: 220)
             }
-            .width(min: 80, ideal: 140, max: 220)
             TableColumn("Betrag", value: \.amount) { row in
                 Text(PrivacyAwareMoney.signed(row.transaction.amount, privacy: privacyState))
                     .monospacedDigit()
@@ -599,7 +609,7 @@ private struct PocketMacDetail: View {
                     )
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .width(min: 96, ideal: 116, max: 160)
+            .width(min: 96, ideal: 104, max: 160)
             TableColumn("") { row in
                 Menu {
                     transactionAction(for: row)
@@ -612,6 +622,7 @@ private struct PocketMacDetail: View {
             }
             .width(36)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         .accessibilityLabel(
             displayMode == .included
                 ? String(localized: "Transaktionen in der Sammlung")

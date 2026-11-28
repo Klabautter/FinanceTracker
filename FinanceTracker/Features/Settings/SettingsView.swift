@@ -169,6 +169,27 @@ struct SettingsView: View {
     }
     #endif
 
+    /// Auswahl in einer Einstellungszeile. macOS: Beschriftung links, Auswahl
+    /// rechtsbündig, wie Schalter und Werte der übrigen Zeilen. Ohne `Form`
+    /// stünde die Auswahl sonst direkt hinter der Beschriftung.
+    @ViewBuilder
+    private func settingsPickerRow<PickerView: View>(
+        _ title: String,
+        @ViewBuilder picker: () -> PickerView
+    ) -> some View {
+        #if os(macOS)
+        HStack(spacing: AppSpacing.m) {
+            Text(title)
+            Spacer(minLength: AppSpacing.m)
+            picker()
+                .labelsHidden()
+                .fixedSize()
+        }
+        #else
+        picker()
+        #endif
+    }
+
     private var settingsSections: some View {
         Group {
             generalSections
@@ -181,12 +202,14 @@ struct SettingsView: View {
     @ViewBuilder
     private var generalSections: some View {
             settingsSection(String(localized: "Allgemein", comment: "Settings-Sektion: allgemeine Angaben")) {
-                Picker("Basiswährung", selection: $baseCurrency) {
-                    ForEach(AppDependencies.selectableBaseCurrencies, id: \.self) { code in
-                        Text(code.rawValue).tag(code.rawValue)
+                settingsPickerRow(String(localized: "Basiswährung")) {
+                    Picker("Basiswährung", selection: $baseCurrency) {
+                        ForEach(AppDependencies.selectableBaseCurrencies, id: \.self) { code in
+                            Text(code.rawValue).tag(code.rawValue)
+                        }
                     }
+                    .accessibilityIdentifier("settings-base-currency")
                 }
-                .accessibilityIdentifier("settings-base-currency")
                 if baseCurrency != model.baseCurrency.rawValue {
                     Text("Summen, Budgets und Prognose rechnen ab dem nächsten Start der App in \(baseCurrency). Konten behalten ihre Währung.")
                         .font(.footnote)
@@ -197,15 +220,17 @@ struct SettingsView: View {
                     Spacer()
                     Text(appVersion).foregroundStyle(.secondary)
                 }
-                Picker("Erscheinungsbild", selection: $appearance) {
-                    ForEach(AppearancePreference.allCases) { option in
-                        Text(option.title).tag(option.rawValue)
+                settingsPickerRow(String(localized: "Erscheinungsbild")) {
+                    Picker("Erscheinungsbild", selection: $appearance) {
+                        ForEach(AppearancePreference.allCases) { option in
+                            Text(option.title).tag(option.rawValue)
+                        }
                     }
+                    .onChange(of: appearance) { _, raw in
+                        (AppearancePreference(rawValue: raw) ?? .system).apply()
+                    }
+                    .accessibilityIdentifier("settings-appearance")
                 }
-                .onChange(of: appearance) { _, raw in
-                    (AppearancePreference(rawValue: raw) ?? .system).apply()
-                }
-                .accessibilityIdentifier("settings-appearance")
             }
 
             if let updatesContent {
@@ -247,14 +272,16 @@ struct SettingsView: View {
     private var accountSections: some View {
             @Bindable var model = model
             settingsSection(String(localized: "Bargeld", comment: "Settings-Sektion: Bargeld-Automatik")) {
-                Picker("Abhebungen gutschreiben", selection: $model.cashWithdrawalTargetAccountID) {
-                    Text("Aus").tag(UUID?.none)
-                    ForEach(model.cashAccounts) { account in
-                        Text(account.name).tag(UUID?.some(account.id))
+                settingsPickerRow(String(localized: "Abhebungen gutschreiben")) {
+                    Picker("Abhebungen gutschreiben", selection: $model.cashWithdrawalTargetAccountID) {
+                        Text("Aus").tag(UUID?.none)
+                        ForEach(model.cashAccounts) { account in
+                            Text(account.name).tag(UUID?.some(account.id))
+                        }
                     }
+                    .disabled(model.cashAccounts.isEmpty)
+                    .accessibilityLabel("Bargeldkonto für automatische Abhebungen")
                 }
-                .disabled(model.cashAccounts.isEmpty)
-                .accessibilityLabel("Bargeldkonto für automatische Abhebungen")
                 (model.cashAccounts.isEmpty
                     ? Text("Lege unter Konten ein Bargeldkonto an, dann kann die App Abhebungen am Geldautomaten automatisch als Umbuchung dorthin verbuchen.")
                     : Text("Gilt für Abhebungen aus Bank-Sync und Datei-Import."))
@@ -283,12 +310,31 @@ struct SettingsView: View {
                     NavigationLink {
                         AccountsView(dependencies: dependencies, pendingRoute: .constant(nil))
                     } label: {
+                        #if os(macOS)
+                        // Ganze Zeile mit Pfeil statt eines kleinen Knopfs,
+                        // dem man das Ziel nicht ansieht.
+                        HStack {
+                            Label("Konten und Verbindungen", systemImage: "building.columns")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                        #else
                         Label("Konten", systemImage: "building.columns")
+                        #endif
                     }
+                    #if os(macOS)
+                    .buttonStyle(.plain)
+                    #endif
                     .accessibilityLabel("Konten und Verbindungen öffnen")
                     .accessibilityIdentifier("settings-show-accounts")
                 }
-                Toggle("Banken automatisch abrufen", isOn: $model.automaticBankSyncEnabled)
+                Toggle(isOn: $model.automaticBankSyncEnabled) {
+                    Text("Banken automatisch abrufen")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                     .accessibilityLabel("Verbundene Banken automatisch abrufen")
                     .accessibilityIdentifier("settings-automatic-bank-sync")
                 Text("Beim Öffnen der App und danach etwa alle sechs Stunden, solange sie läuft.")

@@ -184,6 +184,9 @@ struct CategoriesView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
+            // Ohne Hinweis kein Abstand: Sonst sitzt der Seitenkopf tiefer als
+            // in den übrigen Bereichen.
+            if model.loadState.failureMessage != nil || model.actionError != nil {
             VStack(spacing: AppSpacing.s) {
                 if let errorMessage = model.loadState.failureMessage {
                     HStack(spacing: AppSpacing.m) {
@@ -199,6 +202,7 @@ struct CategoriesView: View {
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
             .padding(.bottom, AppSpacing.s)
+            }
         }
         .alert(
             "Kategorie wird noch verwendet",
