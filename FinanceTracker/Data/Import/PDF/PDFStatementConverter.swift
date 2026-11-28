@@ -160,12 +160,49 @@ enum PDFStatementConverter {
         let typicalGap = sortedGaps.isEmpty ? nil : sortedGaps[sortedGaps.count / 2]
 
         for page in pending {
+            let amountColumnNames = Set(
+                [page.header.mapping.amountColumn,
+                 page.header.mapping.debitColumn,
+                 page.header.mapping.creditColumn,
+                 page.header.mapping.balanceColumn]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+            )
+            let amountColumnIndices = Set(
+                page.header.columns.indices.filter { amountColumnNames.contains(page.header.columns[$0].name) }
+            )
+            let anchorLineTolerance = max(lineTolerance(page.words), 0.45 * medianHeight(page.words))
+            // Kopf-ausgerichtete Tabellen (z. B. Kartenauszüge: Datum, Händler und
+            // Betrag stehen in der obersten Zeile, Folgezeilen nur darunter)
+            // haben über dem ersten Anker keinen Text. Zentrierte Tabellen
+            // (z. B. Datum/Beschreibung über und unter dem Betrag) nutzen die
+            // Mittelpunkte zwischen zwei Ankern.
+            let isTopAligned: Bool = {
+                guard let firstAnchor = page.anchors.first else { return false }
+                return !page.words.contains { word in
+                    guard columnIndex(for: word, in: page.header.columns) != nil else { return false }
+                    return word.midY < firstAnchor - anchorLineTolerance
+                }
+            }()
+
             for (index, anchor) in page.anchors.enumerated() {
-                var lower = index > 0 ? (page.anchors[index - 1] + anchor) / 2 : -Double.infinity
-                var upper = index + 1 < page.anchors.count ? (anchor + page.anchors[index + 1]) / 2 : Double.infinity
-                let reach = (typicalGap ?? 3 * medianHeight(page.words)) / 2 + 1
-                lower = max(lower, anchor - reach)
-                upper = min(upper, anchor + reach)
+                let lower: Double
+                let upper: Double
+                if isTopAligned {
+                    lower = anchor - anchorLineTolerance
+                    let fallbackSpan = typicalGap.map { $0 - anchorLineTolerance } ?? (4 * medianHeight(page.words))
+                    upper = index + 1 < page.anchors.count
+                        ? page.anchors[index + 1] - anchorLineTolerance
+                        : anchor + fallbackSpan
+                } else {
+                    var bandLower = index > 0 ? (page.anchors[index - 1] + anchor) / 2 : -Double.infinity
+                    var bandUpper = index + 1 < page.anchors.count ? (anchor + page.anchors[index + 1]) / 2 : Double.infinity
+                    let reach = (typicalGap ?? 3 * medianHeight(page.words)) / 2 + 1
+                    bandLower = max(bandLower, anchor - reach)
+                    bandUpper = min(bandUpper, anchor + reach)
+                    lower = bandLower
+                    upper = bandUpper
+                }
 
                 var cellWords = [[Word]](repeating: [], count: table.columns.count)
                 // Wörter bleiben in der Lesereihenfolge des Dokuments, bei
@@ -173,6 +210,13 @@ enum PDFStatementConverter {
                 // Geometrie.
                 for word in page.words where word.midY >= lower && word.midY < upper {
                     guard let column = columnIndex(for: word, in: page.header.columns) else { continue }
+                    // In Betrags-/Saldospalten zählt nur die Ankerzeile selbst:
+                    // Nebenangaben direkt darunter (z. B. Krypto-Gegenwert wie
+                    // „10.887 liquidEUR" bei Kartenauszügen) dürfen nicht an den
+                    // Fiat-Betrag geklebt werden.
+                    if amountColumnIndices.contains(column), abs(word.midY - anchor) > anchorLineTolerance {
+                        continue
+                    }
                     cellWords[column].append(word)
                 }
                 // Ausnahme Datum: „29 Apr." über „2025" steht klar getrennt
@@ -288,9 +332,18 @@ enum PDFStatementConverter {
         let amountColumns = Set(header.columns.indices.filter { amountNames.contains(header.columns[$0].name) })
         return lines(of: body)
             .filter { line in
-                line.contains { word in
-                    guard let column = columnIndex(for: word, in: header.columns) else { return false }
-                    return amountColumns.contains(column) && looksLikeAmount(word.text)
+                // Pro Betragsspalte die Wörter dieser Zeile bündeln: Eine
+                // Nebenangabe wie „25.00 USDC" oder „10.88 liquidEUR" hat zwar
+                // zwei Nachkommastellen, ist aber kein gültiger Fiat-Geldbetrag.
+                var wordsByColumn: [Int: [Word]] = [:]
+                for word in line {
+                    guard let column = columnIndex(for: word, in: header.columns),
+                          amountColumns.contains(column) else { continue }
+                    wordsByColumn[column, default: []].append(word)
+                }
+                return wordsByColumn.values.contains { words in
+                    words.contains { looksLikeAmount($0.text) }
+                        && CSVMoneyParser.parse(words.map(\.text).joined(separator: " ")) != nil
                 }
             }
             .map { $0[0].midY }

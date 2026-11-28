@@ -404,7 +404,15 @@ struct GenericCSVProvider: ImportProvider {
                 kind = meaning.kind
             }
 
-            let originalCurrency = clean(value(mapping.originalCurrencyColumn)).map(CurrencyCode.init)
+            let columnOriginalCurrency = clean(value(mapping.originalCurrencyColumn)).map(CurrencyCode.init)
+            let columnOriginalAmount = clean(value(mapping.originalAmountColumn))
+                .flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
+                .map { abs($0) }
+            let embeddedOriginal = (columnOriginalAmount == nil && columnOriginalCurrency == nil)
+                ? Self.embeddedOriginalMoney(in: rawDescription)
+                : nil
+            let originalCurrency = columnOriginalCurrency ?? embeddedOriginal?.currency
+            let originalAmount = columnOriginalAmount ?? embeddedOriginal?.amount
             let cashbackCurrency = clean(value(mapping.cashbackCurrencyColumn)).map(CurrencyCode.init)
             let merchantCategoryID = MerchantCategoryMapper.categoryID(for: clean(value(mapping.merchantCategoryColumn)))
             let externalID = clean(value(mapping.externalIDColumn))
@@ -427,9 +435,7 @@ struct GenericCSVProvider: ImportProvider {
                         .flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
                         .flatMap { $0 == 0 ? nil : abs($0) },
                     cashbackCurrency: cashbackCurrency,
-                    originalAmount: clean(value(mapping.originalAmountColumn))
-                        .flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
-                        .map { abs($0) },
+                    originalAmount: originalAmount,
                     originalCurrency: originalCurrency,
                     suggestedCategoryID: Self.isSecuritiesTrade(rawType) ? Category.investments.id : merchantCategoryID,
                     balanceAfter: clean(value(mapping.balanceColumn)).flatMap {
@@ -605,6 +611,24 @@ struct GenericCSVProvider: ImportProvider {
             "WERTPAPIERORDER"
         ]
         return !tokens.isDisjoint(with: tradeWords) || CategoryRuleEngine.containsTokenSequence(key, "SAVINGS PLAN")
+    }
+
+    private static let embeddedOriginalRegex = try! NSRegularExpression(
+        pattern: #"(?i)\bOriginal:\s*([A-Z]{3})\s+([0-9][0-9.,']*)"#
+    )
+
+    /// Liest „Original: EUR 11.12 (1 EUR = …)" aus PDF-Kartenauszügen,
+    /// wenn keine eigenen Spalten für Originalbetrag/-währung existieren.
+    static func embeddedOriginalMoney(in description: String?) -> (amount: Decimal, currency: CurrencyCode)? {
+        guard let description, !description.isEmpty else { return nil }
+        let range = NSRange(description.startIndex..., in: description)
+        guard let match = embeddedOriginalRegex.firstMatch(in: description, range: range),
+              let ccyRange = Range(match.range(at: 1), in: description),
+              let amountRange = Range(match.range(at: 2), in: description),
+              let amount = CSVMoneyParser.parse(String(description[amountRange])) else {
+            return nil
+        }
+        return (abs(amount), CurrencyCode(String(description[ccyRange]).uppercased()))
     }
 
     private func clean(_ value: String?) -> String? {

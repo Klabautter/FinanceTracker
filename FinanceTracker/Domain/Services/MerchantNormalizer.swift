@@ -84,6 +84,19 @@ struct MerchantNormalizer: Sendable {
             }
         }
 
+        // Kartenauszüge hängen Metadaten („Location: …", „Original: …", „Card ending …")
+        // direkt an die Beschreibung an. Für den Fallback-Händlernamen zählt nur der
+        // Teil davor.
+        let metadataMarkers = ["Location:", "Original:", "Card ending"]
+        for marker in metadataMarkers {
+            if let range = cleaned.range(of: marker, options: [.caseInsensitive]) {
+                let prefix = String(cleaned[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty {
+                    cleaned = prefix
+                }
+            }
+        }
+
         let tokens = cleaned
             .components(separatedBy: CharacterSet.whitespacesAndNewlines)
             .filter { !$0.isEmpty }

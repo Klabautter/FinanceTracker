@@ -313,4 +313,114 @@ struct PDFStatementImportTests {
             )
         )
     }
+
+    /// Synthetischer Krypto-Kartenauszug im Stil von ether.fi:
+    /// Spalten `Date | Description | Amount (USD) | Reference`, darunter je
+    /// Buchung eine Krypto-Nebenangabe (`10.887 liquidEUR`) direkt unter dem
+    /// USD-Betrag sowie `Location:`- und `Original: EUR …`-Zeilen unter dem
+    /// Händlernamen. Seite 2 führt eine leere `Pending transactions`-Tabelle.
+    private static var cryptoCardStatement: Data {
+        let pageOne: [Text] = [
+            Text(string: "Card statement", x: 48, top: 80),
+            Text(string: "1 Oct 2026 - 31 Oct 2026 · Card ending 0000", x: 48, top: 96),
+            Text(string: "Amount in", x: 68, top: 140),
+            Text(string: "$0.00", x: 68, top: 158),
+            Text(string: "Amount out", x: 237, top: 140),
+            Text(string: "$70.91", x: 237, top: 158),
+            Text(string: "Activity", x: 48, top: 200),
+            Text(string: "Date", x: 56, top: 230),
+            Text(string: "Description", x: 122, top: 230),
+            Text(string: "Amount (USD)", x: 327, top: 230),
+            Text(string: "Reference", x: 385, top: 230),
+
+            Text(string: "1 Oct 2026", x: 56, top: 254),
+            Text(string: "Spar", x: 122, top: 254),
+            Text(string: "-$12.54", x: 337, top: 254),
+            Text(string: "11111111-1111-4111-8111-111111111111", x: 385, top: 253),
+            Text(string: "Location: WIEN, AT, Card ending 0000", x: 122, top: 266),
+            Text(string: "10.887 liquidEUR", x: 320, top: 266),
+            Text(string: "Original: EUR 11.12 (1 EUR = 1.1279 USD)", x: 122, top: 276),
+
+            Text(string: "3 Oct 2026", x: 56, top: 298),
+            Text(string: "McDonald's", x: 122, top: 298),
+            Text(string: "-$21.69", x: 337, top: 298),
+            Text(string: "22222222-2222-4222-8222-222222222222", x: 385, top: 297),
+            Text(string: "Location: WIEN, AT, Card ending 0000", x: 122, top: 310),
+            Text(string: "18.8844 liquidEUR", x: 316, top: 310),
+            Text(string: "Original: EUR 19.30 (1 EUR = 1.1241 USD)", x: 122, top: 320),
+
+            Text(string: "8 Oct 2026", x: 56, top: 342),
+            Text(string: "Alza.cz", x: 122, top: 342),
+            Text(string: "-$36.68", x: 335, top: 342),
+            Text(string: "33333333-3333-4333-8333-333333333333", x: 385, top: 341),
+            Text(string: "Location: Prague, CZ, Card ending 0000", x: 122, top: 354),
+            // Auch eine Krypto-Zeile mit genau zwei Nachkommastellen darf keine
+            // zweite Buchung erzeugen.
+            Text(string: "32.05 liquidEUR", x: 314, top: 354),
+            Text(string: "Original: EUR 32.77 (1 EUR = 1.1192 USD)", x: 122, top: 364),
+
+            Text(string: "Card Issuer Example · support@example.test", x: 48, top: 740),
+            Text(string: "Page 1 of 2", x: 508, top: 740)
+        ]
+        let pageTwo: [Text] = [
+            Text(string: "Pending transactions", x: 48, top: 104),
+            Text(string: "Date", x: 56, top: 134),
+            Text(string: "Description", x: 139, top: 134),
+            Text(string: "Transaction amount", x: 389, top: 134),
+            Text(string: "USD", x: 527, top: 134),
+            Text(string: "No pending transactions at the document boundary.", x: 56, top: 158)
+        ]
+        return makePDF(pages: [pageOne, pageTwo])
+    }
+
+    @Test("Krypto-Kartenauszug (ether.fi-Format) wird ohne manuelle Spaltenzuordnung erkannt")
+    @MainActor
+    func autoDetectsCryptoCardStatementPDF() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let account = Account(name: "ether.fi", type: .cryptoCard, currency: .usd, source: .csvImport)
+        try await dependencies.accountRepository.upsert([account])
+
+        let pipeline = ImportPipeline(
+            providers: dependencies.importProviders,
+            transactionRepository: dependencies.transactionRepository,
+            ruleRepository: dependencies.ruleRepository,
+            importBatchRepository: dependencies.importBatchRepository,
+            merchantRepository: dependencies.merchantRepository,
+            categoryRepository: dependencies.categoryRepository,
+            accountRepository: dependencies.accountRepository,
+            fallbackCurrency: .eur
+        )
+
+        let file = ImportFile(fileName: "card-statement.pdf", data: Self.cryptoCardStatement)
+        let detected = try await pipeline.detectProvider(for: file)
+        #expect(detected != nil)
+
+        let prepared = try await pipeline.prepare(file, into: account.id)
+        #expect(prepared.issues.isEmpty)
+        #expect(prepared.reportedBalance == nil)
+        #expect(prepared.transactions.count == 3)
+        #expect(prepared.transactions.map(\.amount) == [
+            Money(amount: Decimal(string: "-12.54")!, currency: .usd),
+            Money(amount: Decimal(string: "-21.69")!, currency: .usd),
+            Money(amount: Decimal(string: "-36.68")!, currency: .usd)
+        ])
+        #expect(prepared.transactions.map(\.externalID) == [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333"
+        ])
+        #expect(prepared.transactions.map(\.originalAmount) == [
+            Decimal(string: "11.12")!,
+            Decimal(string: "19.30")!,
+            Decimal(string: "32.77")!
+        ])
+        #expect(prepared.transactions.allSatisfy { $0.originalCurrency == .eur })
+
+        // Händler-Normalisierung schneidet Location:/Original:-Metadaten sauber ab.
+        let normalizer = MerchantNormalizer()
+        #expect(normalizer.canonicalDisplayName(from: prepared.transactions[0].rawDescription) == "SPAR")
+        #expect(normalizer.canonicalDisplayName(from: prepared.transactions[1].rawDescription) == "McDonald's")
+        #expect(normalizer.canonicalDisplayName(from: prepared.transactions[2].rawDescription) == "Alza.cz")
+    }
 }
