@@ -1,6 +1,6 @@
-Opt-in end-to-end encrypted iCloud Sync, removal of the legacy GoCardless integration, and stability improvements for bank sync, splits and tags.
+Smarter automatic CSV, Excel and PDF statement detection, automatic target account matching, and clearer import feedback.
 
-- **iCloud Sync (opt-in, end-to-end encrypted):** Keep your data in sync across your devices using your private iCloud container. Every record and receipt is encrypted on-device with AES-256-GCM before upload; the encryption key stays exclusively in your iCloud Keychain. Disabled by default and can be enabled under Settings → Data.
-- **Enable Banking credentials in iCloud Keychain (optional):** Optionally share your Enable Banking application credentials across your own devices via iCloud Keychain so bank connections work without re-entering keys.
-- **Bank sync:** Removed the unused GoCardless integration and fixed ISO-8601 microsecond timestamp parsing in Enable Banking responses. Network requests now enforce explicit request and resource timeouts.
-- **Stability and persistence:** Transaction split updates now run atomically inside the persistence actor, tag queries backfill legacy tag rows before filtering, storage bootstrap logs real startup errors without duplicating recovery copy, and SwiftData explicitly disables implicit CloudKit mirroring in favour of the encrypted sync engine.
+- **PDF card statements:** Fixed automatic table extraction for multi-line card statements (such as crypto cards with secondary token amounts below the fiat amount and top-aligned multi-line descriptions). Embedded original currency amounts are now captured automatically, and merchant names strip trailing location/card metadata.
+- **Content-based column detection:** Tables with unfamiliar or non-English column headers are now detected automatically from their column values when date and amount columns are unambiguous. Ambiguous or unsupported files are rejected with a clear explanation instead of an empty manual mapping form.
+- **Automatic target account matching:** Imported files are automatically matched to the right active account when card/IBAN last digits or account names uniquely identify it.
+- **Import result summary:** Completed imports now display the target account and the booked date range of the imported transactions so older statement months are immediately clear.
