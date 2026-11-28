@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.6.0</title>
-      <pubDate>Tue, 17 Nov 2026 20:40:30 +0000</pubDate>
-      <sparkle:version>18</sparkle:version>
-      <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+      <title>Version 0.7.0</title>
+      <pubDate>Sat, 28 Nov 2026 12:21:15 +0000</pubDate>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>0.7.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Widgets, Siri and plain-language questions, a faster app for large histories, and many fixes for amounts, imports and backups.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.6.0/FinanceTracker-0.6.0.zip"
-                 sparkle:edSignature="uPaJrSO6/bRwUKE5qOPr7n7Z9EyEe/ht7GRfhWN95VpqnmoOJM4VpyoQkjobA66sKLWc0WKiX9njOuQaPpgOCQ==" length="17562159" type="application/octet-stream"/>
+      <description><![CDATA[Opt-in end-to-end encrypted iCloud Sync, removal of the legacy GoCardless integration, and stability improvements for bank sync, splits and tags.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.0/FinanceTracker-0.7.0.zip"
+                 sparkle:edSignature="tqVvFfiCysAG3vpsb+zViis7jMhGy/AnrQlMBDT/2HV+p7Q5w8NiL4U2Q1iNjmGsGufLXv4dzu1Lztx1+lFoDA==" length="18053975" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
