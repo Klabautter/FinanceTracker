@@ -48,7 +48,10 @@ struct SystemCatalogSeeder {
     /// der Händlerliste: offene Buchungen werden damit erneut zugeordnet.
     /// v12 (10.11.2026): Währungswechsel zwischen eigenen Töpfen („Exchanged
     /// to SEK", Revolut) sind Umbuchungen statt Ausgabe und Einnahme.
-    static let catalogVersion = 12
+    /// v13 (29.11.2026): Neue Standardkategorien „Parken & Maut" (unter Mobilität)
+    /// und „Freizeit" sowie erweiterte internationale/nordische Ketten, Software-
+    /// Dienste und Branchenwörter im System-Katalog.
+    static let catalogVersion = 13
 
     let dependencies: Dependencies
     private let defaults: UserDefaults

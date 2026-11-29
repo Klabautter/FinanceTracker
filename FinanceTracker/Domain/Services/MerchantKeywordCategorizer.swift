@@ -44,7 +44,7 @@ enum MerchantKeywordCategorizer {
             direction: .any,
             words: [
                 "VORABPAUSCHALE", "KAPITALERTRAGSTEUER", "TAX OPTIMISATION", "STEUEROPTIMIERUNG",
-                "WARRANT EXERCISE", "DEPOTGEBUHR", "DEPOTGEBUEHR", "ORDERGEBUHR", "ORDERGEBUEHR"
+                "WARRANT EXERCISE", "DEPOTGEBUHR", "DEPOTGEBUEHR", "DEPOTAUSZUG", "ORDERGEBUHR", "ORDERGEBUEHR"
             ],
             parts: ["WERTPAPIER"]
         ),
@@ -59,6 +59,7 @@ enum MerchantKeywordCategorizer {
                 "NETFLIX", "SPOTIFY", "DISNEY", "YOUTUBE", "OPENAI", "CHATGPT", "ANTHROPIC", "CLAUDE AI",
                 "PERPLEXITY", "GITHUB", "ICLOUD", "DROPBOX", "ADOBE", "MICROSOFT", "AUDIBLE", "DAZN", "PATREON",
                 "NOTION", "MIDJOURNEY", "BOOKBEAT", "BLINKIST", "LANGUAGETOOL", "GRAMMARLY", "DEEPL", "DUOLINGO",
+                "ANTINOTE", "FAL", "PANGRAM", "GUMROAD",
                 "HEADSPACE", "STRAVA", "LINKEDIN", "XING", "ZOOM", "SLACK", "FIGMA", "CANVA", "JETBRAINS",
                 "1PASSWORD", "BITWARDEN", "NORDVPN", "EXPRESSVPN", "PROTON", "HETZNER", "DIGITALOCEAN", "AWS",
                 "CLOUDFLARE", "NAMECHEAP", "GODADDY", "IONOS", "STRATO", "GOOGLE ONE", "GOOGLE PLAY",
@@ -75,10 +76,19 @@ enum MerchantKeywordCategorizer {
             category: .fuel,
             words: [
                 "TANKSTELLE", "OMV", "ESSO", "AVIA", "TURMOL", "TOTALENERGIES", "BP", "ENI", "AGIP", "Q8",
-                "TAMOIL", "CIRCLE K", "OKQ8", "PREEM", "REPSOL", "CEPSA", "LUKOIL", "ORLEN", "SOCAR",
+                "TAMOIL", "CIRCLE K", "OKQ8", "PREEM", "INGO", "REPSOL", "CEPSA", "LUKOIL", "ORLEN", "SOCAR",
                 "CARBURANT", "BENZINA", "GASOLINERA", "DISKONT TANK"
             ],
             parts: ["TANKSTELLE"]
+        ),
+        Entry(
+            category: .parkingAndTolls,
+            words: [
+                "BROBIZZ", "ORESUNDSBRON", "PARKSTER", "EASYPARK", "PARKNOW", "APCOA", "CONTIPARK",
+                "Q PARK", "QPARK", "ASFINAG", "AUTOSTRADE", "PARCHEGGIO", "PARKING", "PARKHAUS",
+                "PARKGARAGE", "MAUT", "TOLL", "TELEPASS", "BIP GO"
+            ],
+            parts: ["PARKHAUS", "PARKGARAGE", "PARCHEGGIO"]
         ),
         Entry(
             category: .publicTransport,
@@ -105,7 +115,16 @@ enum MerchantKeywordCategorizer {
                 "JUGENDHERBERGE", "FERIENWOHNUNG", "GASTEHAUS", "GAESTEHAUS", "SIXT", "EUROPCAR", "HERTZ",
                 "SEILBAHN", "FUNIVIA", "FUNIVIE", "SKIPASS", "SKILIFT"
             ],
-            parts: ["HOTEL", "CAMPINGPLATZ", "BERGBAHN"]
+            parts: ["HOTEL", "CAMPING", "BERGBAHN"]
+        ),
+        Entry(
+            category: .leisure,
+            words: [
+                "COPENHILL", "FREIBAD", "HALLENBAD", "THERME", "SCHWIMMBAD", "KINO", "CINEPLEX", "CINEMAXX",
+                "CINEPLEXX", "UCI KINOWELT", "MUSEUM", "ZOO", "TIERPARK", "TIERGARTEN", "BOWLING",
+                "KLETTERHALLE", "BOULDERHALLE"
+            ],
+            parts: ["BADET", "SCHWIMMBAD", "FREIBAD", "THERME", "MUSEUM", "BOULDER"]
         ),
         Entry(
             category: .health,
@@ -127,9 +146,9 @@ enum MerchantKeywordCategorizer {
                 "LECLERC", "INTERMARCHE", "MERCADONA", "ESSELUNGA", "TESCO", "SAINSBURY", "WAITROSE", "ICA",
                 "WILLYS", "FOTEX", "REMA", "BILKA", "ALBERT HEIJN", "DELHAIZE", "BIEDRONKA", "ZABKA", "FLINK",
                 "GORILLAS", "KNUSPR", "PICNIC", "HELLOFRESH", "GETRANKEMARKT", "GETRAENKEMARKT", "SUPERSTORE",
-                "BAGUETTE"
+                "BAGUETTE", "7 ELEVEN", "BACKHAUS", "LIVS"
             ],
-            parts: ["BACKER", "BAECKER", "BACKSTUBE", "METZGER", "FLEISCHER", "SUPERMARKT", "SUPERMERC"]
+            parts: ["BACKER", "BAECKER", "BACKHAUS", "BACKSTUBE", "BAGERI", "METZGER", "FLEISCHER", "SUPERMARKT", "SUPERMERC"]
         ),
         Entry(
             category: .restaurants,
@@ -145,19 +164,20 @@ enum MerchantKeywordCategorizer {
                 "LOSTERIA", "L OSTERIA", "HANS IM GLUCK", "DUNKIN", "DOMINOS", "DOMINO S", "PIZZA HUT",
                 "FIVE GUYS", "CARLS JR", "CARL S JR", "TACO BELL", "MYCHEF", "AUTOGRILL", "SERWAYS", "BACKWERK",
                 "DEAN DAVID", "PETER PANE", "BLOCK HOUSE", "WIENERWALD", "SWING KITCHEN", "ESPRESSO HOUSE",
-                "JOE THE JUICE", "DELIVEROO", "JUST EAT", "GLOVO", "TOO GOOD TO GO", "LIEFERSERVICE",
+                "JOE THE JUICE", "YORMAS", "OEFFERL", "OFFERL", "MISTER YORK", "SIBYLLA", "MACKOR",
+                "DELIVEROO", "JUST EAT", "GLOVO", "TOO GOOD TO GO", "LIEFERSERVICE",
                 "DELIVERY HERO", "FOODORA", "LIEFERANDO", "WOLT", "MJAM", "UBER EATS"
             ],
             parts: [
                 "RESTAURANT", "RESTAURANG", "PIZZ", "GASTHAUS", "GASTHOF", "WIRTSHAUS", "SUSHI", "KEBAP", "KEBAB", "EISCAFE",
-                "GASTRO", "GELAT", "KAFFEE", "STUBERL", "STUEBERL"
+                "KIOSKCAFE", "GASTRO", "GELAT", "KAFFEE", "STUBERL", "STUEBERL"
             ]
         ),
         Entry(
             category: .shopping,
             words: [
                 "DECATHLON", "ZALANDO", "ZARA", "H M", "HM COM", "SATURN", "MEDIA MARKT", "CYBERPORT", "CONRAD",
-                "ALTERNATE", "APPLE STORE", "SAMSUNG", "PHILIPS", "BOSE", "SONY", "DYSON", "LEGO", "AMZN",
+                "ALTERNATE", "ALZA", "RUSTA", "TASKO", "APPLE STORE", "SAMSUNG", "PHILIPS", "BOSE", "SONY", "DYSON", "LEGO", "AMZN",
                 "AMZN MKTP", "EBAY", "ETSY", "VINTED", "KLEINANZEIGEN", "WILLHABEN", "ABOUT YOU", "ASOS",
                 "ALIEXPRESS", "TEMU", "SHEIN", "THALIA", "HUGENDUBEL", "WELTBILD", "MORAWA", "OSIANDER", "HORNBACH",
                 "OBI", "BAUHAUS", "TOOM", "HAGEBAU", "LAGERHAUS", "DEHNER", "JYSK", "XXXLUTZ", "MOMAX", "MOEBELIX",
@@ -229,7 +249,8 @@ enum MerchantKeywordCategorizer {
             category: .other,
             words: [
                 "STUDIENBEITRAG", "SEMESTERBEITRAG", "UNI WIEN", "UNIVERSITAT", "UNIVERSITAET", "UNIVERSITY",
-                "HOCHSCHULE", "FINANZAMT", "MAGISTRAT", "STADTKASSE", "BEZIRKSHAUPTMANNSCHAFT"
+                "HOCHSCHULE", "FINANZAMT", "MAGISTRAT", "STADTKASSE", "BEZIRKSHAUPTMANNSCHAFT",
+                "DEUTSCHE POST", "CARD DELIVERY FEE"
             ],
             parts: ["STUDIENBEITRA", "VERSICHERUNG"]
         )

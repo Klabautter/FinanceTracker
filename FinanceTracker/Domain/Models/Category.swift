@@ -82,6 +82,13 @@ extension Category {
         colorToken: .indigo,
         parentID: Category.mobility.id
     )
+    static let parkingAndTolls = Category(
+        id: UUID(uuidString: "00000002-0000-0000-0000-000000000004")!,
+        name: "Parken & Maut",
+        systemIconName: "parkingsign.circle",
+        colorToken: .blue,
+        parentID: Category.mobility.id
+    )
     static let shopping = Category(
         id: UUID(uuidString: "00000003-0000-0000-0000-000000000000")!,
         name: "Shopping",
@@ -159,11 +166,17 @@ extension Category {
         systemIconName: "chart.line.uptrend.xyaxis",
         colorToken: .indigo
     )
+    static let leisure = Category(
+        id: UUID(uuidString: "0000000D-0000-0000-0000-000000000000")!,
+        name: "Freizeit",
+        systemIconName: "ticket",
+        colorToken: .purple
+    )
 
     static func defaultCatalog() -> [Category] {
         [food, groceries, restaurants,
-         mobility, fuel, publicTransport, taxi,
-         shopping, subscriptions, travel,
+         mobility, fuel, publicTransport, taxi, parkingAndTolls,
+         shopping, subscriptions, travel, leisure,
          housing, rent, utilities, health,
          income, transfers, cash, investments, other]
     }
@@ -193,9 +206,11 @@ extension Category {
         case fuel.id: String(localized: "Tanken")
         case publicTransport.id: String(localized: "ÖPNV")
         case taxi.id: String(localized: "Taxi")
+        case parkingAndTolls.id: String(localized: "Parken & Maut")
         case shopping.id: String(localized: "Shopping")
         case subscriptions.id: String(localized: "Abos")
         case travel.id: String(localized: "Reisen")
+        case leisure.id: String(localized: "Freizeit")
         case housing.id: String(localized: "Wohnen")
         case rent.id: String(localized: "Miete")
         case utilities.id: String(localized: "Energie & Nebenkosten")

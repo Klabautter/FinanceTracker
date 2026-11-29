@@ -12919,6 +12919,16 @@
         }
       }
     },
+    "Freizeit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leisure"
+          }
+        }
+      }
+    },
     "Fremdwährung" : {
       "localizations" : {
         "de" : {
@@ -20056,6 +20066,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Original Amount"
+          }
+        }
+      }
+    },
+    "Parken & Maut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parking & Tolls"
           }
         }
       }
