@@ -59,18 +59,22 @@ struct BentoDashboardContent: View {
                 statusHeader
             }
             paceHero
-            MetricStrip(metrics: headlineMetrics)
+            MetricStrip(metrics: headlineMetrics(includesSpending: true))
             #else
             compactIOSHeader
             if model.reviewSummary.totalCount > 0 {
                 compactIOSReviewBanner
             }
             paceHero
-            MetricStrip(metrics: headlineMetrics)
+            // Die Ausgaben stehen groß im Hero; hier nicht noch einmal.
+            MetricStrip(metrics: headlineMetrics(includesSpending: false))
             if let statusHeader {
                 statusHeader
             }
             #endif
+            #if os(iOS)
+            compactIOSSections
+            #else
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: AppSpacing.l) {
                     // Der laufende Monat steht im Mittelpunkt; der Verlauf über
@@ -101,6 +105,7 @@ struct BentoDashboardContent: View {
                     ledgerTile
                 }
             }
+            #endif
         }
         .padding(.horizontal, AppLayout.pageHorizontalPadding)
         .padding(.vertical, AppLayout.pageVerticalPadding)
@@ -392,10 +397,14 @@ struct BentoDashboardContent: View {
 
     // MARK: - Kennzahlen
 
-    private var headlineMetrics: [MetricStripItem] {
+    private func headlineMetrics(includesSpending: Bool) -> [MetricStripItem] {
         var metrics = [
-            MetricStripItem(label: String(localized: "Einnahmen"), value: signedAmount(snapshot.totalIncome, sign: "+"), tone: snapshot.totalIncome == 0 ? .neutral : .positive),
-            MetricStripItem(label: String(localized: "Ausgaben"), value: signedAmount(snapshot.totalSpending, sign: "−"), caption: String(localized: "netto nach Erstattungen"), tone: snapshot.totalSpending == 0 ? .neutral : .critical),
+            MetricStripItem(label: String(localized: "Einnahmen"), value: signedAmount(snapshot.totalIncome, sign: "+"), tone: snapshot.totalIncome == 0 ? .neutral : .positive)
+        ]
+        if includesSpending {
+            metrics.append(MetricStripItem(label: String(localized: "Ausgaben"), value: signedAmount(snapshot.totalSpending, sign: "−"), caption: String(localized: "netto nach Erstattungen"), tone: snapshot.totalSpending == 0 ? .neutral : .critical))
+        }
+        metrics += [
             MetricStripItem(
                 label: String(localized: "Saldo"),
                 value: signedAmount(abs(snapshot.netCashflow), sign: snapshot.netCashflow < 0 ? "−" : "+"),
@@ -422,6 +431,59 @@ struct BentoDashboardContent: View {
         guard !privacyState.hidesAmounts, value != 0 else { return text }
         return sign + text
     }
+
+    #if os(iOS)
+    /// iPhone: eine Spalte in der Reihenfolge, in der man sie liest. Die
+    /// Kategorienverteilung steht in der Analyse, die Kontoaufteilung im
+    /// Konten-Tab; hier nur, was für den laufenden Monat zählt.
+    private var compactIOSSections: some View {
+        VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
+            if !model.insights.isEmpty { insightsSection }
+            planningSection
+            if let liquidity = model.liquidity { compactLiquidityRow(liquidity) }
+            if !model.budgetProgresses.isEmpty { budgetSection }
+            if !model.upcomingOccurrences.isEmpty { upcomingSection }
+            ledgerTile
+        }
+    }
+
+    /// Gesamtstand als eine Zeile; Details im Konten-Tab.
+    private func compactLiquidityRow(_ liquidity: LiquidityOverview) -> some View {
+        Button {
+            onShowAccounts?()
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Gesamtstand")
+                        .font(.headline)
+                    if let runway = model.runway, let runwayText = LiquidityPresentation.runwayText(runway) {
+                        Text(runwayText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: AppSpacing.s)
+                Text(PrivacyAwareMoney.string(liquidity.total, privacy: privacyState))
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(liquidity.total.amount < 0 ? AppPalette.critical : Color.primary)
+                    .accessibilityIdentifier("dashboard-liquidity-total")
+                if onShowAccounts != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .financeCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(onShowAccounts == nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(onShowAccounts != nil ? Text("Öffnet die Konten.") : Text(""))
+    }
+    #endif
 
     // MARK: - Planung
 

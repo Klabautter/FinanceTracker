@@ -2,34 +2,51 @@ import SwiftUI
 
 struct IOSRootView: View {
     let dependencies: AppDependencies
-    private static let primaryTabSections: Set<AppSection> = [.overview, .transactions, .analytics]
+    /// Was man auf dem iPhone täglich braucht, liegt in der Tab-Leiste;
+    /// Planung und Ordnung bleiben unter „Mehr“.
+    private static let primaryTabSections: Set<AppSection> = [.overview, .transactions, .analytics, .accounts]
 
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     /// Optional: Vorschauen und Tests bauen den Root ohne Eingangsfach.
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
     @State private var pendingImportFile: ImportFileInbox.PendingFile?
+    @State private var selectedTab: RootTab = .overview
+
+    private enum RootTab: Hashable {
+        case overview, transactions, analytics, accounts, more
+    }
 
     var body: some View {
-        TabView {
-            Tab("Übersicht", systemImage: "square.grid.2x2") {
+        TabView(selection: $selectedTab) {
+            Tab("Übersicht", systemImage: "square.grid.2x2", value: RootTab.overview) {
                 NavigationStack {
-                    tabRoot(DashboardView(dependencies: dependencies))
+                    tabRoot(DashboardView(
+                        dependencies: dependencies,
+                        onShowAllTransactions: { selectedTab = .transactions },
+                        onShowAccounts: { selectedTab = .accounts }
+                    ))
                 }
             }
 
-            Tab("Transaktionen", systemImage: "list.bullet.rectangle") {
+            Tab("Transaktionen", systemImage: "list.bullet.rectangle", value: RootTab.transactions) {
                 NavigationStack {
                     tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
-            Tab("Analyse", systemImage: "chart.pie") {
+            Tab("Analyse", systemImage: "chart.pie", value: RootTab.analytics) {
                 NavigationStack {
                     tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
-            Tab("Mehr", systemImage: "ellipsis.circle") {
+            Tab("Konten", systemImage: "building.columns", value: RootTab.accounts) {
+                NavigationStack {
+                    tabRoot(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)))
+                }
+            }
+
+            Tab("Mehr", systemImage: "ellipsis.circle", value: RootTab.more) {
                 moreTab
             }
         }
