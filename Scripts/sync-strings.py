@@ -3,13 +3,17 @@
 
 xcodebuild schreibt neue UI-Texte nicht in den Katalog (das tut nur Xcode
 bzw. -exportLocalizations, das hier an der Entwicklungsregion scheitert).
-Dieses Skript liest die .stringsdata-Dateien des letzten macOS-Debug-Builds,
-legt fehlende Schlüssel an (Deutsch = Schlüssel) und übernimmt englische
-Übersetzungen aus einer optionalen JSON-Datei {"Schlüssel": "English"}.
+Dieses Skript liest die .stringsdata-Dateien des letzten macOS-Debug-Builds
+UND des letzten iOS-Simulator-Debug-Builds (Texte in `#if os(iOS)` kennt nur
+dieser), legt fehlende Schlüssel an (Deutsch = Schlüssel) und übernimmt
+englische Übersetzungen aus einer optionalen JSON-Datei {"Schlüssel": "English"}.
 
-Aufruf:  Scripts/sync-strings.py [--translations en.json] [--check]
+Aufruf:  Scripts/sync-strings.py [--translations en.json] [--check] [--build-ios]
 --check: nichts schreiben, nur melden; Exit 1, wenn Texte fehlen oder ohne
-Englisch sind (für release.sh).
+Englisch sind (für release.sh / release-ios.sh).
+--build-ios: vorher den iOS-Simulator-Debug-Build aktualisieren, damit auch
+iOS-only-Texte aktuell sind. Ohne ihn wird ein vorhandener iOS-Build gelesen,
+ein fehlender nur gemeldet.
 """
 import argparse, glob, json, os, subprocess, sys
 
@@ -28,10 +32,27 @@ def build_dir():
     sys.exit("OBJROOT nicht gefunden")
 
 
+MACOS_STRINGSDATA = "FinanceTracker.build/Debug/FinanceTracker_macOS.build/Objects-normal/*/*.stringsdata"
+IOS_STRINGSDATA = "FinanceTracker.build/Debug-iphonesimulator/FinanceTracker_iOS.build/Objects-normal/*/*.stringsdata"
+
+
+def build_ios():
+    print("→ iOS-Simulator-Build für die Textextraktion …", file=sys.stderr)
+    subprocess.run(
+        ["xcodebuild", "build", "-project", os.path.join(ROOT, "FinanceTracker.xcodeproj"),
+         "-scheme", "FinanceTracker-iOS", "-destination", "generic/platform=iOS Simulator",
+         "-configuration", "Debug"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+
 def extracted_keys():
-    pattern = os.path.join(build_dir(), "FinanceTracker.build/Debug/FinanceTracker_macOS.build/Objects-normal/*/*.stringsdata")
+    objroot = build_dir()
+    paths = glob.glob(os.path.join(objroot, MACOS_STRINGSDATA))
+    ios_paths = glob.glob(os.path.join(objroot, IOS_STRINGSDATA))
+    if not ios_paths:
+        print("Hinweis: kein iOS-Simulator-Build gefunden, iOS-only-Texte ungeprüft (--build-ios).", file=sys.stderr)
     keys = set()
-    for path in glob.glob(pattern):
+    for path in paths + ios_paths:
         data = json.load(open(path))
         if not os.path.exists(data.get("source", "")):
             continue
@@ -52,7 +73,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--translations")
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--build-ios", action="store_true")
     args = parser.parse_args()
+    if args.build_ios:
+        build_ios()
     translations = json.load(open(args.translations)) if args.translations else {}
 
     catalog = json.load(open(CATALOG))

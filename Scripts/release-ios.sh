@@ -100,7 +100,7 @@ echo "→ Erzeuge Projekt …"
 xcodegen generate >/dev/null
 
 echo "→ Prüfe Lokalisierung …"
-if ! python3 "$ROOT/Scripts/sync-strings.py" --check; then
+if ! python3 "$ROOT/Scripts/sync-strings.py" --check --build-ios; then
     echo "Texte fehlen im Katalog oder haben kein Englisch: Scripts/sync-strings.py ausführen." >&2
     exit 1
 fi
