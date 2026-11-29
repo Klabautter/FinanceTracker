@@ -14,6 +14,9 @@ struct DecimalInputField: View {
     /// Platzhalter mehr; ohne Beschriftung stünde dort nur eine Zahl.
     /// macOS-Formulare beschriften das Feld bereits über `title`.
     var rowLabel: String?
+    /// Währung hinter dem Feld: ohne sie liest sich „985“ wie eine Zahl,
+    /// nicht wie ein Betrag.
+    var currency: CurrencyCode?
     @Binding var value: Decimal?
 
     var body: some View {
@@ -21,8 +24,15 @@ struct DecimalInputField: View {
             #if os(iOS)
             if let rowLabel {
                 LabeledContent(rowLabel) {
-                    field(prompt: Text(verbatim: Self.display(0)))
-                        .multilineTextAlignment(.trailing)
+                    HStack(spacing: 4) {
+                        field(prompt: Text(verbatim: Self.display(0)))
+                            .multilineTextAlignment(.trailing)
+                        if let currency {
+                            Text(verbatim: Self.currencySymbol(currency))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
             } else {
                 field(prompt: nil)
@@ -60,9 +70,10 @@ struct DecimalInputField: View {
     @State private var isInvalid = false
 
     /// Initialisiert das Feld mit dem Rohwert (ohne Währungssymbol).
-    init(title: String, rowLabel: String? = nil, value: Binding<Decimal?>) {
+    init(title: String, rowLabel: String? = nil, currency: CurrencyCode? = nil, value: Binding<Decimal?>) {
         self.title = title
         self.rowLabel = rowLabel
+        self.currency = currency
         _value = value
         if let initial = value.wrappedValue {
             _text = State(initialValue: Self.editText(initial))
@@ -109,6 +120,13 @@ struct DecimalInputField: View {
     /// Bearbeitbarer Text im Format der Systemsprache, ohne Tausenderpunkte.
     nonisolated static func editText(_ value: Decimal, locale: Locale = .current) -> String {
         value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(0...2)))
+    }
+
+    /// „€“, „$“ … im Format der Systemsprache; sonst der ISO-Code.
+    nonisolated static func currencySymbol(_ currency: CurrencyCode, locale: Locale = .current) -> String {
+        var components = Locale.Components(locale: locale)
+        components.currency = Locale.Currency(currency.rawValue)
+        return Locale(components: components).currencySymbol ?? currency.rawValue
     }
 
     nonisolated static func display(_ value: Decimal, locale: Locale = .current) -> String {

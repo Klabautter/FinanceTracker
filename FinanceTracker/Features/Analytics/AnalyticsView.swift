@@ -281,44 +281,33 @@ struct AnalyticsView: View {
     }
 
     #if !os(macOS)
+    /// Vier Zeiträume passen als Segmente vollständig in die Breite; eine
+    /// scrollende Chip-Reihe schnitt die äußeren Einträge ab.
     private var mobileDateRangeBar: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: AppSpacing.xs) {
-                    ForEach(AnalyticsModel.DateRange.allCases) { range in
-                        let isSelected = model.range == range
-                        Button {
-                            model.range = range
-                            model.filtersChanged()
-                        } label: {
-                            Text(range.title)
-                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(
-                                    Capsule().fill(isSelected ? AppPalette.brand : AppPalette.card)
-                                )
-                                .overlay(
-                                    Capsule().strokeBorder(isSelected ? Color.clear : AppPalette.hairline, lineWidth: 0.5)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        .id(range)
-                    }
-                }
+        Picker("Zeitraum", selection: Binding(
+            get: { model.range },
+            set: { range in
+                model.range = range
+                model.filtersChanged()
             }
-            // Die Reihe läuft bis zum Bildschirmrand, statt an der Seitenkante
-            // hart abgeschnitten zu werden; der Inhalt bleibt eingerückt.
-            .contentMargins(.horizontal, AppLayout.pageHorizontalPadding, for: .scrollContent)
-            .padding(.horizontal, -AppLayout.pageHorizontalPadding)
-            .onAppear { proxy.scrollTo(model.range, anchor: .center) }
-            .onChange(of: model.range) { _, range in
-                withAnimation { proxy.scrollTo(range, anchor: .center) }
+        )) {
+            ForEach(AnalyticsModel.DateRange.allCases) { range in
+                Text(Self.shortTitle(range))
+                    .accessibilityLabel(range.title)
+                    .tag(range)
             }
         }
+        .pickerStyle(.segmented)
         .accessibilityLabel("Zeitraum für die Analyse")
+    }
+
+    private static func shortTitle(_ range: AnalyticsModel.DateRange) -> String {
+        switch range {
+        case .last3Months: String(localized: "3 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 3 Monate")
+        case .last6Months: String(localized: "6 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 6 Monate")
+        case .last12Months: String(localized: "12 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 12 Monate")
+        case .thisYear: String(localized: "Dieses Jahr", comment: "Analyse-Zeitraum, kurz: laufendes Jahr")
+        }
     }
     #endif
 

@@ -167,8 +167,13 @@ struct BentoDashboardContent: View {
     private var monthSwitcher: some View {
         HStack(spacing: AppSpacing.xs) {
             if !model.isShowingCurrentMonth {
-                Button("Aktueller Monat") {
+                Button {
                     Task { await model.showCurrentMonth() }
+                } label: {
+                    // Einzeilig: Zweizeilig quetscht der Knopf die Pfeile.
+                    Text("Aktueller Monat")
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("dashboard-month-current")

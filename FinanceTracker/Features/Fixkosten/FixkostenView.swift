@@ -8,6 +8,8 @@ struct FixkostenView: View {
     @Environment(\.isWorkspaceActive) private var isWorkspaceActive
     @State private var model: FixkostenModel
     @State private var commitmentPendingDeletion: RecurringCommitment?
+    /// iOS: geöffnetes Zahlungsplan-Detail im Navigationsstapel.
+    @State private var pushedCommitmentID: UUID?
     @State private var activeSheet: FixkostenSheet?
     private enum Workspace: String, CaseIterable, Identifiable {
         case upcoming = "Anstehend", all = "Zahlungspläne", suggestions = "Vorschläge"
@@ -146,6 +148,9 @@ struct FixkostenView: View {
                 if let commitment = commitmentPendingDeletion {
                     if selectedCommitmentID == commitment.id {
                         selectedCommitmentID = nil
+                    }
+                    if pushedCommitmentID == commitment.id {
+                        pushedCommitmentID = nil
                     }
                     Task { await model.delete(commitment) }
                 }
@@ -374,6 +379,9 @@ struct FixkostenView: View {
         )
     }
 
+    #endif
+
+    /// Detail eines Zahlungsplans: Inspector auf dem Mac, Folgeseite auf iOS.
     private func commitmentInspector(_ row: FixkostenOverviewRow) -> some View {
         Form {
             Section {
@@ -399,6 +407,12 @@ struct FixkostenView: View {
                     Button("Termin festlegen") { activeSheet = .edit(row.commitment) }
                         .accessibilityIdentifier("recurring-set-date")
                 }
+                if let latest = model.latestOccurrenceDates[row.commitment.id] {
+                    LabeledContent(
+                        row.direction == .income ? String(localized: "Letzter Eingang") : String(localized: "Letzte Zahlung"),
+                        value: AppDateFormatter.weekdayDay(latest)
+                    )
+                }
                 LabeledContent("Turnus", value: row.commitment.cadence.displayName)
                 LabeledContent("Richtung", value: row.commitment.direction.displayName)
                 LabeledContent("Betragsart", value: row.commitment.amountPolicy.displayName)
@@ -412,10 +426,12 @@ struct FixkostenView: View {
                 }
             }
             Section {
+                #if os(macOS)
                 Button("Bearbeiten") {
                     activeSheet = .edit(row.commitment)
                 }
                 .keyboardShortcut(.return, modifiers: [.command])
+                #endif
                 Button("Löschen", role: .destructive) {
                     commitmentPendingDeletion = row.commitment
                 }
@@ -424,8 +440,18 @@ struct FixkostenView: View {
         .financeFormStyle()
         .accessibilityLabel("Details zu \(row.name)")
         .accessibilityIdentifier("recurring-inspector-\(row.name)")
+        #if os(iOS)
+        // iPhone: Folgeseite wie alle Details, „Bearbeiten“ oben rechts.
+        .navigationTitle(row.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Bearbeiten") { activeSheet = .edit(row.commitment) }
+                    .accessibilityLabel("\(row.name) bearbeiten")
+            }
+        }
+        #endif
     }
-    #endif
 
     #if os(iOS)
     private var mobileList: some View {
@@ -461,7 +487,7 @@ struct FixkostenView: View {
                 } else {
                     ForEach(visibleRows) { row in
                         Button {
-                            activeSheet = .edit(row.commitment)
+                            pushedCommitmentID = row.id
                         } label: {
                             commitmentRow(row)
                         }
@@ -479,6 +505,13 @@ struct FixkostenView: View {
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(12)
         .syncRefreshable { await model.load() }
+        .navigationDestination(item: $pushedCommitmentID) { id in
+            // Aus den aktuellen Zeilen, damit das Detail nach dem Bearbeiten
+            // die neuen Werte zeigt.
+            if let row = rows.first(where: { $0.id == id }) {
+                commitmentInspector(row)
+            }
+        }
     }
     #endif
 
@@ -641,7 +674,7 @@ struct FixkostenView: View {
         selectedCommitmentID = entry.commitment.id
         showsInspector = true
         #else
-        activeSheet = .edit(entry.commitment)
+        pushedCommitmentID = entry.commitment.id
         #endif
     }
 

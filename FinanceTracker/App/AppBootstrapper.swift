@@ -67,7 +67,8 @@ final class AppBootstrapper {
                 self.state = .ready(dependencies)
             case .failure(let error):
                 Self.logger.error("Lokale Datenbank konnte nicht geöffnet werden: \(String(reflecting: error), privacy: .private)")
-                self.state = .failed(String(localized: "Die lokalen Daten konnten nicht geöffnet werden."))
+                // Die Überschrift nennt das Problem schon; hier steht, was hilft.
+                self.state = .failed(String(localized: "Versuche es erneut. Hilft das nicht, beende die App und öffne sie neu."))
             }
         }
     }
@@ -85,6 +86,10 @@ struct StorageRecoveryView: View {
         } actions: {
             Button("Erneut versuchen", action: retryAction)
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         }
+        // Dieselbe Arbeitsfläche wie die übrige App statt Weiß.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppPalette.canvas.ignoresSafeArea())
     }
 }

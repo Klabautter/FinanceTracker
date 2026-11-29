@@ -63,6 +63,7 @@ struct FixkostenDetailSheet: View {
                     DecimalInputField(
                         title: String(localized: "Betrag"),
                         rowLabel: String(localized: "Betrag"),
+                        currency: model.commitment.currency,
                         value: $model.amount
                     )
                     Picker("Richtung", selection: $model.direction) {

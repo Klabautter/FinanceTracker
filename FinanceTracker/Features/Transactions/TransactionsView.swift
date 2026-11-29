@@ -1127,7 +1127,9 @@ private struct MobileTransactionsContent: View {
     var body: some View {
         @Bindable var model = model
         mobileContent
-            .searchable(text: $model.searchText, prompt: "Händler oder Beschreibung")
+            // Suchfeld und großer Titel klappen beim Scrollen ein, statt
+            // dauerhaft ein Siebtel des Bildschirms zu belegen.
+            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Händler oder Beschreibung")
             .toolbar { mobileToolbar }
             .manualTransactionPresenter(model, dependencies: dependencies)
             .sheet(item: $activeSheet) { sheet in
@@ -1144,7 +1146,10 @@ private struct MobileTransactionsContent: View {
                     ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
                 }
             }
-            .workspaceNavigationTitle(String(localized: "Transaktionen"))
+            // Klassischer großer Titel: Er wandert beim Scrollen in die
+            // Leiste. `.inlineLarge` blieb bei dieser Liste dauerhaft groß.
+            .navigationTitle(String(localized: "Transaktionen"))
+            .toolbarTitleDisplayMode(.large)
             .task(id: model.dataRevision) {
                 await model.refresh()
                 consumePendingRoute()
@@ -1174,7 +1179,12 @@ private struct MobileTransactionsContent: View {
                         ? String(localized: "Verbinde eine Datenquelle oder erfasse die erste Transaktion.")
                         : String(localized: "Keine Treffer für „\(model.searchText)“."),
                     systemImage: "list.bullet.rectangle"
-                )
+                ) {
+                    if model.searchText.isEmpty {
+                        Button("Transaktion erfassen") { activeSheet = .addTransaction }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
             case .content:
                 transactionList
             }

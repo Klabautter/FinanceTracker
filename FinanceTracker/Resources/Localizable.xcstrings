@@ -162,6 +162,16 @@
         }
       }
     },
+    "%@ bearbeiten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit %@"
+          }
+        }
+      }
+    },
     "%@ bis zum heutigen Tag" : {
       "localizations" : {
         "de" : {
@@ -2595,12 +2605,32 @@
         }
       }
     },
+    "12 Mon." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 mo."
+          }
+        }
+      }
+    },
     "2. Danach die Bank hier auswählen. Ohne Schritt 1 klappt die Anmeldung, es kommen aber keine Konten an." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "2. Then choose the bank here. Without step 1 the sign-in works, but no accounts arrive."
+          }
+        }
+      }
+    },
+    "3 Mon." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 mo."
           }
         }
       }
@@ -2617,6 +2647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Showing 50 of %lld contributions. The budget total includes all contributions."
+          }
+        }
+      }
+    },
+    "6 Mon." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "6 mo."
           }
         }
       }
@@ -17265,6 +17305,16 @@
         }
       }
     },
+    "Letzte Zahlung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Payment"
+          }
+        }
+      }
+    },
     "Letzte Zahlungen" : {
       "localizations" : {
         "de" : {
@@ -17277,6 +17327,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recent Payments"
+          }
+        }
+      }
+    },
+    "Letzter Eingang" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Received"
           }
         }
       }
@@ -25343,6 +25403,16 @@
         }
       }
     },
+    "Versuche es erneut. Hilft das nicht, beende die App und öffne sie neu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again. If that doesn’t help, quit the app and open it again."
+          }
+        }
+      }
+    },
     "Violett" : {
       "localizations" : {
         "de" : {
@@ -29019,6 +29089,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Always categorize “%1$@” as %2$@ from now on?"
+          }
+        }
+      }
+    },
+    "„%@“ rückgängig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo “%@”"
           }
         }
       }
