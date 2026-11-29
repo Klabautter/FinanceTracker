@@ -68,33 +68,7 @@ struct CategoriesView: View {
             .padding(.bottom, AppSpacing.m)
             .accessibilityLabel("Bereich wählen")
 
-            if activeTab == .tags {
-                // Eigene ScrollView mit Lade-/Fehlerzustand, nicht verschachteln.
-                TagsView(dependencies: dependencies, embedded: true)
-            } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.l) {
-                    switch activeTab {
-                    case .categories:
-                        categoryStructureSection
-                        ViewThatFits(in: .horizontal) {
-                            categoryColumns(3).frame(minWidth: 3 * 300 + 2 * AppSpacing.l)
-                            categoryColumns(2).frame(minWidth: 2 * 300 + AppSpacing.l)
-                            categoryColumns(1)
-                        }
-                    case .automation:
-                        rulesSection
-                    case .tags:
-                        EmptyView()
-                    }
-                }
-                .padding(.horizontal, AppLayout.pageHorizontalPadding)
-                .padding(.bottom, AppSpacing.xl)
-                .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityIdentifier("screen-ready-categories")
-            }
+            tabContent
         }
         .workspaceNavigationTitle(String(localized: "Kategorien"))
         .workspaceHeading(
@@ -117,7 +91,13 @@ struct CategoriesView: View {
                     Button {
                         activeSheet = .ruleBuilder
                     } label: {
+                        // iOS: „+“ wie überall zum Anlegen; der Zauberstab
+                        // war dort als Aktion nicht zu erkennen.
+                        #if os(iOS)
+                        Label("Neue Regel", systemImage: "plus")
+                        #else
                         Label("Neue Regel", systemImage: "wand.and.stars")
+                        #endif
                     }
                     .accessibilityLabel("Neue Regel erstellen")
                     .help("Neue Regel erstellen")
@@ -237,6 +217,47 @@ struct CategoriesView: View {
             }
         } message: {
             Text("Zukünftige Transaktionen werden nicht mehr automatisch zugeordnet.")
+        }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        if activeTab == .tags {
+            // Eigene ScrollView mit Lade-/Fehlerzustand, nicht verschachteln.
+            TagsView(dependencies: dependencies, embedded: true)
+        } else {
+            #if os(iOS)
+            if activeTab == .categories {
+                mobileCategoryList
+                    .accessibilityIdentifier("screen-ready-categories")
+            } else {
+                mobileRulesList
+                    .accessibilityIdentifier("screen-ready-categories")
+            }
+            #else
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.l) {
+                    switch activeTab {
+                    case .categories:
+                        categoryStructureSection
+                        ViewThatFits(in: .horizontal) {
+                            categoryColumns(3).frame(minWidth: 3 * 300 + 2 * AppSpacing.l)
+                            categoryColumns(2).frame(minWidth: 2 * 300 + AppSpacing.l)
+                            categoryColumns(1)
+                        }
+                    case .automation:
+                        rulesSection
+                    case .tags:
+                        EmptyView()
+                    }
+                }
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.bottom, AppSpacing.xl)
+                .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("screen-ready-categories")
+            #endif
         }
     }
 
@@ -373,6 +394,125 @@ struct CategoriesView: View {
             EmptyView()
         }
     }
+
+    #if os(iOS)
+    /// Hauptkategorien mit Buchungen zuerst; unbenutzte gedimmt am Ende.
+    private var orderedGroups: [CategoryGroup] {
+        model.groups.filter { $0.totalCount > 0 } + model.groups.filter { $0.totalCount == 0 }
+    }
+
+    /// iPhone: eine native Liste, ein Abschnitt je Hauptkategorie.
+    /// Antippen bearbeitet, Wischen löscht; kein „…“ in jeder Zeile.
+    private var mobileCategoryList: some View {
+        List {
+            Section {
+                categoryStructureSection
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.xs, bottom: 0, trailing: AppSpacing.xs))
+            }
+            ForEach(orderedGroups) { group in
+                Section {
+                    mobileCategoryRow(group.parent, count: group.totalCount, isParent: true)
+                    ForEach(group.children) { child in
+                        mobileCategoryRow(child.category, count: child.ownCount, isParent: false)
+                    }
+                }
+                .opacity(group.totalCount == 0 ? 0.6 : 1)
+            }
+        }
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func mobileCategoryRow(_ category: Category, count: Int, isParent: Bool) -> some View {
+        Button {
+            activeSheet = .categoryEditor(category)
+        } label: {
+            HStack(spacing: AppSpacing.m) {
+                IconTile(systemName: category.systemIconName, color: category.colorToken.color, size: isParent ? 32 : 26)
+                Text(category.name)
+                    .font(isParent ? .body.weight(.semibold) : .body)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(count, format: .number)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.leading, isParent ? 0 : AppSpacing.l)
+            .contentShape(Rectangle())
+        }
+        // Listenzeile, kein Link: Text in Primärfarbe statt Akzentblau.
+        .tint(.primary)
+        .swipeActions(edge: .trailing) {
+            Button("Löschen", role: .destructive) { categoryPendingDeletion = category }
+        }
+        .contextMenu {
+            Button("Bearbeiten") { activeSheet = .categoryEditor(category) }
+            Button("Löschen", role: .destructive) { categoryPendingDeletion = category }
+        }
+        .accessibilityLabel(count == 1
+            ? Text("\(category.name), 1 Transaktion")
+            : Text("\(category.name), \(count) Transaktionen"))
+        .accessibilityHint("Bearbeiten")
+    }
+
+    /// iPhone: eigene Regeln zuerst, die Standardregeln eingeklappt.
+    private var mobileRulesList: some View {
+        let userRules = model.rules.filter { $0.origin == .user }
+        let systemRules = model.rules.filter { $0.origin != .user }
+        return List {
+            Section {
+                if userRules.isEmpty {
+                    Text("Noch keine eigenen Regeln. Tippe auf „+“ oder lege in den Transaktionsdetails eine an.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(userRules) { rule in
+                        ruleRow(rule)
+                    }
+                }
+            } header: {
+                Text("Deine Regeln")
+            } footer: {
+                Text("Deine Regeln haben Vorrang vor den Standardregeln. Es greift die erste passende aktive Regel.")
+            }
+
+            if !systemRules.isEmpty {
+                Section {
+                    DisclosureGroup {
+                        ForEach(systemRules) { rule in
+                            ruleRow(rule)
+                        }
+                    } label: {
+                        LabeledContent("Standardregeln", value: systemRules.count.formatted())
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    Task { await model.applyRulesToAllTransactions() }
+                } label: {
+                    if model.isApplyingRules {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Wende Regeln an…")
+                        }
+                    } else {
+                        Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
+                    }
+                }
+                .disabled(model.isApplyingRules || model.rules.isEmpty)
+            } footer: {
+                if let message = model.applyResultMessage {
+                    Text(message)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+    }
+    #endif
 
     private func ruleRow(_ rule: CategoryRule) -> some View {
         HStack {

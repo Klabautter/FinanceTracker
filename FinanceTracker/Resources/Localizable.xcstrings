@@ -831,6 +831,26 @@
         }
       }
     },
+    "%@, %lld Transaktionen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %lld transactions"
+          }
+        }
+      }
+    },
+    "%@, 1 Transaktion" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, 1 transaction"
+          }
+        }
+      }
+    },
     "%@, ausgewählt" : {
       "localizations" : {
         "de" : {
@@ -8997,6 +9017,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your accounts and bank connections in one place"
+          }
+        }
+      }
+    },
+    "Deine Regeln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Rules"
           }
         }
       }
@@ -19393,6 +19423,16 @@
         }
       }
     },
+    "Noch keine eigenen Regeln. Tippe auf „+“ oder lege in den Transaktionsdetails eine an." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No rules of your own yet. Tap “+” or create one from a transaction’s details."
+          }
+        }
+      }
+    },
     "Noch nicht verfügbar" : {
       "localizations" : {
         "de" : {
@@ -22639,6 +22679,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bank Default (Usually 90 Days)"
+          }
+        }
+      }
+    },
+    "Standardregeln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default Rules"
           }
         }
       }
@@ -28678,6 +28728,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens the transactions in this category"
+          }
+        }
+      }
+    },
+    "Öffnet die Konten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the accounts."
           }
         }
       }
