@@ -35,10 +35,23 @@ extension View {
     }
 }
 
+struct CloudRefreshAction: Sendable {
+    private let run: @MainActor @Sendable () async -> Void
+
+    init(_ run: @escaping @MainActor @Sendable () async -> Void = {}) {
+        self.run = run
+    }
+
+    @MainActor
+    func callAsFunction() async {
+        await run()
+    }
+}
+
 extension EnvironmentValues {
     /// Stiller iCloud-Abgleich für Pull-to-Refresh; Standard ist ein No-op
     /// (Tests, Previews oder deaktiviertes iCloud-Sync).
-    @Entry var syncCloudBeforeRefresh: @MainActor @Sendable () async -> Void = {}
+    @Entry var syncCloudBeforeRefresh = CloudRefreshAction()
 }
 
 private struct SyncRefreshable: ViewModifier {

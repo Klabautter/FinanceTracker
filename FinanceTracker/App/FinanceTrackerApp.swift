@@ -179,7 +179,7 @@ struct FinanceTrackerApp: App {
                                 )
                             }
                         }
-                        .environment(\.syncCloudBeforeRefresh, { @MainActor in
+                        .environment(\.syncCloudBeforeRefresh, CloudRefreshAction {
                             guard Self.allowsAutomaticBankSync else { return }
                             await dependencies.cloudSyncCoordinator.syncIfEnabled(dependencies: dependencies)
                         })
