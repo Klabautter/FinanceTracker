@@ -27,10 +27,18 @@ struct AddTransactionSheet: View {
     }
 
     @State private var createsCategory = false
+    #if os(iOS)
+    @FocusState private var amountFocused: Bool
+    #endif
 
     var body: some View {
         AdaptiveSheet(title: model.isEditing ? String(localized: "Transaktion bearbeiten") : String(localized: "Neue Transaktion")) {
             Form {
+                #if os(iOS)
+                // iPhone: Der Betrag ist das Wichtigste und steht groß oben,
+                // die Art direkt darunter; die Zifferntastatur ist sofort da.
+                amountHeroSection
+                #else
                 Section("Art") {
                     Picker("Art", selection: $model.draft.kind) {
                         // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
@@ -45,6 +53,21 @@ struct AddTransactionSheet: View {
                     .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
                 }
 
+                Section("Betrag") {
+                    // Titel + Prompt getrennt: Als Titel stünde „0,00" im
+                    // macOS-Formular dauerhaft links neben dem Eingabewert.
+                    TextField("Betrag", text: $model.draft.amountText, prompt: Text("0,00"))
+                        .labelsHidden()
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                        .font(.title3.monospacedDigit())
+                        .accessibilityLabel("Betrag")
+                    DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
+                }
+
+                #endif
+
                 if model.accounts.isEmpty, !model.isLoading {
                     Section {
                         InlineNotice(
@@ -58,19 +81,6 @@ struct AddTransactionSheet: View {
                         }
                         .accessibilityHint("Legt ein Konto „Bargeld“ an und wählt es aus")
                     }
-                }
-
-                Section("Betrag") {
-                    // Titel + Prompt getrennt: Als Titel stünde „0,00" im
-                    // macOS-Formular dauerhaft links neben dem Eingabewert.
-                    TextField("Betrag", text: $model.draft.amountText, prompt: Text("0,00"))
-                        .labelsHidden()
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                        .font(.title3.monospacedDigit())
-                        .accessibilityLabel("Betrag")
-                    DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
                 }
 
                 Section("Details") {
@@ -181,7 +191,12 @@ struct AddTransactionSheet: View {
                     .disabled(!model.canSave)
                 }
             }
-            .task { await model.load() }
+            .task {
+                await model.load()
+                #if os(iOS)
+                if !model.isEditing { amountFocused = true }
+                #endif
+            }
             .sheet(isPresented: $createsCategory) {
                 CategoryEditorSheet(
                     dependencies: dependencies,
@@ -195,4 +210,72 @@ struct AddTransactionSheet: View {
         .frame(width: 460, height: 600)
         #endif
     }
+
+    #if os(iOS)
+    /// Währung des gewählten Kontos (beim Transfer: Quellkonto).
+    private var amountCurrency: CurrencyCode? {
+        let accountID = model.draft.kind == .transfer ? model.transferDraft.fromAccountID : model.draft.accountID
+        return model.accounts.first { $0.id == accountID }?.currency
+    }
+
+    private var amountSign: String {
+        switch model.draft.kind {
+        case .expense: "−"
+        case .income: "+"
+        case .transfer: ""
+        }
+    }
+
+    private var amountTint: Color {
+        switch model.draft.kind {
+        case .expense: .primary
+        case .income: AppPalette.positive
+        case .transfer: .primary
+        }
+    }
+
+    private var amountHeroSection: some View {
+        Section {
+            VStack(spacing: AppSpacing.m) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if !amountSign.isEmpty {
+                        Text(verbatim: amountSign)
+                            .accessibilityHidden(true)
+                    }
+                    TextField("Betrag", text: $model.draft.amountText, prompt: Text(verbatim: DecimalInputField.display(0, locale: model.locale)))
+                        .keyboardType(.decimalPad)
+                        .focused($amountFocused)
+                        .multilineTextAlignment(.center)
+                        .fixedSize()
+                        .accessibilityLabel("Betrag")
+                    if let amountCurrency {
+                        Text(verbatim: DecimalInputField.currencySymbol(amountCurrency))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .font(AppTypography.heroMetric.monospacedDigit())
+                .foregroundStyle(amountTint)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { amountFocused = true }
+
+                DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
+
+                Picker("Art", selection: $model.draft.kind) {
+                    // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
+                    // Transfer wäre ein Paar aus zwei Buchungen.
+                    ForEach(AddTransactionModel.EntryKind.allCases.filter { !model.isEditing || $0 != .transfer }) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Transaktionsart")
+                .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
+            }
+            .padding(.vertical, AppSpacing.s)
+        }
+    }
+    #endif
 }
