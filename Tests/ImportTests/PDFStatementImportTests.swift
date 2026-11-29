@@ -65,14 +65,14 @@ struct PDFStatementImportTests {
         ]
     }
 
-    private static func makePDF(pages: [[Text]]) -> Data {
+    private static func makePDF(pages: [[Text]], fontSize: CGFloat = 6) -> Data {
         let data = NSMutableData()
         var mediaBox = CGRect(origin: .zero, size: pageSize)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
             return Data()
         }
-        let font = CTFontCreateWithName("Helvetica" as CFString, 6, nil)
+        let font = CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
         for page in pages {
             context.beginPDFPage(nil)
             for text in page {
@@ -422,5 +422,54 @@ struct PDFStatementImportTests {
         #expect(normalizer.canonicalDisplayName(from: prepared.transactions[0].rawDescription) == "SPAR")
         #expect(normalizer.canonicalDisplayName(from: prepared.transactions[1].rawDescription) == "McDonald's")
         #expect(normalizer.canonicalDisplayName(from: prepared.transactions[2].rawDescription) == "Alza.cz")
+    }
+
+    @Test("Zentrierter Kontoauszug (9pt, zweizeiliges Datum) wird nicht fälschlich als kopf-ausgerichtet erkannt")
+    func centeredStatementWithLargerFontAndSingleLineFirstRowDoesNotLoseDates() async throws {
+        // Realistische Schriftgröße (9pt -> Zeichenhöhe ~10.5pt) mit zweizeiligem
+        // Datum (±4.5pt um den Betrag) und einzeiliger erster Zeile, gefolgt von
+        // mehrzeiliger Sparplan-Buchung und Kartenzahlung.
+        let cols: (date: CGFloat, type: CGFloat, text: CGFloat, incoming: CGFloat, outgoing: CGFloat, balance: CGFloat) =
+            (40, 95, 175, 320, 425, 530)
+        let pageOne: [Text] = [
+            Text(string: "DATUM", x: cols.date, top: 160),
+            Text(string: "TYP", x: cols.type, top: 160),
+            Text(string: "BESCHREIBUNG", x: cols.text, top: 160),
+            Text(string: "ZAHLUNGSEINGANG", x: cols.incoming, top: 160),
+            Text(string: "ZAHLUNGSAUSGANG", x: cols.outgoing, top: 160),
+            Text(string: "SALDO", x: cols.balance, top: 160),
+
+            Text(string: "01 Nov.", x: cols.date, top: 195.5),
+            Text(string: "2026", x: cols.date, top: 204.5),
+            Text(string: "Zinsen", x: cols.type, top: 200),
+            Text(string: "Interest payment", x: cols.text, top: 200),
+            Text(string: "8,98 €", x: cols.incoming, top: 200),
+            Text(string: "1.008,98 €", x: cols.balance, top: 200),
+
+            Text(string: "02 Nov.", x: cols.date, top: 245.0),
+            Text(string: "2026", x: cols.date, top: 255.0),
+            Text(string: "Handel", x: cols.type, top: 250),
+            Text(string: "Savings plan execution", x: cols.text, top: 240),
+            Text(string: "US19260Q1076 COINBASE", x: cols.text, top: 250),
+            Text(string: "quantity: 0.033545", x: cols.text, top: 260),
+            Text(string: "4,21 €", x: cols.outgoing, top: 250),
+            Text(string: "1.004,77 €", x: cols.balance, top: 250),
+
+            Text(string: "03 Nov.", x: cols.date, top: 295.0),
+            Text(string: "2026", x: cols.date, top: 305.0),
+            Text(string: "Kartentransaktion", x: cols.type, top: 300),
+            Text(string: "Spar Dankt 4161", x: cols.text, top: 300),
+            Text(string: "16,82 €", x: cols.outgoing, top: 300),
+            Text(string: "987,95 €", x: cols.balance, top: 300)
+        ]
+        let pdf = Self.makePDF(pages: [pageOne], fontSize: 9)
+        let normalized = try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "Kontoauszug.pdf", data: pdf))
+        let result = try await GenericCSVProvider(fallbackCurrency: .eur).parse(normalized)
+        #expect(result.issues.isEmpty)
+        #expect(result.totalRows == 3)
+        #expect(result.transactions.count == 3)
+        #expect(result.transactions.map(\.amount.amount) == [
+            Decimal(string: "8.98")!, Decimal(string: "-4.21")!, Decimal(string: "-16.82")!
+        ])
     }
 }

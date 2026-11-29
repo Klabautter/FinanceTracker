@@ -159,6 +159,40 @@ enum PDFStatementConverter {
         let sortedGaps = anchorGaps.sorted()
         let typicalGap = sortedGaps.isEmpty ? nil : sortedGaps[sortedGaps.count / 2]
 
+        // Dokumentweite Ausrichtung bestimmen (eine Umsatztabelle wechselt nicht
+        // zwischen Seiten von kopf-ausgerichtet auf zentriert):
+        // Kopf-ausgerichtete Tabellen (z. B. Kartenauszüge wie ether.fi) haben
+        // auf keiner Seite Textzeilen über dem ersten Anker (mit enger
+        // Zeilentoleranz) UND tragen das Datum direkt auf derselben Zeile wie
+        // den Betrag. Zentrierte Tabellen (z. B. Trade Republic mit zweizeiligem
+        // Datum über/unter dem Betrag) nutzen die Mittelpunkte zwischen Ankern.
+        let isTopAligned: Bool = {
+            let dateIndex = table.names.firstIndex(of: table.mapping.dateColumn)
+            var totalAnchors = 0
+            var anchorsWithDateOnSameLine = 0
+            for page in pending where !page.anchors.isEmpty {
+                let sameLineTol = lineTolerance(page.words)
+                let firstAnchor = page.anchors[0]
+                let hasTextAboveFirstAnchor = page.words.contains { word in
+                    guard columnIndex(for: word, in: page.header.columns) != nil else { return false }
+                    return word.midY < firstAnchor - sameLineTol
+                }
+                if hasTextAboveFirstAnchor { return false }
+
+                if let dateIndex {
+                    let dateWords = page.words.filter { columnIndex(for: $0, in: page.header.columns) == dateIndex }
+                    for anchor in page.anchors {
+                        totalAnchors += 1
+                        if dateWords.contains(where: { abs($0.midY - anchor) <= sameLineTol }) {
+                            anchorsWithDateOnSameLine += 1
+                        }
+                    }
+                }
+            }
+            guard totalAnchors > 0 else { return false }
+            return anchorsWithDateOnSameLine * 5 >= totalAnchors * 4
+        }()
+
         for page in pending {
             let amountColumnNames = Set(
                 [page.header.mapping.amountColumn,
@@ -171,28 +205,17 @@ enum PDFStatementConverter {
             let amountColumnIndices = Set(
                 page.header.columns.indices.filter { amountColumnNames.contains(page.header.columns[$0].name) }
             )
-            let anchorLineTolerance = max(lineTolerance(page.words), 0.45 * medianHeight(page.words))
-            // Kopf-ausgerichtete Tabellen (z. B. Kartenauszüge: Datum, Händler und
-            // Betrag stehen in der obersten Zeile, Folgezeilen nur darunter)
-            // haben über dem ersten Anker keinen Text. Zentrierte Tabellen
-            // (z. B. Datum/Beschreibung über und unter dem Betrag) nutzen die
-            // Mittelpunkte zwischen zwei Ankern.
-            let isTopAligned: Bool = {
-                guard let firstAnchor = page.anchors.first else { return false }
-                return !page.words.contains { word in
-                    guard columnIndex(for: word, in: page.header.columns) != nil else { return false }
-                    return word.midY < firstAnchor - anchorLineTolerance
-                }
-            }()
+            let sameLineTol = lineTolerance(page.words)
+            let amountLineTolerance = max(sameLineTol, 0.45 * medianHeight(page.words))
 
             for (index, anchor) in page.anchors.enumerated() {
                 let lower: Double
                 let upper: Double
                 if isTopAligned {
-                    lower = anchor - anchorLineTolerance
-                    let fallbackSpan = typicalGap.map { $0 - anchorLineTolerance } ?? (4 * medianHeight(page.words))
+                    lower = anchor - sameLineTol
+                    let fallbackSpan = typicalGap.map { $0 - sameLineTol } ?? (4 * medianHeight(page.words))
                     upper = index + 1 < page.anchors.count
-                        ? page.anchors[index + 1] - anchorLineTolerance
+                        ? page.anchors[index + 1] - sameLineTol
                         : anchor + fallbackSpan
                 } else {
                     var bandLower = index > 0 ? (page.anchors[index - 1] + anchor) / 2 : -Double.infinity
@@ -214,7 +237,7 @@ enum PDFStatementConverter {
                     // Nebenangaben direkt darunter (z. B. Krypto-Gegenwert wie
                     // „10.887 liquidEUR" bei Kartenauszügen) dürfen nicht an den
                     // Fiat-Betrag geklebt werden.
-                    if amountColumnIndices.contains(column), abs(word.midY - anchor) > anchorLineTolerance {
+                    if amountColumnIndices.contains(column), abs(word.midY - anchor) > amountLineTolerance {
                         continue
                     }
                     cellWords[column].append(word)
@@ -331,7 +354,7 @@ enum PDFStatementConverter {
             .filter { !$0.isEmpty }
         let amountColumns = Set(header.columns.indices.filter { amountNames.contains(header.columns[$0].name) })
         return lines(of: body)
-            .filter { line in
+            .compactMap { line -> Double? in
                 // Pro Betragsspalte die Wörter dieser Zeile bündeln: Eine
                 // Nebenangabe wie „25.00 USDC" oder „10.88 liquidEUR" hat zwar
                 // zwei Nachkommastellen, ist aber kein gültiger Fiat-Geldbetrag.
@@ -341,12 +364,14 @@ enum PDFStatementConverter {
                           amountColumns.contains(column) else { continue }
                     wordsByColumn[column, default: []].append(word)
                 }
-                return wordsByColumn.values.contains { words in
-                    words.contains { looksLikeAmount($0.text) }
-                        && CSVMoneyParser.parse(words.map(\.text).joined(separator: " ")) != nil
+                for words in wordsByColumn.values {
+                    if words.contains(where: { looksLikeAmount($0.text) }),
+                       CSVMoneyParser.parse(words.map(\.text).joined(separator: " ")) != nil {
+                        return words.first?.midY ?? line[0].midY
+                    }
                 }
+                return nil
             }
-            .map { $0[0].midY }
     }
 
     /// Ein Geldbetrag mit zwei Nachkommastellen („1.234,56", „-12.50", „8,04€").
