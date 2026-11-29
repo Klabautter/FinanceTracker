@@ -28,13 +28,15 @@ actor CloudSyncEngine {
     private let stateStore: SyncStateStore
     private let keyStore: any SyncKeyStoring
     private let transport: any CloudSyncTransporting
+    private let onRemoteDataApplied: (@Sendable () -> Void)?
 
     init(
         dependencies: BackupService.Dependencies,
         stateStore: SyncStateStore,
         keyStore: any SyncKeyStoring,
         transport: any CloudSyncTransporting,
-        attachmentsDirectoryURL: URL? = nil
+        attachmentsDirectoryURL: URL? = nil,
+        onRemoteDataApplied: (@Sendable () -> Void)? = nil
     ) {
         self.mapper = SyncRecordMapper(
             dependencies: dependencies,
@@ -43,6 +45,7 @@ actor CloudSyncEngine {
         self.stateStore = stateStore
         self.keyStore = keyStore
         self.transport = transport
+        self.onRemoteDataApplied = onRemoteDataApplied
     }
 
     func synchronize(now: Date = Date()) async throws -> SyncSummary {
@@ -103,6 +106,20 @@ actor CloudSyncEngine {
             }
         }
 
+        // Zwischenstand nach dem Einspielen entfernter Änderungen sofort sichern,
+        // damit bei einem späteren Upload-Fehler nichts vergessen oder doppelt
+        // hochgeladen wird und die UI die neuen Daten sofort sieht.
+        if !fetched.savedRecords.isEmpty || !fetched.deletedRecordIDs.isEmpty {
+            try await stateStore.updateManifest(
+                syncedHashes: state.syncedHashes,
+                syncedTimestamps: state.syncedTimestamps,
+                lastSyncedAt: nil
+            )
+            if summary.downloaded > 0 || summary.deletedLocally > 0 {
+                onRemoteDataApplied?()
+            }
+        }
+
         // 2. Lokalen Stand erneut erfassen und Diff zum Manifest berechnen.
         let localAfterMerge = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps)
         var toUpload: [EncryptedSyncRecord] = []
@@ -144,10 +161,16 @@ actor CloudSyncEngine {
             // 4. Konflikte auflösen (Server hat zwischenzeitlich geändert).
             if !pushResult.serverConflicts.isEmpty {
                 var reuploads: [EncryptedSyncRecord] = []
+                var appliedRemoteConflicts = false
                 for conflict in pushResult.serverConflicts.sorted(by: { $0.recordID < $1.recordID }) {
                     let decrypted = try mapper.decrypt(conflict, masterKey: masterKey)
                     let local = localAfterMerge[conflict.recordID]
-                    if SyncRecordMapper.remoteWins(
+                    if let local, local.contentHash == decrypted.contentHash {
+                        // Inhalt bereits identisch (z. B. fehlender Change-Tag nach Update):
+                        // im Manifest festhalten, ohne redundant neu hochzuladen.
+                        state.syncedHashes[conflict.recordID.recordName] = local.contentHash
+                        state.syncedTimestamps[conflict.recordID.recordName] = max(local.modifiedAt, decrypted.envelope.modifiedAt)
+                    } else if SyncRecordMapper.remoteWins(
                         remoteModifiedAt: decrypted.envelope.modifiedAt,
                         remoteHash: decrypted.contentHash,
                         local: local,
@@ -157,13 +180,23 @@ actor CloudSyncEngine {
                         state.syncedHashes[conflict.recordID.recordName] = decrypted.contentHash
                         state.syncedTimestamps[conflict.recordID.recordName] = decrypted.envelope.modifiedAt
                         summary.downloaded += 1
+                        appliedRemoteConflicts = true
                     } else if let local {
                         let encrypted = try mapper.encrypt(local, masterKey: masterKey, now: now)
                         reuploads.append(encrypted)
                         uploadedRecordHashes[conflict.recordID.recordName] = (local.contentHash, encrypted.modifiedAt)
                     }
                 }
+                if appliedRemoteConflicts {
+                    onRemoteDataApplied?()
+                }
                 if !reuploads.isEmpty {
+                    // Bisherige Erfolge sichern, bevor Konflikt-Gewinner neu gesendet werden.
+                    try await stateStore.updateManifest(
+                        syncedHashes: state.syncedHashes,
+                        syncedTimestamps: state.syncedTimestamps,
+                        lastSyncedAt: nil
+                    )
                     let retry = try await transport.push(saves: reuploads, deletions: [])
                     for savedID in retry.savedRecordIDs {
                         if let meta = uploadedRecordHashes[savedID.recordName] {

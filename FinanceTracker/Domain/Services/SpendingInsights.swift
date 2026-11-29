@@ -63,17 +63,49 @@ struct SpendingInsightDetector: Sendable {
         recentStart: Date,
         calendar: Calendar
     ) -> [SpendingInsight] {
-        commitments.compactMap { commitment in
+        commitments.compactMap { commitment -> SpendingInsight? in
             guard commitment.status == .active, commitment.direction == .expense,
                   commitment.matchingMerchantKey != nil else { return nil }
             let matches = RecurringPaymentMatcher.matchingTransactions(for: commitment, in: transactions, calendar: calendar)
                 .sorted { $0.displayDate < $1.displayDate }
-            guard matches.count >= 2, let latest = matches.last, let previous = matches.dropLast().last,
+            guard matches.count >= 2, let latest = matches.last,
                   latest.displayDate >= recentStart else { return nil }
-            let new = abs(latest.amount.amount)
-            let old = abs(previous.amount.amount)
+
+            // Vorherigen Zyklus finden: parallele Abbuchungen beim selben Händler
+            // (z. B. zwei getrennte OpenAI-Abos am 8. in EUR und am 28. in USD)
+            // liegen zu dicht beieinander oder haben eine andere Originalwährung
+            // und dürfen nicht gegeneinander verglichen werden.
+            let minGapDays = Self.minimumCycleGapDays(for: commitment.cadence)
+            let latestOrigCurrency = latest.originalCurrency
+            guard let previous = matches.dropLast().reversed().first(where: { candidate in
+                let gap = calendar.dateComponents(
+                    [.day],
+                    from: calendar.startOfDay(for: candidate.displayDate),
+                    to: calendar.startOfDay(for: latest.displayDate)
+                ).day ?? 0
+                guard gap >= minGapDays else { return false }
+                return candidate.originalCurrency == latestOrigCurrency
+            }) else { return nil }
+
+            // Bei Fremdwährungsabbuchungen in gleicher Originalwährung die
+            // Originalbeträge vergleichen, damit reine Wechselkursschwankungen
+            // nicht als Preiserhöhung erscheinen.
+            let new: Decimal
+            let old: Decimal
+            let currency: CurrencyCode
+            if let latestOrig = latest.originalAmount,
+               let previousOrig = previous.originalAmount,
+               let origCurrency = latest.originalCurrency,
+               origCurrency == previous.originalCurrency {
+                new = abs(latestOrig)
+                old = abs(previousOrig)
+                currency = origCurrency
+            } else {
+                new = abs(latest.amount.amount)
+                old = abs(previous.amount.amount)
+                currency = latest.amount.currency
+            }
             guard old > 0, new - old > max(Decimal(string: "0.50")!, old * priceIncreaseMinimumFraction) else { return nil }
-            let currency = latest.amount.currency
             return SpendingInsight(
                 kind: .subscriptionPriceIncrease,
                 id: "price-\(commitment.id.uuidString)-\(latest.id.uuidString)",
@@ -82,6 +114,15 @@ struct SpendingInsightDetector: Sendable {
                 transactionIDs: [previous.id, latest.id],
                 weight: 3
             )
+        }
+    }
+
+    private static func minimumCycleGapDays(for cadence: RecurringCommitment.Cadence) -> Int {
+        switch cadence {
+        case .weekly: 5
+        case .monthly: 20
+        case .quarterly: 60
+        case .yearly: 300
         }
     }
 

@@ -26,19 +26,16 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         static let encryptedAsset = "encryptedAsset"
     }
 
+    private static let maxBatchOperationCount = 200
+
     private let stateStore: SyncStateStore
     private let zoneID = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
 
     private var engine: CKSyncEngine?
 
-    // Kurzlebiger Puffer für den laufenden Fetch-/Push-Schritt.
-    private var pendingSavesByID: [CKRecord.ID: EncryptedSyncRecord] = [:]
+    // Kurzlebiger Puffer für den laufenden Fetch-Schritt.
     private var fetchedSaves: [EncryptedSyncRecord] = []
     private var fetchedDeletions: [SyncRecordID] = []
-    private var pushedSavedIDs: [SyncRecordID] = []
-    private var pushedDeletedIDs: [SyncRecordID] = []
-    private var pushedConflicts: [EncryptedSyncRecord] = []
-    private var tempAssetURLs: [URL] = []
     private var zoneCreated = false
 
     init(stateStore: SyncStateStore) {
@@ -88,7 +85,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         fetchedSaves = []
         fetchedDeletions = []
 
-        try await engine.fetchChanges(CKSyncEngine.FetchChangesOptions(scope: .all))
+        try await engine.fetchChanges(CKSyncEngine.FetchChangesOptions(scope: .zoneIDs([zoneID])))
 
         let result = CloudSyncFetchResult(
             savedRecords: fetchedSaves,
@@ -107,49 +104,268 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             return CloudSyncPushResult(savedRecordIDs: [], deletedRecordIDs: [], serverConflicts: [])
         }
         try await ensureZone()
-        let engine = try await ensureEngine()
 
-        pushedSavedIDs = []
-        pushedDeletedIDs = []
-        pushedConflicts = []
-        pendingSavesByID = [:]
-        cleanupTempAssets()
-
-        // Verwaiste Pending-Changes aus früheren Läufen entfernen, bevor wir
-        // den aktuellen Batch einreihen (sonst fehlen sie in `pendingSavesByID`).
-        let stalePending = engine.state.pendingRecordZoneChanges
-        if !stalePending.isEmpty {
-            engine.state.remove(pendingRecordZoneChanges: stalePending)
+        // Verwaiste Pending-Changes aus früheren CKSyncEngine-Versionen bereinigen.
+        if let engine {
+            let stalePending = engine.state.pendingRecordZoneChanges
+            if !stalePending.isEmpty {
+                engine.state.remove(pendingRecordZoneChanges: stalePending)
+            }
         }
 
-        var changes: [CKSyncEngine.PendingRecordZoneChange] = []
-        for record in saves {
-            let ckID = CKRecord.ID(recordName: record.recordID.recordName, zoneID: zoneID)
-            pendingSavesByID[ckID] = record
-            changes.append(.saveRecord(ckID))
-        }
-        for deleted in deletions {
-            let ckID = CKRecord.ID(recordName: deleted.recordName, zoneID: zoneID)
-            changes.append(.deleteRecord(ckID))
-        }
+        let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
+        var savedRecordIDs: [SyncRecordID] = []
+        var deletedRecordIDs: [SyncRecordID] = []
+        var serverConflicts: [EncryptedSyncRecord] = []
 
-        engine.state.add(pendingRecordZoneChanges: changes)
-        try await engine.sendChanges(CKSyncEngine.SendChangesOptions(scope: .zoneIDs([zoneID])))
+        // Änderungen in Teilpaketen (<= 200) direkt über `modifyRecords(..., atomically: false)`
+        // senden. Im Gegensatz zu `CKSyncEngine.sendChanges` bricht ein einzelner
+        // `serverRecordChanged`-Konflikt (CKError.partialFailure / Code 2) niemals
+        // die übrigen Datensätze oder Folgepakete ab.
+        var saveOffset = 0
+        var deleteOffset = 0
+        while saveOffset < saves.count || deleteOffset < deletions.count {
+            let saveCount = min(Self.maxBatchOperationCount, saves.count - saveOffset)
+            let remainingCapacity = Self.maxBatchOperationCount - saveCount
+            let deleteCount = min(remainingCapacity, deletions.count - deleteOffset)
 
-        cleanupTempAssets()
-        pendingSavesByID = [:]
+            let saveSlice = Array(saves[saveOffset..<(saveOffset + saveCount)])
+            let deleteSlice = Array(deletions[deleteOffset..<(deleteOffset + deleteCount)])
+            saveOffset += saveCount
+            deleteOffset += deleteCount
+
+            let chunkResult = try await sendChunk(
+                saves: saveSlice,
+                deletions: deleteSlice,
+                database: database,
+                allowZoneRetry: true,
+                allowUnknownItemRetry: true
+            )
+            savedRecordIDs.append(contentsOf: chunkResult.savedRecordIDs)
+            deletedRecordIDs.append(contentsOf: chunkResult.deletedRecordIDs)
+            serverConflicts.append(contentsOf: chunkResult.serverConflicts)
+        }
 
         return CloudSyncPushResult(
-            savedRecordIDs: pushedSavedIDs,
-            deletedRecordIDs: pushedDeletedIDs,
-            serverConflicts: pushedConflicts
+            savedRecordIDs: savedRecordIDs,
+            deletedRecordIDs: deletedRecordIDs,
+            serverConflicts: serverConflicts
+        )
+    }
+
+    private func sendChunk(
+        saves: [EncryptedSyncRecord],
+        deletions: [SyncRecordID],
+        database: CKDatabase,
+        allowZoneRetry: Bool,
+        allowUnknownItemRetry: Bool
+    ) async throws -> CloudSyncPushResult {
+        guard !saves.isEmpty || !deletions.isEmpty else {
+            return CloudSyncPushResult(savedRecordIDs: [], deletedRecordIDs: [], serverConflicts: [])
+        }
+
+        let systemFieldsByName = await stateStore.load().recordSystemFields
+        var tempURLs: [URL] = []
+        defer {
+            for url in tempURLs {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        var recordsToSave: [CKRecord] = []
+        var savesByRecordID: [CKRecord.ID: EncryptedSyncRecord] = [:]
+        recordsToSave.reserveCapacity(saves.count)
+        for item in saves {
+            let recordID = CKRecord.ID(recordName: item.recordID.recordName, zoneID: zoneID)
+            let record = Self.makeRecord(
+                recordID: recordID,
+                systemFieldsData: systemFieldsByName[item.recordID.recordName]
+            )
+            record[Field.entityKind] = item.recordID.entityKind.rawValue as CKRecordValue
+            record[Field.formatVersion] = Int64(item.formatVersion) as CKRecordValue
+            record[Field.modifiedAt] = item.modifiedAt as CKRecordValue
+            record[Field.encryptedPayload] = item.encryptedPayload as CKRecordValue
+            if let assetData = item.encryptedAttachmentData {
+                let tempURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("ft-sync-\(UUID().uuidString).enc")
+                try assetData.write(to: tempURL, options: .atomic)
+                tempURLs.append(tempURL)
+                record[Field.encryptedAsset] = CKAsset(fileURL: tempURL)
+            }
+            recordsToSave.append(record)
+            savesByRecordID[recordID] = item
+        }
+
+        let recordIDsToDelete = deletions.map {
+            CKRecord.ID(recordName: $0.recordName, zoneID: zoneID)
+        }
+
+        let response: (saveResults: [CKRecord.ID: Result<CKRecord, Error>], deleteResults: [CKRecord.ID: Result<Void, Error>])
+        do {
+            response = try await database.modifyRecords(
+                saving: recordsToSave,
+                deleting: recordIDsToDelete,
+                savePolicy: .ifServerRecordUnchanged,
+                atomically: false
+            )
+        } catch let error as CKError where error.code == .limitExceeded && (saves.count + deletions.count) > 1 {
+            // Paket war zu groß (z. B. mit Anhängen): halbieren und getrennt senden.
+            let midSaves = saves.count / 2
+            let midDeletes = deletions.count / 2
+            let leftSaves = Array(saves[..<midSaves])
+            let rightSaves = Array(saves[midSaves...])
+            let leftDeletes = Array(deletions[..<midDeletes])
+            let rightDeletes = Array(deletions[midDeletes...])
+            let left = try await sendChunk(
+                saves: leftSaves,
+                deletions: leftDeletes,
+                database: database,
+                allowZoneRetry: allowZoneRetry,
+                allowUnknownItemRetry: allowUnknownItemRetry
+            )
+            let right = try await sendChunk(
+                saves: rightSaves,
+                deletions: rightDeletes,
+                database: database,
+                allowZoneRetry: allowZoneRetry,
+                allowUnknownItemRetry: allowUnknownItemRetry
+            )
+            return CloudSyncPushResult(
+                savedRecordIDs: left.savedRecordIDs + right.savedRecordIDs,
+                deletedRecordIDs: left.deletedRecordIDs + right.deletedRecordIDs,
+                serverConflicts: left.serverConflicts + right.serverConflicts
+            )
+        } catch let error as CKError where error.code == .zoneNotFound && allowZoneRetry {
+            zoneCreated = false
+            try await ensureZone()
+            return try await sendChunk(
+                saves: saves,
+                deletions: deletions,
+                database: database,
+                allowZoneRetry: false,
+                allowUnknownItemRetry: allowUnknownItemRetry
+            )
+        }
+
+        var savedRecordIDs: [SyncRecordID] = []
+        var deletedRecordIDs: [SyncRecordID] = []
+        var serverConflicts: [EncryptedSyncRecord] = []
+        var savedSystemFields: [String: Data] = [:]
+        var deletedSystemFieldNames: [String] = []
+        var unknownItemRetries: [EncryptedSyncRecord] = []
+        var retryZoneAfterError = false
+        var fatalError: Error?
+
+        for (ckID, result) in response.saveResults {
+            switch result {
+            case .success(let savedRecord):
+                savedSystemFields[savedRecord.recordID.recordName] = Self.encodeSystemFields(of: savedRecord)
+                if let id = SyncRecordID(recordName: savedRecord.recordID.recordName) {
+                    savedRecordIDs.append(id)
+                }
+            case .failure(let error):
+                if let ckError = error as? CKError {
+                    switch ckError.code {
+                    case .serverRecordChanged:
+                        if let serverRecord = ckError.serverRecord {
+                            savedSystemFields[serverRecord.recordID.recordName] = Self.encodeSystemFields(of: serverRecord)
+                            if let parsed = Self.parseRecord(serverRecord) {
+                                serverConflicts.append(parsed)
+                            }
+                        } else {
+                            // Server-Record nicht mitgeliefert: Change-Tag verwerfen.
+                            deletedSystemFieldNames.append(ckID.recordName)
+                        }
+                    case .unknownItem:
+                        // Lokaler Change-Tag veraltet (Record wurde serverseitig gelöscht).
+                        deletedSystemFieldNames.append(ckID.recordName)
+                        if allowUnknownItemRetry, let original = savesByRecordID[ckID] {
+                            unknownItemRetries.append(original)
+                        }
+                    case .zoneNotFound:
+                        zoneCreated = false
+                        retryZoneAfterError = true
+                    default:
+                        Self.logger.error("CloudKit save failed: code=\(ckError.code.rawValue, privacy: .public)")
+                        fatalError = fatalError ?? ckError
+                    }
+                } else {
+                    fatalError = fatalError ?? error
+                }
+            }
+        }
+
+        for (ckID, result) in response.deleteResults {
+            switch result {
+            case .success:
+                deletedSystemFieldNames.append(ckID.recordName)
+                if let id = SyncRecordID(recordName: ckID.recordName) {
+                    deletedRecordIDs.append(id)
+                }
+            case .failure(let error):
+                if let ckError = error as? CKError {
+                    switch ckError.code {
+                    case .unknownItem:
+                        // Serverseitig bereits gelöscht -> als erfolgreich gelöscht werten.
+                        deletedSystemFieldNames.append(ckID.recordName)
+                        if let id = SyncRecordID(recordName: ckID.recordName) {
+                            deletedRecordIDs.append(id)
+                        }
+                    case .zoneNotFound:
+                        zoneCreated = false
+                        retryZoneAfterError = true
+                    default:
+                        Self.logger.error("CloudKit delete failed: code=\(ckError.code.rawValue, privacy: .public)")
+                        fatalError = fatalError ?? ckError
+                    }
+                } else {
+                    fatalError = fatalError ?? error
+                }
+            }
+        }
+
+        try? await stateStore.updateRecordSystemFields(
+            saved: savedSystemFields,
+            deleted: deletedSystemFieldNames
+        )
+
+        if retryZoneAfterError, allowZoneRetry {
+            try await ensureZone()
+            return try await sendChunk(
+                saves: saves,
+                deletions: deletions,
+                database: database,
+                allowZoneRetry: false,
+                allowUnknownItemRetry: allowUnknownItemRetry
+            )
+        }
+
+        if let fatalError {
+            throw fatalError
+        }
+
+        if !unknownItemRetries.isEmpty {
+            let retried = try await sendChunk(
+                saves: unknownItemRetries,
+                deletions: [],
+                database: database,
+                allowZoneRetry: allowZoneRetry,
+                allowUnknownItemRetry: false
+            )
+            savedRecordIDs.append(contentsOf: retried.savedRecordIDs)
+            deletedRecordIDs.append(contentsOf: retried.deletedRecordIDs)
+            serverConflicts.append(contentsOf: retried.serverConflicts)
+        }
+
+        return CloudSyncPushResult(
+            savedRecordIDs: savedRecordIDs,
+            deletedRecordIDs: deletedRecordIDs,
+            serverConflicts: serverConflicts
         )
     }
 
     func stop() async {
-        cleanupTempAssets()
         engine = nil
-        pendingSavesByID = [:]
         zoneCreated = false
     }
 
@@ -184,20 +400,21 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         zoneCreated = true
     }
 
-    private static func requiresTokenReset(_ error: CKError) -> Bool {
+    static func requiresTokenReset(_ error: CKError) -> Bool {
         switch error.code {
         case .changeTokenExpired, .zoneNotFound, .userDeletedZone:
-            true
+            return true
+        case .partialFailure:
+            if let partials = error.partialErrorsByItemID?.values {
+                return partials.contains { itemError in
+                    guard let ckItem = itemError as? CKError else { return false }
+                    return requiresTokenReset(ckItem)
+                }
+            }
+            return false
         default:
-            false
+            return false
         }
-    }
-
-    private func cleanupTempAssets() {
-        for url in tempAssetURLs {
-            try? FileManager.default.removeItem(at: url)
-        }
-        tempAssetURLs = []
     }
 
     // MARK: - CKSyncEngineDelegate
@@ -228,41 +445,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             }
             try? await stateStore.updateRecordSystemFields(saved: savedFields, deleted: deletedFieldNames)
 
-        case .sentRecordZoneChanges(let sent):
-            var savedFields: [String: Data] = [:]
-            var deletedFieldNames: [String] = []
-            for saved in sent.savedRecords {
-                savedFields[saved.recordID.recordName] = Self.encodeSystemFields(of: saved)
-                if let id = SyncRecordID(recordName: saved.recordID.recordName) {
-                    pushedSavedIDs.append(id)
-                }
-            }
-            for deleted in sent.deletedRecordIDs {
-                deletedFieldNames.append(deleted.recordName)
-                if let id = SyncRecordID(recordName: deleted.recordName) {
-                    pushedDeletedIDs.append(id)
-                }
-            }
-            for failed in sent.failedRecordSaves {
-                switch failed.error.code {
-                case .serverRecordChanged:
-                    if let serverRecord = failed.error.serverRecord {
-                        savedFields[serverRecord.recordID.recordName] = Self.encodeSystemFields(of: serverRecord)
-                        if let parsed = Self.parseRecord(serverRecord) {
-                            pushedConflicts.append(parsed)
-                        }
-                    }
-                case .unknownItem:
-                    // Veralteter lokaler Change-Tag für einen serverseitig gelöschten Record.
-                    deletedFieldNames.append(failed.record.recordID.recordName)
-                case .zoneNotFound:
-                    zoneCreated = false
-                default:
-                    Self.logger.error("CloudKit save failed: code=\(failed.error.code.rawValue, privacy: .public)")
-                }
-            }
-            try? await stateStore.updateRecordSystemFields(saved: savedFields, deleted: deletedFieldNames)
-
         case .accountChange(let change):
             switch change.changeType {
             case .signOut, .switchAccounts:
@@ -274,7 +456,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 break
             }
 
-        case .fetchedDatabaseChanges, .sentDatabaseChanges,
+        case .fetchedDatabaseChanges, .sentDatabaseChanges, .sentRecordZoneChanges,
              .willFetchChanges, .willFetchRecordZoneChanges,
              .didFetchRecordZoneChanges, .didFetchChanges,
              .willSendChanges, .didSendChanges:
@@ -289,43 +471,8 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         _ context: CKSyncEngine.SendChangesContext,
         syncEngine: CKSyncEngine
     ) async -> CKSyncEngine.RecordZoneChangeBatch? {
-        let pendingChanges = syncEngine.state.pendingRecordZoneChanges.filter { change in
-            context.options.scope.contains(change)
-        }
-        guard !pendingChanges.isEmpty else { return nil }
-
-        let systemFieldsByName = await stateStore.load().recordSystemFields
-        let batchChanges = Array(pendingChanges.prefix(200))
-        // Verschlüsselte Temp-Dateien vor der `@Sendable`-Closure anlegen.
-        var prepared: [CKRecord.ID: (record: EncryptedSyncRecord, assetURL: URL?, systemFields: Data?)] = [:]
-        for change in batchChanges {
-            guard case .saveRecord(let recordID) = change,
-                  let encrypted = pendingSavesByID[recordID] else { continue }
-            var assetURL: URL?
-            if let assetData = encrypted.encryptedAttachmentData {
-                let tempURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("ft-sync-\(UUID().uuidString).enc")
-                if (try? assetData.write(to: tempURL, options: .atomic)) != nil {
-                    tempAssetURLs.append(tempURL)
-                    assetURL = tempURL
-                }
-            }
-            prepared[recordID] = (encrypted, assetURL, systemFieldsByName[recordID.recordName])
-        }
-        let preparedSnapshot = prepared
-
-        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: batchChanges) { recordID in
-            guard let item = preparedSnapshot[recordID] else { return nil }
-            let record = Self.makeRecord(recordID: recordID, systemFieldsData: item.systemFields)
-            record[Field.entityKind] = item.record.recordID.entityKind.rawValue as CKRecordValue
-            record[Field.formatVersion] = Int64(item.record.formatVersion) as CKRecordValue
-            record[Field.modifiedAt] = item.record.modifiedAt as CKRecordValue
-            record[Field.encryptedPayload] = item.record.encryptedPayload as CKRecordValue
-            if let assetURL = item.assetURL {
-                record[Field.encryptedAsset] = CKAsset(fileURL: assetURL)
-            }
-            return record
-        }
+        // Uploads laufen deterministisch in Teilpaketen über `database.modifyRecords`.
+        nil
     }
 
     private static func encodeSystemFields(of record: CKRecord) -> Data {
@@ -353,7 +500,8 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         guard let ckError = error as? CKError else {
             return String(localized: "Synchronisation fehlgeschlagen. Bitte später erneut versuchen.")
         }
-        switch ckError.code {
+        let effectiveError = unwrapPartialFailure(ckError)
+        switch effectiveError.code {
         case .networkUnavailable, .networkFailure:
             return String(localized: "Keine Verbindung zu iCloud. Bitte Internetverbindung prüfen.")
         case .notAuthenticated:
@@ -363,8 +511,21 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         case .serviceUnavailable, .requestRateLimited, .zoneBusy:
             return String(localized: "iCloud ist vorübergehend ausgelastet. Bitte gleich erneut versuchen.")
         default:
-            return String(localized: "iCloud-Synchronisation fehlgeschlagen (Code \(ckError.code.rawValue)). Bitte später erneut versuchen.")
+            return String(localized: "iCloud-Synchronisation fehlgeschlagen (Code \(effectiveError.code.rawValue)). Bitte später erneut versuchen.")
         }
+    }
+
+    private static func unwrapPartialFailure(_ error: CKError) -> CKError {
+        guard error.code == .partialFailure,
+              let partials = error.partialErrorsByItemID?.values else {
+            return error
+        }
+        for item in partials {
+            if let ckItem = item as? CKError, ckItem.code != .batchRequestFailed {
+                return unwrapPartialFailure(ckItem)
+            }
+        }
+        return error
     }
 
     private static func parseRecord(_ record: CKRecord) -> EncryptedSyncRecord? {

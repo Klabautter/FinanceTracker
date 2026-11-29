@@ -105,7 +105,14 @@ final class CloudSyncCoordinator {
             dependencies: dependencies,
             stateStore: stateStore,
             keyStore: keyStore,
-            transport: transport
+            transport: transport,
+            onRemoteDataApplied: { [weak self, dependencies] in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    dependencies.changeTracker.markChanged()
+                    self.lastRevisionFromRemoteSync = dependencies.changeTracker.revision
+                }
+            }
         )
 
         do {
@@ -116,11 +123,6 @@ final class CloudSyncCoordinator {
             let savedState = await stateStore.load()
             lastSyncedAt = savedState.lastSyncedAt
             status = .idle(lastSyncedAt: lastSyncedAt)
-
-            if summary.downloaded > 0 || summary.deletedLocally > 0 {
-                dependencies.changeTracker.markChanged()
-                lastRevisionFromRemoteSync = dependencies.changeTracker.revision
-            }
         } catch let error as CloudSyncEngineError {
             switch error {
             case .unavailable(let reason):

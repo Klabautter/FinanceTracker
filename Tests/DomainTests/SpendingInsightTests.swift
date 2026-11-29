@@ -73,6 +73,62 @@ struct SpendingInsightTests {
         #expect(insights.first?.title.contains("Lebensmittel") == true)
     }
 
+    @Test("Parallele Abbuchungen in Fremdwährung beim selben Händler melden keine Preiserhöhung")
+    func parallelSubscriptionsAndFxFluctuationsDoNotTriggerPriceIncrease() {
+        let openAI = RecurringCommitment(
+            name: "OpenAI", merchantKey: "OPENAI", direction: .expense, cadence: .monthly,
+            amountPolicy: .fluctuating, expectedAmount: Decimal(string: "23.90")!, currency: .usd, status: .active
+        )
+        func usdCharge(_ amount: String, origEUR: String? = nil, _ month: Int, _ day: Int) -> Transaction {
+            Transaction(
+                accountID: account, source: .genericCSV, externalID: UUID().uuidString, status: .booked, kind: .purchase,
+                amount: Money(amount: -Decimal(string: amount)!, currency: .usd),
+                bookedAt: date(month, day),
+                rawDescription: "OpenAI", rawMerchantName: "OpenAI", merchantDisplayName: "OpenAI",
+                originalCurrency: origEUR == nil ? nil : .eur,
+                originalAmount: origEUR.flatMap { Decimal(string: $0) }
+            )
+        }
+        let rows = [
+            usdCharge("27.04", origEUR: "23.00", 8, 8),
+            usdCharge("24.00", 8, 28),
+            usdCharge("27.17", origEUR: "23.00", 9, 8),
+            usdCharge("24.00", 9, 28),
+            usdCharge("24.00", 10, 28),
+            usdCharge("26.21", origEUR: "23.00", 11, 8)
+        ]
+        let insights = SpendingInsightDetector().detect(
+            transactions: rows, commitments: [openAI], budgetProgresses: [], now: date(11, 16), calendar: calendar
+        )
+        #expect(!insights.contains { $0.kind == .subscriptionPriceIncrease })
+    }
+
+    @Test("Echte Preiserhöhung in Fremdwährung wird weiterhin erkannt")
+    func genuineForeignCurrencyPriceIncreaseIsDetected() {
+        let openAI = RecurringCommitment(
+            name: "OpenAI", merchantKey: "OPENAI", direction: .expense, cadence: .monthly,
+            amountPolicy: .fluctuating, expectedAmount: Decimal(string: "23.90")!, currency: .usd, status: .active
+        )
+        func usdCharge(_ amount: String, origEUR: String, _ month: Int, _ day: Int) -> Transaction {
+            Transaction(
+                accountID: account, source: .genericCSV, externalID: UUID().uuidString, status: .booked, kind: .purchase,
+                amount: Money(amount: -Decimal(string: amount)!, currency: .usd),
+                bookedAt: date(month, day),
+                rawDescription: "OpenAI", rawMerchantName: "OpenAI", merchantDisplayName: "OpenAI",
+                originalCurrency: .eur,
+                originalAmount: Decimal(string: origEUR)!
+            )
+        }
+        let rows = [
+            usdCharge("22.50", origEUR: "20.00", 10, 8),
+            usdCharge("26.21", origEUR: "23.00", 11, 8)
+        ]
+        let insights = SpendingInsightDetector().detect(
+            transactions: rows, commitments: [openAI], budgetProgresses: [], now: date(11, 16), calendar: calendar
+        )
+        #expect(insights.contains { $0.kind == .subscriptionPriceIncrease })
+    }
+
     @Test("Nichts Auffälliges ergibt keine Hinweise")
     func quietMonth() {
         let rows = (1...5).map { expense("BÄCKER", 4, date(11, $0 * 3)) }

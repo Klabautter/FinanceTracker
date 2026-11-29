@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import Testing
 
@@ -405,4 +406,75 @@ struct CloudSyncPipelineTests {
         #expect(persisted.engineStateData == fakeEngineState)
         #expect(persisted.recordSystemFields[recordName] == fakeSystemFields)
     }
+
+    @Test("Identischer Server-Konflikt (fehlender Change-Tag) lädt nicht redundant neu hoch")
+    func identicalContentServerConflictResolvesWithoutReupload() async throws {
+        let sharedKey = SyncEncryption.generateMasterKey()
+        let keyStore = InMemorySyncKeyStore(masterKey: sharedKey)
+        let stateStore = SyncStateStore.inMemory()
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            preferences: InMemoryAppPreferences()
+        )
+        let account = Account(name: "Plasma", type: .checking, currency: .usd, source: .csvImport)
+        try await dependencies.accountRepository.upsert([account])
+
+        // Transport meldet beim ersten Push alle Records als identischen Server-Konflikt
+        // (simuliert fehlendes recordSystemFields / serverRecordChanged nach App-Update).
+        let transport = ConflictOnFirstPushTransport()
+        let engine = CloudSyncEngine(
+            dependencies: dependencies,
+            stateStore: stateStore,
+            keyStore: keyStore,
+            transport: transport
+        )
+
+        let summary = try await engine.synchronize()
+        #expect(summary.uploaded == 0)
+        #expect(summary.downloaded == 0)
+        #expect(await transport.pushCalls == 1)
+
+        // Folge-Sync ist jetzt vollständig idempotent (Manifest wurde gespeichert).
+        let second = try await engine.synchronize()
+        #expect(second.uploaded == 0)
+        #expect(await transport.pushCalls == 1)
+    }
+
+    @Test("CKError.partialFailure wird für Token-Reset und Fehlermeldung sauber entpackt")
+    func partialFailureUnwrapsUnderlyingCloudKitError() {
+        let zoneID = CKRecordZone.ID(zoneName: CloudKitSyncTransport.zoneName, ownerName: CKCurrentUserDefaultName)
+        let expired = NSError(domain: CKErrorDomain, code: CKError.Code.changeTokenExpired.rawValue)
+        let partialExpired = CKError(
+            .partialFailure,
+            userInfo: [CKPartialErrorsByItemIDKey: [zoneID: expired]]
+        )
+        #expect(CloudKitSyncTransport.requiresTokenReset(partialExpired))
+
+        let offline = NSError(domain: CKErrorDomain, code: CKError.Code.networkUnavailable.rawValue)
+        let partialOffline = CKError(
+            .partialFailure,
+            userInfo: [CKPartialErrorsByItemIDKey: [zoneID: offline]]
+        )
+        let message = CloudKitSyncTransport.userFacingErrorMessage(for: partialOffline)
+        #expect(!message.contains("Code 2"))
+    }
+}
+
+private actor ConflictOnFirstPushTransport: CloudSyncTransporting {
+    private(set) var pushCalls = 0
+
+    func checkAvailability() async -> CloudSyncAvailability { .available }
+
+    func fetchChanges() async throws -> CloudSyncFetchResult {
+        CloudSyncFetchResult(savedRecords: [], deletedRecordIDs: [])
+    }
+
+    func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
+        pushCalls += 1
+        return CloudSyncPushResult(savedRecordIDs: [], deletedRecordIDs: [], serverConflicts: saves)
+    }
+
+    func stop() async {}
 }

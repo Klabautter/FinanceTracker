@@ -120,15 +120,19 @@ actor SyncStateStore {
 
     /// Aktualisiert ausschließlich Manifest & Zeitstempel, ohne zwischenzeitlich
     /// geschriebenen `engineStateData` oder `recordSystemFields` zu überschreiben.
+    /// Mit `lastSyncedAt == nil` wird ein Zwischenstand gesichert, ohne den
+    /// Zeitstempel des letzten vollständigen Syncs zu verändern.
     func updateManifest(
         syncedHashes: [String: String],
         syncedTimestamps: [String: Date],
-        lastSyncedAt: Date
+        lastSyncedAt: Date?
     ) throws {
         var state = load()
         state.syncedHashes = syncedHashes
         state.syncedTimestamps = syncedTimestamps
-        state.lastSyncedAt = lastSyncedAt
+        if let lastSyncedAt {
+            state.lastSyncedAt = lastSyncedAt
+        }
         try save(state)
     }
 
