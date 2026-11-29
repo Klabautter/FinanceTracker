@@ -304,7 +304,7 @@ struct AccountsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .workspaceCanvas()
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
     }
 
     private func liquidityHero(_ liquidity: LiquidityOverview) -> some View {

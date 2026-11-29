@@ -354,7 +354,7 @@ struct BudgetsView: View {
         }
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(12)
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
     }
     #endif
 

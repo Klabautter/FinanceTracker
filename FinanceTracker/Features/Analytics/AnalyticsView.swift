@@ -273,7 +273,7 @@ struct AnalyticsView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .workspaceCanvas()
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
     }
 
     private static var cashflowSubtitle: String {

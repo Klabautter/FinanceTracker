@@ -7,6 +7,7 @@ import os
 @Observable
 final class CloudSyncCoordinator {
     typealias Dependencies = any HasAccountRepository & HasBankSyncCoordinator & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias BankAndCloudDependencies = any HasAccountRepository & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     private nonisolated static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "cloud-sync")
 
@@ -88,6 +89,32 @@ final class CloudSyncCoordinator {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self else { return }
             await self.syncNow(dependencies: dependencies)
+        }
+    }
+
+    /// Synchronisiert still mit iCloud, sofern aktiviert. Ist iCloud-Sync
+    /// ausgeschaltet oder läuft bereits ein Sync, kehrt der Aufruf sofort
+    /// ohne Fehler oder Nebeneffekte zurück (z. B. für Pull-to-Refresh).
+    func syncIfEnabled(dependencies: Dependencies) async {
+        guard isEnabled, !isSyncing else { return }
+        await syncNow(dependencies: dependencies)
+    }
+
+    /// Gemeinsamer Aktualisierungs-Ablauf für „Alle aktualisieren“:
+    /// Synchronisiert zuerst iCloud (sofern aktiviert), ruft dann alle Banken ab
+    /// und schiebt neu geladene Buchungen direkt wieder in die iCloud. Ohne
+    /// aktiviertes iCloud-Sync läuft ausschließlich der reguläre Bankabruf.
+    func syncWithBanks(
+        trigger: BankSyncPolicy.Trigger,
+        dependencies: BankAndCloudDependencies
+    ) async {
+        await syncIfEnabled(dependencies: dependencies)
+        let summary = await dependencies.bankSyncCoordinator.syncAll(
+            trigger: trigger,
+            dependencies: dependencies
+        )
+        if isEnabled, let summary, summary.importedCount + summary.updatedCount > 0 {
+            await syncIfEnabled(dependencies: dependencies)
         }
     }
 

@@ -166,7 +166,12 @@ struct MacRootView: View {
         let coordinator = dependencies.bankSyncCoordinator
         guard coordinator.syncableConnectionCount > 0, !coordinator.isSyncingAll else { return nil }
         return SyncAllBanksAction { [dependencies] in
-            Task { await coordinator.syncAll(trigger: .manual, dependencies: dependencies) }
+            Task {
+                await dependencies.cloudSyncCoordinator.syncWithBanks(
+                    trigger: .manual,
+                    dependencies: dependencies
+                )
+            }
         }
     }
 

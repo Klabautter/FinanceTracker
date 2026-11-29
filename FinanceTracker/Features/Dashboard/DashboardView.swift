@@ -445,7 +445,12 @@ struct DashboardView: View {
                 .accessibilityIdentifier("dashboard-sync-all-progress")
         } else {
             Button {
-                Task { await bankSync.syncAll(trigger: .manual, dependencies: dependencies) }
+                Task {
+                    await dependencies.cloudSyncCoordinator.syncWithBanks(
+                        trigger: .manual,
+                        dependencies: dependencies
+                    )
+                }
             } label: {
                 Label("Alle aktualisieren", systemImage: "arrow.clockwise")
             }

@@ -24,7 +24,7 @@ struct BentoDashboardContent: View {
     var body: some View {
         if scrollsContent {
             ScrollView { stack }
-                .refreshable { await model.load() }
+                .syncRefreshable { await model.load() }
                 .workspaceCanvas()
         } else {
             stack

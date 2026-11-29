@@ -60,7 +60,7 @@ struct TagsView: View {
                 LoadingStateView()
             }
         }
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
         .task(id: model.dataRevision) { await model.load() }
     }
 

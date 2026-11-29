@@ -216,7 +216,7 @@ struct CategoriesView: View {
             Text(model.deletionBlockedMessage ?? "")
         }
         .workspaceNavigationTitle(String(localized: "Kategorien"))
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         .confirmationDialog(
             "Regel löschen?",

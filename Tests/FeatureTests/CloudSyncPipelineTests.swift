@@ -460,6 +460,67 @@ struct CloudSyncPipelineTests {
         let message = CloudKitSyncTransport.userFacingErrorMessage(for: partialOffline)
         #expect(!message.contains("Code 2"))
     }
+
+    @Test("Pull-to-Refresh und Bank-Aktualisierung bleiben ohne aktiviertes iCloud-Sync fehlerfrei und still")
+    func syncIfEnabledAndSyncWithBanksAreSilentNoOpWhenDisabled() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let device = try makeDevice(
+            relay: relay,
+            keyStore: keyStore,
+            availability: .unavailable("Kein iCloud-Konto")
+        )
+        defer { try? FileManager.default.removeItem(at: device.attachmentsDir) }
+
+        let coordinator = device.dependencies.cloudSyncCoordinator
+        await coordinator.configure(with: device.dependencies)
+        #expect(!coordinator.isEnabled)
+        #expect(coordinator.status == .disabled)
+
+        await coordinator.syncIfEnabled(dependencies: device.dependencies)
+        #expect(coordinator.status == .disabled)
+
+        await coordinator.syncWithBanks(trigger: .manual, dependencies: device.dependencies)
+        #expect(coordinator.status == .disabled)
+    }
+
+    @Test("syncIfEnabled holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")
+    func syncIfEnabledPullsRemoteChangesWhenEnabled() async throws {
+        let relay = InMemoryCloudRelay()
+        let sharedKeyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: sharedKeyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await mac.dependencies.accountRepository.upsert([account])
+        _ = try await mac.engine.synchronize()
+
+        let iphoneCoordinator = iphone.dependencies.cloudSyncCoordinator
+        await iphoneCoordinator.setEnabled(true, dependencies: iphone.dependencies)
+        let syncedBefore = try await iphone.dependencies.accountRepository.accounts()
+        #expect(syncedBefore.count == 1)
+
+        // Mac legt weitere Buchung an; iPhone zieht sie über syncIfEnabled (Pull-to-Refresh) nach.
+        let txn = Transaction(
+            accountID: account.id,
+            source: .manual,
+            status: .booked,
+            kind: .purchase,
+            amount: Money(amount: -12, currency: .eur),
+            bookedAt: Date(timeIntervalSince1970: 1_780_000_000),
+            updatedAt: Date(timeIntervalSince1970: 1_780_000_100)
+        )
+        try await mac.dependencies.transactionRepository.upsert([txn])
+        _ = try await mac.engine.synchronize()
+
+        await iphoneCoordinator.syncIfEnabled(dependencies: iphone.dependencies)
+        let iphoneTxns = try await iphone.dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(iphoneTxns.map(\.id) == [txn.id])
+    }
 }
 
 private actor ConflictOnFirstPushTransport: CloudSyncTransporting {

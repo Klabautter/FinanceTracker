@@ -335,7 +335,7 @@ struct PocketsView: View {
         .contentMargins(.top, 8, for: .scrollContent)
         .listSectionSpacing(12)
         .accessibilityIdentifier("screen-ready-pockets")
-        .refreshable { await model.load() }
+        .syncRefreshable { await model.load() }
     }
     #endif
 

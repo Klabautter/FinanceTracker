@@ -26,4 +26,29 @@ extension View {
     func reloadWhenVisible(revision: Int, perform action: @escaping @MainActor () async -> Void) -> some View {
         modifier(ReloadWhenVisible(revision: revision, action: action))
     }
+
+    /// Pull-to-Refresh mit vorgeschaltetem stillem iCloud-Abgleich (sofern
+    /// aktiviert). Ist iCloud-Sync ausgeschaltet, entsteht weder Fehler noch
+    /// Verzögerung.
+    func syncRefreshable(_ action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(SyncRefreshable(action: action))
+    }
+}
+
+extension EnvironmentValues {
+    /// Stiller iCloud-Abgleich für Pull-to-Refresh; Standard ist ein No-op
+    /// (Tests, Previews oder deaktiviertes iCloud-Sync).
+    @Entry var syncCloudBeforeRefresh: @MainActor @Sendable () async -> Void = {}
+}
+
+private struct SyncRefreshable: ViewModifier {
+    @Environment(\.syncCloudBeforeRefresh) private var syncCloudBeforeRefresh
+    let action: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content.refreshable {
+            await syncCloudBeforeRefresh()
+            await action()
+        }
+    }
 }

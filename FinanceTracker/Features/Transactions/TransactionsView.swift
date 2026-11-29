@@ -1299,7 +1299,7 @@ private struct MobileTransactionsContent: View {
                 EmptyView()
             }
         }
-        .refreshable { await model.refresh() }
+        .syncRefreshable { await model.refresh() }
         .onChange(of: model.searchText) { _, _ in
             model.searchTextChanged()
         }

@@ -173,10 +173,16 @@ struct FinanceTrackerApp: App {
                             // nächste Zeitprüfung zu warten.
                             guard startupFinished, Self.allowsAutomaticBankSync else { return }
                             Task {
-                                await dependencies.cloudSyncCoordinator.syncNow(dependencies: dependencies)
-                                await dependencies.bankSyncCoordinator.syncAll(trigger: .automatic, dependencies: dependencies)
+                                await dependencies.cloudSyncCoordinator.syncWithBanks(
+                                    trigger: .automatic,
+                                    dependencies: dependencies
+                                )
                             }
                         }
+                        .environment(\.syncCloudBeforeRefresh, { @MainActor in
+                            guard Self.allowsAutomaticBankSync else { return }
+                            await dependencies.cloudSyncCoordinator.syncIfEnabled(dependencies: dependencies)
+                        })
 
                 case .failed(let message):
                     StorageRecoveryView(message: message) {
