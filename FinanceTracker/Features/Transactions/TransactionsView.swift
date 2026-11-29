@@ -1220,25 +1220,33 @@ private struct MobileTransactionsContent: View {
                 .accessibilityLabel(reviewCount.map { String(localized: "Prüfliste öffnen, \($0) offen") } ?? String(localized: "Prüfliste öffnen"))
                 .accessibilityIdentifier("transaction-review-queue-button")
 
-                Divider()
-
-                Button {
-                    Task { await model.undo() }
-                } label: {
-                    Label("Rückgängig", systemImage: "arrow.uturn.backward")
+                // Nur, wenn es etwas rückzunehmen gibt, und mit dem Namen der
+                // Aktion: Ausgegraute Dauereinträge wirken auf iOS wie Mac-Menüs.
+                if model.canUndo || model.canRedo {
+                    Divider()
                 }
-                .disabled(!model.canUndo)
-                .accessibilityLabel(model.undoActionName.map { String(localized: "„\($0)“ rückgängig machen") } ?? String(localized: "Rückgängig machen (keine Aktion verfügbar)"))
-                .accessibilityIdentifier("transaction-undo-button")
-
-                Button {
-                    Task { await model.redo() }
-                } label: {
-                    Label("Wiederholen", systemImage: "arrow.uturn.forward")
+                if model.canUndo {
+                    Button {
+                        Task { await model.undo() }
+                    } label: {
+                        Label(
+                            model.undoActionName.map { String(localized: "„\($0)“ rückgängig") } ?? String(localized: "Rückgängig"),
+                            systemImage: "arrow.uturn.backward"
+                        )
+                    }
+                    .accessibilityIdentifier("transaction-undo-button")
                 }
-                .disabled(!model.canRedo)
-                .accessibilityLabel(model.redoActionName.map { String(localized: "„\($0)“ wiederholen") } ?? String(localized: "Wiederholen (keine Aktion verfügbar)"))
-                .accessibilityIdentifier("transaction-redo-button")
+                if model.canRedo {
+                    Button {
+                        Task { await model.redo() }
+                    } label: {
+                        Label(
+                            model.redoActionName.map { String(localized: "„\($0)“ wiederholen") } ?? String(localized: "Wiederholen"),
+                            systemImage: "arrow.uturn.forward"
+                        )
+                    }
+                    .accessibilityIdentifier("transaction-redo-button")
+                }
             } label: {
                 Label("Weitere Aktionen", systemImage: "ellipsis.circle")
             }

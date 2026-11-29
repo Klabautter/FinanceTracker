@@ -7,6 +7,8 @@ struct AccountsView: View {
     private let dependencies: Dependencies
     @State private var model: AccountsModel
     @State private var activeSheet: AccountSheet?
+    /// iOS: geöffnetes Konto-Detail im Navigationsstapel.
+    @State private var pushedAccount: Account?
     @State private var syncingConnectionID: UUID?
     @State private var syncMessage: String?
     @State private var connectionPendingDisconnect: Connection?
@@ -65,6 +67,27 @@ struct AccountsView: View {
         .accessibilityIdentifier("account-add-source-button")
     }
 
+    /// Konto-Detail: auf dem iPhone eine Folgeseite wie alle Details, auf
+    /// dem Mac ein Sheet.
+    private func openDetail(_ account: Account) {
+        #if os(iOS)
+        pushedAccount = account
+        #else
+        activeSheet = .account(account)
+        #endif
+    }
+
+    private func accountDetail(_ account: Account, isPushed: Bool) -> some View {
+        AccountDetailSheet(
+            account: account,
+            connectionName: model.connections.first(where: { $0.id == account.connectionID })?.displayName,
+            lastSync: model.connections.first(where: { $0.id == account.connectionID })?.lastSuccessfulSyncAt,
+            dependencies: dependencies,
+            onDelete: deleteAction(for: account),
+            isPushed: isPushed
+        )
+    }
+
     /// Löschen wird nur für manuell angelegte Konten angeboten.
     private func deleteAction(for account: Account) -> (@MainActor () async -> Void)? {
         guard model.canDeleteManually(account) else { return nil }
@@ -79,12 +102,6 @@ struct AccountsView: View {
             ToolbarItem(placement: .primaryAction) {
                 addDataSourceButton
                     .help("Bank verbinden oder Datei importieren")
-            }
-            ToolbarItem(placement: .primaryAction) {
-
-            #if !os(macOS)
-                PrivacyToggleToolbarButton()
-            #endif
             }
         }
         .workspaceNavigationTitle(String(localized: "Konten"))
@@ -164,15 +181,14 @@ struct AccountsView: View {
                     await model.setBalance(balance, for: account, on: date)
                 }
             case .account(let account):
-                AccountDetailSheet(
-                    account: account,
-                    connectionName: model.connections.first(where: { $0.id == account.connectionID })?.displayName,
-                    lastSync: model.connections.first(where: { $0.id == account.connectionID })?.lastSuccessfulSyncAt,
-                    dependencies: dependencies,
-                    onDelete: deleteAction(for: account)
-                )
+                accountDetail(account, isPushed: false)
             }
         }
+        #if os(iOS)
+        .navigationDestination(item: $pushedAccount) { account in
+            accountDetail(account, isPushed: true)
+        }
+        #endif
         .alert(
             "Verbindung trennen?",
             isPresented: Binding(
@@ -216,7 +232,7 @@ struct AccountsView: View {
         guard case .account(let accountID) = pendingRoute.wrappedValue else { return }
         pendingRoute.wrappedValue = nil
         if let account = try? await dependencies.accountRepository.account(id: accountID) {
-            activeSheet = .account(account)
+            openDetail(account)
         }
     }
 
@@ -471,7 +487,7 @@ struct AccountsView: View {
 
     private func accountRowButton(for summary: AccountSummary) -> some View {
         Button {
-            activeSheet = .account(summary.account)
+            openDetail(summary.account)
         } label: {
             accountRowContent(summary)
                 .frame(maxWidth: .infinity, alignment: .leading)

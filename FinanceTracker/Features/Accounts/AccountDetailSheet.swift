@@ -12,6 +12,9 @@ struct AccountDetailSheet: View {
     let dependencies: Dependencies
     /// Gesetzt = Konto ist löschbar (manuell angelegt). Führt die Löschung aus.
     let onDelete: (@MainActor () async -> Void)?
+    /// iOS: als Folgeseite im Navigationsstapel statt als Sheet, wie alle
+    /// Detailseiten auf dem iPhone (kein eigener Rahmen, kein „Fertig“).
+    let isPushed: Bool
 
     @State private var model: AccountDetailModel
     @State private var showsEditor = false
@@ -22,8 +25,10 @@ struct AccountDetailSheet: View {
         connectionName: String?,
         lastSync: Date?,
         dependencies: Dependencies,
-        onDelete: (@MainActor () async -> Void)? = nil
+        onDelete: (@MainActor () async -> Void)? = nil,
+        isPushed: Bool = false
     ) {
+        self.isPushed = isPushed
         self.account = account
         self.connectionName = connectionName
         self.lastSync = lastSync
@@ -43,35 +48,7 @@ struct AccountDetailSheet: View {
     }
 
     var body: some View {
-        AdaptiveSheet(title: model.account.name) {
-            Group {
-                switch model.loadState {
-                case .idle, .loading:
-                    LoadingStateView()
-                case .failed(let errorMessage):
-                    ErrorStateView(message: errorMessage) {
-                        Task { await model.load() }
-                    }
-                case .loaded:
-                    content
-                }
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                // macOS-Sheets ohne NavigationStack zeigen nur Dialogleisten-
-                // Placements; `.primaryAction` würde dort nicht gerendert.
-                ToolbarItem(placement: editPlacement) {
-                    Button("Bearbeiten") { showsEditor = true }
-                        .accessibilityLabel("Konto bearbeiten")
-                        .help("Name, Typ oder Anfangsbestand ändern")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
-                }
-            }
-        }
+        container
         .sheet(isPresented: $showsEditor) {
             AccountEditorSheet(
                 dependencies: dependencies,
@@ -97,6 +74,51 @@ struct AccountDetailSheet: View {
         #endif
     }
 
+    @ViewBuilder private var container: some View {
+        #if os(iOS)
+        if isPushed {
+            detail
+                .navigationTitle(model.account.name)
+        } else {
+            AdaptiveSheet(title: model.account.name) { detail }
+        }
+        #else
+        AdaptiveSheet(title: model.account.name) { detail }
+        #endif
+    }
+
+    private var detail: some View {
+        Group {
+            switch model.loadState {
+            case .idle, .loading:
+                LoadingStateView()
+            case .failed(let errorMessage):
+                ErrorStateView(message: errorMessage) {
+                    Task { await model.load() }
+                }
+            case .loaded:
+                content
+            }
+        }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            // macOS-Sheets ohne NavigationStack zeigen nur Dialogleisten-
+            // Placements; `.primaryAction` würde dort nicht gerendert.
+            ToolbarItem(placement: editPlacement) {
+                Button("Bearbeiten") { showsEditor = true }
+                    .accessibilityLabel("Konto bearbeiten")
+                    .help("Name, Typ oder Anfangsbestand ändern")
+            }
+            if !isPushed {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+    }
+
     private var content: some View {
         Form {
             Section("Konto") {
@@ -116,10 +138,14 @@ struct AccountDetailSheet: View {
 
             Section {
                 if let result = model.balanceResult {
-                    LabeledContent(
-                        "Aktueller Stand",
-                        value: PrivacyAwareMoney.signed(Money(amount: result.amount, currency: model.account.currency), privacy: privacyState)
-                    )
+                    // Wichtigster Wert der Seite: in Primärfarbe, nicht grau.
+                    LabeledContent {
+                        Text(PrivacyAwareMoney.signed(Money(amount: result.amount, currency: model.account.currency), privacy: privacyState))
+                            .foregroundStyle(.primary)
+                            .monospacedDigit()
+                    } label: {
+                        Text("Aktueller Stand")
+                    }
                     .fontWeight(.semibold)
                     switch result.basis {
                     case .reported(let source):

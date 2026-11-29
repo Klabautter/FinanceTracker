@@ -178,10 +178,6 @@ struct AnalyticsView: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        PrivacyToggleToolbarButton()
-                            .help(privacyState.hidesAmounts ? Text("Beträge anzeigen") : Text("Beträge verbergen"))
-                    }
                 }
             #endif
         }

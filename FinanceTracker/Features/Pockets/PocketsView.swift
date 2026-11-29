@@ -78,10 +78,6 @@ struct PocketsView: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .accessibilityIdentifier("pocket-add-button")
                 .help("Neue Sammlung anlegen (⇧⌘N)")
-
-            #if !os(macOS)
-                PrivacyToggleToolbarButton()
-            #endif
             }
         }
         .sheet(item: $activeSheet) { sheet in

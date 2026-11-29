@@ -58,10 +58,12 @@ struct BudgetDetailSheet: View {
                         if model.fxSnapshot != nil || model.fxIsLoading {
                             FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading)
                         }
+                    #if os(macOS)
                     Button("Bearbeiten", action: onEdit)
                         .buttonStyle(.bordered)
                         .keyboardShortcut(.return, modifiers: [.command])
                         .accessibilityLabel("Budget \(progress.budget.name) bearbeiten")
+                    #endif
                 }
                 .padding(.vertical, 4)
             }
@@ -215,6 +217,15 @@ struct BudgetDetailSheet: View {
         }
         .financeFormStyle()
         .workspaceNavigationTitle(progress.budget.name)
+        #if os(iOS)
+        // Wie alle Detailseiten auf dem iPhone: „Bearbeiten“ oben rechts.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Bearbeiten", action: onEdit)
+                    .accessibilityLabel("Budget \(progress.budget.name) bearbeiten")
+            }
+        }
+        #endif
         .accessibilityIdentifier("budget-detail-\(progress.budget.name)")
         .task(id: progress) { await model.load(progress: progress) }
     }

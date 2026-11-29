@@ -118,12 +118,6 @@ struct FixkostenView: View {
                 .help(showsInspector ? String(localized: "Details ausblenden") : String(localized: "Details einblenden"))
             }
             #endif
-            ToolbarItem(placement: .primaryAction) {
-
-            #if !os(macOS)
-                PrivacyToggleToolbarButton()
-            #endif
-            }
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {

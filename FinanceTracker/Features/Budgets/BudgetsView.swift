@@ -107,12 +107,6 @@ struct BudgetsView: View {
                 .help(showsInspector ? String(localized: "Budgetdetails ausblenden") : String(localized: "Budgetdetails einblenden"))
             }
             #endif
-            ToolbarItem(placement: .primaryAction) {
-
-            #if !os(macOS)
-                PrivacyToggleToolbarButton()
-            #endif
-            }
         }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         .sheet(item: $activeSheet) { sheet in
