@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.7.3</title>
-      <pubDate>Sun, 29 Nov 2026 01:34:05 +0000</pubDate>
-      <sparkle:version>22</sparkle:version>
-      <sparkle:shortVersionString>0.7.3</sparkle:shortVersionString>
+      <title>Version 0.7.4</title>
+      <pubDate>Sun, 29 Nov 2026 11:19:03 +0000</pubDate>
+      <sparkle:version>23</sparkle:version>
+      <sparkle:shortVersionString>0.7.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Seamless iCloud sync on pull-to-refresh and bank refresh, plus System Catalog v13 with new categories and expanded merchant recognition.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.3/FinanceTracker-0.7.3.zip"
-                 sparkle:edSignature="NXPA3ulAZc4WWiiiIstDiOtYGgQISDYNKBXHpLHio1m9VzO5dy0dwUj5SSJZR7l1bjkRpt8v2wrgLbfCGeTJCg==" length="18099993" type="application/octet-stream"/>
+      <description><![CDATA[A reworked iPhone app with an accounts tab, a shorter overview and consistent detail pages, plus a fix for recurring payments.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.4/FinanceTracker-0.7.4.zip"
+                 sparkle:edSignature="MBR/wIEhkFI7h2bZ2Na8SCInFUCsa3PCTLXJuH51awrzaWEalkbHRhcQblJ38gdEhbzIOsVzdJextz8+6ajXCg==" length="18119228" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
