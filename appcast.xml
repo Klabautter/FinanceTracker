@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.7.2</title>
-      <pubDate>Sun, 29 Nov 2026 00:53:03 +0000</pubDate>
-      <sparkle:version>21</sparkle:version>
-      <sparkle:shortVersionString>0.7.2</sparkle:shortVersionString>
+      <title>Version 0.7.3</title>
+      <pubDate>Sun, 29 Nov 2026 01:34:05 +0000</pubDate>
+      <sparkle:version>22</sparkle:version>
+      <sparkle:shortVersionString>0.7.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Reliability fixes for iCloud two-way sync, multi-page PDF bank statements, and subscription price-increase detection.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.2/FinanceTracker-0.7.2.zip"
-                 sparkle:edSignature="BNpHeeTdg2Mx6pge2FX6ApLTDe1IVB/5KV22rSmyClHZL4TeE5O+WMSkgRuao13oJFAX/9SREkFv7+6Yt7G7Bw==" length="18081501" type="application/octet-stream"/>
+      <description><![CDATA[Seamless iCloud sync on pull-to-refresh and bank refresh, plus System Catalog v13 with new categories and expanded merchant recognition.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.3/FinanceTracker-0.7.3.zip"
+                 sparkle:edSignature="NXPA3ulAZc4WWiiiIstDiOtYGgQISDYNKBXHpLHio1m9VzO5dy0dwUj5SSJZR7l1bjkRpt8v2wrgLbfCGeTJCg==" length="18099993" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
