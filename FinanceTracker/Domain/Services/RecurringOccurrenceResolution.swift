@@ -362,9 +362,18 @@ extension RecurringOccurrenceResolver {
             )
         }
 
+        // Lookup für `paidTransactions`: explizit zugeordnete UND heuristisch
+        // erkannte Zahlungen. Fehlten die heuristischen, gälte ein Termin als
+        // bezahlt, während „Letzte Zahlungen“ leer bliebe.
+        var paidByID = transactionsByID
+        let heuristicIDs = Set(assignedHeuristic.values)
+        for txn in heuristicCandidates where heuristicIDs.contains(txn.id) {
+            paidByID[txn.id] = txn
+        }
+
         return RecurringOccurrenceResolution(
             scheduled: scheduled,
-            transactionsByID: transactionsByID
+            transactionsByID: paidByID
         )
     }
 

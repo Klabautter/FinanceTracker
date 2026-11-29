@@ -113,6 +113,24 @@ struct SheetModelTests {
         #expect(try await dependencies.accountRepository.accounts().contains { $0.name == "Geldbeutel" })
     }
 
+    @Test("Zahlungsplan: Detail zeigt denselben nächsten Termin wie die Liste")
+    func fixkostenDetailUsesListNextDueDate() throws {
+        let dependencies = try makeDependencies()
+        let planned = Date(timeIntervalSince1970: 1_790_000_000)
+        let listed = Date(timeIntervalSince1970: 1_792_600_000)
+        var commitment = RecurringCommitment(
+            name: "Miete", merchantKey: "VERMIETER", direction: .expense, cadence: .monthly,
+            amountPolicy: .fixed, expectedAmount: 985, currency: .eur
+        )
+        commitment.nextExpectedDate = planned
+        #expect(FixkostenDetailModel(commitment: commitment, nextDueDate: listed, dependencies: dependencies).nextExpectedDate == listed)
+        #expect(FixkostenDetailModel(commitment: commitment, dependencies: dependencies).nextExpectedDate == planned)
+
+        commitment.nextExpectedDate = nil
+        let unplanned = FixkostenDetailModel(commitment: commitment, nextDueDate: listed, dependencies: dependencies)
+        #expect(!unplanned.hasNextExpectedDate)
+    }
+
     @Test("Zahlungsplan: Zuordnen lädt Zahlungen neu, ohne ungespeicherte Eingaben zu überschreiben")
     func fixkostenAssignKeepsEdits() async throws {
         let dependencies = try makeDependencies()

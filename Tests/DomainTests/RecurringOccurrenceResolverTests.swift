@@ -146,6 +146,26 @@ struct RecurringOccurrenceResolverTests {
         #expect(result.matchedTransactions.count == 1)
     }
 
+    @Test("Heuristisch bezahlter Termin liefert seine Zahlung in paidTransactions")
+    func heuristicMatchAppearsInPaidTransactions() {
+        let now = calendar.startOfDay(for: Date())
+        let period = period(start: now, days: 30)
+        var commitment = commitment(name: "Spotify", merchantKey: "SPOTIFY")
+        commitment.nextExpectedDate = now
+        let payment = txn(merchant: "SPOTIFY AB", amount: -Decimal(string: "10.99")!, date: now)
+
+        let resolution = resolver.resolveOccurrences(
+            commitment: commitment,
+            explicitOccurrences: [],
+            allTransactions: [payment],
+            period: period,
+            calendar: calendar
+        )
+        // Detail-Sheet „Letzte Zahlungen“: bezahlt heißt, die Zahlung ist sichtbar.
+        #expect(resolution.paidCount == 1)
+        #expect(resolution.paidTransactions.map(\.id) == [payment.id])
+    }
+
     @Test("Entfernen der Zuordnung: Fallback auf Heuristik oder offen")
     func removalFallsBack() {
         let now = calendar.startOfDay(for: Date())

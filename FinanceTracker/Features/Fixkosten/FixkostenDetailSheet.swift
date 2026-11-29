@@ -13,10 +13,22 @@ struct FixkostenDetailSheet: View {
     @State private var showsDeleteConfirmation = false
     @Environment(\.dismiss) private var dismiss
 
-    init(commitment: RecurringCommitment, dependencies: Dependencies, onChanged: @escaping () -> Void) {
+    /// - Parameter nextDueDate: nächster Termin, wie ihn die Liste zeigt
+    ///   (aus der letzten Zahlung fortgeschrieben). Ohne ihn stünde hier die
+    ///   gespeicherte Planung, die nach einer Zahlung niemand weiterschaltet.
+    init(
+        commitment: RecurringCommitment,
+        nextDueDate: Date? = nil,
+        dependencies: Dependencies,
+        onChanged: @escaping () -> Void
+    ) {
         self.dependencies = dependencies
         self.onChanged = onChanged
-        _model = State(initialValue: FixkostenDetailModel(commitment: commitment, dependencies: dependencies))
+        _model = State(initialValue: FixkostenDetailModel(
+            commitment: commitment,
+            nextDueDate: nextDueDate,
+            dependencies: dependencies
+        ))
     }
 
     /// Auf iOS in Zeilengröße: als Fußnote ist die Aktion kaum zu treffen.
@@ -252,7 +264,7 @@ final class FixkostenDetailModel {
     private var explicitOccurrences: [RecurringOccurrence] = []
     private let dependencies: Dependencies
 
-    init(commitment: RecurringCommitment, dependencies: Dependencies) {
+    init(commitment: RecurringCommitment, nextDueDate: Date? = nil, dependencies: Dependencies) {
         self.commitment = commitment
         self.dependencies = dependencies
         // WP5 (§35): Rohwert ohne Währungssymbol; Display-Formatting und
@@ -263,7 +275,8 @@ final class FixkostenDetailModel {
         direction = commitment.direction
         cadence = commitment.cadence
         hasNextExpectedDate = commitment.nextExpectedDate != nil
-        nextExpectedDate = commitment.nextExpectedDate ?? Date()
+        // Derselbe Termin wie in der Liste; ein Plan ohne Termin bleibt ohne.
+        nextExpectedDate = (commitment.nextExpectedDate == nil ? nil : nextDueDate) ?? commitment.nextExpectedDate ?? Date()
     }
 
     var isPaused: Bool { commitment.status == .paused }

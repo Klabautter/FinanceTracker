@@ -134,6 +134,7 @@ struct FixkostenView: View {
             case .edit(let commitment):
                 FixkostenDetailSheet(
                     commitment: commitment,
+                    nextDueDate: model.nextExpectedDates[commitment.id],
                     dependencies: dependencies,
                     onChanged: { Task { await model.load() } }
                 )
