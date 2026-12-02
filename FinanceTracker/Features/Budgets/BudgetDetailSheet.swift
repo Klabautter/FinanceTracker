@@ -20,14 +20,45 @@ struct BudgetDetailSheet: View {
         _model = State(initialValue: BudgetDetailModel(dependencies: dependencies))
     }
 
+    /// Dieselbe Einstufung wie Liste und Übersicht (Hochrechnung).
     private var statusTone: AppTone {
-        if progress.isOverBudget { return .critical }
-        if progress.fraction >= 0.85 { return .warning }
-        return .positive
+        BudgetOverviewRow(progress).status.tone
     }
 
     var body: some View {
         Form {
+            #if os(iOS)
+            // iPhone: derselbe Kopf wie im Plan-Tab – eine leise Zeile, die
+            // große neutrale Zahl, der Balken, darunter Verbrauch und Limit.
+            Section {
+                let remaining = progress.effectiveLimit - progress.spent
+                let period = BudgetOverviewPresentation.periodRange(progress.period)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(remaining < 0 ? String(localized: "Über Budget · \(period)") : String(localized: "Noch übrig · \(period)"))
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    HeroAmountText(value: abs(remaining), currency: progress.currency)
+                    FinanceProgressBar(
+                        fraction: progress.fraction,
+                        tone: .neutral,
+                        height: 8,
+                        marker: BudgetOverviewPresentation.expectedFraction(for: progress),
+                        fillColor: remaining < 0 ? AppPalette.critical : (model.categories.first?.colorToken.pastel ?? AppPalette.brand)
+                    )
+                    .padding(.top, AppSpacing.s)
+                    .padding(.bottom, AppSpacing.xs)
+                    .accessibilityLabel("Budgetverbrauch")
+                    Text("\(PrivacyAwareMoney.decimalString(progress.spent, currency: progress.currency, privacy: privacyState)) von \(PrivacyAwareMoney.decimalString(progress.effectiveLimit, currency: progress.currency, privacy: privacyState)) ausgegeben")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    if model.fxSnapshot != nil || model.fxIsLoading {
+                        FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading)
+                    }
+                }
+                .padding(.vertical, 4)
+                .listRowSeparator(.hidden)
+            }
+            #else
             Section {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                         HStack(spacing: AppSpacing.m) {
@@ -60,7 +91,7 @@ struct BudgetDetailSheet: View {
                         }
                     #if os(macOS)
                     Button("Bearbeiten", action: onEdit)
-                        .buttonStyle(.bordered)
+                        .secondaryActionStyle()
                         .keyboardShortcut(.return, modifiers: [.command])
                         .accessibilityLabel("Budget \(progress.budget.name) bearbeiten")
                     #endif
@@ -68,15 +99,20 @@ struct BudgetDetailSheet: View {
                 .padding(.vertical, 4)
             }
 
-            Section("Zeitraum & Kategorien") {
+            #endif
+
+            Section(Self.categorySectionTitle) {
                     LabeledContent(
                         "Periodentyp",
                         value: BudgetOverviewPresentation.periodType(for: progress.budget)
                     )
+                    // iPhone: Der Zeitraum steht schon über der großen Zahl.
+                    #if os(macOS)
                     LabeledContent(
                         "Zeitraum",
                         value: BudgetOverviewPresentation.periodRange(progress.period)
                     )
+                    #endif
                     if model.isLoading {
                         ProgressView("Kategorien werden geladen…")
                     } else if model.categories.isEmpty {
@@ -87,7 +123,11 @@ struct BudgetDetailSheet: View {
                     } else {
                         ForEach(model.categories) { category in
                             HStack(spacing: AppSpacing.s) {
+                                #if os(iOS)
+                                CategoryDot(category: category)
+                                #else
                                 IconTile(systemName: category.systemIconName, color: category.colorToken.color, size: 22)
+                                #endif
                                 Text(category.name)
                             }
                         }
@@ -161,7 +201,7 @@ struct BudgetDetailSheet: View {
                 }
             }
 
-            if !model.isLoading, model.loadErrorMessage == nil, !model.contributions.isEmpty {
+            if !model.isLoading, model.loadErrorMessage == nil, !model.contributions.isEmpty, showsTrend {
                 Section("Trend") {
                         cumulativeTrend
                             .frame(height: 120)
@@ -185,6 +225,12 @@ struct BudgetDetailSheet: View {
                         // gemeinsamen Pipeline (Header == Summe der Liste).
                         ForEach(model.contributions.prefix(50)) { contribution in
                             HStack {
+                                #if os(iOS)
+                                InitialMark(
+                                    name: contribution.merchantName,
+                                    color: model.categories.first { $0.id == contribution.categoryID }?.colorToken.pastel
+                                )
+                                #endif
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(contribution.isSplitLine ? (contribution.note ?? String(localized: "Split-Position")) : contribution.merchantName)
                                         .lineLimit(1)
@@ -247,6 +293,24 @@ struct BudgetDetailSheet: View {
         SavingsGoalCalculator().goalProgress(for: progress)
     }
 
+    private static var categorySectionTitle: String {
+        #if os(iOS)
+        String(localized: "Kategorien")
+        #else
+        String(localized: "Zeitraum & Kategorien")
+        #endif
+    }
+
+    /// iPhone: Ein einzelner Buchungstag ergibt keine Linie, nur ein leeres
+    /// Raster; der Trend erscheint ab zwei Tagen.
+    private var showsTrend: Bool {
+        #if os(iOS)
+        Set(model.contributions.map { Calendar.current.startOfDay(for: $0.date) }).count > 1
+        #else
+        true
+        #endif
+    }
+
     private var sortedHistory: [BudgetAmountHistory] {
         model.amountHistory.sorted { $0.periodStart > $1.periodStart }
     }
@@ -293,6 +357,16 @@ struct BudgetDetailSheet: View {
                         .foregroundStyle(.secondary)
                 }
         }
+        #if os(iOS)
+        // Ganzer Budgetzeitraum mit Tagen statt Uhrzeiten.
+        .chartXScale(domain: progress.period.start...progress.period.end)
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 7)) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+            }
+        }
+        #endif
         .chartYAxis {
             if !privacyState.hidesAmounts {
                 AxisMarks(position: .trailing)

@@ -1,0 +1,270 @@
+#if os(iOS)
+import SwiftUI
+
+/// Kopf von Wiederkehrend (iPhone): Ist dieser Monat durch? Eine Zahl ohne
+/// Karte, ein Fortschrittsbalken, eine Kontextzeile.
+struct RecurringHeadline: View {
+    let model: FixkostenModel
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
+        let progress = model.monthProgress
+        VStack(alignment: .leading, spacing: 4) {
+            (model.openTotal > 0
+                ? Text("Noch offen im \(Date(), format: .dateTime.month(.wide))")
+                : Text(Date(), format: .dateTime.month(.wide)))
+                .font(.body)
+                .foregroundStyle(.secondary)
+            if model.openTotal > 0 {
+                HeroAmountText(value: model.openTotal, currency: model.currency)
+            } else {
+                HStack(spacing: AppSpacing.s) {
+                    Text("Alles bezahlt")
+                    Image(systemName: "checkmark.circle.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(AppPalette.positive)
+                }
+                    .font(AppTypography.largeMetric)
+                    .padding(.vertical, 4)
+            }
+            if progress.due > 0 {
+                HStack(spacing: AppSpacing.s) {
+                    FinanceProgressBar(
+                        fraction: Double(progress.paid) / Double(progress.due),
+                        tone: .positive,
+                        height: 6
+                    )
+                    Text("\(progress.paid) von \(progress.due) erledigt")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                .padding(.top, AppSpacing.xs)
+            }
+            Text(contextLine)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var contextLine: String {
+        let expenses = String(localized: "Ø \(money(model.monthlyTotal)) pro Monat")
+        guard model.incomeTotal > 0 else { return expenses }
+        return String(localized: "\(expenses) · \(money(model.incomeTotal)) Eingänge")
+    }
+
+    private func money(_ value: Decimal) -> String {
+        PrivacyAwareMoney.wholeString(value, currency: model.currency, privacy: privacyState)
+    }
+}
+
+/// Zeile eines wiederkehrenden Eintrags (iPhone): Anfangsbuchstabe in der
+/// Kategoriefarbe, Name, ein Termin, ganzer Betrag.
+struct RecurringPlanRow: View {
+    let item: FixkostenPresentation.MobileItem
+    let group: FixkostenPresentation.MobileGroup
+    let category: Category?
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    private var commitment: RecurringCommitment { item.row.commitment }
+    private var isIncome: Bool { commitment.direction == .income }
+    private var isSettled: Bool { group == .done || group == .paused }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.m) {
+            InitialMark(name: commitment.name, color: isSettled ? nil : (category?.colorToken.pastel ?? (isIncome ? CategoryColorToken.green.pastel : nil)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(commitment.name)
+                    .font(AppTypography.rowTitle)
+                    .foregroundStyle(isSettled ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+                Text(meta)
+                    .font(AppTypography.rowMeta)
+                    .foregroundStyle(group == .overdue ? AppPalette.critical : Color.secondary)
+                    .lineLimit(1)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.s)
+            if group == .done {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppPalette.positive)
+                    .accessibilityHidden(true)
+            }
+            Text(amount)
+                .amountStyle()
+                .foregroundStyle(isSettled ? Color.secondary : (isIncome && !privacyState.hidesAmounts ? AppPalette.positive : Color.primary))
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// „−985 €“ / „+2.850 €“: geplante Beträge ohne Cent.
+    private var amount: String {
+        let value = commitment.expectedAmount
+        let magnitude = value < 0 ? -value : value
+        let text = PrivacyAwareMoney.wholeString(magnitude, currency: commitment.currency, privacy: privacyState)
+        guard !privacyState.hidesAmounts, magnitude != 0 else { return text }
+        return (isIncome ? "+" : MoneyFormatter.minusSign) + text
+    }
+
+    /// Nur, was vom Normalfall abweicht: Termin, seltener Turnus, Status.
+    private var meta: String {
+        let cadence = commitment.cadence == .monthly ? nil : commitment.cadence.displayName
+        switch group {
+        case .overdue:
+            return String(localized: "überfällig seit \(item.date.map { AppDateFormatter.relativeShortDay($0) } ?? "–")")
+        case .done:
+            return isIncome ? String(localized: "eingegangen") : String(localized: "bezahlt")
+        case .paused:
+            return String(localized: "pausiert")
+        case .thisWeek, .later, .other:
+            let date = item.date.map { AppDateFormatter.relativeShortDay($0) } ?? String(localized: "kein Termin")
+            return [date, cadence].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+}
+
+/// Erkannte Wiederkehrende als Stapel prüfen (iPhone): vor dem Übernehmen
+/// sieht man Betrag, Turnus, letzten Termin und wählt die Kategorie.
+/// Ausgeblendete lassen sich zurückholen.
+struct RecurringSuggestionReviewSheet: View {
+    let model: FixkostenModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(PrivacyPresentationState.self) private var privacyState
+    @State private var categoryChoice: [String: UUID?] = [:]
+    @State private var confirmCount = 0
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let series = model.suggestions.first {
+                    Section {
+                        suggestionCard(series)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                    } header: {
+                        if model.suggestions.count > 1 {
+                            Text("1 von \(model.suggestions.count)")
+                        }
+                    }
+                } else {
+                    Section {
+                        ContentUnavailableView(
+                            "Alles geprüft",
+                            systemImage: "checkmark.circle",
+                            description: Text("Neue Vorschläge erscheinen, sobald sich Zahlungen wiederholen.")
+                        )
+                    }
+                }
+                if !model.hiddenSuggestions.isEmpty {
+                    Section("Ignoriert") {
+                        ForEach(model.hiddenSuggestions) { series in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(series.displayName).font(AppTypography.rowTitle)
+                                    Text(PrivacyAwareMoney.string(Money(amount: series.medianAmount, currency: series.currency), privacy: privacyState))
+                                        .font(AppTypography.rowMeta)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Zurückholen") {
+                                    Task { await model.restoreSuggestion(series) }
+                                }
+                                .secondaryActionStyle()
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+            }
+            .financeFormStyle()
+            .navigationTitle("Vorschläge")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+            .sensoryFeedback(.success, trigger: confirmCount)
+            .animation(.snappy, value: model.suggestions.map(\.id))
+        }
+    }
+
+    private func suggestionCard(_ series: RecurringSeries) -> some View {
+        let selected = categoryChoice[series.id] ?? series.categoryID
+        let category = selected.flatMap { id in model.assignableCategories.first { $0.id == id } }
+        return VStack(alignment: .leading, spacing: AppSpacing.m) {
+            // Kopf wie auf den Detailseiten: Name als leise Zeile, der
+            // Betrag groß, darunter Turnus, letzter Termin und Konto.
+            PlainDetailHero(
+                label: series.displayName,
+                amount: PrivacyAwareMoney.string(Money(amount: series.medianAmount, currency: series.currency), privacy: privacyState),
+                status: subtitle(series)
+            )
+            Menu {
+                Button("Ohne Kategorie") { categoryChoice[series.id] = .some(nil) }
+                ForEach(model.assignableCategories) { option in
+                    Button {
+                        categoryChoice[series.id] = option.id
+                    } label: {
+                        Label(option.name, systemImage: option.systemIconName)
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let category {
+                        CategoryDot(category: category)
+                        Text(category.name).foregroundStyle(Color(uiColor: .label))
+                    } else {
+                        Text("Kategorie wählen").foregroundStyle(Color.accentColor)
+                    }
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.tertiary)
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(AppPalette.sunken))
+            }
+            .accessibilityLabel("Kategorie für \(series.displayName)")
+            HStack(spacing: AppSpacing.m) {
+                Button {
+                    Task { await model.dismissSuggestion(series) }
+                } label: {
+                    Text("Ignorieren").frame(maxWidth: .infinity)
+                }
+                .secondaryActionStyle()
+                Button {
+                    Task {
+                        await model.confirmSuggestion(series, categoryID: selected)
+                        confirmCount += 1
+                    }
+                } label: {
+                    Text("Übernehmen").frame(maxWidth: .infinity)
+                }
+                .primaryActionStyle()
+            }
+            .controlSize(.large)
+        }
+        .padding(.horizontal, AppLayout.pageHorizontalPadding)
+        .padding(.vertical, AppSpacing.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func subtitle(_ series: RecurringSeries) -> String {
+        var parts = [series.cadence.displayName]
+        if let last = series.occurrences.max() {
+            parts.append(String(localized: "zuletzt \(AppDateFormatter.relativeShortDay(last))"))
+        }
+        parts.append(model.accountLabel(for: series))
+        return parts.joined(separator: " · ")
+    }
+}
+#endif

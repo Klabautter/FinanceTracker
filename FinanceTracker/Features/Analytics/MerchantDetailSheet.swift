@@ -169,14 +169,34 @@ struct MerchantDetailSheet: View {
 
     private var content: some View {
         Form {
+            #if os(iOS)
+            // iPhone: Kopf wie auf allen Detailseiten – der Analysebereich
+            // als leise Zeile, die Summe groß, darunter die Kennzahlen.
+            Section {
+                PlainDetailHero(
+                    label: model.scope.summary,
+                    amount: model.total.map { amountText($0) } ?? "–"
+                )
+                .accessibilityLabel("Ausgaben im Analysebereich: \(model.scope.summary)")
+                PlainFactStrip(facts: [
+                    PlainFact(label: String(localized: "Transaktionen"), value: "\(model.transactionCount)"),
+                    PlainFact(
+                        label: String(localized: "Durchschnitt pro Transaktion"),
+                        value: model.average.map { amountText($0) } ?? "–"
+                    )
+                ])
+            }
+            #else
             Section("Analysebereich") {
                 Label(model.scope.summary, systemImage: "line.3.horizontal.decrease.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Analysebereich: \(model.scope.summary)")
             }
+            #endif
 
             Section {
+                #if os(macOS)
                 if let total = model.total {
                     LabeledMetric(
                         label: String(localized: "Ausgaben im Analysebereich"),
@@ -194,6 +214,7 @@ struct MerchantDetailSheet: View {
                         value: amountText(average)
                     )
                 }
+                #endif
                 if !model.convertedCurrencies.isEmpty {
                     Label(
                         "Beträge in \(model.convertedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")) wurden zum Referenzkurs in \(model.currency.rawValue) umgerechnet.",
@@ -231,6 +252,21 @@ struct MerchantDetailSheet: View {
 
     private func transactionRow(_ transaction: Transaction) -> some View {
         HStack(spacing: AppSpacing.m) {
+            #if os(iOS)
+            // Der Händler steht im Titel der Seite; die Zeile nennt das
+            // Datum und die Quelle, in den Schriften aller Listen.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AppDateFormatter.relativeShortDay(transaction.displayDate))
+                    .font(AppTypography.rowTitle)
+                    .lineLimit(1)
+                Text(transaction.source.displayName)
+                    .font(AppTypography.rowMeta)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: AppSpacing.m)
+            Text(transactionAmountText(transaction.amount))
+                .amountStyle()
+            #else
             VStack(alignment: .leading, spacing: 3) {
                 Text(transaction.effectiveMerchantName)
                     .lineLimit(1)
@@ -241,6 +277,7 @@ struct MerchantDetailSheet: View {
             Spacer(minLength: AppSpacing.m)
             Text(transactionAmountText(transaction.amount))
                 .font(.callout.monospacedDigit())
+            #endif
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(

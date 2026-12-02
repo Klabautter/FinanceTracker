@@ -59,7 +59,7 @@ struct MerchantCategoryOfferView: View {
 
     private var applyButton: some View {
         Button(offer.otherCount == 0 ? String(localized: "Künftig so zuordnen") : String(localized: "Für alle ändern"), action: onApply)
-            .buttonStyle(.borderedProminent)
+            .primaryActionStyle()
             .controlSize(.small)
             .accessibilityIdentifier("transactions-merchant-category-apply")
     }

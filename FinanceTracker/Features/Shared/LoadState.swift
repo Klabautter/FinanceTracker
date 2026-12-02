@@ -21,6 +21,16 @@ enum LoadState: Equatable, Sendable {
         if case .failed(let message) = self { return message }
         return nil
     }
+
+    /// Zustand einer Seite, die aus mehreren Models lädt (z. B. der
+    /// Plan-Tab): Fehler vor Laden vor geladen, dieselbe Rangfolge wie
+    /// `ScreenState`. Welcher Abschnitt fehlschlug, zeigt die Seite selbst
+    /// am Abschnitt; hier geht es nur um Spinner, Fehlerseite oder Inhalt.
+    static func combined(_ states: [LoadState]) -> LoadState {
+        if let message = states.lazy.compactMap(\.failureMessage).first { return .failed(message) }
+        if states.contains(where: { $0 == .loading || $0 == .idle }) { return .loading }
+        return .loaded
+    }
 }
 
 /// Was der Screen zeigt, aus Ladezustand und Inhalt. Eine Regel für alle

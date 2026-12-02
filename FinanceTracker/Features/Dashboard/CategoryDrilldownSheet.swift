@@ -74,7 +74,7 @@ struct CategoryDrilldownSheet: View {
     private var transactionList: some View {
         Form {
             ForEach(model.transactions) { txn in
-                TransactionRowView(transaction: txn, category: nil, detail: .description)
+                TransactionRowView(transaction: txn, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
                     .accessibilityElement(children: .combine)
             }
             if model.canLoadMore {
@@ -113,6 +113,8 @@ final class CategoryDrilldownModel {
     private let pageSize: Int
     private let scope: AnalyticsScope?
     private var categoryIDs: Set<UUID> = []
+    /// Die gezeigte Kategorie, für die Farbe der Zeilen.
+    private(set) var category: Category?
     private var rawOffset = 0
 
     private(set) var transactions: [Transaction] = []
@@ -150,6 +152,7 @@ final class CategoryDrilldownModel {
 
         do {
             let categories = try await dependencies.categoryRepository.categories()
+            category = categoryID.flatMap { id in categories.first { $0.id == id } }
             categoryIDs = categoryID.map { CategoryHierarchy().descendantIDs(of: $0, in: categories) } ?? []
             calculator = AnalyticsCalculator(baseCurrency: currency, converter: await dependencies.fxRateProvider.converter())
             try await appendPagesUntilVisible()

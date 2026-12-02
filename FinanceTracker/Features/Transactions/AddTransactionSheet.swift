@@ -8,6 +8,8 @@ struct AddTransactionSheet: View {
 
     let dependencies: Dependencies
     let onSaved: () -> Void
+    /// Zählt erfolgreiche Speichervorgänge (haptische Bestätigung).
+    @State private var saveCount = 0
 
     @State private var model: AddTransactionModel
     @Environment(\.dismiss) private var dismiss
@@ -174,6 +176,7 @@ struct AddTransactionSheet: View {
             .financeFormStyle()
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .sensoryFeedback(.success, trigger: saveCount)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -183,6 +186,7 @@ struct AddTransactionSheet: View {
                     Button("Speichern") {
                         Task {
                             if await model.save() {
+                                saveCount += 1
                                 onSaved()
                                 dismiss()
                             }

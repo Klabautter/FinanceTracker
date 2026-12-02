@@ -6,7 +6,12 @@ enum LiquidityPresentation {
     private static let palette: [CategoryColorToken] = [.blue, .green, .orange, .purple, .teal, .indigo, .yellow, .red]
 
     static func color(at index: Int) -> Color {
+        #if os(iOS)
+        // iPhone: Pastelltöne wie in allen Anteilsbalken.
+        palette[index % palette.count].pastel
+        #else
         palette[index % palette.count].color
+        #endif
     }
 
     /// „Ohne Einnahmen reicht das ≈ 4,2 Monate", ohne Ausgaben `nil`.

@@ -121,6 +121,19 @@ struct AccountDetailSheet: View {
 
     private var content: some View {
         Form {
+            #if os(iOS)
+            // iPhone: Kopf wie auf allen Detailseiten – der aktuelle Stand
+            // groß, darüber als leise Zeile, worum es geht.
+            if let result = model.balanceResult {
+                Section {
+                    PlainDetailHero(
+                        label: String(localized: "Aktueller Stand"),
+                        amount: PrivacyAwareMoney.string(Money(amount: result.amount, currency: model.account.currency), privacy: privacyState),
+                        amountTint: result.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : .primary
+                    )
+                }
+            }
+            #endif
             Section("Konto") {
                 LabeledContent("Typ", value: model.account.type.displayName)
                 LabeledContent("Kennung", value: model.account.presentationIdentifier)
@@ -138,6 +151,7 @@ struct AccountDetailSheet: View {
 
             Section {
                 if let result = model.balanceResult {
+                    #if os(macOS)
                     // Wichtigster Wert der Seite: in Primärfarbe, nicht grau.
                     LabeledContent {
                         Text(PrivacyAwareMoney.signed(Money(amount: result.amount, currency: model.account.currency), privacy: privacyState))
@@ -147,6 +161,7 @@ struct AccountDetailSheet: View {
                         Text("Aktueller Stand")
                     }
                     .fontWeight(.semibold)
+                    #endif
                     switch result.basis {
                     case .reported(let source):
                         // Derselbe Stand wie in der Kontenliste: Der von Bank

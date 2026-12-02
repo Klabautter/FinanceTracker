@@ -63,6 +63,9 @@ struct AddBudgetSheet: View {
                                     HStack(spacing: 8) {
                                         Image(systemName: model.selectedCategoryIDs.contains(category.id) ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(model.selectedCategoryIDs.contains(category.id) ? Color.accentColor : Color.secondary)
+                                        #if os(iOS)
+                                        CategoryDot(category: category)
+                                        #endif
                                         Text(category.name)
                                             .foregroundStyle(.primary)
                                             .lineLimit(2)

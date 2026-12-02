@@ -444,7 +444,7 @@ struct BankConnectView: View {
                 } label: {
                     Label("Speichern & prüfen", systemImage: "checkmark.shield")
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .disabled(!model.canSaveEnableBankingCredentials)
                 if let validation = model.credentialsValidationMessage {
                     Label(validation, systemImage: "exclamationmark.triangle")
@@ -882,7 +882,7 @@ struct BankConnectView: View {
                     } label: {
                         Label("Bank-Login öffnen", systemImage: "arrow.up.right.square")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                 }
             }
 
@@ -911,7 +911,7 @@ struct BankConnectView: View {
                 } label: {
                     Label("Verbinden", systemImage: "link")
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .disabled(
                     model.redirectURLInput.trimmingCharacters(in: .whitespaces).isEmpty
                         || model.redirectURLInput == "https://enablebanking.com/redirect"
@@ -965,7 +965,7 @@ struct BankConnectView: View {
                     )
             }
             Button("Fertig", action: onDone)
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
             Spacer(minLength: 0)
@@ -1007,7 +1007,7 @@ struct BankConnectView: View {
                 Button("Erneut verbinden") {
                     Task { await model.retryAfterLinkingAccounts() }
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
             }
             Button("Andere Bank wählen") {
                 model.chooseAnotherBank()
@@ -1055,9 +1055,9 @@ extension View {
     @ViewBuilder
     func applyReconnectStyle(_ prominent: Bool) -> some View {
         if prominent {
-            buttonStyle(.borderedProminent)
+            primaryActionStyle()
         } else {
-            buttonStyle(.bordered)
+            secondaryActionStyle()
         }
     }
 }

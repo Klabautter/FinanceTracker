@@ -188,3 +188,37 @@ struct CategoryPieChart: View {
         Swift.min(Swift.max(value, lower), upper)
     }
 }
+
+/// Anteile der Kategorien als ein durchgehender Balken (wie bei Apple Card):
+/// ruhiger als ein Donut, die Beträge stehen in der Liste darunter.
+struct CategoryShareBar: View {
+    let slices: [CategoryPieSlice]
+
+    private var total: Decimal {
+        slices.reduce(Decimal(0)) { $0 + max(0, $1.amount) }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let spacing: CGFloat = 2
+            let available = max(0, proxy.size.width - spacing * CGFloat(max(0, slices.count - 1)))
+            HStack(spacing: spacing) {
+                ForEach(slices) { slice in
+                    Rectangle()
+                        .fill(slice.color)
+                        .frame(width: max(2, available * fraction(of: slice)))
+                }
+            }
+        }
+        .frame(height: 14)
+        .clipShape(Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Anteile der Kategorien")
+        .accessibilityValue(slices.map(\.name).joined(separator: ", "))
+    }
+
+    private func fraction(of slice: CategoryPieSlice) -> Double {
+        guard total > 0 else { return 0 }
+        return NSDecimalNumber(decimal: max(0, slice.amount) / total).doubleValue
+    }
+}

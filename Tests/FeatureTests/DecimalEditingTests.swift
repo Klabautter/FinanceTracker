@@ -39,6 +39,7 @@ struct DecimalEditingTests {
         #expect(DecimalParser.parse("€500") == 500)
         #expect(DecimalParser.parse("$12.34") == Decimal(string: "12.34"))
         #expect(DecimalParser.parse("-12,30 €") == Decimal(string: "-12.30"))
+        #expect(DecimalParser.parse("\u{2212}12,30 €") == Decimal(string: "-12.30"))
     }
 
     @Test("Parser: negative Beträge bleiben signiert")

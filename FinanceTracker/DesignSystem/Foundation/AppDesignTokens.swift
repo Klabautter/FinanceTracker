@@ -13,16 +13,19 @@ import UIKit
 /// Jede Farbe ist adaptiv (hell/dunkel) und wird ausschließlich hier definiert.
 enum AppPalette {
     #if os(iOS)
-    // iOS: die Systemfarben gruppierter Listen. Eigene Karten und native
-    // `List`/`Form`-Gruppen stehen oft auf demselben Bildschirm und müssen
-    // in Hell, Dunkel und in Sheets (angehobene Ebene) identisch aussehen.
-    /// Arbeitsfläche hinter allen Inhalten.
-    static let canvas = Color(uiColor: .systemGroupedBackground)
-    /// Inhaltskarten.
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    // iOS (Redesign): eine ruhige Sprache für alle Seiten. Inhalte stehen
+    // frei auf der Systemfläche (Weiß bzw. Schwarz, in Sheets automatisch
+    // die angehobene Ebene); Karten gibt es nicht mehr. Gliederung
+    // entsteht durch fette Abschnittstitel, Abstand und Haarlinien.
+    /// Fläche hinter allen Inhalten, Leseseiten wie Detailseiten.
+    static let canvas = Color(uiColor: .systemBackground)
+    /// Angehobene Kleinflächen (Diagramm-Hinweise, Popover-artige Blasen).
+    static let card = Color(uiColor: .secondarySystemBackground)
     /// Vertiefte Flächen (Eingaben, Hinweise, Chips): durchscheinend, damit
     /// sie auf Karte und Arbeitsfläche gleichermaßen sichtbar bleiben.
     static let sunken = Color(uiColor: .tertiarySystemFill)
+    /// Freie Fläche ohne Karten (Startseite): reines Weiß bzw. Schwarz.
+    static let plainCanvas = Color(uiColor: .systemBackground)
     #else
     /// Arbeitsfläche hinter allen Inhalten.
     static let canvas = Color(AppPaletteValues.canvas)
@@ -30,6 +33,8 @@ enum AppPalette {
     static let card = Color(AppPaletteValues.card)
     /// Vertiefte Flächen (Eingaben, Hinweise, Chips).
     static let sunken = Color(AppPaletteValues.sunken)
+    /// Freie Fläche ohne Karten.
+    static let plainCanvas = canvas
     #endif
     /// Hover/hervorgehobene Zeile.
     static let raised = Color(AppPaletteValues.raised)
@@ -39,6 +44,18 @@ enum AppPalette {
         highContrastLightAlpha: 0.35, highContrastDarkAlpha: 0.45
     )
 
+    #if os(iOS)
+    // iPhone (ruhige Sprache): eine gedämpfte Akzentfarbe aus der Familie
+    // der Pastelltöne statt System-Blau, und weichere Signalfarben. Der
+    // globale Akzent (Links, Schalter, Systemknöpfe) kommt aus dem
+    // Farb-Asset `CalmAccent` mit denselben Werten.
+    static let brand = Color(AppPaletteValues.calmAccent)
+
+    static let positive = Color(AppPaletteValues.calmPositive)
+    static let critical = Color(AppPaletteValues.calmCritical)
+    static let warning = Color(AppPaletteValues.calmWarning)
+    static let information = Color(AppPaletteValues.calmAccent)
+    #else
     /// Interaktion folgt der System-Akzentfarbe.
     static let brand = Color.accentColor
 
@@ -46,6 +63,7 @@ enum AppPalette {
     static let critical = Color(AppPaletteValues.critical)
     static let warning = Color(AppPaletteValues.warning)
     static let information = Color(AppPaletteValues.information)
+    #endif
 
     /// Diagramme: Einnahmen grün, Ausgaben rot: Gewinn/Verlust auf einen Blick.
     static let chartIncome = positive
@@ -73,6 +91,24 @@ enum AppPaletteValues {
     static let warning = Pair(light: 0xA65400, dark: 0xFFAD33)
     static let information = Pair(light: 0x2A63DB, dark: 0x6AA5FF)
     static let chartForecast = Pair(light: 0x85858F, dark: 0x76767E)
+
+    // iPhone: gedämpfter Akzent und etwas weichere Signalfarben (Grün,
+    // Rot, Ocker), die trotzdem sofort als solche erkennbar sind. Als Text halten sie AA auf den iPhone-Flächen
+    // (`PaletteContrastTests`).
+    static let calmAccent = Pair(light: 0x2F68C4, dark: 0x7FB0FF)
+    static let calmPositive = Pair(light: 0x1F7A4A, dark: 0x4FCF8B)
+    static let calmCritical = Pair(light: 0xC43D3F, dark: 0xFF8A82)
+    static let calmWarning = Pair(light: 0x935A0C, dark: 0xF2B04D)
+
+    /// iPhone-Flächen: Seite, angehobene Kleinfläche, Sheet.
+    static let calmSurfaces: [(name: String, value: Pair)] = [
+        ("page", Pair(light: 0xFFFFFF, dark: 0x000000)),
+        ("raised", Pair(light: 0xF2F2F7, dark: 0x1C1C1E)),
+        ("sheet", Pair(light: 0xFFFFFF, dark: 0x2C2C2E))
+    ]
+    static let calmTextColors: [(name: String, value: Pair)] = [
+        ("accent", calmAccent), ("positive", calmPositive), ("critical", calmCritical), ("warning", calmWarning)
+    ]
 
     /// Flächen, auf denen Text in einer Signalfarbe stehen kann.
     static let surfaces: [(name: String, value: Pair)] = [
@@ -212,14 +248,16 @@ enum AppLayout {
 // MARK: - Typography
 
 /// SF Pro mit enger Laufweite für Titel und große Zahlen; Beträge setzen
-/// zusätzlich `monospacedDigit()`. Keine Rounded-Schnitte.
+/// zusätzlich `monospacedDigit()`. Rounded nur für große Zahlen auf iOS.
 enum AppTypography {
     static let pageTitle = Font.system(size: 26, weight: .bold)
     static let sheetTitle = Font.system(size: 17, weight: .semibold)
     #if os(iOS)
     // iOS: Textstile statt fester macOS-Größen. Überschriften stehen über
     // 16–17-pt-Zeilen und folgen der eingestellten Schriftgröße.
-    static let sectionTitle = Font.headline
+    /// iPhone: dieselbe fette Abschnittsüberschrift wie `groupTitle`, damit
+    /// Leseseiten und Detailseiten gleich gegliedert sind.
+    static let sectionTitle = Font.title3.weight(.bold)
     static let sectionSubtitle = Font.footnote
     static let eyebrow = Font.caption.weight(.medium)
     static let amount = Font.callout.weight(.medium)
@@ -232,10 +270,29 @@ enum AppTypography {
     /// Betrag in einer Kontozeile.
     static let rowMetric = Font.system(size: 16, weight: .semibold)
     #endif
+    #if os(iOS)
+    // iPhone: große Zahlen in der Systemschrift, kräftig und eng gesetzt.
+    static let heroMetric = Font.system(size: 44, weight: .bold)
+    static let largeMetric = Font.system(size: 30, weight: .bold)
+    static let metric = Font.system(size: 19, weight: .semibold)
+    /// Die eine Zahl der Startseite.
+    static let displayMetric = Font.system(size: 60, weight: .bold)
+    /// Währungszeichen neben `displayMetric`, kleiner und zurückgenommen.
+    static let displayCurrency = Font.system(size: 32, weight: .semibold)
+    #else
     static let heroMetric = Font.system(size: 40, weight: .semibold)
     static let largeMetric = Font.system(size: 28, weight: .semibold)
     static let metric = Font.system(size: 21, weight: .semibold)
+    static let displayMetric = Font.system(size: 48, weight: .bold)
+    static let displayCurrency = Font.system(size: 26, weight: .semibold)
+    #endif
     static let compactMetric = Font.system(size: 15, weight: .semibold)
+    // Feste Stufen für Gruppen und Zeilen (iOS-Redesign): eine Überschrift
+    // außerhalb der Karte, ein Zeilentitel, eine Metazeile, ein Betrag.
+    static let groupTitle = Font.title3.weight(.bold)
+    static let rowTitle = Font.body.weight(.medium)
+    static let rowMeta = Font.subheadline
+    static let rowAmount = Font.body.weight(.medium)
     static let label = Font.subheadline.weight(.medium)
     static let body = Font.body
     static let supporting = Font.callout
@@ -269,6 +326,27 @@ enum AppTone: String, CaseIterable, Sendable {
         case .critical: AppPalette.critical
         case .information: AppPalette.information
         }
+    }
+
+    /// Fortschritt im Plan (Budgets): auf iOS ruhig im Akzent statt Grün,
+    /// damit nur Abweichungen (Orange, Rot) Aufmerksamkeit ziehen.
+    static var onTrack: AppTone {
+        #if os(iOS)
+        .accent
+        #else
+        .positive
+        #endif
+    }
+
+    /// Farbe einer Kennzahl. Auf iOS bleiben positive Summen neutral: Das
+    /// Vorzeichen trägt die Bedeutung, Grün ist Geldeingängen in Listen
+    /// vorbehalten, Rot und Orange echten Warnungen.
+    var metricColor: Color {
+        #if os(iOS)
+        self == .positive ? .primary : foregroundColor
+        #else
+        foregroundColor
+        #endif
     }
 
     /// Farbe für Flächen/Balken: `neutral` wird hier zum Markenakzent statt
@@ -326,9 +404,9 @@ private struct AppSurfaceModifier: ViewModifier {
             content
         case .groupedContent:
             #if os(iOS)
-            // Flach wie eine native Listengruppe: kein Schatten, kein Rand.
+            // iPhone: keine Kartenfläche. Der Inhalt steht frei auf der
+            // Seite; Abschnitte trennt der Abstand, nicht ein Kasten.
             content
-                .background(shape.fill(AppPalette.card))
             #else
             content
                 .background(
@@ -348,6 +426,32 @@ private struct AppSurfaceModifier: ViewModifier {
     }
 }
 
+#if os(iOS)
+/// `Form` ohne gruppierte Kästen: dieselben Zeilen und Bedienelemente in
+/// einer freien Liste. `listStyle(.plain)` allein wirkt nur auf `List`,
+/// ein `Form` bleibt sonst gruppiert.
+private struct CalmFormStyle: FormStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        List {
+            // Ohne Trennlinien wie die Leseseiten: Zeilen gliedert der
+            // Abstand, Abschnitte der fette Titel.
+            configuration.content
+                .listRowSeparator(.hidden)
+                .listSectionSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        }
+        // Gruppiert statt `.plain`: Dort bleiben Abschnittstitel beim
+        // Scrollen unter der Leiste kleben und überlagern sich.
+        .listStyle(.grouped)
+        // Aktionen bleiben Textlinks wie im gruppierten Formular.
+        .buttonStyle(.borderless)
+        // Schalter in der gedämpften Akzentfarbe statt System-Grün. Nur im
+        // Formular gesetzt: Die Knöpfe der Leiste bleiben neutral.
+        .tint(AppPalette.brand)
+    }
+}
+#endif
+
 extension View {
     func workspaceCanvas() -> some View {
         background(AppPalette.canvas)
@@ -362,31 +466,54 @@ extension View {
 
     /// Standard-Inhaltskarte mit Innenabstand.
     func financeCard(padding: CGFloat = AppLayout.cardPadding, cornerRadius: CGFloat = AppRadius.card) -> some View {
+        #if os(iOS)
+        // iPhone: ohne Kasten braucht es keinen seitlichen Innenabstand;
+        // der Inhalt schließt bündig mit dem Seitenrand ab.
+        self
+            .padding(.vertical, padding / 2)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        #else
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .appSurface(.groupedContent, cornerRadius: cornerRadius)
+        #endif
     }
 
     /// Native `Form`/`List`-Inhalte auf der Arbeitsfläche statt auf dem
     /// Standardweiß, gruppierte Sektionen wirken dadurch wie Karten.
     func financeFormStyle() -> some View {
+        #if os(iOS)
+        // iPhone: freie Fläche statt gruppierter Kästen, Abschnittstitel
+        // fett wie auf den Leseseiten; Zeilen trennt eine Haarlinie.
+        self
+            .formStyle(CalmFormStyle())
+            .listStyle(.plain)
+            .headerProminence(.increased)
+            .scrollContentBackground(.hidden)
+            .background(AppPalette.canvas)
+            .contentMargins(.top, 8, for: .scrollContent)
+        #else
         self
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(AppPalette.canvas)
-            #if os(iOS)
-            // Wie die übrigen Listen: Inhalt beginnt dicht unter der Leiste.
-            .contentMargins(.top, 8, for: .scrollContent)
-            #endif
+        #endif
     }
 
     /// Kleine Versalien-Überschrift („Eyebrow").
     func eyebrowStyle(_ color: Color = .secondary) -> some View {
+        #if os(iOS)
+        // iOS: normale Schreibweise wie in Wallet/Health statt Versalien.
+        self
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(color)
+        #else
         self
             .font(AppTypography.eyebrow)
             .textCase(.uppercase)
             .tracking(0.6)
             .foregroundStyle(color)
+        #endif
     }
 }

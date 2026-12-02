@@ -16,12 +16,29 @@ struct BentoDashboardContent: View {
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var showsCalculation = false
     @State private var showsWhatIf = false
+    /// Tag, auf dem der Finger im Ausgabenverlauf liegt (Scrubbing).
+    @State private var selectedPaceDay: Int?
     var scrollsContent = true
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
 
     var body: some View {
+        #if os(iOS)
+        // iPhone: eigene, reduzierte Übersicht (eine Zahl + was Aufmerksamkeit braucht).
+        IOSHomeView(
+            model: model,
+            snapshot: snapshot,
+            statusHeader: statusHeader,
+            onShowAllTransactions: onShowAllTransactions,
+            onOpenCategory: onOpenCategory,
+            onOpenReviewQueue: onOpenReviewQueue,
+            onOpenTransaction: onOpenTransaction,
+            onShowBudgets: onShowBudgets,
+            onShowRecurring: onShowRecurring,
+            onShowAccounts: onShowAccounts
+        )
+        #else
         if scrollsContent {
             ScrollView { stack }
                 .syncRefreshable { await model.load() }
@@ -29,6 +46,7 @@ struct BentoDashboardContent: View {
         } else {
             stack
         }
+        #endif
     }
 
     private var stack: some View {
@@ -60,21 +78,8 @@ struct BentoDashboardContent: View {
             }
             paceHero
             MetricStrip(metrics: headlineMetrics(includesSpending: true))
-            #else
-            compactIOSHeader
-            if model.reviewSummary.totalCount > 0 {
-                compactIOSReviewBanner
-            }
-            paceHero
-            // Die Ausgaben stehen groß im Hero; hier nicht noch einmal.
-            MetricStrip(metrics: headlineMetrics(includesSpending: false))
-            if let statusHeader {
-                statusHeader
-            }
             #endif
-            #if os(iOS)
-            compactIOSSections
-            #else
+            #if os(macOS)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: AppSpacing.l) {
                     // Der laufende Monat steht im Mittelpunkt; der Verlauf über
@@ -114,54 +119,6 @@ struct BentoDashboardContent: View {
         .workspaceCanvas()
     }
 
-    #if !os(macOS)
-    private var compactIOSHeader: some View {
-        // Der Monat steht als Titel in der Navigationsleiste.
-        HStack(alignment: .center, spacing: AppSpacing.s) {
-            Text("Alle Konten · \(model.currency.rawValue)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: AppSpacing.s)
-            monthSwitcher
-                .controlSize(.small)
-        }
-    }
-
-    private var compactIOSReviewBanner: some View {
-        Button(action: onOpenReviewQueue) {
-            HStack(spacing: AppSpacing.s) {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(AppPalette.warning)
-                Text(DashboardView.reviewQueueLabel(for: model.reviewSummary))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: AppSpacing.xs)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                    .fill(AppPalette.warning.opacity(0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                    .strokeBorder(AppPalette.warning.opacity(0.24), lineWidth: 0.5)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
-        .accessibilityIdentifier("dashboard-review-queue")
-        .accessibilityHint("Öffnet die Prüfliste zum Kategorisieren und Bestätigen.")
-    }
-    #endif
-
     private var monthTitle: String {
         guard let interval = model.dashboardInterval else { return String(localized: "Dein Monat") }
         return AppDateFormatter.monthYear(interval.start)
@@ -180,7 +137,7 @@ struct BentoDashboardContent: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                .buttonStyle(.bordered)
+                .secondaryActionStyle()
                 .accessibilityIdentifier("dashboard-month-current")
             }
             Button {
@@ -188,7 +145,7 @@ struct BentoDashboardContent: View {
             } label: {
                 Image(systemName: "chevron.left")
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
             .help("Vorheriger Monat")
             .accessibilityLabel("Vorheriger Monat")
             .accessibilityIdentifier("dashboard-month-previous")
@@ -197,7 +154,7 @@ struct BentoDashboardContent: View {
             } label: {
                 Image(systemName: "chevron.right")
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
             .disabled(model.isShowingCurrentMonth)
             .help("Nächster Monat")
             .accessibilityLabel("Nächster Monat")
@@ -216,7 +173,7 @@ struct BentoDashboardContent: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.bordered)
+        .secondaryActionStyle()
         .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
         .accessibilityIdentifier("dashboard-review-queue")
         .accessibilityHint("Öffnet die Prüfliste zum Kategorisieren und Bestätigen.")
@@ -294,6 +251,39 @@ struct BentoDashboardContent: View {
         .accessibilityLabel(model.isShowingCurrentMonth ? String(localized: "\(text) bis zum heutigen Tag") : text)
     }
 
+    private func paceSelectionCallout(day: Int, pace: SpendingPace) -> some View {
+        let current = pace.current.last { $0.day <= day }
+        let previous = pace.previous.last { $0.day <= day }
+        let date = model.dashboardInterval.flatMap {
+            Calendar.current.date(byAdding: .day, value: day - 1, to: $0.start)
+        }
+        return VStack(alignment: .leading, spacing: 2) {
+            if let date {
+                Text(date, format: .dateTime.day().month(.abbreviated))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            if let current, day <= (pace.current.last?.day ?? 0) {
+                Text(amountString(current.cumulative))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppPalette.brand)
+            }
+            if let previous {
+                Text("Vormonat \(amountString(previous.cumulative))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .monospacedDigit()
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
+                .fill(AppPalette.card)
+                .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
+        )
+    }
+
     private func legendItem(color: Color, dashed: Bool, title: String) -> some View {
         HStack(spacing: 6) {
             // Eine echte Linie statt eines umrandeten Kapsel-Umrisses: Dessen
@@ -360,7 +350,17 @@ struct BentoDashboardContent: View {
                         .foregroundStyle(AppPalette.brand)
                         .symbolSize(60)
                 }
+                if let day = selectedPaceDay {
+                    RuleMark(x: .value("Datum", day))
+                        .foregroundStyle(Color.secondary.opacity(0.45))
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                        .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                            paceSelectionCallout(day: day, pace: pace)
+                        }
+                }
             }
+            // Finger auf den Verlauf: Stand an diesem Tag und im Vormonat.
+            .chartXSelection(value: $selectedPaceDay)
             .chartXScale(domain: 1...max(pace.daysInCurrentMonth, pace.previous.count, 2))
             .chartXAxis {
                 AxisMarks(values: [1, 8, 15, 22, 29]) { value in
@@ -432,60 +432,7 @@ struct BentoDashboardContent: View {
         return sign + text
     }
 
-    #if os(iOS)
-    /// iPhone: eine Spalte in der Reihenfolge, in der man sie liest. Die
-    /// Kategorienverteilung steht in der Analyse, die Kontoaufteilung im
-    /// Konten-Tab; hier nur, was für den laufenden Monat zählt.
-    private var compactIOSSections: some View {
-        VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
-            if !model.insights.isEmpty { insightsSection }
-            planningSection
-            if let liquidity = model.liquidity { compactLiquidityRow(liquidity) }
-            if !model.budgetProgresses.isEmpty { budgetSection }
-            if !model.upcomingOccurrences.isEmpty { upcomingSection }
-            ledgerTile
-        }
-    }
 
-    /// Gesamtstand als eine Zeile; Details im Konten-Tab.
-    private func compactLiquidityRow(_ liquidity: LiquidityOverview) -> some View {
-        Button {
-            onShowAccounts?()
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Gesamtstand")
-                        .font(.headline)
-                    if let runway = model.runway, let runwayText = LiquidityPresentation.runwayText(runway) {
-                        Text(runwayText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: AppSpacing.s)
-                Text(PrivacyAwareMoney.string(liquidity.total, privacy: privacyState))
-                    .font(.title3.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(liquidity.total.amount < 0 ? AppPalette.critical : Color.primary)
-                    .accessibilityIdentifier("dashboard-liquidity-total")
-                if onShowAccounts != nil {
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .financeCard()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(onShowAccounts == nil)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(onShowAccounts != nil ? Text("Öffnet die Konten.") : Text(""))
-    }
-    #endif
-
-    // MARK: - Planung
 
     // MARK: - Gesamtstand
 
@@ -543,31 +490,37 @@ struct BentoDashboardContent: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    DisclosureGroup(isExpanded: $showsCalculation) {
-                        VStack(spacing: 6) {
-                            calculationRow("Gebuchte Einnahmen", forecast.realizedIncome)
-                            calculationRow("Erwartete Einnahmen", forecast.expectedIncome)
-                            calculationRow("Bereits verbraucht", -(forecast.realizedFixedCosts + forecast.realizedVariableSpending))
-                            calculationRow("Offene Fixkosten", -forecast.expectedFixedCosts)
-                            calculationRow("Reservierter Budgetrest", -forecast.remainingBudgetReservation)
-                            if forecast.plannedSavings != 0 {
-                                calculationRow("Geplantes Sparen", -forecast.plannedSavings)
-                            }
-                            Divider()
-                            calculationRow("Planungsrest", forecast.availableAmount)
-                                .fontWeight(.semibold)
-                        }
-                        .padding(.top, AppSpacing.s)
-                    } label: {
-                        Text("So wird gerechnet")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !model.whatIfCandidates.isEmpty {
-                        whatIfDisclosure(base: forecast)
-                    }
+                    forecastDetails(forecast)
                 }
             }
+        }
+    }
+
+    /// Rechenweg und „Was wäre, wenn“ zur Prognose.
+    @ViewBuilder
+    private func forecastDetails(_ forecast: ForecastSnapshot) -> some View {
+        DisclosureGroup(isExpanded: $showsCalculation) {
+            VStack(spacing: 6) {
+                calculationRow("Gebuchte Einnahmen", forecast.realizedIncome)
+                calculationRow("Erwartete Einnahmen", forecast.expectedIncome)
+                calculationRow("Bereits verbraucht", -(forecast.realizedFixedCosts + forecast.realizedVariableSpending))
+                calculationRow("Offene Fixkosten", -forecast.expectedFixedCosts)
+                calculationRow("Reservierter Budgetrest", -forecast.remainingBudgetReservation)
+                if forecast.plannedSavings != 0 {
+                    calculationRow("Geplantes Sparen", -forecast.plannedSavings)
+                }
+                Divider()
+                calculationRow("Planungsrest", forecast.availableAmount)
+                    .fontWeight(.semibold)
+            }
+            .padding(.top, AppSpacing.s)
+        } label: {
+            Text("So wird gerechnet")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if !model.whatIfCandidates.isEmpty {
+            whatIfDisclosure(base: forecast)
         }
     }
 
@@ -743,7 +696,9 @@ struct BentoDashboardContent: View {
     }
 
     private func budgetRow(_ progress: BudgetProgress) -> some View {
-        let tone: AppTone = progress.isOverBudget ? .critical : (progress.fraction >= 0.85 ? .warning : .positive)
+        // Dieselbe Einstufung wie auf der Budget-Seite (Hochrechnung statt
+        // fester 85-%-Schwelle), damit beide Stellen übereinstimmen.
+        let tone = BudgetOverviewRow(progress).status.tone
         let categoryColor = progress.budget.categoryIDs.first.flatMap { model.categoriesByID[$0]?.colorToken.color } ?? AppPalette.brand
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: AppSpacing.s) {
@@ -755,10 +710,15 @@ struct BentoDashboardContent: View {
                 Text(Self.percentText(spent: progress.spent, limit: progress.effectiveLimit))
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(tone.foregroundColor)
+                    .foregroundStyle(tone == .onTrack ? Color.secondary : tone.foregroundColor)
             }
-            FinanceProgressBar(fraction: progress.fraction, tone: tone, height: 6)
-                .accessibilityLabel("Budgetverbrauch \(progress.budget.name)")
+            FinanceProgressBar(
+                fraction: progress.fraction,
+                tone: tone,
+                height: 6,
+                marker: BudgetOverviewPresentation.expectedFraction(for: progress)
+            )
+            .accessibilityLabel("Budgetverbrauch \(progress.budget.name)")
             HStack {
                 Text("\(money(progress.spent, currency: progress.currency)) von \(money(progress.effectiveLimit, currency: progress.currency))")
                     .foregroundStyle(.secondary)
@@ -901,10 +861,11 @@ struct BentoDashboardContent: View {
             onOpenTransaction(transaction.id)
         } label: {
             HStack(spacing: AppSpacing.m) {
-                IconTile(
-                    systemName: category?.systemIconName ?? "questionmark",
-                    color: category?.colorToken.color ?? .gray,
-                    size: 32
+                MerchantAvatar(
+                    merchantName: transaction.effectiveMerchantName,
+                    categorySymbol: category?.systemIconName,
+                    categoryColor: category?.colorToken.color,
+                    size: 34
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(transaction.effectiveMerchantName)
@@ -924,11 +885,11 @@ struct BentoDashboardContent: View {
                     ViewThatFits(in: .horizontal) {
                         if transaction.status == .pending {
                             HStack(spacing: 4) {
-                                Text("Vorgemerkt").foregroundStyle(AppPalette.warning)
+                                PendingLabel()
                                 Text(verbatim: "· \(category?.name ?? String(localized: "Ohne Kategorie"))")
                                     .foregroundStyle(.secondary)
                             }
-                            Text("Vorgemerkt").foregroundStyle(AppPalette.warning)
+                            PendingLabel()
                         } else {
                             Text("\(category?.name ?? String(localized: "Ohne Kategorie")) · \(AppDateFormatter.weekdayDay(transaction.displayDate))")
                                 .foregroundStyle(.secondary)

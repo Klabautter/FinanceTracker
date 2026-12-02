@@ -49,7 +49,9 @@ struct MoneyPresentationTests {
 
         #expect(MoneyFormatter.signed(positive, locale: Self.deDE).hasPrefix("+"))
         #expect(!MoneyFormatter.signed(negative, locale: Self.deDE).hasPrefix("++"))
-        #expect(MoneyFormatter.signed(negative, locale: Self.deDE).contains("-"))
+        // Typografisches Minus (U+2212), nie der Bindestrich.
+        #expect(MoneyFormatter.signed(negative, locale: Self.deDE).hasPrefix("\u{2212}"))
+        #expect(!MoneyFormatter.signed(negative, locale: Self.deDE).contains("-"))
     }
 
     @Test("Null-Betrag formatiert")
@@ -154,5 +156,65 @@ struct DatePresentationTests {
         #expect(age(59 * 86_400) == "vor 59 Tagen")
         let old = now.addingTimeInterval(-90 * 86_400)
         #expect(AppDateFormatter.relativeAge(old, relativeTo: now, locale: Self.deDE) == AppDateFormatter.day(old, locale: Self.deDE))
+    }
+}
+
+struct WholeMoneyPartsTests {
+    @Test func euroSplitsNumberAndTrailingSymbol() {
+        let parts = MoneyFormatter.wholeParts(Decimal(string: "1240.49")!, currency: CurrencyCode("EUR"), locale: Locale(identifier: "de_DE"))
+        #expect(parts.number == "1.240")
+        #expect(parts.trailing == "€")
+        #expect(parts.leading == "")
+    }
+
+    @Test func dollarKeepsLeadingSymbolAndMinusInNumber() {
+        let parts = MoneyFormatter.wholeParts(Decimal(string: "-1240.6")!, currency: CurrencyCode("USD"), locale: Locale(identifier: "en_US"))
+        #expect(parts.number == "\u{2212}1,241")
+        #expect(parts.leading == "$")
+    }
+
+    @Test func monthTitleOmitsCurrentYear() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 29))!
+        let earlier = calendar.date(from: DateComponents(year: 2025, month: 12, day: 1))!
+        let locale = Locale(identifier: "de_DE")
+        #expect(AppDateFormatter.monthTitle(now, now: now, calendar: calendar, locale: locale) == "November")
+        #expect(AppDateFormatter.monthTitle(earlier, now: now, calendar: calendar, locale: locale) == "Dezember 2025")
+    }
+}
+
+struct HomeCategoryShareTests {
+    private func total(_ name: String, _ amount: String, remainder: Bool = false) -> CategoryTotal {
+        CategoryTotal(categoryID: remainder ? nil : UUID(), name: name, amount: Decimal(string: amount)!, isRemainder: remainder)
+    }
+
+    @Test func topThreeAndRestIncludeRemainderBucket() throws {
+        let share = try #require(DashboardModel.categoryShare(of: [
+            total("Wohnen", "985"), total("Lebensmittel", "420"), total("Mobilität", "120"),
+            total("Kino", "30"), total("Weitere", "50", remainder: true)
+        ]))
+        #expect(share.top.map(\.name) == ["Wohnen", "Lebensmittel", "Mobilität"])
+        #expect(share.rest == 80)
+        #expect(share.total == 1605)
+    }
+
+    @Test func noSpendingMeansNoSection() {
+        #expect(DashboardModel.categoryShare(of: []) == nil)
+        #expect(DashboardModel.categoryShare(of: [total("Erstattung", "-20")]) == nil)
+    }
+}
+
+struct CategoryAreaColorTests {
+    /// Eine Kategorie trägt überall dieselbe Farbe, unabhängig davon, welche
+    /// anderen Kategorien daneben stehen.
+    @Test func categoryKeepsItsOwnToneNextToDuplicates() {
+        let groceries = Category(name: "Lebensmittel", systemIconName: "cart", colorToken: .green)
+        let garden = Category(name: "Garten", systemIconName: "leaf", colorToken: .green)
+        #expect(CategoryColorToken.areaToken(for: groceries) == .green)
+        #expect(CategoryColorToken.areaToken(for: garden) == CategoryColorToken.areaToken(for: groceries))
+    }
+
+    @Test func missingCategoryIsGray() {
+        #expect(CategoryColorToken.areaToken(for: nil) == .gray)
     }
 }

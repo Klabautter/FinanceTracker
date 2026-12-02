@@ -400,8 +400,11 @@ final class ReviewQueueModel {
     }
 
     func categoryName(for transaction: Transaction) -> String? {
-        guard let categoryID = transaction.categoryID else { return nil }
-        return categories.first { $0.id == categoryID }?.name
+        category(for: transaction)?.name
+    }
+
+    func category(for transaction: Transaction) -> Category? {
+        transaction.categoryID.flatMap { id in categories.first { $0.id == id } }
     }
 
     /// Kategorisieren-Einträge mit Verlauf-Vorschlag (für Bulk-Übernahme).

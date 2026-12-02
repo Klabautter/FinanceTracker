@@ -217,6 +217,26 @@ struct BudgetFormPeriodSelectionTests {
         #expect(over.signedRemaining == -25)
     }
 
+    @Test("Tempo-Markierung zeigt den vergangenen Anteil des Zeitraums")
+    func paceMarker() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.date(from: DateComponents(year: 2026, month: 8, day: 1))!
+        let end = calendar.date(from: DateComponents(year: 2026, month: 9, day: 1))!
+        let progress = BudgetProgress(
+            budget: Budget(name: "Essen", amount: 100, currency: .eur),
+            spent: 20,
+            currency: .eur,
+            period: DateInterval(start: start, end: end)
+        )
+        let mid = calendar.date(from: DateComponents(year: 2026, month: 8, day: 16, hour: 12))!
+        let fraction = BudgetOverviewPresentation.expectedFraction(for: progress, now: mid, calendar: calendar)
+        #expect(fraction != nil)
+        #expect(abs((fraction ?? 0) - 16.0 / 31.0) < 0.001)
+
+        let after = calendar.date(from: DateComponents(year: 2026, month: 9, day: 2))!
+        #expect(BudgetOverviewPresentation.expectedFraction(for: progress, now: after, calendar: calendar) == nil)
+    }
+
     @Test("Budgetfilter kombiniert Status und Namenssuche")
     func overviewFiltering() {
         let inPlan = BudgetOverviewRow(BudgetProgress(
@@ -242,5 +262,36 @@ struct BudgetFormPeriodSelectionTests {
             filter: .onTrack,
             searchText: ""
         ).map(\.name) == ["Lebensmittel"])
+    }
+}
+
+@Suite("Budget pro Tag")
+struct BudgetPerDayTests {
+    private static let calendar = Calendar(identifier: .gregorian)
+    private static func progress(spent: Decimal, limit: Decimal = 300) -> BudgetProgress {
+        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1))!
+        let end = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1))!
+        return BudgetProgress(
+            budget: Budget(name: "Essen", amount: limit, currency: .eur),
+            spent: spent,
+            currency: .eur,
+            period: DateInterval(start: start, end: end)
+        )
+    }
+
+    @Test("Rest geteilt durch die verbleibenden Tage inklusive heute")
+    func perDay() {
+        let now = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 10))!
+        // 21.–30. November = 10 Tage, 100 € übrig.
+        #expect(BudgetOverviewPresentation.daysLeft(for: Self.progress(spent: 200), now: now, calendar: Self.calendar) == 10)
+        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 200), now: now, calendar: Self.calendar) == 10)
+    }
+
+    @Test("Ohne Rest oder außerhalb des Zeitraums kein Tagesbetrag")
+    func noPerDay() {
+        let now = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 21))!
+        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 320), now: now, calendar: Self.calendar) == nil)
+        let later = Self.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3))!
+        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 10), now: later, calendar: Self.calendar) == nil)
     }
 }

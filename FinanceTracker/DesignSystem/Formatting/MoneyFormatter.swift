@@ -26,6 +26,53 @@ enum MoneyFormatter {
             code: currency.rawValue,
             locale: locale
         )
-        return value.formatted(style)
+        // Typografisches Minus (U+2212) statt Bindestrich: gleiche Breite wie
+        // „+“, damit Beträge in Listen und Summen einheitlich aussehen.
+        return value.formatted(style).replacingOccurrences(of: "-", with: minusSign)
     }
+
+    /// Großer Betrag ohne Nachkommastellen, zerlegt in Zahl und
+    /// Währungszeichen, damit das Zeichen kleiner gesetzt werden kann
+    /// („1.240“ + „€“, „$“ + „1,240“). Nur Darstellung: gerundet wird für die
+    /// Anzeige, nie für Berechnungen.
+    struct WholeParts: Equatable, Sendable {
+        let leading: String
+        let number: String
+        let trailing: String
+    }
+
+    static func wholeParts(
+        _ value: Decimal,
+        currency: CurrencyCode,
+        locale: Locale = .current
+    ) -> WholeParts {
+        let text = wholeString(value, currency: currency, locale: locale)
+        guard let first = text.firstIndex(where: { $0.isNumber }),
+              let last = text.lastIndex(where: { $0.isNumber }) else {
+            return WholeParts(leading: "", number: text, trailing: "")
+        }
+        // Das Minus gehört zur Zahl, auch wenn es vor dem Zeichen steht („−$1,241“).
+        var prefix = String(text[..<first])
+        let isNegative = prefix.contains(minusSign)
+        prefix = prefix.replacingOccurrences(of: minusSign, with: "")
+        return WholeParts(
+            leading: prefix.trimmingCharacters(in: .whitespaces),
+            number: (isNegative ? minusSign : "") + String(text[first...last]),
+            trailing: String(text[text.index(after: last)...]).trimmingCharacters(in: .whitespaces)
+        )
+    }
+
+    /// „1.240 €“: Betrag ohne Nachkommastellen, nur für die Anzeige.
+    static func wholeString(
+        _ value: Decimal,
+        currency: CurrencyCode,
+        locale: Locale = .current
+    ) -> String {
+        let style = Decimal.FormatStyle.Currency(code: currency.rawValue, locale: locale)
+            .precision(.fractionLength(0))
+        return value.formatted(style).replacingOccurrences(of: "-", with: minusSign)
+    }
+
+    /// Typografisches Minuszeichen aller angezeigten Beträge.
+    static let minusSign = "\u{2212}"
 }

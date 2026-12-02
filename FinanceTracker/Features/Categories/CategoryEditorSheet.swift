@@ -32,6 +32,15 @@ struct CategoryEditorSheet: View {
         _model = State(initialValue: CategoryEditorModel(dependencies: dependencies, editing: editing))
     }
 
+    /// iPhone: die Farben so, wie Kategorien dort erscheinen.
+    private static func swatchColor(_ token: CategoryColorToken) -> Color {
+        #if os(iOS)
+        token.pastel
+        #else
+        token.color
+        #endif
+    }
+
     var body: some View {
         @Bindable var model = model
         AdaptiveSheet(title: editing == nil ? String(localized: "Neue Kategorie") : String(localized: "Kategorie bearbeiten")) {
@@ -46,11 +55,9 @@ struct CategoryEditorSheet: View {
                     HStack {
                         #if os(iOS)
                         // Vorschau so, wie die Kategorie in Listen erscheint.
-                        IconTile(
-                            systemName: model.iconInput.isEmpty ? "tag" : model.iconInput,
-                            color: model.colorToken.color,
-                            size: 34
-                        )
+                        Circle()
+                            .fill(model.colorToken.pastel)
+                            .frame(width: 12, height: 12)
                         #else
                         Image(systemName: model.iconInput.isEmpty ? "tag" : model.iconInput)
                             .foregroundStyle(model.colorToken.color)
@@ -64,7 +71,7 @@ struct CategoryEditorSheet: View {
                     ColorSwatchPicker(
                         tokens: CategoryColorToken.allCases,
                         selection: $model.colorToken,
-                        color: \.color,
+                        color: Self.swatchColor,
                         name: \.localizedName,
                         size: 22
                     )

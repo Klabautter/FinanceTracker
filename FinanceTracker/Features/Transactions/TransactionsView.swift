@@ -1,22 +1,35 @@
 import SwiftUI
 
 struct TransactionsView: View {
+    /// iOS: dieselbe Liste als Bereich zum Stöbern oder als Such-Tab.
+    enum Presentation {
+        case browse
+        case search
+    }
+
     let dependencies: AppDependencies
     /// WP24: Ausstehende Palette-Route (Transaktion/Tag).
     var pendingRoute: Binding<PaletteRoute?>
     var reviewCount: Int?
+    var presentation: Presentation
 
-    init(dependencies: AppDependencies, pendingRoute: Binding<PaletteRoute?>, reviewCount: Int? = nil) {
+    init(
+        dependencies: AppDependencies,
+        pendingRoute: Binding<PaletteRoute?>,
+        reviewCount: Int? = nil,
+        presentation: Presentation = .browse
+    ) {
         self.dependencies = dependencies
         self.pendingRoute = pendingRoute
         self.reviewCount = reviewCount
+        self.presentation = presentation
     }
 
     var body: some View {
         #if os(macOS)
         MacTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount)
         #else
-        MobileTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount)
+        MobileTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount, presentation: presentation)
         #endif
     }
 }
@@ -247,7 +260,7 @@ private struct MacTransactionsContent: View {
                         Text(reviewButtonTitle)
                     }
                 }
-                .buttonStyle(.bordered)
+                .secondaryActionStyle()
                 .accessibilityLabel(reviewAccessibilityLabel)
                 .accessibilityIdentifier("transaction-review-queue-button")
             }
@@ -315,7 +328,7 @@ private struct MacTransactionsContent: View {
                 Button("Filter zurücksetzen") {
                     model.resetFilters()
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
             }
         } else if model.searchText.isEmpty {
             EmptyStateView(
@@ -327,12 +340,12 @@ private struct MacTransactionsContent: View {
                     Button("Datenquelle hinzufügen") {
                         activeSheet = .addDataSource
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
 
                     Button("Transaktion erfassen") {
                         activeSheet = .addTransaction
                     }
-                    .buttonStyle(.bordered)
+                    .secondaryActionStyle()
                 }
             }
         } else {
@@ -1104,6 +1117,7 @@ private struct MobileTransactionsContent: View {
     @State private var model: TransactionsModel
     @State private var activeSheet: MobileTransactionSheet?
     @FocusState private var isSearchFocused: Bool
+    @Environment(PrivacyPresentationState.self) private var privacyState
 
     private enum MobileTransactionSheet: String, Identifiable {
         case addTransaction
@@ -1116,20 +1130,28 @@ private struct MobileTransactionsContent: View {
     /// ersten Aufbau der Ansicht.
     var pendingRoute: Binding<PaletteRoute?>
     let reviewCount: Int?
+    let presentation: TransactionsView.Presentation
 
-    init(dependencies: AppDependencies, pendingRoute: Binding<PaletteRoute?>, reviewCount: Int?) {
+    init(
+        dependencies: AppDependencies,
+        pendingRoute: Binding<PaletteRoute?>,
+        reviewCount: Int?,
+        presentation: TransactionsView.Presentation
+    ) {
         self.dependencies = dependencies
         _model = State(initialValue: TransactionsModel(dependencies: dependencies))
         self.pendingRoute = pendingRoute
         self.reviewCount = reviewCount
+        self.presentation = presentation
     }
 
+    private var isSearchTab: Bool { presentation == .search }
+
     var body: some View {
-        @Bindable var model = model
         mobileContent
-            // Suchfeld und großer Titel klappen beim Scrollen ein, statt
-            // dauerhaft ein Siebtel des Bildschirms zu belegen.
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Händler oder Beschreibung")
+            // Suchen läuft über den eigenen Such-Tab (iOS 26); die Liste
+            // selbst bleibt frei von einem dauerhaften Suchfeld.
+            .modifier(MobileTransactionSearch(model: model, isEnabled: isSearchTab))
             .toolbar { mobileToolbar }
             .manualTransactionPresenter(model, dependencies: dependencies)
             .sheet(item: $activeSheet) { sheet in
@@ -1148,7 +1170,7 @@ private struct MobileTransactionsContent: View {
             }
             // Klassischer großer Titel: Er wandert beim Scrollen in die
             // Leiste. `.inlineLarge` blieb bei dieser Liste dauerhaft groß.
-            .navigationTitle(String(localized: "Transaktionen"))
+            .navigationTitle(isSearchTab ? String(localized: "Suche") : String(localized: "Transaktionen"))
             .toolbarTitleDisplayMode(.large)
             .task(id: model.dataRevision) {
                 await model.refresh()
@@ -1161,9 +1183,36 @@ private struct MobileTransactionsContent: View {
             .onChange(of: model.filterTagIDs) { _, _ in
                 Task { await model.loadMoreForTagFilter() }
             }
+            // Am Wurzel-View, nicht an der Liste: Im Such-Tab entsteht die
+            // Liste erst mit dem ersten Zeichen.
+            .onChange(of: model.searchText) { _, _ in
+                model.searchTextChanged()
+            }
+            .onChange(of: model.selectedSort) { _, _ in
+                model.filterChanged()
+            }
+            .onChange(of: model.filterCategoryID) { _, _ in
+                model.filterChanged()
+            }
+    }
+
+    /// Such-Tab ohne Suchbegriff und Filter: Hinweis statt der ganzen Liste,
+    /// die im Transaktionen-Tab steht.
+    private var showsSearchPrompt: Bool {
+        isSearchTab && model.searchText.trimmingCharacters(in: .whitespaces).isEmpty && model.activeFilterCount == 0
     }
 
     private var mobileContent: some View {
+        Group {
+            if showsSearchPrompt {
+                searchSuggestions
+            } else {
+                mobileListContent
+            }
+        }
+    }
+
+    private var mobileListContent: some View {
         Group {
             switch ScreenState(load: model.loadState, hasContent: !model.transactions.isEmpty) {
             case .failed(let errorMessage):
@@ -1182,7 +1231,7 @@ private struct MobileTransactionsContent: View {
                 ) {
                     if model.searchText.isEmpty {
                         Button("Transaktion erfassen") { activeSheet = .addTransaction }
-                            .buttonStyle(.borderedProminent)
+                            .primaryActionStyle()
                     }
                 }
             case .content:
@@ -1193,25 +1242,30 @@ private struct MobileTransactionsContent: View {
 
     private var mobileToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button {
-                activeSheet = .addTransaction
-            } label: {
-                Label("Neue Transaktion", systemImage: "plus")
-            }
-            .accessibilityLabel("Neue Transaktion erfassen")
-            .accessibilityIdentifier("transaction-add-button")
-
-            Button {
-                activeSheet = .filters
-            } label: {
-                Label("Filtern & Sortieren", systemImage: "line.3.horizontal.decrease.circle")
-            }
-            .overlay(alignment: .topTrailing) {
-                if hasActiveFilters {
-                    Circle().fill(Color.accentColor).frame(width: 8, height: 8).offset(x: 8, y: -2)
+            if !isSearchTab {
+                Button {
+                    activeSheet = .addTransaction
+                } label: {
+                    Label("Neue Transaktion", systemImage: "plus")
                 }
+                .accessibilityLabel("Neue Transaktion erfassen")
+                .accessibilityIdentifier("transaction-add-button")
             }
-            .accessibilityLabel("Filter und Sortierung öffnen")
+
+            // Filtern und Sortieren gehört zur Suche; die Liste bleibt ein Verlauf.
+            if isSearchTab {
+                Button {
+                    activeSheet = .filters
+                } label: {
+                    Label("Filtern & Sortieren", systemImage: "line.3.horizontal.decrease.circle")
+                }
+                .overlay(alignment: .topTrailing) {
+                    if hasActiveFilters {
+                        Circle().fill(Color.accentColor).frame(width: 8, height: 8).offset(x: 8, y: -2)
+                    }
+                }
+                .accessibilityLabel("Filter und Sortierung öffnen")
+            }
 
             Menu {
                 // Im Menü statt als vierter Knopf: Sonst bleibt neben den
@@ -1284,6 +1338,9 @@ private struct MobileTransactionsContent: View {
 
     private var transactionList: some View {
         List {
+            if isSearchTab {
+                searchResultHeader
+            }
             if groupsByDay {
                 ForEach(TransactionDaySection.sections(model.visibleTransactions)) { section in
                     Section {
@@ -1291,7 +1348,7 @@ private struct MobileTransactionsContent: View {
                             transactionLink(txn, showsDate: false)
                         }
                     } header: {
-                        Text(TransactionDaySection.title(for: section.day))
+                        dayHeader(section)
                     }
                 }
             } else {
@@ -1300,10 +1357,13 @@ private struct MobileTransactionsContent: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        // Wie die Übersicht: freie Fläche ohne Karten und Trennlinien,
+        // Tagesüberschrift mit Summe darüber, keine Pfeile je Zeile.
+        .listStyle(.plain)
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
-        .background(AppPalette.canvas)
+        .background(AppPalette.plainCanvas)
+        .navigationLinkIndicatorVisibility(.hidden)
         .overlay(alignment: .bottom) {
             if model.isLoadingPage {
                 ProgressView()
@@ -1318,25 +1378,239 @@ private struct MobileTransactionsContent: View {
             }
         }
         .syncRefreshable { await model.refresh() }
-        .onChange(of: model.searchText) { _, _ in
-            model.searchTextChanged()
+    }
+
+    private func dayHeader(_ section: TransactionDaySection) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(TransactionDaySection.title(for: section.day, compact: true))
+                .font(.subheadline.weight(.semibold))
+                // Feste Farben: `.secondary` wäre im Abschnittskopf doppelt gedämpft.
+                .foregroundStyle(Color(uiColor: .label))
+            Spacer(minLength: AppSpacing.s)
+            let totals = section.totals.filter { $0.amount != 0 }
+            if !totals.isEmpty {
+                // Je Währung eine Summe; nie ohne Umrechnung addiert.
+                Text(totalsText(totals))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    .accessibilityLabel(String(localized: "Tagessumme \(totals.map { PrivacyAwareMoney.accessibilityLabel($0, privacy: privacyState, signed: true) }.joined(separator: ", "))"))
+            }
         }
-        .onChange(of: model.selectedSort) { _, _ in
-            model.filterChanged()
+        .textCase(nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func totalsText(_ totals: [Money]) -> String {
+        totals.map { total in
+            total.amount > 0
+                ? PrivacyAwareMoney.signed(total, privacy: privacyState)
+                : PrivacyAwareMoney.string(total, privacy: privacyState)
         }
-        .onChange(of: model.filterCategoryID) { _, _ in
-            model.filterChanged()
+        .joined(separator: " · ")
+    }
+
+    // MARK: Suche
+
+    /// Aktive Filter als entfernbare Chips und – sobald alle Treffer geladen
+    /// sind – Anzahl und Summe: Die Suche beantwortet „wie viel bei …?“.
+    @ViewBuilder
+    private var searchResultHeader: some View {
+        let chips = activeFilterChips
+        let results = model.visibleTransactions
+        if !chips.isEmpty || (!model.canLoadMore && !results.isEmpty) {
+            Section {
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    if !model.canLoadMore, !results.isEmpty {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(results.count == 1
+                                 ? String(localized: "1 Buchung")
+                                 : String(localized: "\(results.count) Buchungen"))
+                                .font(AppTypography.rowTitle)
+                            Spacer(minLength: AppSpacing.s)
+                            Text(totalsText(TransactionDaySection.totals(of: results)))
+                                .amountStyle(.title3.weight(.semibold))
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if !chips.isEmpty {
+                        FlowLayout(spacing: 6) {
+                            ForEach(chips, id: \.title) { chip in
+                                Button(action: chip.clear) {
+                                    HStack(spacing: 4) {
+                                        if let category = chip.category { CategoryDot(category: category) }
+                                        Text(chip.title)
+                                        Image(systemName: "xmark")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill((chip.category?.colorToken.pastel ?? Color.accentColor).opacity(0.2)))
+                                    .foregroundStyle(chip.category == nil ? Color.accentColor : Color.primary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(String(localized: "Filter entfernen: \(chip.title)"))
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .listRowSeparator(.hidden)
+            }
+            .listSectionSeparator(.hidden)
         }
+    }
+
+    private struct FilterChip {
+        let title: String
+        /// Nur beim Kategoriefilter: trägt die Farbe der Kategorie.
+        var category: Category?
+        let clear: () -> Void
+    }
+
+    private var activeFilterChips: [FilterChip] {
+        var chips: [FilterChip] = []
+        if let id = model.filterCategoryID {
+            let category = model.categoriesByID[id]
+            chips.append(FilterChip(title: category?.name ?? String(localized: "Kategorie"), category: category) { model.filterCategoryID = nil })
+        }
+        if model.filterStatus == .pending {
+            chips.append(FilterChip(title: String(localized: "Vorgemerkt")) { model.filterStatus = nil })
+        }
+        if model.filterPeriod != .all {
+            chips.append(FilterChip(title: model.filterPeriod.displayName) { model.filterPeriod = .all })
+        }
+        if let accountID = model.filterAccountID {
+            chips.append(FilterChip(title: model.accountLabelsByID[accountID] ?? String(localized: "Konto")) { model.filterAccountID = nil })
+        }
+        return chips
+    }
+
+    /// Such-Tab ohne Eingabe: Abkürzungen statt einer Anleitung.
+    private var searchSuggestions: some View {
+        List {
+            let merchants = model.frequentMerchantNames
+            if !merchants.isEmpty {
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: AppSpacing.s) {
+                            ForEach(merchants, id: \.self) { name in
+                                Button {
+                                    model.searchText = name
+                                } label: {
+                                    categoryChipLabel(name, category: model.merchantCategory(name))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(String(localized: "Nach \(name) suchen"))
+                            }
+                        }
+                        .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                        .padding(.vertical, AppSpacing.xs)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                } header: {
+                    PlainSectionHeader(String(localized: "Häufige Händler"))
+                        .foregroundStyle(.primary)
+                        .textCase(nil)
+                }
+                .listSectionSeparator(.hidden)
+            }
+            let categories = model.frequentCategories
+            if !categories.isEmpty {
+                Section {
+                    FlowLayout(spacing: 8) {
+                        ForEach(categories) { category in
+                            Button {
+                                model.filterCategoryID = category.id
+                            } label: {
+                                categoryChipLabel(category.name, category: category)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .listRowSeparator(.hidden)
+                } header: {
+                    PlainSectionHeader(String(localized: "Kategorien"))
+                        .foregroundStyle(.primary)
+                        .textCase(nil)
+                }
+                .listSectionSeparator(.hidden)
+            }
+            Section {
+                FlowLayout(spacing: 8) {
+                    suggestionChip(String(localized: "Vorgemerkt"), systemImage: "clock") {
+                        model.filterStatus = .pending
+                    }
+                    suggestionChip(TransactionPeriodFilter.thisMonth.displayName, systemImage: "calendar") {
+                        model.filterPeriod = .thisMonth
+                    }
+                    suggestionChip(TransactionPeriodFilter.lastMonth.displayName, systemImage: "calendar") {
+                        model.filterPeriod = .lastMonth
+                    }
+                }
+                .padding(.vertical, 6)
+                .listRowSeparator(.hidden)
+            } header: {
+                PlainSectionHeader(String(localized: "Schnellfilter"))
+                    .foregroundStyle(.primary)
+                    .textCase(nil)
+            }
+            .listSectionSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(AppPalette.plainCanvas)
+    }
+
+    /// Händler und Kategorien in der Farbe ihrer Kategorie, wie in allen Listen.
+    private func categoryChipLabel(_ title: String, category: Category?) -> some View {
+        HStack(spacing: 6) {
+            CategoryDot(category: category)
+            Text(title)
+                .foregroundStyle(.primary)
+        }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(CategoryColorToken.areaColor(for: category).opacity(0.2)))
+    }
+
+    private func suggestionChip(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .foregroundStyle(.primary)
+            }
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(AppPalette.sunken))
+        }
+        .buttonStyle(.plain)
     }
 
     private func transactionLink(_ txn: Transaction, showsDate: Bool) -> some View {
         NavigationLink(value: txn.id) {
             TransactionRowView(transaction: txn, category: model.category(for: txn), showsDate: showsDate)
+                .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
                 .onAppear {
                     Task { await model.loadMoreIfNeeded(for: txn) }
                 }
         }
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: AppLayout.pageHorizontalPadding, bottom: 0, trailing: AppLayout.pageHorizontalPadding))
         .contextMenu {
             categoryContextMenu(for: txn)
         }
@@ -1390,6 +1664,26 @@ private struct MobileTransactionsContent: View {
         }
     }
 
+}
+
+/// Suchfeld nur im Such-Tab, dort dauerhaft sichtbar: Mit der
+/// Standardplatzierung blieb es eingeklappt, bis man die Liste herunterzog
+/// oder den Tab ein zweites Mal antippte.
+private struct MobileTransactionSearch: ViewModifier {
+    @Bindable var model: TransactionsModel
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.searchable(
+                text: $model.searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Händler oder Beschreibung")
+            )
+        } else {
+            content
+        }
+    }
 }
 
 #endif
@@ -1478,6 +1772,7 @@ private struct MobileTransactionsFilterSheet: View {
                     }
                 }
             }
+            .financeFormStyle()
             .navigationTitle("Filtern & Sortieren")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

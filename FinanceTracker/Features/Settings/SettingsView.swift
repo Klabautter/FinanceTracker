@@ -190,6 +190,15 @@ struct SettingsView: View {
         #endif
     }
 
+    /// Ausführliche Erklärungen nur auf dem Mac; das iPhone sagt es kurz.
+    private static var showsLongExplanations: Bool {
+        #if os(iOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     private var settingsSections: some View {
         Group {
             generalSections
@@ -240,7 +249,7 @@ struct SettingsView: View {
             }
 
             settingsSection(String(localized: "Wechselkurse", comment: "Settings-Sektion: Wechselkurse")) {
-                FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading, detailed: true)
+                FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading, detailed: Self.showsLongExplanations)
                 Button {
                     Task { await model.refreshFXRates() }
                 } label: {
@@ -337,10 +346,25 @@ struct SettingsView: View {
                 }
                     .accessibilityLabel("Verbundene Banken automatisch abrufen")
                     .accessibilityIdentifier("settings-automatic-bank-sync")
+                #if os(macOS)
                 Text("Beim Öffnen der App und danach etwa alle sechs Stunden, solange sie läuft.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                #endif
             }
+
+            #if os(iOS)
+            // iPhone: Kategorien sind Einrichtung, kein täglicher Weg; der
+            // Plan-Tab bleibt für Budgets und Termine.
+            settingsSection(String(localized: "Ordnung", comment: "Settings-Sektion: Kategorien und Regeln")) {
+                NavigationLink {
+                    CategoriesView(dependencies: dependencies)
+                } label: {
+                    Label("Kategorien & Regeln", systemImage: "tag")
+                }
+                .accessibilityIdentifier("settings-show-categories")
+            }
+            #endif
     }
 
     @ViewBuilder
@@ -382,7 +406,7 @@ struct SettingsView: View {
                     Label("Daten exportieren", systemImage: "square.and.arrow.up")
                 }
                 .disabled(model.isBusyWithData)
-                Text("Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Buchungen und Kontokennungen; mit Passwort ist es verschlüsselt.")
+                Text(Self.showsLongExplanations ? String(localized: "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Buchungen und Kontokennungen; mit Passwort ist es verschlüsselt.") : String(localized: "Nur Backups mit Passwort sind verschlüsselt."))
                     .font(.footnote).foregroundStyle(.secondary)
                 Button("Backup wiederherstellen…", systemImage: "arrow.counterclockwise") {
                     showsBackupImporter = true
@@ -416,8 +440,11 @@ struct SettingsView: View {
                         .foregroundStyle(AppPalette.critical)
                 }
 
-                Button("Alle Daten löschen…", systemImage: "trash", role: .destructive) {
+                Button(role: .destructive) {
                     confirmsDeleteAll = true
+                } label: {
+                    Label("Alle Daten löschen…", systemImage: "trash")
+                        .foregroundStyle(AppPalette.critical)
                 }
                 .disabled(model.isBusyWithData)
                 .accessibilityIdentifier("settings-delete-all")
@@ -427,7 +454,7 @@ struct SettingsView: View {
                     }
                     Button("Abbrechen", role: .cancel) {}
                 } message: {
-                    Text("Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Mac entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund.")
+                    Text("Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund.")
                 }
 
                 // Privacy Mode ist UI-Presentation: Exporte enthalten immer
@@ -456,7 +483,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings-icloud-sync-toggle")
 
-            Text("Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.")
+            Text(Self.showsLongExplanations ? String(localized: "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.") : String(localized: "Hält Mac und iPhone verschlüsselt synchron."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
@@ -545,9 +572,11 @@ struct SettingsView: View {
                     .accessibilityLabel("Mitteilungen werden eingerichtet")
                 }
 
+                #if os(macOS)
                 Text("Erhalte Hinweise zu Budgets, fälligen Zahlungen und Bankverbindungen.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                #endif
 
                 if model.notificationsEnabled {
                     Button {

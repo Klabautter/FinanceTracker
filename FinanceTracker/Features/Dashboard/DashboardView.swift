@@ -14,6 +14,8 @@ struct DashboardView: View {
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
+    /// iOS: Einstellungen aus der Übersicht öffnen (kein eigener Tab).
+    var onShowSettings: (() -> Void)?
     @State private var model: DashboardModel
     @Environment(PrivacyPresentationState.self) private var privacyState
 
@@ -47,7 +49,8 @@ struct DashboardView: View {
         onShowTransactionsInMonth: ((DateInterval) -> Void)? = nil,
         onShowBudgets: (() -> Void)? = nil,
         onShowRecurring: (() -> Void)? = nil,
-        onShowAccounts: (() -> Void)? = nil
+        onShowAccounts: (() -> Void)? = nil,
+        onShowSettings: (() -> Void)? = nil
     ) {
         self.dependencies = dependencies
         self.onShowAllTransactions = onShowAllTransactions
@@ -55,6 +58,7 @@ struct DashboardView: View {
         self.onShowBudgets = onShowBudgets
         self.onShowRecurring = onShowRecurring
         self.onShowAccounts = onShowAccounts
+        self.onShowSettings = onShowSettings
         _model = State(initialValue: model ?? DashboardModel(dependencies: dependencies))
     }
 
@@ -118,7 +122,24 @@ struct DashboardView: View {
             }
         }
         .workspaceNavigationTitle(navigationTitle)
+        #if os(iOS)
+        // Klein und mit Menüpfeil: Der Monat ist Auswahl, nicht Überschrift.
+        .environment(\.prefersProminentNavigationTitle, false)
+        #endif
         .workspaceToolbar {
+            #if os(iOS)
+            // iPhone: nur die Einstellungen. Abrufen per Ziehen zum
+            // Aktualisieren, Daten hinzufügen über Konten, Buchungen im
+            // Transaktionen-Tab; der Monat wechselt über das Titelmenü.
+            if let onShowSettings {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: onShowSettings) {
+                        Label("Einstellungen", systemImage: "gearshape")
+                    }
+                    .accessibilityIdentifier("dashboard-settings")
+                }
+            }
+            #else
             ToolbarItemGroup {
                 if bankSync.syncableConnectionCount > 0 {
                     syncAllBanksButton
@@ -126,12 +147,12 @@ struct DashboardView: View {
                 Button { activeSheet = .addDataSource } label: { Label("Daten hinzufügen", systemImage: "plus") }
                     .accessibilityIdentifier("dashboard-add-data")
                     .help("Bank verbinden, Datei importieren oder Transaktion erfassen")
-
-            #if !os(macOS)
-                PrivacyToggleToolbarButton()
-            #endif
             }
+            #endif
         }
+        #if os(iOS)
+        .modifier(MonthTitleMenu(model: model, isEnabled: showsDashboardContent))
+        #endif
         .task(id: model.dataRevision) {
             // MacUX-Perf (Apple: <100 ms Main-Thread pro diskreter
             // Interaktion): Revisions-Stürme (Bulk-Aktionen, Import-Folgen)
@@ -192,10 +213,16 @@ struct DashboardView: View {
         String(localized: "Übersicht")
         #else
         if showsDashboardContent, let interval = model.dashboardInterval {
-            return AppDateFormatter.monthYear(interval.start)
+            return AppDateFormatter.monthTitle(interval.start)
         }
         return String(localized: "Übersicht")
         #endif
+    }
+
+    /// Monatstitel relativ zum laufenden Monat (Monatsauswahl im Titel).
+    static func monthTitle(offset: Int, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let date = calendar.date(byAdding: .month, value: offset, to: now) ?? now
+        return AppDateFormatter.monthTitle(date, now: now, calendar: calendar)
     }
 
     private var firstRunContent: some View {
@@ -278,7 +305,12 @@ struct DashboardView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        #if os(iOS)
+        // Ohne Karte bündig mit dem Seitenrand.
+        .padding(.vertical, 18)
+        #else
         .padding(18)
+        #endif
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
@@ -290,7 +322,7 @@ struct DashboardView: View {
         } label: {
             Label("Datenquelle verbinden oder importieren", systemImage: "building.columns")
         }
-        .buttonStyle(.borderedProminent)
+        .primaryActionStyle()
         .accessibilityHint("Öffnet die Auswahl für Bankverbindung und Dateiimport.")
 
         Button {
@@ -298,7 +330,7 @@ struct DashboardView: View {
         } label: {
             Label("Transaktion manuell erfassen", systemImage: "plus.circle")
         }
-        .buttonStyle(.bordered)
+        .secondaryActionStyle()
         .accessibilityHint("Erfordert ein vorhandenes Konto.")
     }
 
@@ -352,6 +384,12 @@ struct DashboardView: View {
         return String(localized: "Nichts zu prüfen")
     }
 
+    #if os(macOS)
+    private static let showsInlineFXNotice = true
+    #else
+    private static let showsInlineFXNotice = false
+    #endif
+
     static func importStatusText(for batch: ImportBatch) -> String {
         let processed = batch.importedCount + batch.updatedCount
         let result = processed == 1
@@ -393,7 +431,9 @@ struct DashboardView: View {
     private func sharedStatusHeader(_ snapshot: AnalyticsSnapshot) -> some View {
         let showsFX = snapshot.convertedForeignTransactionCount > 0 || snapshot.excludedForeignTransactionCount > 0
         let syncSummary = visibleBankSyncSummary
-        let hasContent = (model.lastImportBatch?.failedCount ?? 0) > 0 || showsFX
+        // iPhone: der Umrechnungshinweis steht hinter dem ⇄ an der Hauptzahl.
+        let showsFXNotice = Self.showsInlineFXNotice && showsFX
+        let hasContent = (model.lastImportBatch?.failedCount ?? 0) > 0 || showsFXNotice
             || model.planningDataWarning != nil || syncSummary != nil
         if hasContent {
             VStack(alignment: .leading, spacing: AppSpacing.s) {
@@ -412,12 +452,15 @@ struct DashboardView: View {
                 if let planningDataWarning = model.planningDataWarning {
                     InlineNotice(message: planningDataWarning, title: String(localized: "Hinweis zur Planung"), tone: .warning)
                 }
+                // iPhone: der Hinweis steht hinter dem ⇄ an der Hauptzahl.
+                #if os(macOS)
                 CurrencyConversionNotice(
                     snapshot: snapshot,
                     baseCurrency: model.currency,
                     fxSnapshot: model.fxSnapshot,
                     fxIsLoading: model.fxIsLoading
                 )
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("dashboard-shared-status")
@@ -577,7 +620,7 @@ struct MonthlyCashflowChart: View {
             }
         }
         .chartLegend(position: .top, alignment: .leading, spacing: 12)
-        .chartForegroundStyleScale(domain: [incomeSeries, spendingSeries], range: [AppPalette.chartIncome, AppPalette.chartExpense])
+        .chartForegroundStyleScale(domain: [incomeSeries, spendingSeries], range: Self.seriesColors)
         .chartAccessibilitySummary(ChartAccessibility.monthlyCashflowSummary(points: points, currency: currency, amountsHidden: privacyState.hidesAmounts))
         .chartOverlay { proxy in
             GeometryReader { geometry in
@@ -643,6 +686,10 @@ struct MonthlyCashflowChart: View {
         }
         .accessibilityHint(onMonthTap == nil ? "" : String(localized: "Balken antippen, um die Transaktionen des Monats zu öffnen."))
     }
+
+    /// Einnahmen grün, Ausgaben rot: auf einen Blick lesbar. Die Töne der
+    /// Palette sind auf dem iPhone etwas weicher als auf dem Mac.
+    private static var seriesColors: [Color] { [AppPalette.chartIncome, AppPalette.chartExpense] }
 
     /// Serien-/Legendenbeschriftungen; Domain der Farbskala und Werte der
     /// Marks müssen identisch sein.
@@ -729,6 +776,35 @@ struct MonthlyCashflowChart: View {
 #Preview {
     NavigationStack {
         DashboardView(dependencies: PreviewDependencies.dependencies())
+    }
+}
+#endif
+
+#if os(iOS)
+/// Monatsauswahl im Titel der iPhone-Übersicht. Ohne Daten gibt es nichts
+/// auszuwählen; dann entfällt das Menü samt Pfeil neben dem Titel.
+private struct MonthTitleMenu: ViewModifier {
+    let model: DashboardModel
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.toolbarTitleMenu {
+                ForEach(0..<12, id: \.self) { back in
+                    Button {
+                        Task { await model.showMonth(offset: -back) }
+                    } label: {
+                        if model.monthOffset == -back {
+                            Label(DashboardView.monthTitle(offset: -back), systemImage: "checkmark")
+                        } else {
+                            Text(DashboardView.monthTitle(offset: -back))
+                        }
+                    }
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 #endif

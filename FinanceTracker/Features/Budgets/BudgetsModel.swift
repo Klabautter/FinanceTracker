@@ -4,7 +4,7 @@ import Foundation
 @Observable
 final class BudgetsModel {
     /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasChangeTracker & HasFxRateProvider & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     private let dependencies: Dependencies
     private let calendar: Calendar
@@ -12,6 +12,13 @@ final class BudgetsModel {
     private let progressLoader: LoadBudgetProgresses
 
     private(set) var progresses: [BudgetProgress] = []
+    /// Kategorien für Symbolfarben (reine Darstellung).
+    private(set) var categoriesByID: [UUID: Category] = [:]
+
+    /// Kategorie, deren Farbe ein Budget trägt (die erste zugeordnete).
+    func primaryCategory(for progress: BudgetProgress) -> Category? {
+        progress.budget.categoryIDs.first.flatMap { categoriesByID[$0] }
+    }
     /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
     /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
@@ -73,6 +80,10 @@ final class BudgetsModel {
                 baseCurrency: dependencies.baseCurrency
             )
             progresses = result.progresses
+            // Farben sind Zierde: Fehlen sie, bleibt das Budget lesbar.
+            if let categories = try? await dependencies.categoryRepository.categories() {
+                categoriesByID = Dictionary(categories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            }
             fxSnapshot = result.fxSnapshot
             salaryCycleFallbackBudgetIDs = result.salaryCycleFallbackBudgetIDs
         } catch {

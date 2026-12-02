@@ -85,7 +85,7 @@ struct StorageRecoveryView: View {
             Text("\(message)\n\nFinanceTracker hat keine Daten gelöscht oder verändert.")
         } actions: {
             Button("Erneut versuchen", action: retryAction)
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .controlSize(.large)
         }
         // Dieselbe Arbeitsfläche wie die übrige App statt Weiß.

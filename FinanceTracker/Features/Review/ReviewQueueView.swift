@@ -114,6 +114,28 @@ struct ReviewQueueView: View {
         .accessibilityIdentifier("review-queue-list")
     }
 
+    #if os(iOS)
+    /// iPhone: Kopf wie auf allen Seiten – leise Zeile, große neutrale Zahl.
+    private var overview: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            (model.entries.count == 1 ? Text("Transaktion offen") : Text("Transaktionen offen"))
+                .font(.body)
+                .foregroundStyle(.secondary)
+            Text("\(model.entries.count)")
+                .font(AppTypography.displayMetric)
+                .tracking(-1.5)
+                .monospacedDigit()
+            if !reviewSummaryText.isEmpty {
+                Text(reviewSummaryText)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+    #else
     private var overview: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
             Text("\(model.entries.count)")
@@ -133,6 +155,8 @@ struct ReviewQueueView: View {
         .accessibilityElement(children: .combine)
     }
 
+    #endif
+
     private var reviewSummaryText: String {
         let suggested = model.suggestedCategorizeEntries.count
         guard suggested > 0 else { return "" }
@@ -151,13 +175,19 @@ struct ReviewQueueView: View {
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 HStack(alignment: .center, spacing: AppSpacing.m) {
+                    // iPhone: nur der fette Titel, kein farbiges Symbol.
+                    #if os(macOS)
                     IconTile(systemName: systemImage, color: color, size: 30)
+                    #endif
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(title) · \(entries.count)")
                             .font(AppTypography.sectionTitle)
+                        // iPhone: der Titel genügt, die Aktion der Zeile erklärt den Rest.
+                        #if os(macOS)
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        #endif
                     }
                     Spacer(minLength: AppSpacing.s)
                     if action == .categorize, model.isAdvising {
@@ -189,7 +219,7 @@ struct ReviewQueueView: View {
                                     systemImage: "wand.and.stars"
                                 )
                             }
-                            .buttonStyle(.borderedProminent)
+                            .primaryActionStyle()
                             .controlSize(.small)
                             .accessibilityLabel(
                                 "Alle \(suggested.count) Kategorie-Vorschläge übernehmen, inklusive Händler-Regeln"
@@ -207,7 +237,9 @@ struct ReviewQueueView: View {
                             .padding(.vertical, AppSpacing.s)
                     }
                 }
+                #if os(macOS)
                 .padding(.horizontal, AppSpacing.l)
+                #endif
                 .padding(.vertical, AppSpacing.xs)
                 .appSurface(.groupedContent)
             }
@@ -217,6 +249,12 @@ struct ReviewQueueView: View {
     private func reviewRow(_ entry: ReviewQueueEntry) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.m) {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
+                #if os(iOS)
+                InitialMark(
+                    name: entry.transaction.effectiveMerchantName,
+                    color: model.category(for: entry.transaction)?.colorToken.pastel
+                )
+                #endif
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text(entry.transaction.effectiveMerchantName)
                         .font(.body.weight(.medium))
@@ -289,9 +327,18 @@ struct ReviewQueueView: View {
             } else {
             }
         } else if let categoryName = model.categoryName(for: entry.transaction) {
+            #if os(iOS)
+            HStack(spacing: 6) {
+                CategoryDot(category: model.category(for: entry.transaction))
+                Text(categoryName)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            #else
             Label(categoryName, systemImage: "tag")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            #endif
         }
     }
 
@@ -309,7 +356,7 @@ struct ReviewQueueView: View {
                         systemImage: supportCount > 0 ? "wand.and.stars" : "sparkles"
                     )
                 }
-                .buttonStyle(.borderedProminent)
+                .rowActionStyle()
                 .controlSize(.small)
                 .disabled(model.isProcessing(entry))
                 .help(supportCount > 0
@@ -334,7 +381,7 @@ struct ReviewQueueView: View {
                 } label: {
                     Label("Neue Kategorie: \(proposal.name)", systemImage: "sparkles")
                 }
-                .buttonStyle(.borderedProminent)
+                .rowActionStyle()
                 .controlSize(.small)
                 .disabled(model.isProcessing(entry))
                 .help("Vorschlag aus dem Händlernamen. Du kannst Name und Einordnung vor dem Anlegen ändern.")
@@ -342,7 +389,7 @@ struct ReviewQueueView: View {
                 categoryMenu(for: entry, label: "Andere…")
             } else {
                 categoryMenu(for: entry)
-                    .buttonStyle(.borderedProminent)
+                    .rowActionStyle()
             }
 
         case .confirmTransfer:
@@ -356,7 +403,7 @@ struct ReviewQueueView: View {
             } label: {
                 Label("Transfer bestätigen", systemImage: "arrow.left.arrow.right")
             }
-            .buttonStyle(.borderedProminent)
+            .rowActionStyle()
             .accessibilityLabel("Als internen Transfer bestätigen")
 
         case .complete:
@@ -365,7 +412,7 @@ struct ReviewQueueView: View {
             } label: {
                 Label("Prüfung abschließen", systemImage: "checkmark")
             }
-            .buttonStyle(.borderedProminent)
+            .rowActionStyle()
             .accessibilityLabel("Prüfung abschließen und aus der Liste entfernen")
         }
 

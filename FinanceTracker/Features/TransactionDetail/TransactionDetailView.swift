@@ -55,7 +55,8 @@ struct TransactionDetailView: View {
                     onUpdateNote: { note in
                         Task { await model.updateNote(txn, note: note) }
                     },
-                    categoryFooter: merchantCategoryOffer(for: txn)
+                    categoryFooter: merchantCategoryOffer(for: txn),
+                    showsStatusToggles: showsStatusToggles
                 )
                 GroupExpenseSectionView(transaction: txn, dependencies: dependencies)
                     .id(txn.id)
@@ -67,7 +68,9 @@ struct TransactionDetailView: View {
                 )
                 .id(txn.id)
                 .financeCard(padding: AppSpacing.l)
+                #if os(macOS)
                 manualActions(txn)
+                #endif
             }
             #if os(macOS)
             .padding(.horizontal, AppSpacing.xl)
@@ -83,8 +86,60 @@ struct TransactionDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Transaktionsdetails")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                actionsMenu(txn)
+            }
+        }
         #endif
     }
+
+    #if os(iOS)
+    private let showsStatusToggles = false
+
+    /// Seltene Aktionen im Menü der Leiste statt als Schalterkarte im Inhalt.
+    private func actionsMenu(_ txn: Transaction) -> some View {
+        Menu {
+            Toggle(isOn: Binding(
+                get: { txn.reviewed },
+                set: { reviewed in Task { await model.toggleReviewed(txn, reviewed: reviewed) } }
+            )) {
+                Label("Geprüft", systemImage: "checkmark.seal")
+            }
+            .accessibilityIdentifier("transaction-toggle-reviewed")
+            Toggle(isOn: Binding(
+                get: { txn.excludedFromAnalytics },
+                set: { excluded in Task { await model.toggleExcluded(txn, excluded: excluded) } }
+            )) {
+                Label("Aus Analyse ausschließen", systemImage: "eye.slash")
+            }
+            .accessibilityIdentifier("transaction-toggle-excluded")
+            if model.canDeleteManually(txn) {
+                Divider()
+                if model.canEditManually(txn) {
+                    Button {
+                        model.transactionPendingEdit = txn
+                    } label: {
+                        Label("Bearbeiten …", systemImage: "pencil")
+                    }
+                    .accessibilityIdentifier("transaction-edit-manual")
+                }
+                Button(role: .destructive) {
+                    model.transactionPendingDeletion = txn
+                } label: {
+                    Label("Löschen …", systemImage: "trash")
+                }
+                .accessibilityIdentifier("transaction-delete-manual")
+            }
+        } label: {
+            Label("Aktionen", systemImage: "ellipsis")
+        }
+        .accessibilityLabel("Weitere Aktionen zur Transaktion")
+        .accessibilityIdentifier("transaction-detail-actions")
+    }
+    #else
+    private let showsStatusToggles = true
+    #endif
 
     /// Nach einer Kategorie-Änderung an dieser Buchung: für alle Buchungen
     /// des Händlers übernehmen? Steht direkt unter der Kategorie-Zeile.

@@ -205,6 +205,24 @@ final class FixkostenModel {
         return account.name + " · " + account.presentationIdentifier
     }
 
+    /// Basiswährung der Summen.
+    var currency: CurrencyCode { dependencies.baseCurrency }
+
+    /// Kategorien, die ein bestätigter Vorschlag bekommen kann (nur Blätter).
+    var assignableCategories: [Category] {
+        CategoryHierarchy().assignableCategories(in: Array(categoriesByID.values))
+    }
+
+    /// Dieser Monat: wie viele fällige aktive Einträge schon erledigt sind.
+    var monthProgress: (paid: Int, due: Int) {
+        let due = commitments
+            .filter { $0.status == .active }
+            .compactMap { currentPeriodResolutions[$0.id] }
+            .filter { !$0.scheduled.isEmpty }
+        let paid = due.filter { $0.scheduled.allSatisfy(\.isPaid) && $0.openAmount == 0 }
+        return (paid.count, due.count)
+    }
+
     /// Kategorie eines Zahlungsplans für die Anzeige; `nil` = ohne.
     func category(for commitment: RecurringCommitment) -> Category? {
         commitment.categoryID.flatMap { categoriesByID[$0] }

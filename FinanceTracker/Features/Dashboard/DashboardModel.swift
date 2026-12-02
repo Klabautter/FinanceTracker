@@ -39,6 +39,58 @@ final class DashboardModel {
             return lhs.budget.name.localizedStandardCompare(rhs.budget.name) == .orderedAscending
         }.prefix(3))
     }
+    /// iPhone-Übersicht, Hinweise: höchstens drei Dinge, die Aufmerksamkeit
+    /// brauchen. Überfällige Zahlungen zuerst, dann Budgets über Plan, dann
+    /// Auffälligkeiten. Jeder Hinweis lässt sich ausblenden; im Normalfall
+    /// ist die Liste leer, statt Nullen anzuzeigen.
+    var homeHighlights: [HomeHighlight] {
+        var items: [HomeHighlight] = []
+        for occurrence in upcomingOccurrences where overdueOccurrenceIDs.contains(occurrence.id) {
+            items.append(.overdue(occurrence))
+        }
+        let pressured = budgetProgresses
+            .map { BudgetOverviewRow($0) }
+            .filter { $0.status != .onTrack }
+            .sorted { $0.status > $1.status }
+        items += pressured.map { .budget($0) }
+        // „Budget läuft aus“ steht schon als Budget-Hinweis da.
+        items += insights.filter { $0.kind != .budgetRunsOut }.map { .insight($0) }
+        return Array(items.filter { !dismissedHighlightIDs.contains($0.id) }.prefix(Self.homeHighlightLimit))
+    }
+
+    static let homeHighlightLimit = 3
+    private static let dismissedHighlightsKey = "dismissedHomeHighlights"
+    /// Ausgeblendete Überfällig- und Budget-Hinweise (aus den UserDefaults,
+    /// gelesen im `init`). Die Kennung enthält Termin bzw. Budgetzeitraum:
+    /// Im nächsten Monat meldet sich dasselbe Budget wieder.
+    private var dismissedHighlightIDs: Set<String> = []
+
+    /// Blendet einen Hinweis der Übersicht aus. Nichts an den Daten ändert
+    /// sich: Das Budget bleibt überschritten und im Plan-Tab sichtbar.
+    func dismissHighlight(_ highlight: HomeHighlight) {
+        if case .insight(let insight) = highlight {
+            dismissInsight(insight)
+            return
+        }
+        dismissedHighlightIDs.insert(highlight.id)
+        dependencies.userDefaults.set(Array(dismissedHighlightIDs).sorted(), forKey: Self.dismissedHighlightsKey)
+    }
+
+    /// iPhone-Übersicht „Größte Ausgaben“: die größten Kategorien des
+    /// gezeigten Monats und der Rest; `limit: nil` zeigt alle.
+    func homeCategoryShare(limit: Int?) -> HomeCategoryShare? {
+        snapshot.flatMap { Self.categoryShare(of: $0.spendingByCategory, limit: limit ?? .max) }
+    }
+
+    nonisolated static func categoryShare(of totals: [CategoryTotal], limit: Int = 3) -> HomeCategoryShare? {
+        let positive = totals.filter { $0.amount > 0 }
+        let total = positive.reduce(Decimal(0)) { $0 + $1.amount }
+        guard total > 0 else { return nil }
+        let top = Array(positive.filter { !$0.isRemainder }.sorted { $0.amount > $1.amount }.prefix(limit))
+        let rest = total - top.reduce(Decimal(0)) { $0 + $1.amount }
+        return HomeCategoryShare(top: top, rest: rest, total: total)
+    }
+
     private(set) var forecast: ForecastSnapshot?
     @ObservationIgnored private var forecastInputs: ForecastInputs?
     /// „Was wäre, wenn": Zahlungspläne, die testweise wegfallen.
@@ -231,6 +283,7 @@ final class DashboardModel {
             commitmentRepository: dependencies.recurringCommitmentRepository,
             fxRateProvider: dependencies.fxRateProvider
         )
+        dismissedHighlightIDs = Set(dependencies.userDefaults.stringArray(forKey: Self.dismissedHighlightsKey) ?? [])
     }
 
     func showPreviousMonth() async {
@@ -241,6 +294,14 @@ final class DashboardModel {
     func showNextMonth() async {
         guard monthOffset < 0 else { return }
         monthOffset += 1
+        await load()
+    }
+
+    /// Springt zu einem Monat relativ zum laufenden (0 = aktuell, -1 = Vormonat).
+    func showMonth(offset: Int) async {
+        let target = min(0, offset)
+        guard target != monthOffset else { return }
+        monthOffset = target
         await load()
     }
 
@@ -665,3 +726,30 @@ extension DashboardModel {
     }
 }
 
+
+/// Größte Ausgabenkategorien für die iPhone-Übersicht (Betrag in Basiswährung).
+struct HomeCategoryShare: Equatable, Sendable {
+    let top: [CategoryTotal]
+    let rest: Decimal
+    let total: Decimal
+}
+
+/// Ein Hinweis auf der iPhone-Übersicht.
+enum HomeHighlight: Identifiable {
+    case overdue(ScheduledRecurringOccurrence)
+    case budget(BudgetOverviewRow)
+    case insight(SpendingInsight)
+
+    /// Stabil je Anlass: ein Termin, ein Budget in einem Zeitraum, eine
+    /// Auffälligkeit. Daran hängt „Ausblenden“.
+    var id: String {
+        switch self {
+        case .overdue(let occurrence):
+            "overdue-\(occurrence.commitmentID)-\(Int(occurrence.scheduledDate.timeIntervalSinceReferenceDate))"
+        case .budget(let row):
+            "budget-\(row.id)-\(Int(row.progress.period.start.timeIntervalSinceReferenceDate))"
+        case .insight(let insight):
+            "insight-\(insight.id)"
+        }
+    }
+}

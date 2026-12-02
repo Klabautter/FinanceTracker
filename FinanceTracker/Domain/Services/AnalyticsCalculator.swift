@@ -46,6 +46,9 @@ struct CategoryTotal: Identifiable, Hashable, Sendable {
 struct MerchantTotal: Identifiable, Hashable, Sendable {
     let name: String
     let amount: Decimal
+    /// Kategorie mit dem größten Anteil an diesen Ausgaben (für die Farbe);
+    /// nil, wenn die Ausgaben überwiegend unkategorisiert sind.
+    var categoryID: UUID?
 
     var id: String { name }
 }
@@ -186,6 +189,15 @@ struct AnalyticsCalculator: Sendable {
         }.map(\.id))
     }
 
+    /// Kategorie mit dem höchsten Betrag; Gleichstand nach ID, damit die
+    /// Farbe nicht von der Wörterbuch-Reihenfolge abhängt.
+    static func dominantCategory(_ totals: [UUID?: Decimal]) -> UUID? {
+        totals.max { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value < rhs.value }
+            return (lhs.key?.uuidString ?? "") > (rhs.key?.uuidString ?? "")
+        }?.key ?? nil
+    }
+
     func snapshot(
         transactions: [Transaction],
         categories: [Category],
@@ -262,11 +274,20 @@ struct AnalyticsCalculator: Sendable {
             }
 
         var byMerchant: [String: Decimal] = [:]
+        var merchantCategories: [String: [UUID?: Decimal]] = [:]
         for txn in expenses {
-            byMerchant[merchantKey(for: txn), default: 0] += abs(txn.amount.amount)
+            let key = merchantKey(for: txn)
+            byMerchant[key, default: 0] += abs(txn.amount.amount)
+            merchantCategories[key, default: [:]][txn.categoryID, default: 0] += abs(txn.amount.amount)
         }
         let spendingByMerchant = byMerchant
-            .map { MerchantTotal(name: $0.key, amount: $0.value) }
+            .map { name, amount in
+                MerchantTotal(
+                    name: name,
+                    amount: amount,
+                    categoryID: Self.dominantCategory(merchantCategories[name] ?? [:])
+                )
+            }
             .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.name < $1.name }
 
         var byDay: [Date: Decimal] = [:]

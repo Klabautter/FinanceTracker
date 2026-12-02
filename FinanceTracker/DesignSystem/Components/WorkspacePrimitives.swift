@@ -280,7 +280,7 @@ struct MetricTile: View {
                 .font(isEmphasized ? AppTypography.largeMetric : AppTypography.metric)
                 .tracking(-0.3)
                 .monospacedDigit()
-                .foregroundStyle(metric.tone.foregroundColor)
+                .foregroundStyle(metric.tone.metricColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             if let caption = metric.caption {
@@ -367,7 +367,7 @@ struct HeroPanel<Footer: View>: View {
                 .font(AppTypography.heroMetric)
                 .tracking(-1.2)
                 .monospacedDigit()
-                .foregroundStyle(valueTone.foregroundColor)
+                .foregroundStyle(valueTone.metricColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .accessibilityLabel(valueAccessibilityLabel ?? value)
@@ -393,7 +393,7 @@ struct HeroPanel<Footer: View>: View {
                         .font(AppTypography.metric)
                         .tracking(-0.3)
                         .monospacedDigit()
-                        .foregroundStyle(metric.tone.foregroundColor)
+                        .foregroundStyle(metric.tone.metricColor)
                         .lineLimit(1)
                         .accessibilityLabel(metric.accessibilityValue ?? metric.value)
                     if let caption = metric.caption {
@@ -479,6 +479,8 @@ struct FinanceProgressBar: View {
     var height: CGFloat = 4
     /// Optionale Markierung (z. B. erwarteter Stand heute) 0…1.
     var marker: Double?
+    /// Eigene Füllfarbe (z. B. Kategoriefarbe im Normalfall); sonst die Tonfarbe.
+    var fillColor: Color?
 
     var body: some View {
         GeometryReader { proxy in
@@ -486,7 +488,7 @@ struct FinanceProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.08))
                 Capsule()
-                    .fill(tone == .neutral ? Color.primary.opacity(0.7) : tone.foregroundColor)
+                    .fill(fillColor ?? (tone == .neutral ? Color.primary.opacity(0.7) : tone.foregroundColor))
                     .frame(width: max(clamped > 0 ? height : 0, proxy.size.width * clamped))
                 if let marker, marker > 0, marker < 1 {
                     Capsule()

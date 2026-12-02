@@ -63,7 +63,11 @@ struct MetricCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .padding(.vertical, AppSpacing.s)
+        #else
         .padding(AppSpacing.l)
+        #endif
         .appSurface(.groupedContent)
         .accessibilityElement(children: .combine)
     }

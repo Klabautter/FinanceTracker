@@ -297,7 +297,7 @@ struct CategoriesView: View {
 
     private func reassignPickerSheet(source: Category) -> some View {
         AdaptiveSheet(title: String(localized: "Verschieben nach…")) {
-            List {
+            Form {
                 Group {
                     Section {
                         Text(categoryDeleteMessage(for: source))
@@ -314,7 +314,11 @@ struct CategoriesView: View {
                                 }
                             } label: {
                                 HStack(spacing: AppSpacing.s) {
+                                    #if os(iOS)
+                                    CategoryDot(category: candidate)
+                                    #else
                                     IconTile(systemName: candidate.systemIconName, color: candidate.colorToken.color, size: 24)
+                                    #endif
                                     Text(candidate.name)
                                 }
                             }
@@ -324,6 +328,7 @@ struct CategoriesView: View {
                 }
             }
             #if os(iOS)
+            .financeFormStyle()
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
@@ -382,7 +387,7 @@ struct CategoriesView: View {
                     Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
                 }
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
             .disabled(model.isApplyingRules || model.rules.isEmpty)
 
             if let message = model.applyResultMessage {
@@ -404,7 +409,7 @@ struct CategoriesView: View {
     /// iPhone: eine native Liste, ein Abschnitt je Hauptkategorie.
     /// Antippen bearbeitet, Wischen löscht; kein „…“ in jeder Zeile.
     private var mobileCategoryList: some View {
-        List {
+        Form {
             Section {
                 categoryStructureSection
                     .listRowBackground(Color.clear)
@@ -421,8 +426,8 @@ struct CategoriesView: View {
             }
         }
         .listSectionSpacing(.compact)
+        .financeFormStyle()
         .contentMargins(.top, 0, for: .scrollContent)
-        .scrollContentBackground(.hidden)
     }
 
     private func mobileCategoryRow(_ category: Category, count: Int, isParent: Bool) -> some View {
@@ -430,9 +435,13 @@ struct CategoriesView: View {
             activeSheet = .categoryEditor(category)
         } label: {
             HStack(spacing: AppSpacing.m) {
-                IconTile(systemName: category.systemIconName, color: category.colorToken.color, size: isParent ? 32 : 26)
+                // Wie überall auf dem iPhone: die Kategorie als Pastell-Punkt.
+                // Ihr Symbol wählt man im Editor; es erscheint auf dem Mac.
+                Circle()
+                    .fill(category.colorToken.pastel)
+                    .frame(width: isParent ? 12 : 10, height: isParent ? 12 : 10)
                 Text(category.name)
-                    .font(isParent ? .body.weight(.semibold) : .body)
+                    .font(isParent ? AppTypography.rowTitle.weight(.semibold) : AppTypography.rowTitle)
                     .foregroundStyle(.primary)
                 Spacer()
                 Text(count, format: .number)
@@ -444,6 +453,7 @@ struct CategoriesView: View {
         }
         // Listenzeile, kein Link: Text in Primärfarbe statt Akzentblau.
         .tint(.primary)
+        .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing) {
             Button("Löschen", role: .destructive) { categoryPendingDeletion = category }
         }

@@ -14,6 +14,8 @@ struct BudgetsView: View {
     /// Rest lesbar bleiben (die Summen stehen in der Karte darüber).
     @State private var tableWidth: CGFloat = 1000
     static let projectionColumnMinTableWidth: CGFloat = 700
+    /// iOS: Suche und Statusfilter erst ab so vielen Budgets.
+    static let mobileFilterMinimumCount = 8
     @State private var searchText = ""
     @State private var selectedBudgetID: Budget.ID?
     @State private var showsInspector = false
@@ -308,47 +310,47 @@ struct BudgetsView: View {
     #endif
 
     #if os(iOS)
+    /// iPhone: eine Zeile Überblick ohne Karte, darunter die Budgets –
+    /// überschrittene und gefährdete zuerst. Kein Summen-Raster, keine Suche.
     private var mobileList: some View {
-        List {
+        let rows = sortedMobileRows
+        return List {
             Section {
-                summaryBar
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                BudgetsHeadline(model: model)
+                    .padding(.bottom, AppSpacing.l)
+                    .plainListRow()
             }
             Section {
-                filterBar
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            Section("Budgets") {
-                if visibleRows.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
-                } else {
-                    ForEach(visibleRows) { row in
-                        NavigationLink {
-                            BudgetDetailSheet(
-                                progress: row.progress,
-                                dependencies: dependencies,
-                                onEdit: { activeSheet = .edit(row.progress.budget) }
-                            )
-                        } label: {
-                            BudgetProgressRow(row: row)
-                        }
-                        .accessibilityIdentifier("budget-row-\(row.name)")
-                        .swipeActions(edge: .trailing) {
-                            Button("Löschen", role: .destructive) {
-                                budgetPendingDeletion = row.progress.budget
-                            }
+                ForEach(rows) { row in
+                    NavigationLink {
+                        BudgetDetailSheet(
+                            progress: row.progress,
+                            dependencies: dependencies,
+                            onEdit: { activeSheet = .edit(row.progress.budget) }
+                        )
+                    } label: {
+                        BudgetPlanRow(row: row, category: model.primaryCategory(for: row.progress))
+                    }
+                    .plainListRow()
+                    .accessibilityIdentifier("budget-row-\(row.name)")
+                    .swipeActions(edge: .trailing) {
+                        Button("Löschen", role: .destructive) {
+                            budgetPendingDeletion = row.progress.budget
                         }
                     }
                 }
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(12)
+        .listStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
+        .contentMargins(.top, 4, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(AppPalette.plainCanvas)
         .syncRefreshable { await model.load() }
+    }
+
+    private var sortedMobileRows: [BudgetOverviewRow] {
+        BudgetOverviewPresentation.attentionOrder(rows)
     }
     #endif
 
@@ -359,7 +361,7 @@ struct BudgetsView: View {
             systemImage: "chart.bar.fill"
         ) {
             Button("Erstes Budget hinzufügen") { activeSheet = .add }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
         }
     }
 
@@ -463,12 +465,18 @@ struct BudgetProgressRow: View {
         SavingsGoalCalculator().goalProgress(for: row.progress)
     }
 
+    /// „Im Plan“ ist der Normalfall und steht nicht eigens da; nur
+    /// Abweichungen bekommen einen Status.
+    @ViewBuilder
     private var statusText: some View {
-        Text(row.status.title)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(row.status.color)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+        if row.status != .onTrack {
+            Label(row.status.title, systemImage: row.status.systemImage)
+                .labelStyle(.titleAndIcon)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(row.status.color)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     private func header(statusBeside: Bool) -> some View {
@@ -499,7 +507,7 @@ struct BudgetProgressRow: View {
                 header(statusBeside: true)
                 header(statusBeside: false)
             }
-            FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6)
+            FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6, marker: row.paceMarker)
             HStack(spacing: 4) {
                 Text(PrivacyAwareMoney.decimalString(row.spent, currency: row.currency, privacy: privacyState))
                 Text("von")
@@ -508,7 +516,7 @@ struct BudgetProgressRow: View {
                 Spacer(minLength: AppSpacing.s)
                 Text(BentoDashboardContent.percentText(spent: row.progress.spent, limit: row.progress.effectiveLimit))
                     .fontWeight(.semibold)
-                    .foregroundStyle(row.status.color)
+                    .foregroundStyle(row.status == .onTrack ? Color.secondary : row.status.color)
             }
             .font(.caption.monospacedDigit())
             .lineLimit(1)
@@ -574,17 +582,11 @@ enum BudgetOverviewStatus: Int, Comparable, Sendable {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .onTrack: AppPalette.positive
-        case .atRisk: AppPalette.warning
-        case .over: AppPalette.critical
-        }
-    }
+    var color: Color { tone.foregroundColor }
 
     var tone: AppTone {
         switch self {
-        case .onTrack: .positive
+        case .onTrack: .onTrack
         case .atRisk: .warning
         case .over: .critical
         }
@@ -604,9 +606,12 @@ struct BudgetOverviewRow: Identifiable, Sendable {
     var projectionSortValue: Decimal { projection ?? -1 }
     var statusSortOrder: Int { status.rawValue }
     var periodLabel: String { BudgetOverviewPresentation.periodRange(progress.period) }
+    /// Wo der Verbrauch bei gleichmäßigem Ausgeben heute stünde (0…1).
+    let paceMarker: Double?
 
     init(_ progress: BudgetProgress, now: Date = Date(), calendar: Calendar = .current) {
         self.progress = progress
+        paceMarker = BudgetOverviewPresentation.expectedFraction(for: progress, now: now, calendar: calendar)
         let projection = BudgetOverviewPresentation.projection(for: progress, now: now, calendar: calendar)
         self.projection = projection
         if progress.isOverBudget {
@@ -663,6 +668,49 @@ enum BudgetOverviewPresentation {
             : progress.remaining
     }
 
+    /// Anteil des Zeitraums, der heute vergangen ist; `nil` außerhalb des
+    /// Zeitraums. Dient als „heute“-Markierung auf dem Fortschrittsbalken.
+    static func expectedFraction(
+        for progress: BudgetProgress,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Double? {
+        guard progress.period.containsHalfOpen(now) else { return nil }
+        let counts = BudgetPeriodResolver().progress(in: progress.period, now: now, calendar: calendar)
+        guard counts.totalDays > 0 else { return nil }
+        return min(1, max(0, Double(counts.elapsedDays) / Double(counts.totalDays)))
+    }
+
+    /// Überschritten, dann gefährdet, dann im Plan; innerhalb nach Name.
+    static func attentionOrder(_ rows: [BudgetOverviewRow]) -> [BudgetOverviewRow] {
+        rows.sorted { lhs, rhs in
+            if lhs.status != rhs.status { return lhs.status > rhs.status }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    /// Verbleibende Tage des Zeitraums einschließlich heute; `nil` außerhalb.
+    static func daysLeft(
+        for progress: BudgetProgress,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Int? {
+        guard progress.period.containsHalfOpen(now) else { return nil }
+        let counts = BudgetPeriodResolver().progress(in: progress.period, now: now, calendar: calendar)
+        return max(1, counts.totalDays - counts.elapsedDays + 1)
+    }
+
+    /// Was pro verbleibendem Tag noch ausgegeben werden kann (Decimal, nie
+    /// negativ); `nil`, wenn nichts übrig ist oder der Zeitraum vorbei ist.
+    static func remainingPerDay(
+        for progress: BudgetProgress,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Decimal? {
+        guard let days = daysLeft(for: progress, now: now, calendar: calendar), progress.remaining > 0 else { return nil }
+        return progress.remaining / Decimal(days)
+    }
+
     static func projection(
         for progress: BudgetProgress,
         now: Date = Date(),
@@ -678,6 +726,143 @@ enum BudgetOverviewPresentation {
         )
     }
 }
+
+#if os(iOS)
+/// Kopf der Budgets (iPhone): was in allen Budgets der Basiswährung
+/// zusammen noch übrig ist, der Gesamtverbrauch als Balken und wie lange
+/// der Zeitraum noch läuft. Fremdwährungs-Budgets fließen nicht ein.
+/// Die Zahl bleibt neutral; der Balken wird bei Überschreitung rot.
+struct BudgetsHeadline: View {
+    let model: BudgetsModel
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
+        let limit = model.totalLimit
+        let spent = model.totalSpent
+        let remaining = limit - spent
+        let reference = model.progresses.first { $0.currency == model.currency }
+        let days = reference.flatMap { BudgetOverviewPresentation.daysLeft(for: $0) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(remaining < 0 ? String(localized: "Insgesamt über Budget") : String(localized: "In den Budgets noch übrig"))
+                .font(.body)
+                .foregroundStyle(.secondary)
+            HeroAmountText(value: abs(remaining), currency: model.currency)
+            if limit > 0 {
+                FinanceProgressBar(
+                    fraction: NSDecimalNumber(decimal: spent / limit).doubleValue,
+                    tone: .neutral,
+                    height: 8,
+                    marker: reference.flatMap { BudgetOverviewPresentation.expectedFraction(for: $0) },
+                    fillColor: remaining < 0 ? AppPalette.critical : AppPalette.brand
+                )
+                .padding(.top, AppSpacing.s)
+                .padding(.bottom, AppSpacing.xs)
+                .accessibilityHidden(true)
+            }
+            Text("\(money(spent)) von \(money(limit)) ausgegeben")
+                .font(.body)
+                .foregroundStyle(.secondary)
+            if let days {
+                Text(contextLine(remaining: remaining, days: days))
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            if !model.foreignBudgetCurrencies.isEmpty || !model.unconvertibleCurrencies.isEmpty {
+                Text("Ohne \((model.foreignBudgetCurrencies + model.unconvertibleCurrencies).map(\.rawValue).joined(separator: ", "))")
+                    .font(.footnote)
+                    .foregroundStyle(AppPalette.warning)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func contextLine(remaining: Decimal, days: Int) -> String {
+        let daysText = days == 1 ? String(localized: "noch 1 Tag") : String(localized: "noch \(days) Tage")
+        guard remaining > 0, days > 1 else { return daysText }
+        return String(localized: "\(daysText) · ≈ \(money(remaining / Decimal(days))) pro Tag")
+    }
+
+    private func money(_ value: Decimal) -> String {
+        PrivacyAwareMoney.wholeString(value, currency: model.currency, privacy: privacyState)
+    }
+}
+
+/// Budgetzeile (iPhone): Name und „verbraucht von Limit“ links, rechts
+/// was übrig ist, darunter der Balken in der Pastellfarbe der Kategorie
+/// mit „heute“-Markierung. Rot sind Betrag und Balken eines
+/// überschrittenen Budgets, Ocker die Hochrechnung über dem Limit.
+struct BudgetPlanRow: View {
+    let row: BudgetOverviewRow
+    var category: Category?
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.name)
+                        .font(AppTypography.rowTitle)
+                        .lineLimit(1)
+                    Text(meta)
+                        .font(AppTypography.rowMeta)
+                        .foregroundStyle(row.status == .atRisk ? AppPalette.warning : Color.secondary)
+                        .lineLimit(1)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: AppSpacing.s)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(money(abs(remaining)))
+                        .amountStyle()
+                        .foregroundStyle(remaining < 0 ? AppPalette.critical : Color.primary)
+                    Text(remaining < 0 ? String(localized: "drüber") : String(localized: "übrig"))
+                        .font(AppTypography.rowMeta)
+                        .foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            // Der Balken trägt die Farbe der Kategorie; überschritten wird er
+            // rot, damit man es ohne Lesen erkennt.
+            FinanceProgressBar(
+                fraction: row.progress.fraction,
+                tone: .neutral,
+                height: 6,
+                marker: (row.paceMarker ?? 0) < 0.97 ? row.paceMarker : nil,
+                fillColor: remaining < 0 ? AppPalette.critical : (category?.colorToken.pastel ?? AppPalette.brand)
+            )
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var remaining: Decimal { row.progress.effectiveLimit - row.progress.spent }
+
+    /// „651 € von 500 €“; läuft die Hochrechnung über das Limit, steht
+    /// stattdessen die Warnung da.
+    private var meta: String {
+        let usage = String(localized: "\(money(row.progress.spent)) von \(money(row.progress.effectiveLimit))")
+        if row.progress.isOverBudget { return usage }
+        if let projection = row.projection, projection > row.progress.effectiveLimit {
+            return String(localized: "bei diesem Tempo ≈ \(money(projection - row.progress.effectiveLimit)) drüber")
+        }
+        return usage
+    }
+
+    private var accessibilityText: String {
+        let amount = PrivacyAwareMoney.accessibilityLabel(abs(remaining), currency: row.currency, privacy: privacyState)
+        let state = remaining < 0 ? String(localized: "\(amount) drüber") : String(localized: "\(amount) übrig")
+        return "\(row.name), \(state), \(meta)"
+    }
+
+    private func money(_ value: Decimal) -> String {
+        PrivacyAwareMoney.wholeString(value, currency: row.currency, privacy: privacyState)
+    }
+}
+#endif
 
 #if DEBUG
 #Preview("Budgets") {

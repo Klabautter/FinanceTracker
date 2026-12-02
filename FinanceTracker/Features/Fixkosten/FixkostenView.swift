@@ -29,6 +29,8 @@ struct FixkostenView: View {
     @State private var showsInspector = false
     @State private var sortOrder = [KeyPathComparator(\FixkostenOverviewRow.name)]
     @State private var showsHiddenSuggestions = false
+    /// iOS: Stapel zum Prüfen erkannter Wiederkehrender.
+    @State private var showsSuggestionReview = false
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     private enum FixkostenSheet: Identifiable {
@@ -43,9 +45,14 @@ struct FixkostenView: View {
         }
     }
 
-    init(dependencies: Dependencies) {
+    /// iOS: Eintrag, dessen Detail nach dem ersten Laden geöffnet wird
+    /// (Sprung aus dem Plan-Tab).
+    @State private var pendingOpenCommitmentID: UUID?
+
+    init(dependencies: Dependencies, openCommitmentID: UUID? = nil) {
         self.dependencies = dependencies
         _model = State(initialValue: FixkostenModel(dependencies: dependencies))
+        _pendingOpenCommitmentID = State(initialValue: openCommitmentID)
     }
 
     var body: some View {
@@ -102,7 +109,7 @@ struct FixkostenView: View {
                 Button {
                     activeSheet = .create
                 } label: {
-                    Label("Neuer Zahlungsplan", systemImage: "plus")
+                    Label("Neuer Eintrag", systemImage: "plus")
                 }
                 .accessibilityLabel("Zahlungsplan oder wiederkehrende Einnahme erfassen")
                 .help("Neuen Zahlungsplan anlegen")
@@ -384,6 +391,20 @@ struct FixkostenView: View {
     /// Detail eines Zahlungsplans: Inspector auf dem Mac, Folgeseite auf iOS.
     private func commitmentInspector(_ row: FixkostenOverviewRow) -> some View {
         Form {
+            #if os(iOS)
+            Section {
+                PlainDetailHero(
+                    label: "\(row.name) · \(row.commitment.cadence.displayName)",
+                    amount: PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState),
+                    amountTint: row.direction == .income && !privacyState.hidesAmounts ? AppPalette.positive : .primary,
+                    status: row.statusTitle,
+                    statusSystemImage: row.status.systemImage,
+                    // Ruhig: Nur Abweichungen tragen Farbe, „bezahlt“ nicht.
+                    statusTint: row.status == .paid ? .secondary : row.status.color
+                )
+                .listRowSeparator(.hidden)
+            }
+            #else
             Section {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                     Label(
@@ -399,6 +420,7 @@ struct FixkostenView: View {
                 }
                 .padding(.vertical, AppSpacing.xs)
             }
+            #endif
             Section("Planung") {
                 LabeledContent("Nächster Termin", value: row.nextDate.map { AppDateFormatter.weekdayDay($0) } ?? String(localized: "Nicht geplant"))
                 if row.nextDate == nil && row.commitment.status == .active {
@@ -418,8 +440,15 @@ struct FixkostenView: View {
                 LabeledContent("Betragsart", value: row.commitment.amountPolicy.displayName)
                 LabeledContent("Kategorie") {
                     if let category = model.category(for: row.commitment) {
+                        #if os(iOS)
+                        HStack(spacing: AppSpacing.s) {
+                            CategoryDot(category: category)
+                            Text(category.name)
+                        }
+                        #else
                         Label(category.name, systemImage: category.systemIconName)
                             .foregroundStyle(category.colorToken.color)
+                        #endif
                     } else {
                         Text(Category.uncategorizedDisplayName).foregroundStyle(.secondary)
                     }
@@ -432,10 +461,15 @@ struct FixkostenView: View {
                 }
                 .keyboardShortcut(.return, modifiers: [.command])
                 #endif
-                Button("Löschen", role: .destructive) {
+                Button(role: .destructive) {
                     commitmentPendingDeletion = row.commitment
+                } label: {
+                    Text("Löschen").foregroundStyle(AppPalette.critical)
                 }
             }
+            #if os(iOS)
+            .listSectionSeparator(.hidden)
+            #endif
         }
         .financeFormStyle()
         .accessibilityLabel("Details zu \(row.name)")
@@ -454,63 +488,84 @@ struct FixkostenView: View {
     }
 
     #if os(iOS)
+    /// iPhone: Ist der Monat durch? Darunter eine Zeitleiste statt Hero,
+    /// „Als Nächstes“, Suche und Filter. Vorschläge als eine Zeile, die den
+    /// Prüf-Stapel öffnet.
     private var mobileList: some View {
         List {
             Section {
-                summaryBar
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                RecurringHeadline(model: model)
+                    .padding(.bottom, AppSpacing.s)
+                    .plainListRow()
             }
-            if !model.upcomingWithin30Days.isEmpty {
+            if !model.suggestions.isEmpty || !model.hiddenSuggestions.isEmpty {
                 Section {
-                    upcomingPayments
-                        .listRowInsets(EdgeInsets())
+                    Button {
+                        showsSuggestionReview = true
+                    } label: {
+                        PlainLinkLabel(title: suggestionRowTitle)
+                            .padding(.vertical, AppSpacing.s)
+                    }
+                    .buttonStyle(.plain)
+                    .plainListRow()
+                    .accessibilityIdentifier("recurring-suggestions-review")
                 }
             }
-            if !model.suggestions.isEmpty {
+            ForEach(FixkostenPresentation.mobileGroups(rows: rows, upcoming: model.upcomingWithin30Days), id: \.group) { group, items in
                 Section {
-                    suggestionBanner
-                        .listRowInsets(EdgeInsets())
-                }
-            }
-            Section {
-                filterBar
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            Section("Zahlungspläne und Einnahmen") {
-                if visibleRows.isEmpty {
-                    Text("Keine Einträge für diesen Filter.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(visibleRows) { row in
+                    ForEach(items) { item in
                         Button {
-                            pushedCommitmentID = row.id
+                            pushedCommitmentID = item.row.id
                         } label: {
-                            commitmentRow(row)
+                            RecurringPlanRow(item: item, group: group, category: model.category(for: item.row.commitment))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("commitment-row-\(row.name)")
+                        .plainListRow()
+                        .accessibilityIdentifier("commitment-row-\(item.row.name)")
                         .swipeActions(edge: .trailing) {
                             Button("Löschen", role: .destructive) {
-                                commitmentPendingDeletion = row.commitment
+                                commitmentPendingDeletion = item.row.commitment
                             }
                         }
                     }
+                } header: {
+                    PlainSectionHeader(group.title)
+                        .foregroundStyle(.primary)
+                        .textCase(nil)
                 }
+                .listSectionSeparator(.hidden)
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(12)
+        .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, 4, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(AppPalette.plainCanvas)
         .syncRefreshable { await model.load() }
+        // Bestätigter Vorschlag wird zum Zahlungsplan: kurz spürbar.
+        .sensoryFeedback(.success, trigger: model.commitments.count) { old, new in new > old }
+        .sheet(isPresented: $showsSuggestionReview) {
+            RecurringSuggestionReviewSheet(model: model)
+        }
+        .onChange(of: model.commitments.map(\.id), initial: true) { _, ids in
+            guard let id = pendingOpenCommitmentID, ids.contains(id) else { return }
+            pendingOpenCommitmentID = nil
+            pushedCommitmentID = id
+        }
         .navigationDestination(item: $pushedCommitmentID) { id in
             // Aus den aktuellen Zeilen, damit das Detail nach dem Bearbeiten
             // die neuen Werte zeigt.
             if let row = rows.first(where: { $0.id == id }) {
                 commitmentInspector(row)
             }
+        }
+    }
+
+    private var suggestionRowTitle: String {
+        switch model.suggestions.count {
+        case 0: String(localized: "Ignorierte Vorschläge")
+        case 1: String(localized: "1 Vorschlag prüfen")
+        default: String(localized: "\(model.suggestions.count) Vorschläge prüfen")
         }
     }
     #endif
@@ -522,7 +577,7 @@ struct FixkostenView: View {
             systemImage: "calendar.badge.plus"
         ) {
             Button("Ersten Eintrag hinzufügen") { activeSheet = .create }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
         }
     }
 
@@ -738,7 +793,7 @@ struct FixkostenView: View {
                             Button("Wieder anzeigen") {
                                 Task { await model.restoreSuggestion(series) }
                             }
-                            .buttonStyle(.bordered)
+                            .secondaryActionStyle()
                             .controlSize(.small)
                             .accessibilityLabel("Vorschlag für \(series.displayName) wieder anzeigen")
                         }
@@ -783,7 +838,7 @@ struct FixkostenView: View {
             Button("Bestätigen") {
                 Task { await model.confirmSuggestion(series, categoryID: series.categoryID) }
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
             .controlSize(.small)
             Button("Nicht anzeigen") {
                 Task { await model.dismissSuggestion(series) }
@@ -817,7 +872,7 @@ struct FixkostenView: View {
                 Button("Bestätigen") {
                     Task { await model.confirmSuggestion(series, categoryID: series.categoryID) }
                 }
-                .buttonStyle(.bordered)
+                .secondaryActionStyle()
                 .controlSize(.small)
                 Button("Nicht anzeigen") {
                     Task { await model.dismissSuggestion(series) }
@@ -1215,6 +1270,74 @@ final class FixkostenCreateModel {
 }
 
 enum FixkostenPresentation {
+    /// Gruppen der iPhone-Liste: nach Zeit statt nach Status-Filter.
+    enum MobileGroup: Int, CaseIterable, Sendable {
+        case overdue, thisWeek, later, done, other, paused
+
+        var title: String {
+            switch self {
+            case .overdue: String(localized: "Überfällig")
+            case .thisWeek: String(localized: "Diese Woche")
+            case .later: String(localized: "Später")
+            case .done: String(localized: "Erledigt diesen Monat")
+            case .other: String(localized: "Weitere")
+            case .paused: String(localized: "Pausiert")
+            }
+        }
+    }
+
+    struct MobileItem: Identifiable, Sendable {
+        let row: FixkostenOverviewRow
+        /// Termin, der in dieser Gruppe gilt (erledigte Einträge: keiner,
+        /// damit „bezahlt“ nie neben dem nächsten Termin steht).
+        let date: Date?
+        var id: UUID { row.id }
+    }
+
+    /// Ordnet jeden Eintrag genau einer Gruppe zu. Offene Einträge nach ihrem
+    /// nächsten offenen Termin (bis 7 Tage: diese Woche), erledigte ohne Datum.
+    static func mobileGroups(
+        rows: [FixkostenOverviewRow],
+        upcoming: [FixkostenModel.UpcomingEntry],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [(group: MobileGroup, items: [MobileItem])] {
+        let weekEnd = calendar.date(byAdding: .day, value: 7, to: calendar.startOfDay(for: now)) ?? now
+        var firstUpcoming: [UUID: FixkostenModel.UpcomingEntry] = [:]
+        for entry in upcoming.sorted(by: { $0.scheduledDate < $1.scheduledDate }) where firstUpcoming[entry.commitment.id] == nil {
+            firstUpcoming[entry.commitment.id] = entry
+        }
+        var buckets: [MobileGroup: [MobileItem]] = [:]
+        for row in rows {
+            let group: MobileGroup
+            var date: Date? = row.nextDate
+            if row.status == .paused {
+                group = .paused
+            } else if let entry = firstUpcoming[row.id] {
+                date = entry.scheduledDate
+                group = entry.isOverdue ? .overdue : (entry.scheduledDate < weekEnd ? .thisWeek : .later)
+            } else if row.status == .paid {
+                group = .done
+                date = nil
+            } else {
+                group = .other
+            }
+            buckets[group, default: []].append(MobileItem(row: row, date: date))
+        }
+        return MobileGroup.allCases.compactMap { group in
+            guard let items = buckets[group], !items.isEmpty else { return nil }
+            let sorted = items.sorted { lhs, rhs in
+                switch (lhs.date, rhs.date) {
+                case let (l?, r?): return l < r
+                case (nil, _?): return false
+                case (_?, nil): return true
+                default: return lhs.row.name.localizedStandardCompare(rhs.row.name) == .orderedAscending
+                }
+            }
+            return (group, sorted)
+        }
+    }
+
     static func filtered(
         _ rows: [FixkostenOverviewRow],
         filter: FixkostenOverviewFilter,

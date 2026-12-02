@@ -15,6 +15,23 @@ struct TransactionDaySection: Identifiable {
 
     var id: String { "\(index)-\(day.timeIntervalSinceReferenceDate)" }
 
+    /// Summe der Buchungen des Abschnitts (mit Vorzeichen) je Währung, in
+    /// der Reihenfolge des ersten Auftretens. Währungen werden nie ohne
+    /// Umrechnung addiert; gemischte Tage zeigen mehrere Summen.
+    var totals: [Money] { Self.totals(of: transactions) }
+
+    /// Summen je Währung einer beliebigen Buchungsmenge (z. B. Suchtreffer).
+    static func totals(of transactions: [Transaction]) -> [Money] {
+        var order: [CurrencyCode] = []
+        var sums: [CurrencyCode: Decimal] = [:]
+        for transaction in transactions {
+            let currency = transaction.amount.currency
+            if sums[currency] == nil { order.append(currency) }
+            sums[currency, default: 0] += transaction.amount.amount
+        }
+        return order.map { Money(amount: sums[$0] ?? 0, currency: $0) }
+    }
+
     static func sections(_ transactions: [Transaction], calendar: Calendar = .current) -> [TransactionDaySection] {
         var sections: [TransactionDaySection] = []
         for transaction in transactions {
@@ -34,7 +51,8 @@ struct TransactionDaySection: Identifiable {
         for day: Date,
         relativeTo now: Date = Date(),
         calendar: Calendar = .current,
-        locale: Locale = .current
+        locale: Locale = .current,
+        compact: Bool = false
     ) -> String {
         if calendar.isDate(day, inSameDayAs: now) {
             return String(localized: "Heute", comment: "Abschnittstitel der Transaktionsliste: Buchungen von heute")
@@ -43,7 +61,10 @@ struct TransactionDaySection: Identifiable {
             return String(localized: "Gestern", comment: "Abschnittstitel der Transaktionsliste: Buchungen von gestern")
         }
         if calendar.isDate(day, equalTo: now, toGranularity: .year) {
-            return day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
+            // Kompakt (iPhone): „Fr., 27. Nov.“ statt „Freitag, 27. November“.
+            return compact
+                ? day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
+                : day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
         }
         return day.formatted(.dateTime.weekday(.abbreviated).day().month().year().locale(locale))
     }

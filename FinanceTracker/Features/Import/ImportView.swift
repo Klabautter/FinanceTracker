@@ -268,7 +268,7 @@ struct ImportView: View {
                         )
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .disabled(!prepared.hasChanges || prepared.assumedDecimalSeparator != nil)
                 .accessibilityLabel(
                     "Import bestätigen: \(prepared.transactions.count) neue Transaktionen und \(prepared.updates.count) Aktualisierungen"

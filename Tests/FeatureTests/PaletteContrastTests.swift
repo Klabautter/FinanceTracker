@@ -28,6 +28,40 @@ struct PaletteContrastTests {
         }
     }
 
+    @Test("iPhone: gedämpfter Akzent und weiche Signalfarben halten AA auf jeder iPhone-Fläche")
+    func calmTextColorsMeetAA() {
+        for color in AppPaletteValues.calmTextColors {
+            for surface in AppPaletteValues.calmSurfaces {
+                let light = AppPaletteValues.contrast(color.value.light, surface.value.light)
+                let dark = AppPaletteValues.contrast(color.value.dark, surface.value.dark)
+                #expect(light >= 4.5, "\(color.name) auf \(surface.name) (hell): \(light)")
+                #expect(dark >= 4.5, "\(color.name) auf \(surface.name) (dunkel): \(dark)")
+            }
+        }
+    }
+
+    @Test("iPhone: das Akzent-Asset trägt dieselben Werte wie die Palette")
+    func calmAccentAssetMatchesPalette() throws {
+        let asset = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("FinanceTracker/Resources/Assets.xcassets/CalmAccent.colorset/Contents.json")
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: asset)) as? [String: Any])
+        let colors = try #require(json["colors"] as? [[String: Any]])
+        func hex(_ entry: [String: Any]) throws -> UInt32 {
+            let color = try #require(entry["color"] as? [String: Any])
+            let components = try #require(color["components"] as? [String: String])
+            func channel(_ key: String) throws -> UInt32 {
+                let text = try #require(components[key])
+                return try #require(UInt32(text.replacingOccurrences(of: "0x", with: ""), radix: 16))
+            }
+            return try (channel("red") << 16) | (channel("green") << 8) | channel("blue")
+        }
+        let light = try #require(colors.first { $0["appearances"] == nil })
+        let dark = try #require(colors.first { $0["appearances"] != nil })
+        #expect(try hex(light) == AppPaletteValues.calmAccent.light)
+        #expect(try hex(dark) == AppPaletteValues.calmAccent.dark)
+    }
+
     @Test("Prognoselinie im Diagramm hält 3 : 1 auf Karte und Arbeitsfläche")
     func chartLineMeetsGraphicsContrast() {
         let line = AppPaletteValues.chartForecast

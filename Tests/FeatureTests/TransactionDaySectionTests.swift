@@ -55,6 +55,26 @@ struct TransactionDaySectionTests {
         #expect(Set(sections.map(\.id)).count == 3)
     }
 
+    @Test("Tagessumme addiert Buchungen derselben Währung mit Vorzeichen")
+    func netTotalSameCurrency() {
+        let day = Self.date(25)
+        let section = TransactionDaySection(day: day, index: 0, transactions: [
+            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: Decimal(string: "-12.40")!, currency: .eur), bookedAt: day),
+            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: 100, currency: .eur), bookedAt: day)
+        ])
+        #expect(section.totals == [Money(amount: Decimal(string: "87.60")!, currency: .eur)])
+    }
+
+    @Test("Gemischte Währungen ergeben getrennte Tagessummen")
+    func netTotalMixedCurrencies() {
+        let day = Self.date(25)
+        let section = TransactionDaySection(day: day, index: 0, transactions: [
+            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -5, currency: .eur), bookedAt: day),
+            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -5, currency: .usd), bookedAt: day)
+        ])
+        #expect(section.totals == [Money(amount: -5, currency: .eur), Money(amount: -5, currency: .usd)])
+    }
+
     @Test("Ohne Buchungen gibt es keine Abschnitte")
     func emptyInput() {
         #expect(TransactionDaySection.sections([], calendar: Self.calendar).isEmpty)
@@ -73,5 +93,45 @@ struct TransactionDaySectionTests {
         #expect(title(Self.date(20)).contains("20"))
         #expect(!title(Self.date(20)).contains("2026"))
         #expect(title(Self.date(20, year: 2025)).contains("2025"))
+    }
+}
+
+@Suite("Suchvorschläge")
+struct SearchSuggestionRankingTests {
+    private static func transaction(_ merchant: String, category: UUID? = nil) -> Transaction {
+        var transaction = Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -1, currency: .eur), bookedAt: Date())
+        transaction.merchantDisplayName = merchant
+        transaction.categoryID = category
+        return transaction
+    }
+
+    @Test("Häufigste Händler zuerst, bei Gleichstand in Reihenfolge des Auftretens")
+    func ranksMerchants() {
+        let names = TransactionsModel.frequentMerchantNames(in: [
+            Self.transaction("Uber"), Self.transaction("REWE"), Self.transaction("REWE"), Self.transaction("SPAR")
+        ], limit: 2)
+        #expect(names == ["REWE", "Uber"])
+    }
+
+    @Test("Ein Händler trägt die Kategorie, die bei ihm überwiegt")
+    func merchantTakesDominantCategory() {
+        let food = UUID(), taxi = UUID()
+        let transactions = [
+            Self.transaction("HOFER", category: food), Self.transaction("HOFER", category: food),
+            Self.transaction("HOFER", category: taxi), Self.transaction("Uber", category: taxi), Self.transaction("Neu")
+        ]
+        #expect(TransactionsModel.merchantCategoryID("HOFER", in: transactions) == food)
+        #expect(TransactionsModel.merchantCategoryID("Uber", in: transactions) == taxi)
+        #expect(TransactionsModel.merchantCategoryID("Neu", in: transactions) == nil)
+    }
+
+    @Test("Kategorien nach Nutzung, Buchungen ohne Kategorie zählen nicht")
+    func ranksCategories() {
+        let food = UUID(), taxi = UUID()
+        let ids = TransactionsModel.frequentCategoryIDs(in: [
+            Self.transaction("A", category: taxi), Self.transaction("B", category: food),
+            Self.transaction("C", category: food), Self.transaction("D")
+        ])
+        #expect(ids == [food, taxi])
     }
 }

@@ -84,7 +84,12 @@ struct FinanceIconPicker: View {
             }
             .contentShape(Rectangle())
         }
+        #if os(iOS)
+        // Wie die übrigen Auswahlzeilen im Formular, ohne farbige Pille.
+        .buttonStyle(.plain)
+        #else
         .buttonStyle(.bordered)
+        #endif
         .accessibilityLabel("Symbol wählen: \(selectedEntry?.label ?? String(localized: "kein Symbol"))")
         .popover(isPresented: $showsCatalog, arrowEdge: .bottom) {
             catalogPopover

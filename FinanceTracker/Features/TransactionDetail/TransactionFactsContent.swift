@@ -25,6 +25,9 @@ struct TransactionFactsContent: View {
     /// Zusatz direkt unter der Kategorie-Zeile, z. B. die Rückfrage, ob eine
     /// Änderung für alle Buchungen des Händlers gelten soll.
     var categoryFooter: AnyView?
+    /// `false`: „Geprüft“ und „Aus Analyse ausschließen“ stehen woanders
+    /// (iOS: im Aktionsmenü der Leiste), hier nur als Status unter dem Kopf.
+    var showsStatusToggles = true
 
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var remembersMerchant = true
@@ -107,6 +110,7 @@ struct TransactionFactsContent: View {
                 tagsSection
             }
 
+            if showsStatusToggles {
             factsCard {
                 Toggle(isOn: Binding(
                     get: { txn.reviewed },
@@ -129,6 +133,7 @@ struct TransactionFactsContent: View {
                 .toggleStyle(.switch)
                 .padding(.vertical, 6)
                 .accessibilityLabel(txn.excludedFromAnalytics ? Text("In Analyse einschließen") : Text("Aus Analyse ausschließen"))
+            }
             }
 
             // macOS 26: DisclosureGroup combined with selectable fact labels caused
@@ -174,6 +179,52 @@ struct TransactionFactsContent: View {
         }
     }
 
+    #if os(iOS)
+    /// iPhone: derselbe Kopf wie auf den Leseseiten – eine leise Zeile
+    /// (der Händler), darunter groß und linksbündig der Betrag, ohne
+    /// Symbol. Status nur, wenn er vom Normalfall (gebucht) abweicht.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(txn.effectiveMerchantName)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            MoneyText(money: txn.amount, signed: true)
+                .font(AppTypography.heroMetric)
+                .tracking(-1)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            HStack(spacing: AppSpacing.s) {
+                Text(AppDateFormatter.day(txn.displayDate))
+                    .foregroundStyle(.secondary)
+                if txn.status == .pending {
+                    PendingLabel()
+                } else if txn.status != .booked {
+                    statusBadge(for: txn.status)
+                }
+            }
+            .font(.subheadline)
+            if !showsStatusToggles, txn.reviewed || txn.excludedFromAnalytics {
+                HStack(spacing: AppSpacing.s) {
+                    if txn.reviewed {
+                        Label("Geprüft", systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(AppPalette.positive)
+                    }
+                    if txn.excludedFromAnalytics {
+                        Label("Nicht in Analyse", systemImage: "eye.slash")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .labelStyle(.titleAndIcon)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, AppSpacing.s)
+        .padding(.bottom, AppSpacing.s)
+        .accessibilityElement(children: .combine)
+    }
+    #else
     private var header: some View {
         HStack(alignment: .center, spacing: AppSpacing.m) {
             IconTile(
@@ -207,19 +258,26 @@ struct TransactionFactsContent: View {
         }
         .padding(.bottom, AppSpacing.xs)
     }
+    #endif
 
     private func factsCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
+        #if os(macOS)
         .padding(.horizontal, AppSpacing.l)
+        #endif
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .appSurface(.groupedContent, cornerRadius: AppRadius.card)
     }
 
+    /// iPhone: Zeilen gliedert der Abstand, wie auf allen Seiten.
+    @ViewBuilder
     private var cardDivider: some View {
+        #if os(macOS)
         Divider()
+        #endif
     }
 
     private func factRow(_ label: LocalizedStringKey, _ value: String, valueColor: Color = .primary) -> some View {
@@ -237,6 +295,67 @@ struct TransactionFactsContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var categoryMenuItems: some View {
+        Group {
+            Toggle("Für diesen Händler merken", isOn: $remembersMerchant)
+            Divider()
+            Button("Ohne Kategorie") {
+                onAssignCategory(nil, false)
+            }
+            if let onCreateCategory {
+                Button("Neue Kategorie …", action: onCreateCategory)
+            }
+            Divider()
+            ForEach(assignableCategories) { category in
+                Button {
+                    onAssignCategory(category.id, remembersMerchant)
+                } label: {
+                    Label(category.name, systemImage: category.systemIconName)
+                }
+            }
+        }
+    }
+
+    #if os(iOS)
+    /// iPhone: die Kategorie als große Tippfläche über die ganze Zeile.
+    private var categoryPicker: some View {
+        Menu {
+            categoryMenuItems
+        } label: {
+            // Eine Zeile wie die übrigen Angaben: Etikett links, rechts der
+            // Farbpunkt der Kategorie und ihr Name. Ohne Kategorie die
+            // Aufforderung in Akzentfarbe, wie in den Listen.
+            HStack(spacing: AppSpacing.s) {
+                Text("Kategorie")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: AppSpacing.s)
+                if let category {
+                    Circle()
+                        .fill(category.colorToken.pastel)
+                        .frame(width: 10, height: 10)
+                    Text(category.name)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("Kategorie wählen")
+                        .font(.callout)
+                        .foregroundStyle(Color.accentColor)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: txn.categoryID)
+        .accessibilityLabel("Kategorie für \(txn.effectiveMerchantName) ändern")
+        .accessibilityValue(category?.name ?? String(localized: "Ohne Kategorie"))
+    }
+    #else
     private var categoryPicker: some View {
         HStack(spacing: AppSpacing.m) {
             Text("Kategorie")
@@ -245,22 +364,7 @@ struct TransactionFactsContent: View {
             Spacer(minLength: AppSpacing.s)
 
             Menu {
-                Toggle("Für diesen Händler merken", isOn: $remembersMerchant)
-                Divider()
-                Button("Ohne Kategorie") {
-                    onAssignCategory(nil, false)
-                }
-                if let onCreateCategory {
-                    Button("Neue Kategorie …", action: onCreateCategory)
-                }
-                Divider()
-                ForEach(assignableCategories) { category in
-                    Button {
-                        onAssignCategory(category.id, remembersMerchant)
-                    } label: {
-                        Label(category.name, systemImage: category.systemIconName)
-                    }
-                }
+                categoryMenuItems
             } label: {
                 HStack(spacing: 6) {
                     if let category {
@@ -286,6 +390,7 @@ struct TransactionFactsContent: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+    #endif
 
     private var assignedTagIDs: Set<UUID> {
         Set(txn.tagIDs ?? [])

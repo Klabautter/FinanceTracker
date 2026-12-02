@@ -22,6 +22,43 @@ struct EmptyStateView<Actions: View>: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        calmBody
+        #else
+        centeredBody
+        #endif
+    }
+
+    #if os(iOS)
+    /// iPhone: wie die leeren Abschnitte im Plan-Tab – fetter Titel, ein
+    /// erklärender Satz, darunter die Aktion; linksbündig oben auf der
+    /// Seite, ohne Symbolkachel.
+    private var calmBody: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
+            Text(title)
+                .font(AppTypography.groupTitle)
+                .accessibilityAddTraits(.isHeader)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if Actions.self != EmptyView.self {
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    actions
+                }
+                .padding(.top, AppSpacing.s)
+            }
+        }
+        .padding(.horizontal, AppLayout.pageHorizontalPadding)
+        .padding(.top, AppSpacing.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+    }
+    #endif
+
+    private var centeredBody: some View {
         VStack(spacing: AppSpacing.m) {
             ZStack {
                 Circle()
@@ -66,6 +103,33 @@ struct ErrorStateView: View {
     var retryAction: (() -> Void)?
 
     var body: some View {
+        #if os(iOS)
+        // iPhone: dieselbe ruhige Form wie der Leerzustand.
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
+            Text("Etwas ist schiefgelaufen")
+                .font(AppTypography.groupTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let retryAction {
+                Button(action: retryAction) {
+                    PlainLinkLabel(title: String(localized: "Erneut versuchen"))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, AppSpacing.s)
+            }
+        }
+        .padding(.horizontal, AppLayout.pageHorizontalPadding)
+        .padding(.top, AppSpacing.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #else
+        centeredBody
+        #endif
+    }
+
+    private var centeredBody: some View {
         VStack(spacing: AppSpacing.m) {
             IconTile(systemName: "exclamationmark.triangle.fill", color: AppPalette.critical, size: 56)
             Text("Etwas ist schiefgelaufen")
@@ -78,7 +142,7 @@ struct ErrorStateView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let retryAction {
                 Button("Erneut versuchen", action: retryAction)
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                     .padding(.top, AppSpacing.xs)
             }
         }

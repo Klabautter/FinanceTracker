@@ -24,6 +24,8 @@ struct BudgetContribution: Sendable, Identifiable, Equatable {
     /// Budget-Währung umgerechnet wurde (`nil` = native Budget-Währung).
     /// Die UI muss umgerechnete Beiträge als solche ausweisen.
     var convertedFrom: CurrencyCode?
+    /// Kategorie der Buchung bzw. Split-Position (für die Farbe der Zeile).
+    var categoryID: UUID?
 }
 
 /// Ergebnis der Contribution-Pipeline inklusive der bewusst NICHT
@@ -135,7 +137,8 @@ struct BudgetContributionCalculator: Sendable {
                     merchantName: parent.effectiveMerchantName,
                     isSplitLine: true,
                     note: line.note,
-                    convertedFrom: isConverted ? parent.amount.currency : nil
+                    convertedFrom: isConverted ? parent.amount.currency : nil,
+                    categoryID: line.categoryID
                 ))
             }
         }
@@ -164,7 +167,8 @@ struct BudgetContributionCalculator: Sendable {
                 merchantName: txn.effectiveMerchantName,
                 isSplitLine: false,
                 note: nil,
-                convertedFrom: isConverted ? txn.amount.currency : nil
+                convertedFrom: isConverted ? txn.amount.currency : nil,
+                categoryID: txn.categoryID
             ))
         }
 

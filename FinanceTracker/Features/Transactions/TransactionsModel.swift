@@ -143,6 +143,57 @@ final class TransactionsModel {
     private(set) var inheritedAnalyticsScope: AnalyticsScope?
     var monthFilter: DateInterval?
 
+    /// Suchvorschläge: die häufigsten Händler der geladenen Buchungen.
+    var frequentMerchantNames: [String] {
+        Self.frequentMerchantNames(in: transactions)
+    }
+
+    /// Kategorie, deren Farbe ein Händler trägt: die überwiegende seiner
+    /// geladenen Buchungen, nach derselben Regel wie die Top-Händler.
+    func merchantCategory(_ name: String) -> Category? {
+        Self.merchantCategoryID(name, in: transactions).flatMap { categoriesByID[$0] }
+    }
+
+    /// Zählt Buchungen statt Beträge, damit nie Währungen addiert werden.
+    nonisolated static func merchantCategoryID(_ name: String, in transactions: [Transaction]) -> UUID? {
+        var counts: [UUID?: Decimal] = [:]
+        for transaction in transactions where transaction.effectiveMerchantName == name {
+            counts[transaction.categoryID, default: 0] += 1
+        }
+        return AnalyticsCalculator.dominantCategory(counts)
+    }
+
+    /// Suchvorschläge: die meistgenutzten Kategorien der geladenen Buchungen.
+    var frequentCategories: [Category] {
+        Self.frequentCategoryIDs(in: transactions).compactMap { categoriesByID[$0] }
+    }
+
+    nonisolated static func frequentMerchantNames(in transactions: [Transaction], limit: Int = 8) -> [String] {
+        ranked(transactions.map(\.effectiveMerchantName).filter { !$0.isEmpty }, limit: limit)
+    }
+
+    nonisolated static func frequentCategoryIDs(in transactions: [Transaction], limit: Int = 8) -> [UUID] {
+        ranked(transactions.compactMap(\.categoryID), limit: limit)
+    }
+
+    /// Nach Häufigkeit absteigend, bei Gleichstand in der Reihenfolge des
+    /// ersten Auftretens (stabil).
+    nonisolated private static func ranked<Key: Hashable>(_ keys: [Key], limit: Int) -> [Key] {
+        var counts: [Key: Int] = [:]
+        var firstIndex: [Key: Int] = [:]
+        for (index, key) in keys.enumerated() {
+            counts[key, default: 0] += 1
+            if firstIndex[key] == nil { firstIndex[key] = index }
+        }
+        return counts.keys
+            .sorted { lhs, rhs in
+                let (lc, rc) = (counts[lhs] ?? 0, counts[rhs] ?? 0)
+                return lc != rc ? lc > rc : (firstIndex[lhs] ?? 0) < (firstIndex[rhs] ?? 0)
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+
     var visibleTransactions: [Transaction] {
         guard !filterTagIDs.isEmpty else { return transactions }
         return transactions.filter { txn in

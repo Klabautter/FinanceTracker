@@ -123,12 +123,21 @@ struct AddDataSourceView: View {
 
     private func sourceRow(title: LocalizedStringKey, subtitle: LocalizedStringKey, systemImage: String) -> some View {
         HStack(spacing: AppSpacing.m) {
+            #if os(iOS)
+            // iPhone: Symbol ohne Kachel, wie in den Einstellungen.
+            Image(systemName: systemImage)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            #else
             Image(systemName: systemImage)
                 .font(.title2)
                 .foregroundStyle(.tint)
                 .frame(width: 44, height: 44)
                 .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: AppRadius.medium))
                 .accessibilityHidden(true)
+            #endif
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(title)
                     .fontWeight(.medium)
@@ -144,7 +153,11 @@ struct AddDataSourceView: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
+        #if os(iOS)
+        .padding(.vertical, AppSpacing.m)
+        #else
         .padding(Self.rowPadding)
+        #endif
         .appSurface(.groupedContent)
         .contentShape(Rectangle())
     }

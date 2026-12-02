@@ -50,7 +50,7 @@ struct TransactionAttachmentSection: View {
                 } label: {
                     Label("Beleg hinzufügen (PDF, Bild)…", systemImage: "paperclip")
                 }
-                .buttonStyle(.bordered)
+                .secondaryActionStyle()
                 .accessibilityIdentifier("attachment-add-empty")
                 #if os(macOS)
                 Text("Oder eine Datei aus dem Finder hierher ziehen.")
@@ -108,7 +108,7 @@ struct TransactionAttachmentSection: View {
             }
             Button("Abbrechen", role: .cancel) {}
         } message: { attachment in
-            Text("„\(attachment.fileName)“ wird von diesem Mac entfernt. Direkt danach lässt sich das noch rückgängig machen.")
+            Text("„\(attachment.fileName)“ wird entfernt. Direkt danach lässt sich das noch rückgängig machen.")
         }
         .fileImporter(
             isPresented: $showsImporter,

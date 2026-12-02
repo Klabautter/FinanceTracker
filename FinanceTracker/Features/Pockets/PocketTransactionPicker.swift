@@ -52,7 +52,13 @@ struct PocketTransactionPicker: View {
                             .disabled(model.isMutating)
                         }
                         .accessibilityElement(children: .contain)
+                        #if os(iOS)
+                        .listRowSeparator(.hidden)
+                        #endif
                     }
+                    #if os(iOS)
+                    .financeFormStyle()
+                    #endif
                 }
             }
             .searchable(text: $searchText, prompt: "Händler, Konto oder Kategorie")

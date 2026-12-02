@@ -40,7 +40,7 @@ struct GroupExpenseSectionView: View {
         Button("Anteil hinzufügen", systemImage: "plus") {
             showsAddSheet = true
         }
-        .buttonStyle(.bordered)
+        .secondaryActionStyle()
         .fixedSize()
         .accessibilityLabel("Ersten Anteil hinzufügen")
         .accessibilityIdentifier("group-expense-add-empty")
@@ -341,7 +341,7 @@ struct GroupExpenseSectionView: View {
                         Button("Als Transfer buchen") {
                             pendingTransfer = transfer
                         }
-                        .buttonStyle(.bordered)
+                        .secondaryActionStyle()
                         .accessibilityLabel(settlementAccessibilityLabel(transfer))
                         .accessibilityIdentifier(
                             "group-expense-settle-\(transfer.from)-\(transfer.to)-\(transfer.currency.rawValue)"
@@ -476,7 +476,7 @@ private struct GroupExpenseAddShareSheet: View {
                     await save()
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .primaryActionStyle()
             .keyboardShortcut(.defaultAction)
             .disabled(isSaving || paidBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || owedBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || amountText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel("Anteil speichern")

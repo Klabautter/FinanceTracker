@@ -74,6 +74,16 @@ enum PrivacyAwareMoney {
         privacy.masked(MoneyFormatter.decimalString(value, currency: currency, locale: locale))
     }
 
+    /// Ganze Beträge ohne Nachkommastellen (Legenden, Überschlag).
+    static func wholeString(
+        _ value: Decimal,
+        currency: CurrencyCode,
+        privacy: PrivacyPresentationState,
+        locale: Locale = .current
+    ) -> String {
+        privacy.masked(MoneyFormatter.wholeString(value, currency: currency, locale: locale))
+    }
+
     /// Summe mit explizitem Vorzeichen: `+` für Einnahmen/positive Salden,
     /// `−` für Ausgaben/negative Salden. `kind` legt die Bedeutung fest,
     /// wenn der Wert selbst (z. B. eine Ausgabensumme) positiv geführt wird.

@@ -28,7 +28,9 @@ enum DecimalParser {
     /// Alle anderen Fälle verhalten sich wie ohne Sprachhinweis („0.99"
     /// bleibt auch auf Deutsch 0,99).
     static func parse(_ raw: String, decimalSeparator hint: Character?) -> Decimal? {
+        // Typografisches Minus (U+2212) aus angezeigten Beträgen wie „-“ lesen.
         var input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\u{2212}", with: "-")
         guard !input.isEmpty else { return nil }
 
         // Nur Ziffern und Trenner behalten (€/$/Whitespace/Text fallen weg).

@@ -79,7 +79,7 @@ struct TagsView: View {
                                 .accessibilityLabel("Name des neuen Tags")
                                 .frame(maxWidth: 320)
                             Button("Erstellen", systemImage: "plus") { createTag() }
-                                .buttonStyle(.borderedProminent)
+                                .primaryActionStyle()
                                 .disabled(newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                 .accessibilityLabel("Tag erstellen")
                         }

@@ -104,7 +104,7 @@ struct PlanningSummaryHero: View {
         guard let progress else { return .neutral }
         if progress > 1 { return .critical }
         if progress >= 0.85 { return .warning }
-        return .positive
+        return .onTrack
     }
 
     private var primaryMetric: some View {

@@ -26,9 +26,14 @@ struct PocketsView: View {
         }
     }
 
-    init(dependencies: Dependencies) {
+    /// iOS: Sammlung, die nach dem ersten Laden geöffnet wird (Sprung aus dem Plan-Tab).
+    @State private var pendingOpenCollectionID: UUID?
+    @State private var pushedCollectionID: UUID?
+
+    init(dependencies: Dependencies, openCollectionID: UUID? = nil) {
         self.dependencies = dependencies
         _model = State(initialValue: PocketsModel(dependencies: dependencies))
+        _pendingOpenCollectionID = State(initialValue: openCollectionID)
     }
 
     var body: some View {
@@ -123,14 +128,14 @@ struct PocketsView: View {
         ) {
             if model.activeAccounts.isEmpty {
                 Button("Konto hinzufügen") { activeSheet = .addDataSource }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                     .accessibilityIdentifier("collections-add-account")
                 Text("Für eine Sammlung brauchst du zuerst ein aktives Konto oder eine Karte.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
                 Button("Erste Sammlung erstellen") { activeSheet = .create }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
             }
         }
         .accessibilityIdentifier("screen-ready-pockets")
@@ -291,45 +296,54 @@ struct PocketsView: View {
     #endif
 
     #if os(iOS)
+    /// iPhone: dieselbe freie Fläche und dieselbe Zeile wie im Plan-Tab,
+    /// gegliedert nach Aktiv, Zukünftig und Abgeschlossen.
     private var mobileWorkspace: some View {
         List {
             ForEach(PocketStatus.allCases) { status in
                 let statusItems = model.items(status: status)
                 if !statusItems.isEmpty {
-                    Section(status.title) {
+                    Section {
                         ForEach(statusItems) { item in
-                            NavigationLink {
-                                PocketMobileDetail(
-                                    model: model,
-                                    collectionID: item.id,
-                                    onEdit: { activeSheet = .edit(item.collection) },
-                                    onDelete: { pendingDeletion = item.collection },
-                                    onAddTransaction: { activeSheet = .addTransaction }
-                                )
+                            Button {
+                                pushedCollectionID = item.id
                             } label: {
-                                HStack(spacing: AppSpacing.m) {
-                                    IconTile(systemName: item.collection.systemIconName, color: AppPalette.brand, size: 34)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.collection.name)
-                                            .font(.callout.weight(.medium))
-                                            .lineLimit(1)
-                                        Text("\(periodText(item.collection)) · \(pocketAccountCountText(item.collection.accountIDs.count))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.85)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                                .accessibilityElement(children: .combine)
+                                PocketPlanRow(item: item, showsStatus: false)
                             }
+                            .buttonStyle(.plain)
+                            .plainListRow()
+                            .accessibilityIdentifier("pocket-row-\(item.collection.name)")
                         }
+                    } header: {
+                        PlainSectionHeader(status.title)
+                            .foregroundStyle(.primary)
+                            .textCase(nil)
                     }
+                    .listSectionSeparator(.hidden)
                 }
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(12)
+        .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .onChange(of: model.items.map(\.id), initial: true) { _, ids in
+            guard let id = pendingOpenCollectionID, ids.contains(id) else { return }
+            pendingOpenCollectionID = nil
+            pushedCollectionID = id
+        }
+        .navigationDestination(item: $pushedCollectionID) { id in
+            if let item = model.items.first(where: { $0.id == id }) {
+                PocketMobileDetail(
+                    model: model,
+                    collectionID: id,
+                    onEdit: { activeSheet = .edit(item.collection) },
+                    onDelete: { pendingDeletion = item.collection },
+                    onAddTransaction: { activeSheet = .addTransaction }
+                )
+            }
+        }
+        .contentMargins(.top, 4, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(AppPalette.plainCanvas)
         .accessibilityIdentifier("screen-ready-pockets")
         .syncRefreshable { await model.load() }
     }
@@ -659,14 +673,33 @@ private struct PocketMobileDetail: View {
     var body: some View {
         Group {
             if let item = model.selectedItem, item.id == collectionID {
-                List {
-                    Section("Summen je Währung") {
-                        ForEach(PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)) { summary in
-                            LabeledContent(summary.currency.rawValue) {
-                                Text(PrivacyAwareMoney.decimalString(summary.netCashflow, currency: summary.currency, privacy: privacyState))
-                                    .font(AppTypography.amount)
-                                    .monospacedDigit()
+                Form {
+                    // Kopf: was ausgegeben wurde, dieselbe Zahl wie in der Liste.
+                    // Einnahmen (z. B. Gehalt im Zeitraum) stehen getrennt
+                    // darunter, statt die Ausgaben zu verrechnen. Weitere
+                    // Währungen bleiben eigene Zeilen.
+                    let summaries = PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)
+                    let main = summaries.first { $0.spending != 0 } ?? summaries.first
+                    Section {
+                        PlainDetailHero(
+                            label: String(localized: "Ausgegeben · \(periodLabel(item.collection))"),
+                            amount: main.map { PrivacyAwareMoney.decimalString($0.spending, currency: $0.currency, privacy: privacyState) } ?? "–",
+                            status: item.snapshot.transactions.count == 1
+                                ? String(localized: "1 Buchung")
+                                : String(localized: "\(item.snapshot.transactions.count) Buchungen")
+                        )
+                        ForEach(summaries.filter { $0.currency != main?.currency && $0.spending != 0 }) { summary in
+                            LabeledContent("Ausgegeben in \(summary.currency.rawValue)") {
+                                Text(PrivacyAwareMoney.decimalString(summary.spending, currency: summary.currency, privacy: privacyState))
+                                    .amountStyle()
                                     .foregroundStyle(.primary)
+                            }
+                        }
+                        ForEach(summaries.filter { $0.income != 0 }) { summary in
+                            LabeledContent("Einnahmen") {
+                                Text(PrivacyAwareMoney.signed(Money(amount: summary.income, currency: summary.currency), privacy: privacyState))
+                                    .amountStyle()
+                                    .foregroundStyle(privacyState.hidesAmounts ? Color.primary : AppPalette.positive)
                             }
                         }
                     }
@@ -700,7 +733,9 @@ private struct PocketMobileDetail: View {
                         }
                     }
                     Section {
-                        Button("Sammlung löschen", role: .destructive, action: onDelete)
+                        Button(role: .destructive, action: onDelete) {
+                            Text("Sammlung löschen").foregroundStyle(AppPalette.critical)
+                        }
                     }
                 }
                 .financeFormStyle()
@@ -719,32 +754,73 @@ private struct PocketMobileDetail: View {
         .onAppear { model.selectedCollectionID = collectionID }
     }
 
+    private func periodLabel(_ collection: TransactionCollection) -> String {
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: collection.endDateExclusive)
+            ?? collection.endDateExclusive
+        return "\(AppDateFormatter.relativeShortDay(collection.startDate)) – \(AppDateFormatter.relativeShortDay(end))"
+    }
+
+    /// Dieselbe Buchungszeile wie in allen Listen; statt der Kategorie
+    /// steht das Konto, weil eine Sammlung mehrere Konten bündelt.
     private func transactionRow(_ row: PocketTransactionRow) -> some View {
+        let detail = row.isManuallyAdded
+            ? String(localized: "\(row.account) · manuell hinzugefügt")
+            : row.account
+        return TransactionRowView(
+            transaction: row.transaction,
+            category: model.categories.first { $0.id == row.transaction.categoryID },
+            detail: .text(detail)
+        )
+    }
+}
+
+/// Zeile einer Sammlung (Plan-Tab und „Alle Sammlungen“): Anfangsbuchstabe, Name,
+/// Zeitraum und was bisher ausgegeben wurde – je Währung getrennt, nie ohne
+/// Umrechnung addiert.
+struct PocketPlanRow: View {
+    let item: PocketListItem
+    /// `false`, wenn die Liste schon nach Status gegliedert ist.
+    var showsStatus = true
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
         HStack(spacing: AppSpacing.m) {
+            InitialMark(name: item.collection.name, color: CategoryColorToken.blue.pastel)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.merchant)
-                    .font(.callout.weight(.medium))
+                Text(item.collection.name)
+                    .font(AppTypography.rowTitle)
                     .lineLimit(1)
-                Text("\(AppDateFormatter.day(row.date)) · \(row.account)")
-                    .font(.caption)
+                Text(meta)
+                    .font(AppTypography.rowMeta)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                if row.isManuallyAdded {
-                    Label("Manuell hinzugefügt", systemImage: "hand.tap")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
             .layoutPriority(1)
             Spacer(minLength: AppSpacing.s)
-            Text(PrivacyAwareMoney.signed(row.transaction.amount, privacy: privacyState))
-                .font(AppTypography.amount)
-                .monospacedDigit()
+            Text(spendingText)
+                .amountStyle()
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(row.transaction.amount.isPositive ? AppPalette.positive : Color.primary)
+                .fixedSize()
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var meta: String {
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: item.collection.endDateExclusive)
+            ?? item.collection.endDateExclusive
+        let period = "\(AppDateFormatter.relativeShortDay(item.collection.startDate)) – \(AppDateFormatter.relativeShortDay(end))"
+        return showsStatus && item.status == .upcoming ? "\(item.status.title) · \(period)" : period
+    }
+
+    private var spendingText: String {
+        let summaries = item.snapshot.currencySummaries.filter { $0.spending != 0 }
+        guard !summaries.isEmpty else { return "–" }
+        return summaries
+            .map { PrivacyAwareMoney.wholeString($0.spending, currency: $0.currency, privacy: privacyState) }
+            .joined(separator: " · ")
     }
 }
 #endif

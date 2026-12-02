@@ -14,8 +14,42 @@ enum AppDateFormatter {
         date.formatted(.dateTime.weekday(.abbreviated).day().month().locale(locale))
     }
 
+    /// Kurz und relativ: „Heute“, „Gestern“, „Morgen“, sonst „27. Nov.“
+    /// (außerhalb des laufenden Jahres mit Jahr).
+    static func relativeShortDay(
+        _ date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Heute") }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return String(localized: "Gestern")
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
+            return String(localized: "Morgen")
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+    }
+
     static func monthYear(_ date: Date, locale: Locale = .current) -> String {
         date.formatted(.dateTime.month(.wide).year().locale(locale))
+    }
+
+    /// „November“ im laufenden Jahr, sonst „November 2025“.
+    static func monthTitle(
+        _ date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.month(.wide).locale(locale))
+        }
+        return monthYear(date, locale: locale)
     }
 
     /// Alter eines Zeitpunkts in Minuten, Stunden oder Tagen („vor 8 Tagen“),

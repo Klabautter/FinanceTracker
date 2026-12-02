@@ -243,9 +243,9 @@ struct AccountsView: View {
             systemImage: "building.columns.fill"
         ) {
             addDataSourceButton
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
             addManualAccountButton
-                .buttonStyle(.bordered)
+                .secondaryActionStyle()
         }
     }
 
@@ -279,7 +279,7 @@ struct AccountsView: View {
                         VStack(spacing: 0) {
                             ForEach(model.visibleAccounts) { summary in
                                 row(for: summary)
-                                if summary.id != model.visibleAccounts.last?.id { Divider().padding(.leading, 52) }
+                                if summary.id != model.visibleAccounts.last?.id { accountDivider }
                             }
                         }
                     }
@@ -289,7 +289,7 @@ struct AccountsView: View {
                         VStack(spacing: 0) {
                             ForEach(model.hiddenAccounts) { summary in
                                 row(for: summary)
-                                if summary.id != model.hiddenAccounts.last?.id { Divider().padding(.leading, 52) }
+                                if summary.id != model.hiddenAccounts.last?.id { accountDivider }
                             }
                         }
                         .padding(.top, AppSpacing.s)
@@ -305,7 +305,7 @@ struct AccountsView: View {
                         VStack(spacing: 0) {
                             ForEach(model.disconnectedAccounts) { summary in
                                 disconnectedRow(for: summary)
-                                if summary.id != model.disconnectedAccounts.last?.id { Divider().padding(.leading, 52) }
+                                if summary.id != model.disconnectedAccounts.last?.id { accountDivider }
                             }
                         }
                     }
@@ -323,8 +323,25 @@ struct AccountsView: View {
         .syncRefreshable { await model.load() }
     }
 
+    /// iPhone: Zeilen gliedert der Abstand, wie in allen Listen.
+    @ViewBuilder
+    private var accountDivider: some View {
+        #if os(macOS)
+        Divider().padding(.leading, 52)
+        #endif
+    }
+
+    /// iPhone: Der Titel genügt, die Hinweise unter der Verteilung erklären den Rest.
+    private static var liquiditySubtitle: String? {
+        #if os(iOS)
+        nil
+        #else
+        String(localized: "Liquide Mittel aller Konten, ohne Depotbestände")
+        #endif
+    }
+
     private func liquidityHero(_ liquidity: LiquidityOverview) -> some View {
-        PageSection(String(localized: "Gesamtstand"), subtitle: String(localized: "Liquide Mittel aller Konten, ohne Depotbestände")) {
+        PageSection(String(localized: "Gesamtstand"), subtitle: Self.liquiditySubtitle) {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 Text(PrivacyAwareMoney.string(liquidity.total, privacy: privacyState))
                     .font(AppTypography.heroMetric)
@@ -434,7 +451,7 @@ struct AccountsView: View {
 
     private func disconnectedRow(for summary: AccountSummary) -> some View {
         HStack(spacing: AppSpacing.m) {
-            IconTile(systemName: summary.account.type.systemImage, color: .gray, size: 36)
+            accountMark(summary, color: .gray)
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name.trimmingCharacters(in: .whitespaces))
                     .fontWeight(.medium)
@@ -478,7 +495,7 @@ struct AccountsView: View {
             accountRowButton(for: summary)
             if summary.balance == nil {
                 setBalanceButton(for: summary)
-                    .padding(.leading, 36 + AppSpacing.m + 6)
+                    .padding(.leading, 23 + AppSpacing.m)
                     .padding(.bottom, AppSpacing.xs)
             }
         }
@@ -506,7 +523,7 @@ struct AccountsView: View {
         Button("Stand festlegen") {
             activeSheet = .setBalance(summary.account)
         }
-        .buttonStyle(.bordered)
+        .secondaryActionStyle()
         .controlSize(.small)
         .accessibilityLabel("Kontostand für \(summary.account.name) festlegen")
         .accessibilityIdentifier("account-set-balance-" + summary.account.id.uuidString)
@@ -550,11 +567,27 @@ struct AccountsView: View {
     // mit Ausgaben nicht wie ein Problem aussieht.
     private func accountAmount(_ summary: AccountSummary) -> some View {
         Group {
+            #if os(iOS)
+            // iPhone: Kontostände ohne „+“ und neutral wie in Wallet; nur ein
+            // negativer Stand ist rot. Das Netto ohne Stand bleibt gedämpft.
+            if let balance = summary.balance {
+                Text(PrivacyAwareMoney.string(balance, privacy: privacyState))
+                    .monospacedDigit()
+                    .foregroundStyle(balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
+                    .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState))
+            } else {
+                Text(PrivacyAwareMoney.string(summary.netMovement, privacy: privacyState))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState))
+            }
+            #else
             if let balance = summary.balance {
                 MoneyText(money: balance, signed: true, tintsNegative: true)
             } else {
                 MoneyText(money: summary.netMovement, signed: true)
             }
+            #endif
         }
         .font(AppTypography.rowMetric)
         .lineLimit(1)
@@ -563,7 +596,7 @@ struct AccountsView: View {
 
     private func accountRowContent(_ summary: AccountSummary) -> some View {
         HStack(spacing: AppSpacing.m) {
-            IconTile(systemName: summary.account.type.systemImage, color: accountColor(summary.account.type), size: 36)
+            accountMark(summary, color: accountColor(summary.account.type))
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name)
                     .fontWeight(.medium)
@@ -625,17 +658,37 @@ struct AccountsView: View {
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 10)
+        #if os(macOS)
         .padding(.horizontal, 6)
+        #endif
     }
 
-    private func accountColor(_ type: AccountType) -> Color {
-        switch type {
-        case .checking: CategoryColorToken.blue.color
-        case .creditCard: CategoryColorToken.purple.color
-        case .cryptoCard: CategoryColorToken.orange.color
-        case .savings: CategoryColorToken.green.color
-        case .cash: CategoryColorToken.green.color
-        default: CategoryColorToken.gray.color
+    /// Zeilen-Zeichen eines Kontos: auf dem iPhone der Anfangsbuchstabe wie
+    /// in allen Listen, auf dem Mac das Symbol der Kontoart.
+    @ViewBuilder
+    private func accountMark(_ summary: AccountSummary, color: Color) -> some View {
+        #if os(iOS)
+        InitialMark(
+            name: summary.account.name.trimmingCharacters(in: .whitespaces),
+            color: summary.account.type.markToken.pastel
+        )
+        #else
+        IconTile(systemName: summary.account.type.systemImage, color: color, size: 36)
+        #endif
+    }
+
+    private func accountColor(_ type: AccountType) -> Color { type.markToken.color }
+}
+
+private extension AccountType {
+    /// Farbton des Zeilen-Zeichens je Kontoart.
+    var markToken: CategoryColorToken {
+        switch self {
+        case .checking: .blue
+        case .creditCard: .purple
+        case .cryptoCard: .orange
+        case .savings, .cash: .green
+        default: .gray
         }
     }
 }
