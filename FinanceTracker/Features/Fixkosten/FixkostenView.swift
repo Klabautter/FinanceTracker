@@ -143,32 +143,13 @@ struct FixkostenView: View {
                 )
             }
         }
-        .confirmationDialog(
-            "Zahlungsplan löschen?",
-            isPresented: Binding(
-                get: { commitmentPendingDeletion != nil },
-                set: { if !$0 { commitmentPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Löschen", role: .destructive) {
-                if let commitment = commitmentPendingDeletion {
-                    if selectedCommitmentID == commitment.id {
-                        selectedCommitmentID = nil
-                    }
-                    if pushedCommitmentID == commitment.id {
-                        pushedCommitmentID = nil
-                    }
-                    Task { await model.delete(commitment) }
-                }
-                commitmentPendingDeletion = nil
-            }
-            Button("Abbrechen", role: .cancel) {
-                commitmentPendingDeletion = nil
-            }
-        } message: {
-            Text("Die Zuordnungen zu Transaktionen werden ebenfalls entfernt.")
-        }
+        .deletionDialog(
+            Self.deletionTitle,
+            message: Self.deletionMessage,
+            pending: $commitmentPendingDeletion,
+            isActive: pushedCommitmentID == nil,
+            onDelete: delete
+        )
         .onChange(of: model.commitments) { _, commitments in
             guard let selectedCommitmentID,
                   !commitments.contains(where: { $0.id == selectedCommitmentID }) else { return }
@@ -181,6 +162,15 @@ struct FixkostenView: View {
             showsInspector = false
             selectedCommitmentID = nil
         }
+    }
+
+    private static let deletionTitle: LocalizedStringKey = "Zahlungsplan löschen?"
+    private static let deletionMessage: LocalizedStringKey = "Die Zuordnungen zu Transaktionen werden ebenfalls entfernt."
+
+    private func delete(_ commitment: RecurringCommitment) {
+        if selectedCommitmentID == commitment.id { selectedCommitmentID = nil }
+        if pushedCommitmentID == commitment.id { pushedCommitmentID = nil }
+        Task { await model.delete(commitment) }
     }
 
     private var rows: [FixkostenOverviewRow] {
@@ -494,22 +484,23 @@ struct FixkostenView: View {
     private var mobileList: some View {
         List {
             Section {
-                RecurringHeadline(model: model)
-                    .padding(.bottom, AppSpacing.s)
-                    .plainListRow()
-            }
-            if !model.suggestions.isEmpty || !model.hiddenSuggestions.isEmpty {
-                Section {
-                    Button {
-                        showsSuggestionReview = true
-                    } label: {
-                        PlainLinkLabel(title: suggestionRowTitle)
-                            .padding(.vertical, AppSpacing.s)
-                    }
-                    .buttonStyle(.plain)
-                    .plainListRow()
-                    .accessibilityIdentifier("recurring-suggestions-review")
+                if !model.commitments.isEmpty {
+                    RecurringHeadline(model: model)
+                        .padding(.bottom, AppSpacing.s)
+                        .plainListRow()
                 }
+            }
+            // Immer da, auch ohne neue: Man soll sehen, wo Erkanntes landet.
+            Section {
+                Button {
+                    showsSuggestionReview = true
+                } label: {
+                    PlainLinkLabel(title: suggestionRowTitle)
+                        .padding(.vertical, AppSpacing.s)
+                }
+                .buttonStyle(.plain)
+                .plainListRow()
+                .accessibilityIdentifier("recurring-suggestions-review")
             }
             ForEach(FixkostenPresentation.mobileGroups(rows: rows, upcoming: model.upcomingWithin30Days), id: \.group) { group, items in
                 Section {
@@ -557,13 +548,21 @@ struct FixkostenView: View {
             // die neuen Werte zeigt.
             if let row = rows.first(where: { $0.id == id }) {
                 commitmentInspector(row)
+                    .deletionDialog(
+                        Self.deletionTitle,
+                        message: Self.deletionMessage,
+                        pending: $commitmentPendingDeletion,
+                        onDelete: delete
+                    )
             }
         }
     }
 
     private var suggestionRowTitle: String {
         switch model.suggestions.count {
-        case 0: String(localized: "Ignorierte Vorschläge")
+        case 0: model.hiddenSuggestions.isEmpty
+            ? String(localized: "Vorschläge")
+            : String(localized: "Ignorierte Vorschläge")
         case 1: String(localized: "1 Vorschlag prüfen")
         default: String(localized: "\(model.suggestions.count) Vorschläge prüfen")
         }
@@ -573,7 +572,7 @@ struct FixkostenView: View {
     private var emptyList: some View {
         EmptyStateView(
             title: String(localized: "Noch keine Zahlungspläne"),
-            message: String(localized: "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt."),
+            message: String(localized: "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor."),
             systemImage: "calendar.badge.plus"
         ) {
             Button("Ersten Eintrag hinzufügen") { activeSheet = .create }

@@ -196,9 +196,6 @@ private struct MacTransactionsContent: View {
         .onChange(of: model.filterCategoryID) { _, _ in
             model.filterChanged()
         }
-        .onChange(of: model.filterTagIDs) { _, _ in
-            Task { await model.loadMoreForTagFilter() }
-        }
         .onChange(of: pendingRoute.wrappedValue) { _, route in
             // WP24/MacUX-Perf: Deep-Link, während der Screen bereits
             // sichtbar ist (kein Revisions-Bump → kein `.task`-Re-Fire).
@@ -642,7 +639,6 @@ private struct MacTransactionsContent: View {
                     } else {
                         model.filterTagIDs.insert(tag.id)
                     }
-                    Task { await model.loadMoreForTagFilter() }
                 } label: {
                     HStack {
                         Circle().fill(tag.colorToken.color).frame(width: 8, height: 8)
@@ -744,15 +740,10 @@ private struct MacTransactionsTable: View {
                 Spacer()
                 if model.canLoadMore {
                     Button("Weitere laden") {
-                        Task {
-                            if !model.filterTagIDs.isEmpty {
-                                await model.loadMoreForTagFilter()
-                            } else if let last = model.transactions.last {
-                                await model.loadMoreIfNeeded(for: last)
-                            }
-                        }
+                        guard let last = model.transactions.last else { return }
+                        Task { await model.loadMoreIfNeeded(for: last) }
                     }
-                    .disabled(model.isLoadingPage || model.tagFilterLoading)
+                    .disabled(model.isLoadingPage)
                     .accessibilityLabel("Weitere Buchungen für die aktuelle Filterung laden")
                 }
             }
@@ -1121,6 +1112,7 @@ private struct MobileTransactionsContent: View {
 
     private enum MobileTransactionSheet: String, Identifiable {
         case addTransaction
+        case addDataSource
         case filters
         case reviewQueue
         var id: String { rawValue }
@@ -1161,9 +1153,9 @@ private struct MobileTransactionsContent: View {
                         Task { await model.refresh() }
                     }
                 case .filters:
-                    MobileTransactionsFilterSheet(model: model) {
-                        Task { await model.loadMoreForTagFilter() }
-                    }
+                    MobileTransactionsFilterSheet(model: model)
+                case .addDataSource:
+                    AddDataSourceView(dependencies: dependencies) { activeSheet = nil }
                 case .reviewQueue:
                     ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
                 }
@@ -1179,9 +1171,6 @@ private struct MobileTransactionsContent: View {
             .onChange(of: pendingRoute.wrappedValue) { _, route in
                 guard route != nil else { return }
                 consumePendingRoute()
-            }
-            .onChange(of: model.filterTagIDs) { _, _ in
-                Task { await model.loadMoreForTagFilter() }
             }
             // Am Wurzel-View, nicht an der Liste: Im Such-Tab entsteht die
             // Liste erst mit dem ersten Zeichen.
@@ -1204,7 +1193,13 @@ private struct MobileTransactionsContent: View {
 
     private var mobileContent: some View {
         Group {
-            if showsSearchPrompt {
+            if showsSearchPrompt, model.hasNoTransactionsAtAll {
+                EmptyStateView(
+                    title: String(localized: "Noch nichts zu durchsuchen"),
+                    message: String(localized: "Sobald Buchungen da sind, findest du sie hier."),
+                    systemImage: "magnifyingglass"
+                )
+            } else if showsSearchPrompt {
                 searchSuggestions
             } else {
                 mobileListContent
@@ -1214,30 +1209,77 @@ private struct MobileTransactionsContent: View {
 
     private var mobileListContent: some View {
         Group {
-            switch ScreenState(load: model.loadState, hasContent: !model.transactions.isEmpty) {
+            switch ScreenState(load: model.loadState, hasContent: !model.visibleTransactions.isEmpty) {
             case .failed(let errorMessage):
-                ErrorStateView(message: errorMessage) {
-                    Task { await model.refresh() }
-                }
-            case .loading:
-                LoadingStateView()
-            case .empty:
-                EmptyStateView(
-                    title: String(localized: "Keine Transaktionen"),
-                    message: model.searchText.isEmpty
-                        ? String(localized: "Verbinde eine Datenquelle oder erfasse die erste Transaktion.")
-                        : String(localized: "Keine Treffer für „\(model.searchText)“."),
-                    systemImage: "list.bullet.rectangle"
-                ) {
-                    if model.searchText.isEmpty {
-                        Button("Transaktion erfassen") { activeSheet = .addTransaction }
-                            .primaryActionStyle()
+                withActiveFilters {
+                    ErrorStateView(message: errorMessage) {
+                        Task { await model.refresh() }
                     }
                 }
+            case .loading:
+                withActiveFilters { LoadingStateView() }
+            case .empty:
+                withActiveFilters { emptyState }
             case .content:
                 transactionList
             }
         }
+    }
+
+    /// Im Such-Tab stehen die gesetzten Filter auch ohne Treffer, beim Laden
+    /// und nach einem Fehler da: Sie sind der Weg zurück.
+    private func withActiveFilters<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if isSearchTab, model.activeFilterCount > 0 {
+                filterChips
+                    .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                    .padding(.top, AppSpacing.m)
+            }
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if isSearchTab {
+            let query = model.searchText.trimmingCharacters(in: .whitespaces)
+            EmptyStateView(
+                title: String(localized: "Keine Treffer"),
+                message: noResultsMessage(query: query),
+                systemImage: "magnifyingglass"
+            ) {
+                if model.activeFilterCount > 0 {
+                    Button { model.resetFilters() } label: {
+                        PlainLinkLabel(title: String(localized: "Filter zurücksetzen"))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("search-reset-filters")
+                }
+            }
+        } else {
+            EmptyStateView(
+                title: String(localized: "Noch keine Transaktionen"),
+                message: String(localized: "Verbinde eine Datenquelle oder erfasse die erste Transaktion."),
+                systemImage: "list.bullet.rectangle"
+            ) {
+                Button("Datenquelle hinzufügen") { activeSheet = .addDataSource }
+                    .primaryActionStyle()
+                Button("Transaktion erfassen") { activeSheet = .addTransaction }
+                    .secondaryActionStyle()
+            }
+        }
+    }
+
+    private func noResultsMessage(query: String) -> String {
+        if !query.isEmpty {
+            return model.activeFilterCount > 0
+                ? String(localized: "Mit diesen Filtern gibt es keine Buchung zu „\(query)“.")
+                : String(localized: "Keine Treffer für „\(query)“.")
+        }
+        if model.activeFilters == [.status(.pending)] {
+            return String(localized: "Gerade ist keine Buchung vorgemerkt.")
+        }
+        return String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
     }
 
     private var mobileToolbar: some ToolbarContent {
@@ -1257,12 +1299,8 @@ private struct MobileTransactionsContent: View {
                 Button {
                     activeSheet = .filters
                 } label: {
-                    Label("Filtern & Sortieren", systemImage: "line.3.horizontal.decrease.circle")
-                }
-                .overlay(alignment: .topTrailing) {
-                    if hasActiveFilters {
-                        Circle().fill(Color.accentColor).frame(width: 8, height: 8).offset(x: 8, y: -2)
-                    }
+                    // Gefülltes Symbol statt Punkt: Den schnitt die Leiste ab.
+                    Label("Filtern & Sortieren", systemImage: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
                 .accessibilityLabel("Filter und Sortierung öffnen")
             }
@@ -1417,9 +1455,9 @@ private struct MobileTransactionsContent: View {
     /// sind – Anzahl und Summe: Die Suche beantwortet „wie viel bei …?“.
     @ViewBuilder
     private var searchResultHeader: some View {
-        let chips = activeFilterChips
+        let hasFilters = model.activeFilterCount > 0
         let results = model.visibleTransactions
-        if !chips.isEmpty || (!model.canLoadMore && !results.isEmpty) {
+        if hasFilters || (!model.canLoadMore && !results.isEmpty) {
             Section {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                     if !model.canLoadMore, !results.isEmpty {
@@ -1434,27 +1472,7 @@ private struct MobileTransactionsContent: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    if !chips.isEmpty {
-                        FlowLayout(spacing: 6) {
-                            ForEach(chips, id: \.title) { chip in
-                                Button(action: chip.clear) {
-                                    HStack(spacing: 4) {
-                                        if let category = chip.category { CategoryDot(category: category) }
-                                        Text(chip.title)
-                                        Image(systemName: "xmark")
-                                            .font(.caption2.weight(.bold))
-                                    }
-                                    .font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill((chip.category?.colorToken.pastel ?? Color.accentColor).opacity(0.2)))
-                                    .foregroundStyle(chip.category == nil ? Color.accentColor : Color.primary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(String(localized: "Filter entfernen: \(chip.title)"))
-                            }
-                        }
-                    }
+                    if hasFilters { filterChips }
                 }
                 .padding(.vertical, 4)
                 .listRowSeparator(.hidden)
@@ -1463,29 +1481,35 @@ private struct MobileTransactionsContent: View {
         }
     }
 
-    private struct FilterChip {
-        let title: String
-        /// Nur beim Kategoriefilter: trägt die Farbe der Kategorie.
-        var category: Category?
-        let clear: () -> Void
+    /// Jeder gesetzte Filter als Chip mit Kreuz; der Kategoriefilter trägt
+    /// die Farbe der Kategorie.
+    private var filterChips: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(model.activeFilters, id: \.self) { filter in
+                let title = model.title(for: filter)
+                let category = filterCategory(filter)
+                Button { model.clearFilter(filter) } label: {
+                    HStack(spacing: 4) {
+                        if let category { CategoryDot(category: category) }
+                        Text(title)
+                        Image(systemName: "xmark")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill((category?.colorToken.pastel ?? Color.accentColor).opacity(0.2)))
+                    .foregroundStyle(category == nil ? Color.accentColor : Color.primary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Filter entfernen: \(title)"))
+            }
+        }
     }
 
-    private var activeFilterChips: [FilterChip] {
-        var chips: [FilterChip] = []
-        if let id = model.filterCategoryID {
-            let category = model.categoriesByID[id]
-            chips.append(FilterChip(title: category?.name ?? String(localized: "Kategorie"), category: category) { model.filterCategoryID = nil })
-        }
-        if model.filterStatus == .pending {
-            chips.append(FilterChip(title: String(localized: "Vorgemerkt")) { model.filterStatus = nil })
-        }
-        if model.filterPeriod != .all {
-            chips.append(FilterChip(title: model.filterPeriod.displayName) { model.filterPeriod = .all })
-        }
-        if let accountID = model.filterAccountID {
-            chips.append(FilterChip(title: model.accountLabelsByID[accountID] ?? String(localized: "Konto")) { model.filterAccountID = nil })
-        }
-        return chips
+    private func filterCategory(_ filter: TransactionActiveFilter) -> Category? {
+        guard case .category(let id) = filter else { return nil }
+        return model.categoriesByID[id]
     }
 
     /// Such-Tab ohne Eingabe: Abkürzungen statt einer Anleitung.
@@ -1691,7 +1715,6 @@ private struct MobileTransactionSearch: ViewModifier {
 
 private struct MobileTransactionsFilterSheet: View {
     @Bindable var model: TransactionsModel
-    let onTagFilterChanged: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1709,7 +1732,7 @@ private struct MobileTransactionsFilterSheet: View {
                 Section("Kategorie") {
                     Picker("Kategorie", selection: $model.filterCategoryID) {
                         Text("Alle Kategorien").tag(UUID?.none)
-                        ForEach(model.parentCategories) { category in
+                        ForEach(model.filterableCategories) { category in
                             Text(category.name).tag(UUID?.some(category.id))
                         }
                     }
@@ -1757,7 +1780,6 @@ private struct MobileTransactionsFilterSheet: View {
                                 } else {
                                     model.filterTagIDs.insert(tag.id)
                                 }
-                                onTagFilterChanged()
                             } label: {
                                 HStack {
                                     Circle().fill(tag.colorToken.color).frame(width: 8, height: 8)
@@ -1773,11 +1795,20 @@ private struct MobileTransactionsFilterSheet: View {
                 }
             }
             .financeFormStyle()
-            .navigationTitle("Filtern & Sortieren")
+            // Kurz, damit er neben „Zurücksetzen“ und „Fertig“ passt.
+            .navigationTitle("Filter")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                if model.activeFilterCount > 0 || model.selectedSort != .dateDescending {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Zurücksetzen") {
+                            model.selectedSort = .dateDescending
+                            model.resetFilters()
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
                 }

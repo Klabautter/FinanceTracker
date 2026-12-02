@@ -170,12 +170,8 @@ struct AnalyticsView: View {
                         Button {
                             showsFilterSheet = true
                         } label: {
-                            Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if model.activeFilterCount > 0 || model.range != .last12Months {
-                                Circle().fill(Color.accentColor).frame(width: 8, height: 8).offset(x: 6, y: -2)
-                            }
+                            // Den Zeitraum zeigt die Leiste auf der Seite schon selbst.
+                            Label("Filter", systemImage: model.activeFilterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                         }
                     }
                 }
@@ -303,9 +299,12 @@ struct AnalyticsView: View {
                         MonthlyCashflowChart(
                             points: model.displayedMonthlyPoints,
                             currency: model.currency,
-                            onMonthTap: { interval in
-                                guard let scope = model.scope else { return }
-                                onShowTransactionsInMonth?(scope.inMonth(interval))
+                            // Ohne Ziel kein Antippen versprechen.
+                            onMonthTap: onShowTransactionsInMonth.map { show in
+                                { interval in
+                                    guard let scope = model.scope else { return }
+                                    show(scope.inMonth(interval))
+                                }
                             },
                             showsHeading: false
                         )
@@ -544,15 +543,8 @@ struct AnalyticsView: View {
                     Task { await model.load() }
                 }
             } else if let snapshot = model.snapshot, snapshot.transactionCount == 0 {
-                EmptyStateView(
-                    title: String(localized: "Keine Transaktionen im Zeitraum"),
-                    message: String(localized: "Passe „Zeitraum & Filter“ an oder importiere Daten."),
-                    systemImage: "chart.pie.fill"
-                ) {
-                    Button("Zeitraum & Filter") { showsFilterSheet = true }
-                        .secondaryActionStyle()
-                }
-                .accessibilityIdentifier("screen-ready-analytics")
+                noTransactionsInScope
+                    .accessibilityIdentifier("screen-ready-analytics")
             } else if let snapshot = model.snapshot {
                 content(for: snapshot)
                     .accessibilityIdentifier("screen-ready-analytics")
@@ -566,6 +558,42 @@ struct AnalyticsView: View {
             }
         }
     }
+
+    #if os(iOS)
+    /// iPhone: Der Zeitraum bleibt auch ohne Treffer umschaltbar.
+    private var noTransactionsInScope: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            mobileDateRangeBar
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.top, AppSpacing.s)
+            EmptyStateView(
+                title: String(localized: "Keine Transaktionen im Zeitraum"),
+                message: model.activeFilterCount > 0
+                    ? String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
+                    : String(localized: "Wähle einen anderen Zeitraum oder füge Daten hinzu."),
+                systemImage: "chart.pie.fill"
+            ) {
+                if model.activeFilterCount > 0 {
+                    Button { model.resetFilters() } label: {
+                        PlainLinkLabel(title: String(localized: "Filter zurücksetzen"))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+    #else
+    private var noTransactionsInScope: some View {
+        EmptyStateView(
+            title: String(localized: "Keine Transaktionen im Zeitraum"),
+            message: String(localized: "Passe „Zeitraum & Filter“ an oder importiere Daten."),
+            systemImage: "chart.pie.fill"
+        ) {
+            Button("Zeitraum & Filter") { showsFilterSheet = true }
+                .secondaryActionStyle()
+        }
+    }
+    #endif
 
     /// Kompakte Kennzahl-Zeile (Roadmap #93) statt drei gleichwertiger Cards.
     private func summaryCards(for snapshot: AnalyticsSnapshot) -> some View {

@@ -228,6 +228,10 @@ final class FixkostenModel {
         commitment.categoryID.flatMap { categoriesByID[$0] }
     }
 
+    func category(for series: RecurringSeries) -> Category? {
+        series.categoryID.flatMap { categoriesByID[$0] }
+    }
+
     func confirmSuggestion(_ series: RecurringSeries, categoryID: UUID?) async {
         let commitment = RecurringCommitment(
             name: series.displayName,

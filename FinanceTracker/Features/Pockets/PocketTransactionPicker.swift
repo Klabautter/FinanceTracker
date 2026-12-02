@@ -13,6 +13,10 @@ struct PocketTransactionPicker: View {
         let accountID: UUID?
     }
 
+    private var isFiltered: Bool {
+        accountID != nil || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     var body: some View {
         AdaptiveSheet(title: String(localized: "Transaktion hinzufügen")) {
             Group {
@@ -20,8 +24,10 @@ struct PocketTransactionPicker: View {
                     LoadingStateView(label: String(localized: "Lade verfügbare Transaktionen…"))
                 } else if model.candidateRows.isEmpty {
                     EmptyStateView(
-                        title: String(localized: "Keine Transaktionen verfügbar"),
-                        message: String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
+                        title: isFiltered ? String(localized: "Keine Treffer") : String(localized: "Keine Transaktionen verfügbar"),
+                        message: isFiltered
+                            ? String(localized: "Ändere die Suche oder das Konto. Buchungen, die schon in der Sammlung sind, stehen hier nicht.")
+                            : String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
                         systemImage: "checkmark.circle"
                     )
                 } else {

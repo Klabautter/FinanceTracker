@@ -64,7 +64,9 @@ final class TransactionsModel {
         KeyPathComparator(\.displayDate, order: .reverse)
     ]
     var filterCategoryID: UUID?
-    var filterTagIDs: Set<UUID> = []
+    var filterTagIDs: Set<UUID> = [] {
+        didSet { if oldValue != filterTagIDs { reloadAfterFilterChange() } }
+    }
     /// Konto-, Zeitraum- und Statusfilter laufen wie Kategorie und Tags als
     /// Query-Pushdown, sie gelten für alle Buchungen, nicht nur für die
     /// bereits geladenen Seiten. Eine Änderung lädt die Liste neu.
@@ -115,15 +117,6 @@ final class TransactionsModel {
             .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
     }
 
-    /// Anzahl aktiver Listenfilter (ohne Suche und Sortierung).
-    var activeFilterCount: Int {
-        (filterCategoryID == nil ? 0 : 1)
-            + filterTagIDs.count
-            + (filterAccountID == nil ? 0 : 1)
-            + (filterStatus == nil ? 0 : 1)
-            + (filterPeriod == .all ? 0 : 1)
-    }
-
     /// Setzt alle Listenfilter zurück und lädt genau einmal neu.
     func resetFilters() {
         suppressesFilterReload = true
@@ -136,7 +129,9 @@ final class TransactionsModel {
         filterReloadTask = filterChanged()
     }
     /// Roadmap #16: ANY (eines der Tags) oder ALL (alle Tags).
-    var tagFilterMode: TagFilterMode = .any
+    var tagFilterMode: TagFilterMode = .any {
+        didSet { if oldValue != tagFilterMode, !filterTagIDs.isEmpty { reloadAfterFilterChange() } }
+    }
     private(set) var allTags: [Tag] = []
     /// MacUX-Audit (Cashflow-Drilldown): Monatsfilter aus dem Dashboard,
     /// fließt als dateInterval in den serverseitigen Query-Pushdown.
@@ -204,7 +199,10 @@ final class TransactionsModel {
             }
         }
     }
-    private(set) var tagFilterLoading = false
+
+    /// Es gibt überhaupt keine Buchungen: Ein Laden ohne Suche und Filter
+    /// kam leer zurück. Unterscheidet „keine Treffer“ von „keine Daten“.
+    private(set) var hasNoTransactionsAtAll = false
 
     private var searchDebounceTask: Task<Void, Never>?
     private var loadGeneration = 0
@@ -319,6 +317,11 @@ final class TransactionsModel {
 
             transactions = try await resolveAnnotations(for: page.transactions)
             canLoadMore = page.hasMore
+            if !transactions.isEmpty {
+                hasNoTransactionsAtAll = false
+            } else if isUnfiltered {
+                hasNoTransactionsAtAll = true
+            }
 
             let fetchedCategories = try await categoriesTask
             let fetchedAccounts = try await accountsTask
@@ -410,24 +413,6 @@ final class TransactionsModel {
         }
     }
 
-    /// Lädt weitere Seiten nach, bis der Tag-Filter genug Treffer zeigt.
-    ///
-    /// WP9 (§73): Der Cap ist reiner UI-Komfort gegen Endlos-Nachladen,
-    /// fachlich korrekt ist der Filter längst serverseitig: Jede Seite
-    /// enthält nur echte Treffer, und über „Weitere laden" wird die
-    /// VOLLSTÄNDIGE Treffermenge erreicht. Kein Treffer geht verloren.
-    func loadMoreForTagFilter() async {
-        guard !filterTagIDs.isEmpty, canLoadMore, !tagFilterLoading else { return }
-        tagFilterLoading = true
-        defer { tagFilterLoading = false }
-        var safety = 0
-        while canLoadMore, safety < 10 {
-            await loadNextPage()
-            safety += 1
-            if visibleTransactions.count >= 200 { break }
-        }
-    }
-
     func searchTextChanged() {
         searchDebounceTask?.cancel()
         searchDebounceTask = Task { [weak self] in
@@ -512,6 +497,11 @@ final class TransactionsModel {
         case .merchantAscending: tableSortOrder = [KeyPathComparator(\.effectiveMerchantName, order: .forward)]
         case .merchantDescending: tableSortOrder = [KeyPathComparator(\.effectiveMerchantName, order: .reverse)]
         }
+    }
+
+    private var isUnfiltered: Bool {
+        searchText.trimmingCharacters(in: .whitespaces).isEmpty
+            && activeFilters.isEmpty && monthFilter == nil && inheritedAnalyticsScope == nil
     }
 
     private func fetchPage(offset: Int) async throws -> TransactionPage {

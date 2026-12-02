@@ -41,6 +41,12 @@ struct IOSHomeView: View {
                         .padding(.top, AppSpacing.xl)
                 }
                 noticeSection
+                if snapshot.transactionCount == 0 {
+                    Text("In diesem Monat gibt es keine Buchungen.")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, AppSpacing.xl)
+                }
                 categorySection
                 recentSection
                 accountSection

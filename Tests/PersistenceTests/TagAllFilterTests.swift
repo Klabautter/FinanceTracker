@@ -239,7 +239,8 @@ struct TagAllFilterTests {
         let model = TransactionsModel(dependencies: dependencies)
         model.filterTagIDs = [t1.id, t2.id]
         model.tagFilterMode = .all
-        await model.refresh()
+        // Der Filter lädt selbst neu; das letzte Laden zählt.
+        await model.filterReloadTask?.value
 
         // Alle 3 Treffer sind direkt sichtbar, auch die, die unter dem
         // alten Best-Effort-Cap außerhalb geladener Seiten lagen.

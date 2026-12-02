@@ -100,24 +100,34 @@ struct PocketsView: View {
                     #endif
             }
         }
-        .confirmationDialog(
-            "Sammlung löschen?",
-            isPresented: Binding(
-                get: { pendingDeletion != nil },
-                set: { if !$0 { pendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Löschen", role: .destructive) {
-                guard let collection = pendingDeletion else { return }
-                pendingDeletion = nil
-                Task { await model.delete(collection) }
-            }
-            Button("Abbrechen", role: .cancel) { pendingDeletion = nil }
-        } message: {
-            Text("Die Sammlung und ihre manuellen Zuordnungen werden gelöscht. Die Transaktionen bleiben unverändert.")
-        }
+        .deletionDialog(
+            Self.deletionTitle,
+            message: Self.deletionMessage,
+            pending: $pendingDeletion,
+            isActive: showsList,
+            onDelete: delete
+        )
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
+    }
+
+    private static let deletionTitle: LocalizedStringKey = "Sammlung löschen?"
+    private static let deletionMessage: LocalizedStringKey = "Die Sammlung und ihre manuellen Zuordnungen werden gelöscht. Die Transaktionen bleiben unverändert."
+
+    /// iPhone: Keine Detailseite liegt über der Liste.
+    private var showsList: Bool {
+        #if os(iOS)
+        pushedCollectionID == nil
+        #else
+        true
+        #endif
+    }
+
+    private func delete(_ collection: TransactionCollection) {
+        #if os(iOS)
+        // Zurück zur Liste, sonst bliebe die leere Detailseite stehen.
+        if pushedCollectionID == collection.id { pushedCollectionID = nil }
+        #endif
+        Task { await model.delete(collection) }
     }
 
     private var emptyState: some View {
@@ -338,6 +348,12 @@ struct PocketsView: View {
                     onEdit: { activeSheet = .edit(item.collection) },
                     onDelete: { pendingDeletion = item.collection },
                     onAddTransaction: { activeSheet = .addTransaction }
+                )
+                .deletionDialog(
+                    Self.deletionTitle,
+                    message: Self.deletionMessage,
+                    pending: $pendingDeletion,
+                    onDelete: delete
                 )
             }
         }
@@ -683,7 +699,8 @@ private struct PocketMobileDetail: View {
                     Section {
                         PlainDetailHero(
                             label: String(localized: "Ausgegeben · \(periodLabel(item.collection))"),
-                            amount: main.map { PrivacyAwareMoney.decimalString($0.spending, currency: $0.currency, privacy: privacyState) } ?? "–",
+                            amount: main.map { PrivacyAwareMoney.decimalString($0.spending, currency: $0.currency, privacy: privacyState) }
+                                ?? PrivacyAwareMoney.decimalString(0, currency: emptyCurrency(item.collection), privacy: privacyState),
                             status: item.snapshot.transactions.count == 1
                                 ? String(localized: "1 Buchung")
                                 : String(localized: "\(item.snapshot.transactions.count) Buchungen")
@@ -704,6 +721,10 @@ private struct PocketMobileDetail: View {
                         }
                     }
                     Section("Transaktionen") {
+                        if model.selectedRows.isEmpty {
+                            Text("Im Zeitraum und den gewählten Konten wurde noch nichts gefunden.")
+                                .foregroundStyle(.secondary)
+                        }
                         ForEach(model.selectedRows) { row in
                             transactionRow(row)
                                 .swipeActions {
@@ -752,6 +773,11 @@ private struct PocketMobileDetail: View {
             }
         }
         .onAppear { model.selectedCollectionID = collectionID }
+    }
+
+    /// Noch ohne Buchungen: die Währung des ersten gewählten Kontos.
+    private func emptyCurrency(_ collection: TransactionCollection) -> CurrencyCode {
+        model.accounts.first { collection.accountIDs.contains($0.id) }?.currency ?? .eur
     }
 
     private func periodLabel(_ collection: TransactionCollection) -> String {

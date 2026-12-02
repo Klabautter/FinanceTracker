@@ -22,9 +22,12 @@ struct IOSPlanView: View {
     /// So viele Termine und Sammlungen zeigt der Tab, der Rest steht unter „Alle“.
     private static let upcomingLimit = 6
     private static let pocketLimit = 4
+    private static let suggestionLimit = 3
 
     private enum PlanSheet: Identifiable {
-        case addBudget, addRecurring, suggestions, forecast
+        case addBudget, addRecurring, forecast
+        /// Vorschläge prüfen; mit ID steht dieser zuerst.
+        case suggestions(RecurringSeries.ID?)
         case editBudget(Budget)
 
         var id: String {
@@ -32,7 +35,7 @@ struct IOSPlanView: View {
             case .forecast: "forecast"
             case .addBudget: "add-budget"
             case .addRecurring: "add-recurring"
-            case .suggestions: "suggestions"
+            case .suggestions(let startID): "suggestions-\(startID ?? "")"
             case .editBudget(let budget): "edit-\(budget.id.uuidString)"
             }
         }
@@ -86,8 +89,8 @@ struct IOSPlanView: View {
                     AddBudgetSheet(dependencies: dependencies) { Task { await budgets.load() } }
                 case .addRecurring:
                     FixkostenCreateSheet(dependencies: dependencies) { Task { await recurring.load() } }
-                case .suggestions:
-                    RecurringSuggestionReviewSheet(model: recurring)
+                case .suggestions(let startID):
+                    RecurringSuggestionReviewSheet(model: recurring, startID: startID)
                 case .editBudget(let budget):
                     AddBudgetSheet(dependencies: dependencies, editing: budget) { Task { await budgets.load() } }
                 }
@@ -327,7 +330,8 @@ struct IOSPlanView: View {
     private var recurringSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             PlainSectionHeader(String(localized: "Wiederkehrend")) {
-                if !recurring.commitments.isEmpty {
+                // Auch mit nur ignorierten Vorschlägen: Dort holt man sie zurück.
+                if !recurring.commitments.isEmpty || !recurring.suggestions.isEmpty || !recurring.hiddenSuggestions.isEmpty {
                     NavigationLink(String(localized: "Alle"), value: Route.recurring(nil))
                 }
             }
@@ -335,10 +339,10 @@ struct IOSPlanView: View {
             if let actionError = recurring.actionError {
                 InlineNotice(message: actionError, tone: .critical, onDismiss: { recurring.dismissActionError() })
             }
-            if recurring.commitments.isEmpty {
+            if recurring.commitments.isEmpty, recurring.suggestions.isEmpty {
                 emptyHint(
                     recurring.loadState,
-                    text: String(localized: "Miete, Abos und Gehalt einmal eintragen: Die App rechnet sie in den Monat ein und erinnert an Termine.")
+                    text: String(localized: "Trage Miete, Abos und Gehalt ein. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor.")
                 ) {
                     Button {
                         activeSheet = .addRecurring
@@ -347,7 +351,7 @@ struct IOSPlanView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } else {
+            } else if !recurring.commitments.isEmpty {
                 Text(monthStatus)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -370,18 +374,40 @@ struct IOSPlanView: View {
                     }
                 }
             }
-            if !recurring.suggestions.isEmpty {
+            suggestionBlock
+        }
+    }
+
+    /// Was die App selbst erkannt hat: die ersten Vorschläge als Zeilen, ein
+    /// Tipp öffnet das Prüfen. Übernommen wird nichts ohne Bestätigung.
+    @ViewBuilder
+    private var suggestionBlock: some View {
+        let suggestions = recurring.suggestions
+        if !suggestions.isEmpty {
+            Text("Automatisch erkannt")
+                .font(.subheadline.weight(.semibold))
+                .padding(.top, AppSpacing.m)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(suggestions.prefix(Self.suggestionLimit)) { series in
                 Button {
-                    activeSheet = .suggestions
+                    activeSheet = .suggestions(series.id)
                 } label: {
-                    PlainLinkLabel(title: recurring.suggestions.count == 1
-                        ? String(localized: "1 Vorschlag prüfen")
-                        : String(localized: "\(recurring.suggestions.count) Vorschläge prüfen"))
+                    RecurringSuggestionRow(series: series, category: recurring.category(for: series))
                 }
                 .buttonStyle(.plain)
-                .padding(.top, AppSpacing.s)
-                .accessibilityIdentifier("plan-suggestions")
+                .accessibilityHint("Öffnet den Vorschlag zum Übernehmen oder Ignorieren")
+                .accessibilityIdentifier("plan-suggestion-row")
             }
+            Button {
+                activeSheet = .suggestions(nil)
+            } label: {
+                PlainLinkLabel(title: suggestions.count == 1
+                    ? String(localized: "1 Vorschlag prüfen")
+                    : String(localized: "\(suggestions.count) Vorschläge prüfen"))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, AppSpacing.xs)
+            .accessibilityIdentifier("plan-suggestions")
         }
     }
 

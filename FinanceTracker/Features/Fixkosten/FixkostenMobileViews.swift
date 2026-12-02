@@ -17,6 +17,11 @@ struct RecurringHeadline: View {
                 .foregroundStyle(.secondary)
             if model.openTotal > 0 {
                 HeroAmountText(value: model.openTotal, currency: model.currency)
+            } else if progress.due == 0 {
+                // Nichts fällig ist nicht „alles bezahlt“.
+                Text("Nichts fällig")
+                    .font(AppTypography.largeMetric)
+                    .padding(.vertical, 4)
             } else {
                 HStack(spacing: AppSpacing.s) {
                     Text("Alles bezahlt")
@@ -132,11 +137,46 @@ struct RecurringPlanRow: View {
     }
 }
 
+/// Erkannte, noch nicht übernommene Zahlung (Plan-Tab): dieselbe Zeile wie
+/// ein Eintrag, der Turnus statt eines Termins, der Betrag zurückgenommen.
+struct RecurringSuggestionRow: View {
+    let series: RecurringSeries
+    let category: Category?
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
+        HStack(spacing: AppSpacing.m) {
+            InitialMark(name: series.displayName, color: category?.colorToken.pastel)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(series.displayName)
+                    .font(AppTypography.rowTitle)
+                    .lineLimit(1)
+                Text(series.cadence.displayName)
+                    .font(AppTypography.rowMeta)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.s)
+            Text(PrivacyAwareMoney.string(Money(amount: series.medianAmount, currency: series.currency), privacy: privacyState))
+                .amountStyle()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Erkannte Wiederkehrende als Stapel prüfen (iPhone): vor dem Übernehmen
 /// sieht man Betrag, Turnus, letzten Termin und wählt die Kategorie.
 /// Ausgeblendete lassen sich zurückholen.
 struct RecurringSuggestionReviewSheet: View {
     let model: FixkostenModel
+    /// Der angetippte Vorschlag steht zuerst; danach folgen die übrigen.
+    var startID: RecurringSeries.ID?
     @Environment(\.dismiss) private var dismiss
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var categoryChoice: [String: UUID?] = [:]
@@ -145,23 +185,33 @@ struct RecurringSuggestionReviewSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let series = model.suggestions.first {
+                // Im Blatt selbst: Auf der Seite dahinter sähe man ihn nicht.
+                if let actionError = model.actionError {
+                    Section {
+                        InlineNotice(message: actionError, tone: .critical, onDismiss: { model.dismissActionError() })
+                    }
+                }
+                if let series = model.suggestions.first(where: { $0.id == startID }) ?? model.suggestions.first {
                     Section {
                         suggestionCard(series)
                             .listRowInsets(EdgeInsets())
                             .listRowSeparator(.hidden)
                     } header: {
                         if model.suggestions.count > 1 {
-                            Text("1 von \(model.suggestions.count)")
+                            Text("Noch \(model.suggestions.count) Vorschläge")
                         }
                     }
                 } else {
                     Section {
-                        ContentUnavailableView(
-                            "Alles geprüft",
-                            systemImage: "checkmark.circle",
-                            description: Text("Neue Vorschläge erscheinen, sobald sich Zahlungen wiederholen.")
-                        )
+                        VStack(alignment: .leading, spacing: AppSpacing.s) {
+                            Text("Keine neuen Vorschläge")
+                                .font(AppTypography.groupTitle)
+                            Text("Ab drei Zahlungen in gleichem Abstand schlägt die App einen Eintrag vor.")
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, AppSpacing.s)
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 if !model.hiddenSuggestions.isEmpty {

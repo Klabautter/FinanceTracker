@@ -2997,6 +2997,16 @@
         }
       }
     },
+    "Ab drei Zahlungen in gleichem Abstand schlägt die App einen Eintrag vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After three evenly spaced payments, the app suggests an entry."
+          }
+        }
+      }
+    },
     "Abbrechen" : {
       "localizations" : {
         "de" : {
@@ -5465,6 +5475,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restore Automatic"
+          }
+        }
+      }
+    },
+    "Automatisch erkannt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detected automatically"
           }
         }
       }
@@ -12458,6 +12478,16 @@
         }
       }
     },
+    "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add recurring amounts such as rent, subscriptions or salary. The app also detects regular expenses itself and suggests them here."
+          }
+        }
+      }
+    },
     "Erfasste Transaktionen" : {
       "localizations" : {
         "de" : {
@@ -14114,6 +14144,16 @@
         }
       }
     },
+    "Gerade ist keine Buchung vorgemerkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transactions are pending right now."
+          }
+        }
+      }
+    },
     "Gerade läuft keine Sammlung, %lld sind abgeschlossen." : {
       "localizations" : {
         "en" : {
@@ -15504,6 +15544,16 @@
         }
       }
     },
+    "In diesem Monat gibt es keine Buchungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no transactions in this month."
+          }
+        }
+      }
+    },
     "In diesem Zeitraum gab es keine Ausgaben." : {
       "localizations" : {
         "de" : {
@@ -16651,6 +16701,16 @@
         }
       }
     },
+    "Keine Treffer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No results"
+          }
+        }
+      }
+    },
     "Keine Treffer für diese Filter" : {
       "localizations" : {
         "de" : {
@@ -16727,6 +16787,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No payments found."
+          }
+        }
+      }
+    },
+    "Keine neuen Vorschläge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No new suggestions"
           }
         }
       }
@@ -18683,6 +18753,16 @@
         }
       }
     },
+    "Mit diesen Filtern gibt es keine Buchung zu „%@“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transaction matches “%@” with these filters."
+          }
+        }
+      }
+    },
     "Mitteilungen" : {
       "comment" : "Settings-Sektion: Mitteilungen",
       "localizations" : {
@@ -19963,6 +20043,16 @@
         }
       }
     },
+    "Nichts fällig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing due"
+          }
+        }
+      }
+    },
     "Nichts zu prüfen" : {
       "localizations" : {
         "de" : {
@@ -19991,6 +20081,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lowest Amount"
+          }
+        }
+      }
+    },
+    "Noch %lld Vorschläge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld suggestions left"
           }
         }
       }
@@ -20202,7 +20302,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Transactions Yet"
+            "value" : "No transactions yet"
           }
         }
       }
@@ -20245,6 +20345,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Yet Available"
+          }
+        }
+      }
+    },
+    "Noch nichts zu durchsuchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to search yet"
           }
         }
       }
@@ -22896,6 +23006,16 @@
         }
       }
     },
+    "Sobald Buchungen da sind, findest du sie hier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once there are transactions, you can find them here."
+          }
+        }
+      }
+    },
     "Sobald Transaktionen vorhanden sind, erscheint hier deine Analyse." : {
       "localizations" : {
         "de" : {
@@ -24659,6 +24779,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Top Categories"
+          }
+        }
+      }
+    },
+    "Trage Miete, Abos und Gehalt ein. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add rent, subscriptions and salary. The app also detects regular expenses itself and suggests them here."
           }
         }
       }
@@ -27663,6 +27793,16 @@
         }
       }
     },
+    "Wähle einen anderen Zeitraum oder füge Daten hinzu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another period or add data."
+          }
+        }
+      }
+    },
     "Wähle links eine Sammlung aus." : {
       "localizations" : {
         "de" : {
@@ -28328,6 +28468,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move to Another Category…"
+          }
+        }
+      }
+    },
+    "Zu diesen Filtern gibt es keine Buchungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transactions match these filters."
           }
         }
       }
@@ -29780,6 +29930,16 @@
         }
       }
     },
+    "Ändere die Suche oder das Konto. Buchungen, die schon in der Sammlung sind, stehen hier nicht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change the search or the account. Transactions already in the collection are not listed here."
+          }
+        }
+      }
+    },
     "Änderung konnte nicht gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -29866,6 +30026,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "Öffnet den Vorschlag zum Übernehmen oder Ignorieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the suggestion to accept or ignore it"
           }
         }
       }
