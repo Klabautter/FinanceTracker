@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.7.4</title>
-      <pubDate>Sun, 29 Nov 2026 11:19:03 +0000</pubDate>
-      <sparkle:version>23</sparkle:version>
-      <sparkle:shortVersionString>0.7.4</sparkle:shortVersionString>
+      <title>Version 0.8.0</title>
+      <pubDate>Thu, 03 Dec 2026 21:58:43 +0000</pubDate>
+      <sparkle:version>26</sparkle:version>
+      <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[A reworked iPhone app with an accounts tab, a shorter overview and consistent detail pages, plus a fix for recurring payments.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.7.4/FinanceTracker-0.7.4.zip"
-                 sparkle:edSignature="MBR/wIEhkFI7h2bZ2Na8SCInFUCsa3PCTLXJuH51awrzaWEalkbHRhcQblJ38gdEhbzIOsVzdJextz8+6ajXCg==" length="18119228" type="application/octet-stream"/>
+      <description><![CDATA[A calmer iPhone app in one design language, plus clearer ways out of empty filter results on the Mac.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.0/FinanceTracker-0.8.0.zip"
+                 sparkle:edSignature="q7davIsD5l3RDpjlWnhQYi/IpS3mhz0HxjdcXIgqH7UINhAiO/y2ZAn3z8qz+S7lmtDuZlVM8BopF5LOsFTWAw==" length="18231374" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
