@@ -16,7 +16,7 @@ struct MerchantBrandTests {
 
     @Test("Teilwörter und unbekannte Händler ergeben keine Marke")
     func ignoresPartialWords() {
-        #expect(MerchantBrand.match("Admiral Sportwetten") == nil)
+        #expect(MerchantBrand.match("Admiral Apotheke") == nil)
         #expect(MerchantBrand.match("Kiosk am Platz") == nil)
         #expect(MerchantBrand.match("Spargelhof") == nil)
     }
