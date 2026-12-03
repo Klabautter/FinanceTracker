@@ -351,6 +351,13 @@ private struct MacTransactionsContent: View {
                     .secondaryActionStyle()
                 }
             }
+        } else if model.monthFilter != nil {
+            // Monats- oder Analysefilter: Entfernen steht im Banner darüber.
+            EmptyStateView(
+                title: String(localized: "Keine Treffer"),
+                message: String(localized: "Im gewählten Zeitraum gibt es keine Buchung zu „\(model.searchText.trimmingCharacters(in: .whitespaces))“."),
+                systemImage: "magnifyingglass"
+            )
         } else {
             ContentUnavailableView.search(text: model.searchText)
         }
@@ -367,6 +374,11 @@ private struct MacTransactionsContent: View {
             // Auto-Open bei normaler Auswahl).
             inspector.openExplicitly()
         case .tag(let tagID):
+            // Sprung zu einem Tag zeigt alle seine Buchungen: alte Suche,
+            // Filter und Monatsauswahl gelten dafür nicht mehr.
+            model.searchText = ""
+            model.setMonthFilter(nil)
+            model.resetFilters()
             model.filterTagIDs = Set([tagID])
             model.tagFilterMode = .any
             Task { await model.refresh() }

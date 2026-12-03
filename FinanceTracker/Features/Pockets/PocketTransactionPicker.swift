@@ -28,7 +28,7 @@ struct PocketTransactionPicker: View {
                         message: isFiltered
                             ? String(localized: "Ändere die Suche oder das Konto. Buchungen, die schon in der Sammlung sind, stehen hier nicht.")
                             : String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
-                        systemImage: "checkmark.circle"
+                        systemImage: isFiltered ? "magnifyingglass" : "checkmark.circle"
                     )
                 } else {
                     List(model.candidateRows) { row in

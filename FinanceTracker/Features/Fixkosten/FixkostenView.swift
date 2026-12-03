@@ -753,7 +753,14 @@ struct FixkostenView: View {
 
     private var workspacePicker: some View {
         Picker("Ansicht", selection: $workspace) {
-            ForEach(Workspace.allCases) { item in Text(item.title).tag(item) }
+            ForEach(Workspace.allCases) { item in
+                // Offene Vorschläge sichtbar machen, ohne den Reiter zu öffnen.
+                if item == .suggestions, !model.suggestions.isEmpty {
+                    Text("Vorschläge (\(model.suggestions.count))").tag(item)
+                } else {
+                    Text(item.title).tag(item)
+                }
+            }
         }
         .pickerStyle(.segmented)
             .labelsHidden()

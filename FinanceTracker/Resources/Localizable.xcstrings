@@ -15253,6 +15253,16 @@
         }
       }
     },
+    "Im gewählten Zeitraum gibt es keine Buchung zu „%@“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transaction in the selected period matches “%@”."
+          }
+        }
+      }
+    },
     "Import" : {
       "localizations" : {
         "de" : {
@@ -26899,6 +26909,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suggestions"
+          }
+        }
+      }
+    },
+    "Vorschläge (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions (%lld)"
           }
         }
       }
