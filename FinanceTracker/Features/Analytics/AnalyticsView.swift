@@ -586,9 +586,15 @@ struct AnalyticsView: View {
     private var noTransactionsInScope: some View {
         EmptyStateView(
             title: String(localized: "Keine Transaktionen im Zeitraum"),
-            message: String(localized: "Passe „Zeitraum & Filter“ an oder importiere Daten."),
+            message: model.activeFilterCount > 0
+                ? String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
+                : String(localized: "Passe „Zeitraum & Filter“ an oder importiere Daten."),
             systemImage: "chart.pie.fill"
         ) {
+            if model.activeFilterCount > 0 {
+                Button("Filter zurücksetzen") { model.resetFilters() }
+                    .primaryActionStyle()
+            }
             Button("Zeitraum & Filter") { showsFilterSheet = true }
                 .secondaryActionStyle()
         }

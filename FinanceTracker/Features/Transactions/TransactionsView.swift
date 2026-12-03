@@ -315,11 +315,17 @@ private struct MacTransactionsContent: View {
 
     @ViewBuilder
     private var transactionEmptyState: some View {
-        if model.searchText.isEmpty, model.activeFilterCount > 0 {
-            // Leer wegen Filter ≠ leer wegen fehlender Daten.
+        if model.activeFilterCount > 0 {
+            // Leer wegen Filter ≠ leer wegen fehlender Daten. Auch mit
+            // Suchtext bleibt der Weg zurück sichtbar.
+            let query = model.searchText.trimmingCharacters(in: .whitespaces)
             EmptyStateView(
                 title: String(localized: "Keine Treffer für diese Filter"),
-                message: "",
+                message: !query.isEmpty
+                    ? String(localized: "Mit diesen Filtern gibt es keine Buchung zu „\(query)“.")
+                    : (model.activeFilters == [.status(.pending)]
+                        ? String(localized: "Gerade ist keine Buchung vorgemerkt.")
+                        : ""),
                 systemImage: "line.3.horizontal.decrease.circle"
             ) {
                 Button("Filter zurücksetzen") {
