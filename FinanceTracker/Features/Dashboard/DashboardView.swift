@@ -68,16 +68,19 @@ struct DashboardView: View {
 
     var body: some View {
         Group {
-            if model.isLoading, model.snapshot == nil {
+            // AGENTS #37: Spinner, Fehlerseite, leer oder Inhalt aus EINER
+            // Regel; der erste Start ohne Buchungen ist geladener Inhalt.
+            switch DashboardScreen(load: model.loadState, snapshot: model.snapshot, hasAnyTransactions: model.hasAnyTransactions) {
+            case .loading:
                 LoadingStateView()
-            } else if let errorMessage = model.loadState.failureMessage, model.snapshot == nil {
+            case .failed(let errorMessage):
                 ErrorStateView(message: errorMessage) {
                     Task { await model.load() }
                 }
-            } else if !model.hasAnyTransactions, model.hasLoaded {
+            case .firstRun:
                 firstRunContent
                     .accessibilityIdentifier("screen-ready-dashboard")
-            } else if let snapshot = model.snapshot {
+            case .dashboard(let snapshot):
                 // Lade-/Fehlerzustand, Toolbar, Sheets und Routing bleiben
                 // gemeinsam; alle Installationen verwenden dieselbe
                 // kanonische Dashboard-Gestaltung.
@@ -99,7 +102,7 @@ struct DashboardView: View {
                     )
                 }
                 .accessibilityIdentifier("screen-ready-dashboard")
-            } else {
+            case .empty:
                 EmptyStateView(
                     title: String(localized: "Noch keine Daten"),
                     message: String(localized: "Sobald Transaktionen vorhanden sind, erscheint hier deine Übersicht."),
@@ -169,7 +172,7 @@ struct DashboardView: View {
             // MacUX-Perf (Apple: <100 ms Main-Thread pro diskreter
             // Interaktion): Revisions-Stürme (Bulk-Aktionen, Import-Folgen)
             // kumulieren in EINEN Load; die Erstladung bleibt sofortig.
-            if model.hasLoaded {
+            if model.loadState != .idle {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
             }
@@ -487,10 +490,8 @@ struct DashboardView: View {
 
     /// Die volle Übersicht mit Status-Kopf wird gezeigt (siehe `body`).
     private var showsDashboardContent: Bool {
-        if model.isLoading, model.snapshot == nil { return false }
-        if model.loadState.failureMessage != nil, model.snapshot == nil { return false }
-        if !model.hasAnyTransactions, model.hasLoaded { return false }
-        return model.snapshot != nil
+        DashboardScreen(load: model.loadState, snapshot: model.snapshot, hasAnyTransactions: model.hasAnyTransactions)
+            .showsDashboardContent
     }
 
     /// Ruft alle verbundenen Banken auf einmal ab, unabhängig vom
@@ -862,3 +863,35 @@ private struct MonthTitleMenu: ViewModifier {
     }
 }
 #endif
+
+/// Was die Übersicht zeigt (AGENTS #37): `ScreenState` mit der Übersicht
+/// als Inhalt; ohne eine einzige Buchung ist der geladene Inhalt der
+/// Erststart. Vorhandene Zahlen bleiben beim Nachladen und nach einem
+/// fehlgeschlagenen Nachladen stehen (Hinweis statt Fehlerseite).
+enum DashboardScreen: Equatable {
+    case loading
+    case failed(String)
+    case empty
+    case firstRun
+    case dashboard(AnalyticsSnapshot)
+
+    init(load: LoadState, snapshot: AnalyticsSnapshot?, hasAnyTransactions: Bool) {
+        switch ScreenState(load: load, hasContent: snapshot != nil) {
+        case .loading: self = .loading
+        case .failed(let message): self = .failed(message)
+        case .empty: self = hasAnyTransactions ? .empty : .firstRun
+        case .content:
+            if let snapshot, hasAnyTransactions {
+                self = .dashboard(snapshot)
+            } else {
+                self = .firstRun
+            }
+        }
+    }
+
+    /// Die volle Übersicht mit Status-Kopf wird gezeigt.
+    var showsDashboardContent: Bool {
+        if case .dashboard = self { return true }
+        return false
+    }
+}

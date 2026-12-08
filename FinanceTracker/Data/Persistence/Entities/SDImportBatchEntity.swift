@@ -49,6 +49,20 @@ final class SDImportBatchEntity {
 }
 
 extension SDImportBatchEntity {
+    /// Prüft vor dem Schreiben, dass die Rückgängig-Daten kodierbar sind.
+    /// Still als `nil` gespeichert wäre der Import später nicht mehr
+    /// rückgängig zu machen (§18/§23). Alle Schreibpfade (Commit, Upsert,
+    /// Restore) rufen das vor `init(from:)`/`update(from:)` auf.
+    static func validateMutations(of batch: ImportBatch) throws {
+        _ = try encodeMutations(batch.mutations)
+    }
+
+    /// Wirft bei nicht kodierbaren Rückgängig-Daten statt sie zu verwerfen.
+    convenience init(validating batch: ImportBatch) throws {
+        try Self.validateMutations(of: batch)
+        self.init(from: batch)
+    }
+
     convenience init(from batch: ImportBatch) {
         self.init(
             id: batch.id,
@@ -63,7 +77,7 @@ extension SDImportBatchEntity {
             updatedCount: batch.updatedCount,
             duplicateCount: batch.duplicateCount,
             failedCount: batch.failedCount,
-            mutationsJSON: Self.encodeMutations(batch.mutations)
+            mutationsJSON: Self.encodeValidatedMutations(batch.mutations)
         )
     }
 
@@ -79,7 +93,7 @@ extension SDImportBatchEntity {
         updatedCount = batch.updatedCount
         duplicateCount = batch.duplicateCount
         failedCount = batch.failedCount
-        mutationsJSON = Self.encodeMutations(batch.mutations)
+        mutationsJSON = Self.encodeValidatedMutations(batch.mutations)
     }
 
     /// Unlesbare Rückgängig-Daten werfen, statt als „nichts rückgängig zu
@@ -102,9 +116,21 @@ extension SDImportBatchEntity {
         )
     }
 
-    private static func encodeMutations(_ mutations: [ImportMutation]) -> Data? {
+    private static func encodeMutations(_ mutations: [ImportMutation]) throws -> Data? {
         guard !mutations.isEmpty else { return nil }
-        return try? JSONEncoder().encode(mutations)
+        return try JSONEncoder().encode(mutations)
+    }
+
+    /// JSON-Kodierung ist deterministisch: nach `validateMutations(of:)`
+    /// kann sie hier nicht mehr scheitern. Ein ungeprüfter Aufrufer mit
+    /// unkodierbaren Daten fällt im Debug-Build sofort auf.
+    private static func encodeValidatedMutations(_ mutations: [ImportMutation]) -> Data? {
+        do {
+            return try encodeMutations(mutations)
+        } catch {
+            assertionFailure("ImportBatch-Mutationen ohne validateMutations(of:) geschrieben")
+            return nil
+        }
     }
 
     private static func decodeMutations(_ data: Data?) throws -> [ImportMutation] {

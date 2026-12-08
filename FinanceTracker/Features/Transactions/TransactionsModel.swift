@@ -63,7 +63,14 @@ final class TransactionsModel {
     var tableSortOrder: [KeyPathComparator<Transaction>] = [
         KeyPathComparator(\.displayDate, order: .reverse)
     ]
-    var filterCategoryID: UUID?
+    var filterCategoryID: UUID? {
+        didSet {
+            if oldValue != filterCategoryID, !suppressesFilterReload {
+                // An explicit category replaces the inherited category constraint.
+                inheritedAnalyticsScope = nil
+            }
+        }
+    }
     var filterTagIDs: Set<UUID> = [] {
         didSet { if oldValue != filterTagIDs { reloadAfterFilterChange() } }
     }
@@ -71,13 +78,31 @@ final class TransactionsModel {
     /// Query-Pushdown, sie gelten für alle Buchungen, nicht nur für die
     /// bereits geladenen Seiten. Eine Änderung lädt die Liste neu.
     var filterAccountID: UUID? {
-        didSet { if oldValue != filterAccountID { reloadAfterFilterChange() } }
+        didSet {
+            if oldValue != filterAccountID {
+                if !suppressesFilterReload { inheritedAnalyticsScope = nil }
+                reloadAfterFilterChange()
+            }
+        }
     }
     var filterStatus: TransactionStatus? {
-        didSet { if oldValue != filterStatus { reloadAfterFilterChange() } }
+        didSet {
+            if oldValue != filterStatus {
+                if !suppressesFilterReload { inheritedAnalyticsScope = nil }
+                reloadAfterFilterChange()
+            }
+        }
     }
     var filterPeriod: TransactionPeriodFilter = .all {
-        didSet { if oldValue != filterPeriod { reloadAfterFilterChange() } }
+        didSet {
+            if oldValue != filterPeriod {
+                if !suppressesFilterReload {
+                    inheritedAnalyticsScope = nil
+                    monthFilter = nil
+                }
+                reloadAfterFilterChange()
+            }
+        }
     }
     /// Grenzen für `filterPeriod == .custom` (beide Tage inklusive).
     var filterCustomStart: Date = Calendar.current.date(

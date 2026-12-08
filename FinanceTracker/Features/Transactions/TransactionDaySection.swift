@@ -24,7 +24,7 @@ struct TransactionDaySection: Identifiable {
     static func totals(of transactions: [Transaction]) -> [Money] {
         var order: [CurrencyCode] = []
         var sums: [CurrencyCode: Decimal] = [:]
-        for transaction in transactions {
+        for transaction in transactions where transaction.status.isEffective {
             let currency = transaction.amount.currency
             if sums[currency] == nil { order.append(currency) }
             sums[currency, default: 0] += transaction.amount.amount

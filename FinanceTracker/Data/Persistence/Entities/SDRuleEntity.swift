@@ -64,8 +64,20 @@ extension SDRuleEntity {
             condition: condition,
             categoryID: categoryID,
             enabled: enabled,
-            origin: originRaw.flatMap(CategoryRuleOrigin.init(rawValue:)) ?? .system
+            origin: try Self.origin(originRaw)
         )
+    }
+
+    /// `nil`/leer stammt aus Stores vor Einführung der Herkunft: damals gab
+    /// es nur System-Regeln, daher bleibt `.system` dort korrekt. Ein
+    /// unbekannter Wert ist dagegen korrupt und darf nicht still zu
+    /// `.system` werden, das würde Nutzerregeln herabstufen (Regeln 22/23).
+    static func origin(_ raw: String?) throws -> CategoryRuleOrigin {
+        guard let raw, !raw.isEmpty else { return .system }
+        guard let origin = CategoryRuleOrigin(rawValue: raw) else {
+            throw PersistenceDecodingError.unknownEnum(field: "CategoryRule.origin", raw: raw)
+        }
+        return origin
     }
 
     private static func encode(_ condition: RuleCondition) -> (String, String) {

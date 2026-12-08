@@ -40,7 +40,12 @@ struct LinkOwnTransfers: Sendable {
     }
 
     private func run(matching query: TransactionQuery, calendar: Calendar) async throws -> Int {
-        let all = try await transactionRepository.transactions(matching: query)
+        let stored = try await transactionRepository.transactions(matching: query)
+        // Nutzerentscheidungen haben Vorrang (Regeln 22/27): Eine Buchung mit
+        // manueller Art-Korrektur oder aus Auswertungen ausgeschlossen wird
+        // weder verknüpft noch als Gegenstück verbraucht.
+        let annotations = try await transactionRepository.userAnnotations(transactionIDs: Set(stored.map(\.id)))
+        let all = Self.excludingUserDecisions(stored, annotations: annotations)
         let own = Self.ownMoneyCategoryIDs
         func isOwnMoney(_ txn: Transaction) -> Bool { txn.categoryID.map(own.contains) ?? false }
         func isOpenOrOwn(_ txn: Transaction) -> Bool { txn.categoryID == nil || isOwnMoney(txn) }
@@ -80,6 +85,30 @@ struct LinkOwnTransfers: Sendable {
         guard !updates.isEmpty else { return 0 }
         try await transactionRepository.upsert(updates)
         return updates.count / 2
+    }
+}
+
+extension LinkOwnTransfers {
+    /// Buchungen, über deren Art der Nutzer schon entschieden hat, bleiben
+    /// außen vor: manuelle Art-Korrektur oder (effektiv) aus Auswertungen
+    /// ausgeschlossen. Zurück kommen die gespeicherten Rohbuchungen, damit
+    /// ein Update keine Annotationswerte in die Provider-Fakten schreibt.
+    static func excludingUserDecisions(
+        _ transactions: [Transaction],
+        annotations: [TransactionAnnotation]
+    ) -> [Transaction] {
+        let annotationByID = Dictionary(
+            annotations.map { ($0.transactionID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let resolver = EffectiveTransactionResolver()
+        return transactions.filter { transaction in
+            guard let annotation = annotationByID[transaction.id] else {
+                return !transaction.excludedFromAnalytics
+            }
+            let effective = resolver.applying(annotation: annotation, to: transaction)
+            return annotation.manualKindOverride == nil && !effective.excludedFromAnalytics
+        }
     }
 }
 

@@ -42,6 +42,15 @@ struct IOSHomeView: View {
                         .padding(.top, AppSpacing.s)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                if hasConvertedAmounts {
+                    CurrencyConversionNotice(
+                        snapshot: snapshot,
+                        baseCurrency: model.currency,
+                        fxSnapshot: model.fxSnapshot,
+                        fxIsLoading: model.fxIsLoading
+                    )
+                    .padding(.top, AppSpacing.m)
+                }
                 chart
                     .padding(.top, AppSpacing.xl)
                 if let statusHeader {

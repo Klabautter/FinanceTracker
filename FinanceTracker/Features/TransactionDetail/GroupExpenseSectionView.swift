@@ -128,20 +128,12 @@ struct GroupExpenseSectionView: View {
             bookingNotice = nil
             await model.load()
         }
-        .confirmationDialog(
+        .deletionDialog(
             "Anteil löschen?",
-            isPresented: Binding(
-                get: { sharePendingDeletion != nil },
-                set: { if !$0 { sharePendingDeletion = nil } }
-            ),
-            presenting: sharePendingDeletion
+            pending: $sharePendingDeletion,
+            message: { share in Text("Der Anteil von \(share.owedBy) an \(share.paidBy) wird entfernt.") }
         ) { share in
-            Button("Löschen", role: .destructive) {
-                Task { await model.deleteShare(id: share.id) }
-            }
-            Button("Abbrechen", role: .cancel) {}
-        } message: { share in
-            Text("Der Anteil von \(share.owedBy) an \(share.paidBy) wird entfernt.")
+            Task { await model.deleteShare(id: share.id) }
         }
         .sheet(isPresented: $showsAddSheet) {
             GroupExpenseAddShareSheet(

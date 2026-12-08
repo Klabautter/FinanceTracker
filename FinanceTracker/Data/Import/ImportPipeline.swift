@@ -28,10 +28,20 @@ struct ImportResult: Sendable, Equatable {
     /// sie erscheinen.
     var earliestTransactionDate: Date? = nil
     var latestTransactionDate: Date? = nil
+    /// Der Kontostand aus der Datei konnte nicht gespeichert werden. Nicht
+    /// fatal (die Buchungen sind gespeichert), aber sichtbar statt still
+    /// verschluckt (§18).
+    var reportedBalanceSaveFailed: Bool = false
+    /// Nicht-fatale Hinweise zum Import, für die Zusammenfassung.
+    var warnings: [String] = []
 
     /// UI-Label für Duplikate, bewusst identisch mit der ImportView-Preview
     /// („Duplikate übersprungen: N"), damit Summary + Preview konsistent bleiben (#5).
     static var duplicateLabel: String { String(localized: "Duplikate übersprungen") }
+
+    static var reportedBalanceSaveFailedWarning: String {
+        String(localized: "Kontostand aus der Datei konnte nicht gespeichert werden")
+    }
 
     var summaryMessage: String {
         var parts = [String(localized: "Importiert: \(importedCount)")]
@@ -56,6 +66,7 @@ struct ImportResult: Sendable, Equatable {
         if isExactFileReplay {
             parts.append(ImportDedupNotices.fileAlreadyImported)
         }
+        parts.append(contentsOf: warnings)
         return parts.joined(separator: " · ")
     }
 }
@@ -1052,12 +1063,20 @@ struct ImportPipeline: Sendable {
         try await LinkOwnTransfers(transactionRepository: transactionRepository)
             .run(around: (prepared.transactions + prepared.updates).map(\.displayDate))
         var savedBalance: ReportedBalance?
+        var reportedBalanceSaveFailed = false
+        var warnings: [String] = []
         if let balance = prepared.reportedBalance, let accountRepository {
             // Nicht fatal: Die Buchungen sind schon gespeichert. Ein älterer
-            // Auszug ersetzt keinen neueren Stand.
-            if (try? await accountRepository.saveReportedBalance(balance, accountID: prepared.targetAccountID)) != nil,
-               prepared.reportedBalanceIsNew {
-                savedBalance = balance
+            // Auszug ersetzt keinen neueren Stand. Ein Fehler wird aber
+            // gemeldet statt verschluckt (§18).
+            do {
+                try await accountRepository.saveReportedBalance(balance, accountID: prepared.targetAccountID)
+                if prepared.reportedBalanceIsNew {
+                    savedBalance = balance
+                }
+            } catch {
+                reportedBalanceSaveFailed = true
+                warnings.append(ImportResult.reportedBalanceSaveFailedWarning)
             }
         }
 
@@ -1075,7 +1094,9 @@ struct ImportPipeline: Sendable {
             savedBalance: savedBalance,
             cancelledPendingCount: prepared.cancelledPendingCount,
             earliestTransactionDate: committedDates.min(),
-            latestTransactionDate: committedDates.max()
+            latestTransactionDate: committedDates.max(),
+            reportedBalanceSaveFailed: reportedBalanceSaveFailed,
+            warnings: warnings
         )
     }
 

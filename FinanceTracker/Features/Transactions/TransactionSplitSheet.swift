@@ -15,8 +15,13 @@ final class TransactionSplitEditorModel {
     var lines: [TransactionSplitLine] = []
     private(set) var amountTexts: [UUID: String] = [:]
     private(set) var leafCategories: [Category] = []
+    /// Laden der vorhandenen Positionen und Kategorien (AGENTS #37).
+    private(set) var loadState: LoadState = .idle
+    var isLoading: Bool { loadState.isLoading }
+    /// Eingabefehler im Formular (Betrag unlesbar, Summe passt nicht).
     private(set) var validationMessage: String?
-    private(set) var isLoading = false
+    /// Speichern fehlgeschlagen. Nie ein Lade- oder Eingabefehler.
+    private(set) var actionError: String?
     private(set) var isSaving = false
 
     init(parent: Transaction, dependencies: Dependencies, locale: Locale = .current) {
@@ -34,7 +39,8 @@ final class TransactionSplitEditorModel {
     }
 
     var canSave: Bool {
-        guard !isLoading, !isSaving, !lines.isEmpty, parsedAmounts.count == lines.count else {
+        // Ohne geladene Positionen gibt es nichts Gültiges zu speichern.
+        guard loadState == .loaded, !isSaving, !lines.isEmpty, parsedAmounts.count == lines.count else {
             return false
         }
         return remainder == 0 && parsedAmounts.values.allSatisfy { $0 > 0 }
@@ -79,9 +85,18 @@ final class TransactionSplitEditorModel {
 
     func load() async {
         guard !isLoading else { return }
-        isLoading = true
-        validationMessage = nil
-        defer { isLoading = false }
+        loadState = .loading
+        var failure: String?
+        var wasCancelled = false
+        // Jedes Laden endet, auch abgebrochen: Ohne Ergebnis beginnt das
+        // nächste Erscheinen von vorn statt auf „lädt“ stehen zu bleiben.
+        defer {
+            if wasCancelled {
+                loadState = .idle
+            } else {
+                loadState = failure.map { .failed($0) } ?? .loaded
+            }
+        }
 
         do {
             async let categoriesTask = dependencies.categoryRepository.categories()
@@ -90,7 +105,10 @@ final class TransactionSplitEditorModel {
             )
             let allCategories = try await categoriesTask
             let existing = try await splitsTask
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                wasCancelled = true
+                return
+            }
 
             leafCategories = allCategories
                 .filter { category in
@@ -104,8 +122,10 @@ final class TransactionSplitEditorModel {
             amountTexts = Dictionary(uniqueKeysWithValues: lines.map {
                 ($0.id, Self.editableAmountString($0.amount, locale: locale))
             })
+        } catch is CancellationError {
+            wasCancelled = true
         } catch {
-            validationMessage = String(localized: "Split-Daten konnten nicht geladen werden.")
+            failure = String(localized: "Split-Daten konnten nicht geladen werden.")
         }
     }
 
@@ -125,6 +145,7 @@ final class TransactionSplitEditorModel {
 
         isSaving = true
         validationMessage = nil
+        actionError = nil
         defer { isSaving = false }
 
         do {
@@ -144,7 +165,7 @@ final class TransactionSplitEditorModel {
             dependencies.changeTracker.markChanged()
             return true
         } catch {
-            validationMessage = String(localized: "Speichern fehlgeschlagen. Die bisherigen Split-Positionen wurden beibehalten.")
+            actionError = String(localized: "Speichern fehlgeschlagen. Die bisherigen Split-Positionen wurden beibehalten.")
             return false
         }
     }
@@ -206,8 +227,6 @@ struct TransactionSplitSheet: View {
     }
 
     var body: some View {
-        @Bindable var model = model
-
         AdaptiveSheet(title: String(localized: "Splitten")) {
             Form {
                 Section("Split") {
@@ -222,45 +241,32 @@ struct TransactionSplitSheet: View {
                 }
 
                 Section("Positionen") {
-                    ForEach($model.lines) { $line in
+                    // AGENTS #37: Ladefehler mit Wiederholen, nie als Eingabefehler.
+                    switch ScreenState(load: model.loadState, hasContent: !model.lines.isEmpty) {
+                    case .loading:
                         HStack {
-                            CategorySelectionPicker(
-                                title: String(localized: "Kategorie der Split-Position"),
-                                selection: $line.categoryID,
-                                categories: model.leafCategories,
-                                dependencies: model.dependencies,
-                                onCreated: { model.categoryCreated($0) }
-                            )
                             Spacer()
-                            VStack(alignment: .trailing, spacing: AppSpacing.xs) {
-                                TextField("0,00", text: amountBinding(line.id))
-                                    .multilineTextAlignment(.trailing)
-                                    .font(.callout.monospacedDigit())
-                                    .frame(width: 90)
-                                    .accessibilityLabel("Betrag der Split-Position")
-                                DecimalInputEcho(text: model.amountText(for: line.id))
-                            }
+                            ProgressView()
+                                .accessibilityLabel("Split-Positionen werden geladen")
+                            Spacer()
                         }
-                    }
-                    .onDelete { offsets in
-                        model.removeLines(at: offsets)
-                    }
-
-                    Button {
-                        model.addLine()
-                    } label: {
-                        Label("Position hinzufügen", systemImage: "plus.circle")
-                    }
-
-                    LabeledContent("Rest") {
-                        Text(PrivacyAwareMoney.decimalString(model.remainder, currency: parent.amount.currency, privacy: privacyState))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(model.remainder == 0 ? AppPalette.positive : AppPalette.critical)
+                    case .failed(let message):
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(AppPalette.critical)
+                        Button("Erneut versuchen") { Task { await model.load() } }
+                            .accessibilityIdentifier("split-reload")
+                    case .empty, .content:
+                        positionRows
                     }
                 }
 
                 if let validationMessage = model.validationMessage {
                     Label(validationMessage, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(AppPalette.critical)
+                }
+
+                if let actionError = model.actionError {
+                    Label(actionError, systemImage: "exclamationmark.octagon")
                         .foregroundStyle(AppPalette.critical)
                 }
 
@@ -295,6 +301,46 @@ struct TransactionSplitSheet: View {
         #if os(macOS)
         .frame(width: 520, height: 480)
         #endif
+    }
+
+    @ViewBuilder
+    private var positionRows: some View {
+        @Bindable var model = model
+        ForEach($model.lines) { $line in
+            HStack {
+                CategorySelectionPicker(
+                    title: String(localized: "Kategorie der Split-Position"),
+                    selection: $line.categoryID,
+                    categories: model.leafCategories,
+                    dependencies: model.dependencies,
+                    onCreated: { model.categoryCreated($0) }
+                )
+                Spacer()
+                VStack(alignment: .trailing, spacing: AppSpacing.xs) {
+                    TextField("0,00", text: amountBinding(line.id))
+                        .multilineTextAlignment(.trailing)
+                        .font(.callout.monospacedDigit())
+                        .frame(width: 90)
+                        .accessibilityLabel("Betrag der Split-Position")
+                    DecimalInputEcho(text: model.amountText(for: line.id))
+                }
+            }
+        }
+        .onDelete { offsets in
+            model.removeLines(at: offsets)
+        }
+
+        Button {
+            model.addLine()
+        } label: {
+            Label("Position hinzufügen", systemImage: "plus.circle")
+        }
+
+        LabeledContent("Rest") {
+            Text(PrivacyAwareMoney.decimalString(model.remainder, currency: parent.amount.currency, privacy: privacyState))
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(model.remainder == 0 ? AppPalette.positive : AppPalette.critical)
+        }
     }
 
     private func amountBinding(_ lineID: UUID) -> Binding<String> {

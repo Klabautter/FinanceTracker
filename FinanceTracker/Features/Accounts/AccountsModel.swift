@@ -131,7 +131,6 @@ final class AccountsModel {
     func disconnect(connection: Connection) async {
         do {
             try await DisconnectBankConnection(
-                accountRepository: dependencies.accountRepository,
                 connectionRepository: dependencies.connectionRepository
             )(connection)
             dependencies.changeTracker.markChanged()
@@ -139,6 +138,9 @@ final class AccountsModel {
             await load()
         } catch {
             actionError = String(localized: "Verbindung konnte nicht getrennt werden.")
+            // Den tatsächlich gespeicherten Stand zeigen, statt eines
+            // angenommenen: keine verdeckte Abweichung zwischen UI und Store.
+            await load()
         }
     }
 

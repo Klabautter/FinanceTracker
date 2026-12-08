@@ -6,11 +6,13 @@ extension PersistenceModelActor {
     // MARK: - Tag-Relation-Index (WP19)
 
     /// Schreibt die Join-Rows einer Transaktion neu (idempotent).
-    func syncTagJoinRows(transactionID: UUID, tagIDs: [UUID]) {
+    /// Ein Fetch-Fehler wird weitergereicht: als „keine Rows" gelesen würde
+    /// er doppelte Tag-Zuordnungen einfügen (§23).
+    func syncTagJoinRows(transactionID: UUID, tagIDs: [UUID]) throws {
         let descriptor = FetchDescriptor<SDTransactionTagEntity>(
             predicate: #Predicate { $0.transactionID == transactionID }
         )
-        let existing = (try? modelContext.fetch(descriptor)) ?? []
+        let existing = try modelContext.fetch(descriptor)
         let existingTagIDs = Set(existing.map(\.tagID))
         let target = Set(tagIDs)
 

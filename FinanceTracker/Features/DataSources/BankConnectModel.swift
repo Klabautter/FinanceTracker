@@ -525,7 +525,6 @@ final class BankConnectModel {
     func disconnect(_ connection: Connection) async {
         do {
             try await DisconnectBankConnection(
-                accountRepository: dependencies.accountRepository,
                 connectionRepository: dependencies.connectionRepository
             )(connection)
             syncIssues[connection.id] = nil
@@ -535,6 +534,9 @@ final class BankConnectModel {
             await loadConnections()
         } catch {
             connectionsActionError = String(localized: "\(connection.displayName) konnte nicht getrennt werden.")
+            // Gespeicherten Stand neu laden, damit die Liste nicht von einem
+            // angenommenen Zustand abweicht.
+            await loadConnections()
         }
     }
 

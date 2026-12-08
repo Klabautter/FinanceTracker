@@ -33,6 +33,14 @@ struct TransactionsCSVDocument: FileDocument {
 /// P2 Streaming: Transaktionen werden über `transactionPage` in Batches
 /// geladen (DB-seitiges Paging via fetchOffset/fetchLimit) statt einer
 /// Voll-Hydration, gleiche Spalten/Reihenfolge, gleiche Domain-API.
+///
+/// Versioniert (Regel 34): Jede Zeile trägt `TransactionsCSVExporter
+/// .formatVersion` in der Spalte `FormatVersion`. Der Export enthält nur
+/// Buchungsdaten, nie Zugangsdaten oder Tokens eines Anbieters.
+///
+/// Aufrufer, die parallel zu einem Bankabruf exportieren könnten, rufen
+/// `makeDocument` innerhalb von `BankSyncCoordinator.runExclusively` auf,
+/// damit das Paging keinen halb geschriebenen Abruf liest.
 enum CSVExportService {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasTagRepository & HasTransactionRepository

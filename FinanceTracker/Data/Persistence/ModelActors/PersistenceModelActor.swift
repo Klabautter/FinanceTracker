@@ -416,7 +416,7 @@ actor PersistenceModelActor {
             guard TransactionStatus(rawValue: row.statusRaw) != nil else {
                 throw PersistenceDecodingError.unknownStatus(raw: row.statusRaw)
             }
-            guard let amount = Decimal(string: row.amountValue), !amount.isNaN else {
+            guard Decimal.strictPersistence(row.amountValue) != nil else {
                 throw PersistenceDecodingError.invalidAmount(field: "amount", raw: row.amountValue)
             }
             return AccountMovementRow(
@@ -482,7 +482,7 @@ actor PersistenceModelActor {
             for row in backup.annotations { modelContext.insert(SDTransactionAnnotationEntity(from: row)) }
             for row in backup.rules { modelContext.insert(SDRuleEntity(from: row)) }
             for row in backup.tags { modelContext.insert(SDTagEntity(from: row)) }
-            for row in backup.importBatches { modelContext.insert(SDImportBatchEntity(from: row)) }
+            for row in backup.importBatches { modelContext.insert(try SDImportBatchEntity(validating: row)) }
             for row in backup.connections { modelContext.insert(SDConnectionEntity(from: row)) }
             for row in backup.budgets { modelContext.insert(SDBudget2Entity(from: row)) }
             for row in backup.budgetAmountHistory { modelContext.insert(SDBudgetAmountHistoryEntity(from: row)) }
@@ -645,11 +645,12 @@ actor PersistenceModelActor {
     }
 
     /// WP38: Suchindex-Zeile einer Transaktion aktualisieren (idempotent).
-    func syncSearchRow(transactionID: UUID, text: String) {
+    /// Fetch-Fehler werden weitergereicht statt doppelte Zeilen anzulegen.
+    func syncSearchRow(transactionID: UUID, text: String) throws {
         let descriptor = FetchDescriptor<SDTransactionSearchEntity>(
             predicate: #Predicate { $0.transactionID == transactionID }
         )
-        if let existing = (try? modelContext.fetch(descriptor))?.first {
+        if let existing = try modelContext.fetch(descriptor).first {
             existing.searchableText = text
         } else {
             modelContext.insert(SDTransactionSearchEntity(transactionID: transactionID, searchableText: text))
@@ -1433,6 +1434,10 @@ actor PersistenceModelActor {
     }
 
     func upsertImportBatches(_ batches: [ImportBatch]) throws {
+        // Erst alle Rückgängig-Daten prüfen, dann schreiben (kein Teil-Upsert).
+        for batch in batches {
+            try SDImportBatchEntity.validateMutations(of: batch)
+        }
         for batch in batches {
             let id = batch.id
             let descriptor = FetchDescriptor<SDImportBatchEntity>(
@@ -1487,6 +1492,34 @@ actor PersistenceModelActor {
         }
         if modelContext.hasChanges {
             try modelContext.save()
+        }
+    }
+
+    /// Trennt eine Bankverbindung atomar: Konten lösen (inaktiv, ohne
+    /// Verbindung) und Verbindung löschen in EINEM Save. Ein Fehler lässt
+    /// weder halb gelöste Konten noch eine Verbindung ohne Konten zurück.
+    func disconnectConnection(id: UUID) throws {
+        let connectionID: UUID? = id
+        let accountDescriptor = FetchDescriptor<SDAccountEntity>(
+            predicate: #Predicate { $0.connectionID == connectionID }
+        )
+        let connectionDescriptor = FetchDescriptor<SDConnectionEntity>(
+            predicate: #Predicate { $0.id == id }
+        )
+        do {
+            for account in try modelContext.fetch(accountDescriptor) {
+                account.isActive = false
+                account.connectionID = nil
+            }
+            for entity in try modelContext.fetch(connectionDescriptor) {
+                modelContext.delete(entity)
+            }
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        } catch {
+            modelContext.rollback()
+            throw error
         }
     }
 

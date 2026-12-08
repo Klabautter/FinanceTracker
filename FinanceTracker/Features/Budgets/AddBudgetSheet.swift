@@ -46,7 +46,7 @@ struct AddBudgetSheet: View {
                     // er zeigt das gewählte Symbol selbst.
                     FinanceIconPicker(selection: $model.iconInput)
 
-                    DecimalInputField(title: String(localized: "Monatliches Limit (z. B. 500)"), rowLabel: String(localized: "Limit"), value: $model.amount)
+                    DecimalInputField(title: model.limitTitle, rowLabel: model.limitTitle, value: $model.amount)
                 }
 
                 Section("Kategorien") {
@@ -77,6 +77,19 @@ struct AddBudgetSheet: View {
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(category.name)
                                 .accessibilityValue(model.selectedCategoryIDs.contains(category.id) ? Text("Ausgewählt") : Text("Nicht ausgewählt"))
+                            }
+                        }
+                    }
+                    if !model.legacyCategoryIDs.isEmpty {
+                        Text("Diese bisherigen Kategorien sind nicht mehr direkt zuweisbar. Du kannst sie entfernen und durch Unterkategorien ersetzen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(model.legacyCategoryIDs.sorted { $0.uuidString < $1.uuidString }, id: \.self) { id in
+                            HStack {
+                                Text(model.legacyCategoryName(for: id))
+                                Spacer()
+                                Button("Entfernen", role: .destructive) { model.toggleCategory(id) }
+                                    .accessibilityLabel(Text("Kategorie \(model.legacyCategoryName(for: id)) entfernen"))
                             }
                         }
                     }
@@ -195,6 +208,20 @@ final class AddBudgetModel {
     var salaryIncomeID: UUID?
     private(set) var incomeCommitments: [RecurringCommitment] = []
     private(set) var leafCategories: [Category] = []
+    private var categoriesByID: [UUID: Category] = [:]
+
+    var legacyCategoryIDs: Set<UUID> {
+        selectedCategoryIDs.subtracting(leafCategories.map(\.id))
+    }
+
+    func legacyCategoryName(for id: UUID) -> String {
+        categoriesByID[id]?.name ?? String(localized: "Kategorie") + " · " + id.uuidString
+    }
+
+    var limitTitle: String {
+        useSalaryCycle ? String(localized: "Limit pro Zyklus") : String(localized: "Monatliches Limit")
+    }
+
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
     private(set) var isSaving = false
@@ -240,8 +267,10 @@ final class AddBudgetModel {
 
     func load() async {
         loadState = .loading
+        defer { if loadState == .loading { loadState = .loaded } }
         do {
             let all = try await dependencies.categoryRepository.categories()
+            categoriesByID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
             // WP12: Zentrale Leaf-only-Quelle (Parents = aggregation-only).
             // Einkünfte und Umbuchungen sind keine Ausgaben; ein Budget
             // darauf wäre wirkungslos. Bereits gewählte bleiben beim

@@ -146,30 +146,22 @@ struct BankConnectView: View {
                 revealsPrivateKey = false
             }
         }
-        .alert("Enable-Banking-Zugang für alle Banken entfernen?", isPresented: $confirmsCredentialDeletion) {
-            Button("Für alle Banken entfernen", role: .destructive) {
-                revealsPrivateKey = false
-                model.deleteCredentials()
-            }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text(credentialDeletionMessage)
+        .deletionDialog(
+            "Enable-Banking-Zugang für alle Banken entfernen?",
+            message: Text(credentialDeletionMessage),
+            destructiveTitle: "Für alle Banken entfernen",
+            isPresented: $confirmsCredentialDeletion
+        ) {
+            revealsPrivateKey = false
+            model.deleteCredentials()
         }
-        .alert(
+        .deletionDialog(
             "Verbindung trennen?",
-            isPresented: Binding(
-                get: { connectionPendingDisconnect != nil },
-                set: { if !$0 { connectionPendingDisconnect = nil } }
-            ),
-            presenting: connectionPendingDisconnect
+            pending: $connectionPendingDisconnect,
+            destructiveTitle: { connection in "\(connection.displayName) trennen" },
+            message: { _ in Text("Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen.") }
         ) { connection in
-            Button("\(connection.displayName) trennen", role: .destructive) {
-                connectionPendingDisconnect = nil
-                Task { await model.disconnect(connection) }
-            }
-            Button("Abbrechen", role: .cancel) { connectionPendingDisconnect = nil }
-        } message: { connection in
-            Text("Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen.")
+            Task { await model.disconnect(connection) }
         }
     }
 

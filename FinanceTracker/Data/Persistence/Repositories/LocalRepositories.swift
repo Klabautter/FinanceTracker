@@ -10,6 +10,11 @@ final class LocalTransactionRepository: TransactionRepository {
         self.modelContainer = modelContainer
     }
 
+    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] {
+        guard !transactionIDs.isEmpty else { return [] }
+        return try await persistence.loadTransactionAnnotations(transactionIDs: transactionIDs)
+    }
+
     func transactionPage(
         matching query: TransactionQuery,
         sort: TransactionSortOrder,
@@ -602,6 +607,9 @@ final class LocalImportBatchRepository: ImportBatchRepository {
             throw injected
         }
         #endif
+        // Rückgängig-Daten vorab prüfen: nicht kodierbar → Import scheitert
+        // sichtbar, statt einen nicht rückgängig machbaren Batch zu speichern.
+        try SDImportBatchEntity.validateMutations(of: batch)
         try await persistence.commitImportBatch(batch: batch, inserts: inserts, updates: updates)
     }
 
@@ -657,6 +665,10 @@ final class LocalConnectionRepository: ConnectionRepository {
 
     func delete(id: UUID) async throws {
         try await persistence.deleteConnection(id: id)
+    }
+
+    func disconnect(id: UUID) async throws {
+        try await persistence.disconnectConnection(id: id)
     }
 
     func deleteAll() async throws {

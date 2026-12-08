@@ -99,23 +99,44 @@ struct HeroAmountText: View {
     let currency: CurrencyCode
     var tint: Color = .primary
     @Environment(PrivacyPresentationState.self) private var privacyState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .largeTitle) private var displaySize: CGFloat = 60
+    @ScaledMetric(relativeTo: .title2) private var currencySize: CGFloat = 32
+    #endif
+
+    private var metricFont: Font {
+        #if os(iOS)
+        .system(size: displaySize, weight: .bold)
+        #else
+        AppTypography.displayMetric
+        #endif
+    }
+
+    private var currencyFont: Font {
+        #if os(iOS)
+        .system(size: currencySize, weight: .semibold)
+        #else
+        AppTypography.displayCurrency
+        #endif
+    }
 
     var body: some View {
         Group {
             if privacyState.hidesAmounts {
                 Text(PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState))
-                    .font(AppTypography.displayMetric)
+                    .font(metricFont)
             } else {
                 let parts = MoneyFormatter.wholeParts(value, currency: currency)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if !parts.leading.isEmpty {
-                        Text(parts.leading).font(AppTypography.displayCurrency).foregroundStyle(.secondary)
+                        Text(parts.leading).font(currencyFont).foregroundStyle(.secondary)
                     }
                     Text(parts.number)
-                        .font(AppTypography.displayMetric)
+                        .font(metricFont)
                         .contentTransition(.numericText())
                     if !parts.trailing.isEmpty {
-                        Text(parts.trailing).font(AppTypography.displayCurrency).foregroundStyle(.secondary)
+                        Text(parts.trailing).font(currencyFont).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -126,7 +147,7 @@ struct HeroAmountText: View {
         .minimumScaleFactor(0.5)
         .foregroundStyle(tint)
         // Neue Werte (Aktualisieren, Monatswechsel) rollen auf die Zahl.
-        .animation(.snappy, value: value)
+        .animation(reduceMotion ? nil : .snappy, value: value)
         .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(value, currency: currency, privacy: privacyState))
     }
 }

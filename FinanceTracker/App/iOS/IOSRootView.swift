@@ -7,6 +7,7 @@ struct IOSRootView: View {
     /// Optional: Vorschauen und Tests bauen den Root ohne Eingangsfach.
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
     @State private var pendingImportFile: ImportFileInbox.PendingFile?
+    @State private var pendingRoute: PaletteRoute?
     @State private var selectedTab: RootTab = .overview
     @State private var overviewPath: [OverviewRoute] = []
     /// Ein Model für Übersicht und Plan: Die Übersicht zeigt, was war, der
@@ -55,7 +56,7 @@ struct IOSRootView: View {
 
             Tab("Transaktionen", systemImage: "list.bullet.rectangle", value: RootTab.transactions) {
                 NavigationStack {
-                    tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)))
+                    tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: $pendingRoute))
                 }
             }
 
@@ -67,7 +68,10 @@ struct IOSRootView: View {
 
             Tab("Analyse", systemImage: "chart.pie", value: RootTab.analytics) {
                 NavigationStack {
-                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)))
+                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute, onShowTransactionsInMonth: { scope in
+                        pendingRoute = .transactionsScope(scope)
+                        selectedTab = .transactions
+                    }))
                 }
             }
 

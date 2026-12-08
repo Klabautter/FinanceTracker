@@ -20,9 +20,14 @@ struct PocketTransactionPicker: View {
     var body: some View {
         AdaptiveSheet(title: String(localized: "Transaktion hinzufügen")) {
             Group {
-                if model.isLoadingCandidates {
+                switch model.candidatesScreenState {
+                case .loading:
                     LoadingStateView(label: String(localized: "Lade verfügbare Transaktionen…"))
-                } else if model.candidateRows.isEmpty {
+                case .failed(let message):
+                    ErrorStateView(message: message) {
+                        Task { await model.retryCandidates() }
+                    }
+                case .empty:
                     EmptyStateView(
                         title: isFiltered ? String(localized: "Keine Treffer") : String(localized: "Keine Transaktionen verfügbar"),
                         message: isFiltered
@@ -30,7 +35,7 @@ struct PocketTransactionPicker: View {
                             : String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
                         systemImage: isFiltered ? "magnifyingglass" : "checkmark.circle"
                     )
-                } else {
+                case .content:
                     List(model.candidateRows) { row in
                         HStack(spacing: AppSpacing.m) {
                             VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -65,6 +70,17 @@ struct PocketTransactionPicker: View {
                     #if os(iOS)
                     .financeFormStyle()
                     #endif
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let message = model.candidatesLoadState.failureMessage {
+                            HStack(spacing: AppSpacing.m) {
+                                InlineNotice(message: message, tone: .warning)
+                                Button("Erneut laden") { Task { await model.retryCandidates() } }
+                                    .accessibilityIdentifier("pocket-candidates-reload")
+                            }
+                            .padding(.horizontal, AppSpacing.l)
+                            .padding(.vertical, AppSpacing.s)
+                        }
+                    }
                 }
             }
             .searchable(text: $searchText, prompt: "Händler, Konto oder Kategorie")

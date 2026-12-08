@@ -17,8 +17,12 @@ import os
 /// - User gewinnt: User-Regeln schlagen System-Regeln (RuleEngine sortiert
 ///   origin-first), bestehende Kategorien werden nie überschrieben, und
 ///   deaktivierte System-Regeln bleiben deaktiviert.
-@MainActor
-struct SystemCatalogSeeder {
+/// - Abseits des MainActors: Der Rückfill liest den ganzen Bestand in
+///   Scheiben und schreibt ggf. viele Buchungen (PayPal-Händler, Typen).
+///   Der Seeder ist deshalb nicht MainActor-gebunden; `seedIfNeeded()` läuft
+///   als nonisolated async auf dem globalen Executor, nur die
+///   Änderungsmeldung springt auf den MainActor (Regel 24).
+struct SystemCatalogSeeder: Sendable {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
 
@@ -54,14 +58,23 @@ struct SystemCatalogSeeder {
     static let catalogVersion = 13
 
     let dependencies: Dependencies
-    private let defaults: UserDefaults
+    private let defaultsBox: DefaultsBox
+    private var defaults: UserDefaults { defaultsBox.defaults }
+
+    /// `UserDefaults` ist laut Dokumentation threadsicher, aber nicht als
+    /// `Sendable` markiert. Die Hülle macht das für den Seeder explizit,
+    /// der abseits des MainActors läuft.
+    private final class DefaultsBox: @unchecked Sendable {
+        let defaults: UserDefaults
+        init(_ defaults: UserDefaults) { self.defaults = defaults }
+    }
 
     /// Ohne eigene Angabe der Einstellungsbereich der Abhängigkeiten: In
     /// isolierten Läufen (Rauchtest, Demo) bleibt die Katalog-Version so
     /// beim isolierten Store, statt die der echten Installation zu setzen.
     init(dependencies: Dependencies, defaults: UserDefaults? = nil) {
         self.dependencies = dependencies
-        self.defaults = defaults ?? dependencies.userDefaults
+        self.defaultsBox = DefaultsBox(defaults ?? dependencies.userDefaults)
     }
 
     func seedIfNeeded() async {
@@ -134,7 +147,7 @@ struct SystemCatalogSeeder {
             let kindCount = try await backfillUnknownKinds()
 
             defaults.set(Self.catalogVersion, forKey: Self.defaultsKey)
-            dependencies.changeTracker.markChanged()
+            await dependencies.changeTracker.markChanged()
             Self.logger.notice("System-Katalog v\(Self.catalogVersion) angewendet, Rückfill-Kategorien: \(assignedCount, privacy: .public), Rückfill-Transfers: \(transferCount, privacy: .public), Rückfill-Typen: \(kindCount, privacy: .public), PayPal-Händler: \(intermediaryCount, privacy: .public), Händlernamen: \(renamedMerchants, privacy: .public)")
         } catch {
             Self.logger.error("System-Katalog-Seeding fehlgeschlagen: \(error.localizedDescription, privacy: .public)")

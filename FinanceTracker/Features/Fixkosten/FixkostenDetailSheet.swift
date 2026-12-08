@@ -204,21 +204,17 @@ struct FixkostenDetailSheet: View {
                     .disabled(model.isSaving || model.isUpdatingStatus || !model.canSave)
                 }
             }
-            .confirmationDialog(
+            .deletionDialog(
                 "Wiederkehrenden Eintrag löschen?",
-                isPresented: $showsDeleteConfirmation,
-                titleVisibility: .visible
+                message: Text("Der Eintrag und seine Zuordnungen zu Transaktionen werden entfernt."),
+                destructiveTitle: "Endgültig löschen",
+                isPresented: $showsDeleteConfirmation
             ) {
-                Button("Endgültig löschen", role: .destructive) {
-                    Task {
-                        guard await model.deleteCommitment() else { return }
-                        onChanged()
-                        dismiss()
-                    }
+                Task {
+                    guard await model.deleteCommitment() else { return }
+                    onChanged()
+                    dismiss()
                 }
-                Button("Abbrechen", role: .cancel) {}
-            } message: {
-                Text("Der Eintrag und seine Zuordnungen zu Transaktionen werden entfernt.")
             }
             .task { await model.load() }
         }

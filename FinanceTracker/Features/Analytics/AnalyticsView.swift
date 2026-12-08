@@ -105,11 +105,13 @@ struct AnalyticsView: View {
 
     private let dependencies: Dependencies
     @State private var model: AnalyticsModel
-    @State private var showsFilterSheet = false
+    /// EINE item-basierte Sheet-Quelle am Wurzel-View (wie
+    /// `DashboardView.ActiveSheet`): Mehrere `.sheet` an derselben View
+    /// bzw. in `ViewThatFits` doppelt angehängt erzeugen auf macOS leere
+    /// Ghost-Sheets (AGENTS.md).
+    @State private var activeSheet: AnalyticsSheet?
 
     @State private var showsPercentages = false
-    @State private var merchantDetail: MerchantSelection?
-    @State private var categoryDetail: CategoryTotal?
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     /// WP24: Ausstehende Palette-Route (Kategorie → Analytics-Filter).
@@ -168,7 +170,7 @@ struct AnalyticsView: View {
                 .workspaceToolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            showsFilterSheet = true
+                            activeSheet = .filters
                         } label: {
                             // Den Zeitraum zeigt die Leiste auf der Seite schon selbst.
                             Label("Filter", systemImage: model.activeFilterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -188,32 +190,81 @@ struct AnalyticsView: View {
             guard route != nil else { return }
             Task { await consumePendingRoute() }
         }
-        .sheet(isPresented: $showsFilterSheet) {
-            AdaptiveSheet(title: String(localized: "Analyse filtern")) {
-                Form {
-                    Section("Filter") {
-                        @Bindable var model = model
-                        AnalyticsFilterControls(model: model)
-                    }
-                }
-                .financeFormStyle()
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fertig") { showsFilterSheet = false }
-                    }
-                }
-            }
+        .sheet(item: $activeSheet) { sheet in
+            sheetContent(sheet)
+        }
+    }
+
+    /// Jeder Fall trägt alle Daten, die sein Sheet braucht: kein `if let`
+    /// im Sheet-Inhalt, also nie ein leeres Sheet.
+    @ViewBuilder
+    private func sheetContent(_ sheet: AnalyticsSheet) -> some View {
+        switch sheet {
+        case .filters:
+            filterSheet
+        case .categoryDetail(let detail):
+            CategoryDrilldownSheet(
+                categoryIDs: detail.categoryIDs,
+                categoryName: detail.name,
+                dateInterval: detail.interval,
+                currency: detail.currency,
+                dependencies: dependencies,
+                scope: detail.scope
+            )
+        case .merchantDetail(let name, let scope):
+            MerchantDetailSheet(
+                merchantName: name,
+                scope: scope,
+                dependencies: dependencies
+            )
             #if os(macOS)
-            .frame(width: 460, height: 320)
-            #else
-            // Detents nur auf iOS: unter macOS 26 schrumpfen sie das
-            // Sheet unter die Fix-Größe (Inhalt schwebt zentriert).
-            .presentationDetents([.medium])
+            .frame(width: 560, height: 520)
             #endif
         }
+    }
+
+    /// Öffnet die Buchungen einer Kategorie im aktuellen Analysebereich.
+    private func openCategoryDetail(_ item: CategoryTotal) {
+        guard let scope = model.scope else { return }
+        activeSheet = AnalyticsSheet.makeCategoryDetail(
+            for: item,
+            categoryIDs: model.drilldownCategoryIDs(for: item),
+            scope: scope,
+            currency: model.currency
+        )
+    }
+
+    /// Öffnet das Händler-Detail im aktuellen Analysebereich.
+    private func openMerchantDetail(_ name: String) {
+        guard let scope = model.scope else { return }
+        activeSheet = .merchantDetail(name: name, scope: scope)
+    }
+
+    private var filterSheet: some View {
+        AdaptiveSheet(title: String(localized: "Analyse filtern")) {
+            Form {
+                Section("Filter") {
+                    @Bindable var model = model
+                    AnalyticsFilterControls(model: model)
+                }
+            }
+            .financeFormStyle()
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { activeSheet = nil }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 460, height: 320)
+        #else
+        // Detents nur auf iOS: unter macOS 26 schrumpfen sie das
+        // Sheet unter die Fix-Größe (Inhalt schwebt zentriert).
+        .presentationDetents([.medium])
+        #endif
     }
 
     /// WP24: Deep-Link-Konsum: Kategorie als Analytics-Filter.
@@ -402,7 +453,7 @@ struct AnalyticsView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button {
-                            categoryDetail = item
+                            openCategoryDetail(item)
                         } label: {
                             HStack(spacing: AppSpacing.s) {
                                 Circle().fill(colors[index]).frame(width: 10, height: 10)
@@ -429,13 +480,6 @@ struct AnalyticsView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .sheet(item: $categoryDetail) { item in
-            if let scope = model.scope, let interval = scope.query.dateInterval {
-                CategoryDrilldownSheet(categoryIDs: model.drilldownCategoryIDs(for: item), categoryName: item.name,
-                                       dateInterval: interval, currency: model.currency,
-                                       dependencies: dependencies, scope: scope)
-            }
-        }
     }
 
     /// Dieselbe Farbe wie überall sonst: die der Kategorie; „Ohne
@@ -458,8 +502,7 @@ struct AnalyticsView: View {
             } else {
                 ForEach(merchants) { merchant in
                     Button {
-                        guard let scope = model.scope else { return }
-                        merchantDetail = MerchantSelection(name: merchant.name, scope: scope)
+                        openMerchantDetail(merchant.name)
                     } label: {
                         HStack(spacing: AppSpacing.m) {
                             InitialMark(name: merchant.name, color: merchant.categoryID.flatMap { id in
@@ -480,13 +523,6 @@ struct AnalyticsView: View {
                     .accessibilityLabel("Händler \(merchant.name), \(PrivacyAwareMoney.accessibilityLabel(merchant.amount, currency: model.currency, privacy: privacyState)), Detail öffnen")
                 }
             }
-        }
-        .sheet(item: $merchantDetail) { selection in
-            MerchantDetailSheet(
-                merchantName: selection.name,
-                scope: selection.scope,
-                dependencies: dependencies
-            )
         }
     }
 
@@ -536,25 +572,42 @@ struct AnalyticsView: View {
 
     private var content: some View {
         Group {
-            if model.isLoading, model.snapshot == nil {
+            // AGENTS #37: eine Regel für Spinner, Fehlerseite, leer, Inhalt.
+            switch ScreenState(load: model.loadState, hasContent: model.snapshot != nil) {
+            case .loading:
                 LoadingStateView(label: String(localized: "Analyse für den gewählten Bereich laden…"))
-            } else if let errorMessage = model.loadState.failureMessage, model.snapshot == nil {
+            case .failed(let errorMessage):
                 ErrorStateView(message: errorMessage) {
                     Task { await model.load() }
                 }
-            } else if let snapshot = model.snapshot, snapshot.transactionCount == 0 {
-                noTransactionsInScope
-                    .accessibilityIdentifier("screen-ready-analytics")
-            } else if let snapshot = model.snapshot {
-                content(for: snapshot)
-                    .accessibilityIdentifier("screen-ready-analytics")
-            } else {
+            case .empty:
                 EmptyStateView(
                     title: String(localized: "Keine Daten"),
                     message: String(localized: "Sobald Transaktionen vorhanden sind, erscheint hier deine Analyse."),
                     systemImage: "chart.pie"
                 )
                 .accessibilityIdentifier("screen-ready-analytics")
+            case .content:
+                if let snapshot = model.snapshot, snapshot.transactionCount > 0 {
+                    content(for: snapshot)
+                        .accessibilityIdentifier("screen-ready-analytics")
+                } else {
+                    noTransactionsInScope
+                        .accessibilityIdentifier("screen-ready-analytics")
+                }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Neuladen fehlgeschlagen, alte Zahlen bleiben stehen: Hinweis
+            // mit Wiederholen statt Fehlerseite über den Daten (wie Übersicht).
+            if model.snapshot != nil, let failure = model.loadState.failureMessage {
+                HStack(spacing: AppSpacing.m) {
+                    InlineNotice(message: failure, tone: .warning)
+                    Button("Erneut laden") { Task { await model.load() } }
+                        .accessibilityIdentifier("analytics-reload")
+                }
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.top, AppSpacing.m)
             }
         }
     }
@@ -595,7 +648,7 @@ struct AnalyticsView: View {
                 Button("Filter zurücksetzen") { model.resetFilters() }
                     .primaryActionStyle()
             }
-            Button("Zeitraum & Filter") { showsFilterSheet = true }
+            Button("Zeitraum & Filter") { activeSheet = .filters }
                 .secondaryActionStyle()
         }
     }
@@ -722,7 +775,7 @@ struct AnalyticsView: View {
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(model.categoryPieItems.enumerated()), id: \.element.id) { index, item in
                 Button {
-                    categoryDetail = item
+                    openCategoryDetail(item)
                 } label: {
                   VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: AppSpacing.s) {
@@ -759,13 +812,6 @@ struct AnalyticsView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .sheet(item: $categoryDetail) { item in
-            if let scope = model.scope, let interval = scope.query.dateInterval {
-                CategoryDrilldownSheet(categoryIDs: model.drilldownCategoryIDs(for: item), categoryName: item.name,
-                                       dateInterval: interval, currency: model.currency,
-                                       dependencies: dependencies, scope: scope)
-            }
-        }
     }
 
     /// Balken der Rangliste: auf dem iPhone einfarbig (die Kategorienfarbe
@@ -832,8 +878,7 @@ struct AnalyticsView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(merchants.enumerated()), id: \.element.id) { index, merchant in
                         Button {
-                            guard let scope = model.scope else { return }
-                            merchantDetail = MerchantSelection(name: merchant.name, scope: scope)
+                            openMerchantDetail(merchant.name)
                         } label: {
                             HStack(spacing: AppSpacing.m) {
                                 #if os(iOS)
@@ -868,16 +913,6 @@ struct AnalyticsView: View {
                 }
             }
         }
-        .sheet(item: $merchantDetail) { selection in
-            MerchantDetailSheet(
-                merchantName: selection.name,
-                scope: selection.scope,
-                dependencies: dependencies
-            )
-                #if os(macOS)
-                .frame(width: 560, height: 520)
-                #endif
-        }
     }
 
     private func amountText(_ amount: Decimal) -> String {
@@ -889,9 +924,48 @@ struct AnalyticsView: View {
     }
 }
 
-/// Identifizierbare Merchant-Auswahl für das Detail-Sheet.
-struct MerchantSelection: Identifiable {
-    let id = UUID()
+/// Alle Sheets der Analyse als EINE item-basierte Quelle. Jeder Fall
+/// trägt beim Antippen erfasste Daten (Kategorien, Zeitraum, Bereich,
+/// Händler); der Sheet-Inhalt braucht kein `if let` und ist nie leer.
+enum AnalyticsSheet: Identifiable, Hashable {
+    case filters
+    case categoryDetail(AnalyticsCategoryDetail)
+    case merchantDetail(name: String, scope: AnalyticsScope)
+
+    var id: String {
+        switch self {
+        case .filters: "filters"
+        case .categoryDetail(let detail): "category-\(detail.itemID)"
+        case .merchantDetail(let name, _): "merchant-\(name)"
+        }
+    }
+
+    /// Kategorie-Drilldown nur mit festem Zeitraum; ohne gibt es kein Sheet
+    /// (statt eines leeren).
+    static func makeCategoryDetail(
+        for item: CategoryTotal,
+        categoryIDs: [UUID?],
+        scope: AnalyticsScope,
+        currency: CurrencyCode
+    ) -> AnalyticsSheet? {
+        guard let interval = scope.query.dateInterval else { return nil }
+        return .categoryDetail(AnalyticsCategoryDetail(
+            itemID: item.id,
+            categoryIDs: categoryIDs,
+            name: item.name,
+            interval: interval,
+            currency: currency,
+            scope: scope
+        ))
+    }
+}
+
+/// Daten des Kategorie-Drilldowns, beim Antippen festgehalten.
+struct AnalyticsCategoryDetail: Hashable {
+    let itemID: String
+    let categoryIDs: [UUID?]
     let name: String
+    let interval: DateInterval
+    let currency: CurrencyCode
     let scope: AnalyticsScope
 }

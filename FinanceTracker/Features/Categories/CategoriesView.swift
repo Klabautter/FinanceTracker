@@ -198,25 +198,12 @@ struct CategoriesView: View {
         .workspaceNavigationTitle(String(localized: "Kategorien"))
         .syncRefreshable { await model.load() }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
-        .confirmationDialog(
+        .deletionDialog(
             "Regel löschen?",
-            isPresented: Binding(
-                get: { rulePendingDeletion != nil },
-                set: { if !$0 { rulePendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Löschen", role: .destructive) {
-                if let rule = rulePendingDeletion {
-                    Task { await model.deleteRule(rule) }
-                }
-                rulePendingDeletion = nil
-            }
-            Button("Abbrechen", role: .cancel) {
-                rulePendingDeletion = nil
-            }
-        } message: {
-            Text("Zukünftige Transaktionen werden nicht mehr automatisch zugeordnet.")
+            message: "Zukünftige Transaktionen werden nicht mehr automatisch zugeordnet.",
+            pending: $rulePendingDeletion
+        ) { rule in
+            Task { await model.deleteRule(rule) }
         }
     }
 

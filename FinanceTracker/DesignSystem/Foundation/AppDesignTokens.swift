@@ -119,6 +119,20 @@ enum AppPaletteValues {
         ("positive", positive), ("critical", critical), ("warning", warning), ("information", information)
     ]
 
+    /// Deckkraft einer adaptiven Farbe für Erscheinungsbild und „Kontrast
+    /// erhöhen“; macOS und iOS wählen sie identisch. Ohne eigenen
+    /// Hochkontrast-Wert gilt die normale Deckkraft.
+    static func alpha(
+        isDark: Bool, isHighContrast: Bool,
+        light: Double, dark: Double,
+        highContrastLight: Double?, highContrastDark: Double?
+    ) -> Double {
+        if isDark {
+            return isHighContrast ? highContrastDark ?? dark : dark
+        }
+        return isHighContrast ? highContrastLight ?? light : light
+    }
+
     /// Kontrastverhältnis zweier sRGB-Farben nach WCAG 2.1 (1 … 21).
     static func contrast(_ first: UInt32, _ second: UInt32) -> Double {
         func luminance(_ hex: UInt32) -> Double {
@@ -154,15 +168,24 @@ extension Color {
             ])
             let isDark = [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark].contains(match)
             let isHighContrast = [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark].contains(match)
-            let alpha = isDark
-                ? (isHighContrast ? highContrastDarkAlpha ?? darkAlpha : darkAlpha)
-                : (isHighContrast ? highContrastLightAlpha ?? lightAlpha : lightAlpha)
+            let alpha = AppPaletteValues.alpha(
+                isDark: isDark, isHighContrast: isHighContrast,
+                light: lightAlpha, dark: darkAlpha,
+                highContrastLight: highContrastLightAlpha, highContrastDark: highContrastDarkAlpha
+            )
             return NSColor(hex: isDark ? dark : light, alpha: alpha)
         })
         #elseif os(iOS)
         self.init(uiColor: UIColor { traits in
             let isDark = traits.userInterfaceStyle == .dark
-            return UIColor(hex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
+            // Wie auf dem Mac: „Kontrast erhöhen" macht Haarlinien kräftiger.
+            let isHighContrast = traits.accessibilityContrast == .high
+            let alpha = AppPaletteValues.alpha(
+                isDark: isDark, isHighContrast: isHighContrast,
+                light: lightAlpha, dark: darkAlpha,
+                highContrastLight: highContrastLightAlpha, highContrastDark: highContrastDarkAlpha
+            )
+            return UIColor(hex: isDark ? dark : light, alpha: alpha)
         })
         #else
         self.init(.sRGB, red: Double((light >> 16) & 0xFF) / 255, green: Double((light >> 8) & 0xFF) / 255, blue: Double(light & 0xFF) / 255, opacity: lightAlpha)
@@ -250,7 +273,13 @@ enum AppLayout {
 /// SF Pro mit enger Laufweite für Titel und große Zahlen; Beträge setzen
 /// zusätzlich `monospacedDigit()`. Rounded nur für große Zahlen auf iOS.
 enum AppTypography {
+    #if os(iOS)
+    /// iPhone: Textstil statt fester Größe, damit der Titel der
+    /// eingestellten Schriftgröße folgt (Dynamic Type).
+    static let pageTitle = Font.system(.title, weight: .bold)
+    #else
     static let pageTitle = Font.system(size: 26, weight: .bold)
+    #endif
     static let sheetTitle = Font.system(size: 17, weight: .semibold)
     #if os(iOS)
     // iOS: Textstile statt fester macOS-Größen. Überschriften stehen über
@@ -272,21 +301,24 @@ enum AppTypography {
     #endif
     #if os(iOS)
     // iPhone: große Zahlen in der Systemschrift, kräftig und eng gesetzt.
-    static let heroMetric = Font.system(size: 44, weight: .bold)
-    static let largeMetric = Font.system(size: 30, weight: .bold)
-    static let metric = Font.system(size: 19, weight: .semibold)
-    /// Die eine Zahl der Startseite.
-    static let displayMetric = Font.system(size: 60, weight: .bold)
+    // Alle Stufen sind Textstile und wachsen mit Dynamic Type; feste
+    // Punktgrößen würden die eingestellte Schriftgröße ignorieren.
+    static let heroMetric = Font.system(.largeTitle, weight: .bold)
+    static let largeMetric = Font.system(.title, weight: .bold)
+    static let metric = Font.system(.title3, weight: .semibold)
+    /// Die eine Zahl der Startseite (größter Textstil).
+    static let displayMetric = Font.system(.largeTitle, weight: .bold)
     /// Währungszeichen neben `displayMetric`, kleiner und zurückgenommen.
-    static let displayCurrency = Font.system(size: 32, weight: .semibold)
+    static let displayCurrency = Font.system(.title2, weight: .semibold)
+    static let compactMetric = Font.system(.subheadline, weight: .semibold)
     #else
     static let heroMetric = Font.system(size: 40, weight: .semibold)
     static let largeMetric = Font.system(size: 28, weight: .semibold)
     static let metric = Font.system(size: 21, weight: .semibold)
     static let displayMetric = Font.system(size: 48, weight: .bold)
     static let displayCurrency = Font.system(size: 26, weight: .semibold)
-    #endif
     static let compactMetric = Font.system(size: 15, weight: .semibold)
+    #endif
     // Feste Stufen für Gruppen und Zeilen (iOS-Redesign): eine Überschrift
     // außerhalb der Karte, ein Zeilentitel, eine Metazeile, ein Betrag.
     static let groupTitle = Font.title3.weight(.bold)
@@ -300,8 +332,9 @@ enum AppTypography {
     static let compactMetadata = Font.caption2
     /// Große Symbole in Zustandsseiten (Erfolg, leer, Bank-Anmeldung).
     static let stateSymbol = Font.system(size: 48)
-    /// Achsenbeschriftung kleiner Diagramme.
-    static let chartAxis = Font.system(size: 9, weight: .medium)
+    /// Achsenbeschriftung kleiner Diagramme. Nie kleiner als `caption2`,
+    /// damit sie lesbar bleibt und auf iOS mit Dynamic Type wächst.
+    static let chartAxis = Font.system(.caption2, weight: .medium)
     /// Schrittnummer in Einrichtungs-Abläufen.
     static let stepNumber = Font.system(size: 11, weight: .medium).monospacedDigit()
 }

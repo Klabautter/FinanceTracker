@@ -33,7 +33,11 @@ extension PersistenceModelActor {
 
         var converted: [Budget] = []
         for row in legacy {
-            guard let amount = Decimal(string: row.monthlyLimitValue) else { continue }
+            // Ein korruptes Limit darf das Budget nicht still verwerfen
+            // (die V1-Zeile würde sonst gelöscht): werfen statt `continue`.
+            guard let amount = Decimal.strictPersistence(row.monthlyLimitValue) else {
+                throw PersistenceDecodingError.invalidAmount(field: "legacyBudget.monthlyLimit", raw: row.monthlyLimitValue)
+            }
             converted.append(Budget(
                 id: row.id,
                 name: namesByID[row.categoryID] ?? "Budget",
@@ -241,40 +245,55 @@ extension PersistenceModelActor {
     }
 
     func deleteTag(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDTagEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        do {
+            // Roadmap #14 / WP19: Relationen entfernen (Transaktionen bleiben
+            // unverändert) und die Tag-ID aus den Annotationen bereinigen.
+            // Alles in EINEM Save; schlägt schon das Lesen/Stagen fehl (z. B.
+            // unlesbare Annotation), macht `rollback()` den gesamten Kontext
+            // sauber rückgängig (§18/§23).
+            try stageTagIDRemovalFromAnnotations(id)
 
-        // Roadmap #14 / WP19: Relationen entfernen, Join-Rows per Pushdown
-        // (Transaktionen bleiben unverändert), JSON-Bereinigung folgt.
-        try deleteTagRows(tagID: id)
-        removeTagID(id, fromAllAnnotations: true)
+            let descriptor = FetchDescriptor<SDTagEntity>(
+                predicate: #Predicate { $0.id == id }
+            )
+            for entity in try modelContext.fetch(descriptor) {
+                modelContext.delete(entity)
+            }
+
+            let rowDescriptor = FetchDescriptor<SDTransactionTagEntity>(
+                predicate: #Predicate { $0.tagID == id }
+            )
+            for row in try modelContext.fetch(rowDescriptor) {
+                modelContext.delete(row)
+            }
+
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
     }
 
     /// Entfernt eine tagID aus allen Annotationen (Orphan-Cleanup).
-    func removeTagID(_ tagID: UUID, fromAllAnnotations: Bool) {
+    /// Fehler beim Laden, Lesen oder Speichern werden weitergereicht statt
+    /// still hängende Tag-IDs zurückzulassen.
+    func removeTagID(_ tagID: UUID, fromAllAnnotations: Bool) throws {
         guard fromAllAnnotations else { return }
-        let descriptor = FetchDescriptor<SDTransactionAnnotationEntity>()
-        var changed = false
-        let entities = (try? modelContext.fetch(descriptor)) ?? []
-        for entity in entities {
-            guard let json = entity.tagIDsJSON,
-                  var ids = try? JSONDecoder().decode([UUID].self, from: json),
-                  ids.contains(tagID) else { continue }
-            ids.removeAll { $0 == tagID }
-            if let encoded = try? JSONEncoder().encode(ids) {
-                entity.tagIDsJSON = encoded
-                changed = true
-            }
+        try stageTagIDRemovalFromAnnotations(tagID)
+        if modelContext.hasChanges {
+            try modelContext.save()
         }
-        if changed {
-            try? modelContext.save()
+    }
+
+    /// Ändert die Annotationen im Kontext, ohne zu speichern.
+    private func stageTagIDRemovalFromAnnotations(_ tagID: UUID) throws {
+        let descriptor = FetchDescriptor<SDTransactionAnnotationEntity>()
+        for entity in try modelContext.fetch(descriptor) {
+            guard var ids = try decodeTagIDs(entity.tagIDsJSON), ids.contains(tagID) else { continue }
+            ids.removeAll { $0 == tagID }
+            entity.tagIDsJSON = ids.isEmpty ? nil : try JSONEncoder().encode(ids)
         }
     }
 }

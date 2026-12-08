@@ -29,10 +29,20 @@ struct TransactionsCSVExporter: Sendable {
         }
     }
 
+    /// Version des CSV-Formats (Regel 34). Hochzählen, sobald sich
+    /// Spalten, Reihenfolge oder Wertsemantik ändern; Leser erkennen das
+    /// Format an der letzten Spalte `FormatVersion` jeder Zeile.
+    ///
+    /// Bewusst eine Spalte statt einer Kommentar-/Präambelzeile: RFC 4180
+    /// kennt keine Kommentare, Tabellenprogramme würden eine Präambel als
+    /// Datenzeile lesen, und der Header bleibt die erste Zeile.
+    /// v1: die Spalten von `header`.
+    static let formatVersion = 1
+
     static let header = [
         "Date", "Merchant", "Description", "Amount", "Currency",
         "Account", "Category", "Tags", "Note", "Status", "Kind",
-        "Reviewed", "Excluded", "Source"
+        "Reviewed", "Excluded", "Source", "FormatVersion"
     ]
 
     private let accountsByID: [UUID: Account]
@@ -81,7 +91,8 @@ struct TransactionsCSVExporter: Sendable {
             txn.kind.rawValue,
             txn.reviewed ? "true" : "false",
             txn.excludedFromAnalytics ? "true" : "false",
-            txn.source.rawValue
+            txn.source.rawValue,
+            String(Self.formatVersion)
         ]
         return row.map(Self.escape).joined(separator: ",")
     }

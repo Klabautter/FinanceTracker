@@ -8843,6 +8843,16 @@
         }
       }
     },
+    "Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pay-cycle limit for this category will be removed."
+          }
+        }
+      }
+    },
     "Das PDF enthält keinen lesbaren Text (vermutlich ein Scan)." : {
       "localizations" : {
         "de" : {
@@ -11515,6 +11525,16 @@
         }
       }
     },
+    "Diese bisherigen Kategorien sind nicht mehr direkt zuweisbar. Du kannst sie entfernen und durch Unterkategorien ersetzen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These previous categories can no longer be assigned directly. You can remove them and replace them with subcategories."
+          }
+        }
+      }
+    },
     "Dieselbe Datei erneut vorbereiten" : {
       "localizations" : {
         "en" : {
@@ -14148,6 +14168,16 @@
         }
       }
     },
+    "Geladene Transaktionen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loaded transactions"
+          }
+        }
+      }
+    },
     "Gelb" : {
       "localizations" : {
         "de" : {
@@ -15886,6 +15916,16 @@
         }
       }
     },
+    "Kategorie %@ entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove category %@"
+          }
+        }
+      }
+    },
     "Kategorie (%lld)" : {
       "localizations" : {
         "de" : {
@@ -16169,6 +16209,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show Category Values"
+          }
+        }
+      }
+    },
+    "Kategorieanteil der aufgeteilten Buchung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Category share of split transaction"
           }
         }
       }
@@ -17588,6 +17638,16 @@
         }
       }
     },
+    "Kontostand aus der Datei konnte nicht gespeichert werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balance from the file could not be saved"
+          }
+        }
+      }
+    },
     "Kontostand für %@ festlegen" : {
       "localizations" : {
         "en" : {
@@ -18305,6 +18365,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Limit"
+          }
+        }
+      }
+    },
+    "Limit pro Zyklus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit per cycle"
           }
         }
       }
@@ -19061,6 +19131,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Monthly Overview"
+          }
+        }
+      }
+    },
+    "Monatliches Limit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly limit"
           }
         }
       }
@@ -23599,6 +23679,16 @@
         }
       }
     },
+    "Split-Positionen werden geladen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading split lines"
+          }
+        }
+      }
+    },
     "Splits" : {
       "localizations" : {
         "de" : {
@@ -24155,6 +24245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search Results"
+          }
+        }
+      }
+    },
+    "Summe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total"
           }
         }
       }
@@ -25367,6 +25467,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show Transaction Details (⌘I)"
+          }
+        }
+      }
+    },
+    "Transaktionsdetails sind in dieser Vorschau nicht verfügbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction details are not available in this preview."
           }
         }
       }
@@ -28330,6 +28440,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rows in File"
+          }
+        }
+      }
+    },
+    "Zeilenhinweise ausblenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide row issues"
           }
         }
       }

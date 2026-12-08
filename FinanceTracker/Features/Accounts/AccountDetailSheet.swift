@@ -57,16 +57,16 @@ struct AccountDetailSheet: View {
                 onSaved: { Task { await model.load() } }
             )
         }
-        .alert("Konto und Buchungen löschen?", isPresented: $showsDeleteConfirmation) {
-            Button("Konto löschen", role: .destructive) {
-                Task {
-                    await onDelete?()
-                    dismiss()
-                }
+        .deletionDialog(
+            "Konto und Buchungen löschen?",
+            message: Text("„\(model.account.name)“ wird mit \(model.transactionCount) Buchungen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen."),
+            destructiveTitle: "Konto löschen",
+            isPresented: $showsDeleteConfirmation
+        ) {
+            Task {
+                await onDelete?()
+                dismiss()
             }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("„\(model.account.name)“ wird mit \(model.transactionCount) Buchungen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen.")
         }
         .task { await model.load() }
         #if os(macOS)

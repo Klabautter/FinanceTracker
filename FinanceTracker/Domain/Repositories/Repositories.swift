@@ -80,9 +80,23 @@ protocol TransactionRepository: Sendable {
         source: TransactionSource,
         uncategorizedOrIn categoryIDs: Set<Category.ID>
     ) async throws -> [Transaction]
+
+    /// Nutzer-Annotationen (Art-Korrektur, Ausschluss …) der genannten
+    /// Buchungen. Automatiken, die Buchungen umschreiben (z. B.
+    /// `LinkOwnTransfers`), lesen darüber die Nutzerentscheidungen, damit
+    /// diese Vorrang vor System-Heuristiken haben (Regeln 22/27).
+    /// Anforderung (nicht nur Extension), damit Aufrufe über
+    /// `any TransactionRepository` die persistenten Annotationen erreichen;
+    /// der Default (reine In-Memory-Test-Repositories ohne Annotationen)
+    /// liefert keine.
+    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation]
 }
 
 extension TransactionRepository {
+    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] {
+        []
+    }
+
     func reconciliationCandidates(
         accountID: UUID,
         window: DateInterval?,
@@ -314,6 +328,10 @@ protocol ConnectionRepository: Sendable {
     func connection(providerConnectionID: String) async throws -> Connection?
     func upsert(_ connections: [Connection]) async throws
     func delete(id: UUID) async throws
+    /// Trennt eine Verbindung atomar: Ihre Konten werden inaktiv und ohne
+    /// Verbindung gespeichert und die Verbindung gelöscht, alles in einem
+    /// Schreibvorgang (ganz oder gar nicht).
+    func disconnect(id: UUID) async throws
     /// WP2 (§14): Alle Connections entfernen (nicht die Keychain-Credentials).
     func deleteAll() async throws
 }

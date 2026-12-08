@@ -203,7 +203,7 @@ extension PersistenceModelActor {
                 let amount: Decimal
             }
             let keys: [SortKey] = try lightRows.map { row in
-                guard let amount = Decimal(string: row.amountValue) else {
+                guard let amount = Decimal.strictPersistence(row.amountValue) else {
                     throw PersistenceDecodingError.invalidAmount(field: "Transaction.amount", raw: row.amountValue)
                 }
                 return SortKey(
@@ -447,9 +447,9 @@ extension PersistenceModelActor {
             guard let status = TransactionStatus(rawValue: row.statusRaw) else {
                 throw PersistenceDecodingError.unknownStatus(raw: row.statusRaw)
             }
-            let kind = row.kindRaw.flatMap { TransactionKind(rawValue: $0) } ?? .unknown
+            let kind = try SDTransactionEntity.decodeKind(row.kindRaw)
             let currency = CurrencyCode(row.amountCurrencyRaw)
-            guard let amountValue = Decimal(string: row.amountValue) else {
+            guard let amountValue = Decimal.strictPersistence(row.amountValue) else {
                 throw PersistenceDecodingError.invalidAmount(field: "Transaction.amount", raw: row.amountValue)
             }
             guard let source = TransactionSource(rawValue: row.sourceRaw) else {

@@ -117,14 +117,22 @@ extension SDBudget2Entity {
     }
 
     func toDomain() throws -> Budget {
-        guard let amount = Decimal(string: amountValue) else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "budgetAmount", raw: amountValue)
         }
+        // Unbekannte Perioden oder ein Gehaltszyklus ohne Einnahme sind
+        // korrupt: kein stiller Rückfall auf den Kalendermonat (§23).
         let period: BudgetPeriodPolicy
-        if periodPolicyRaw == "salaryCycle", let salaryIncomeID {
-            period = .salaryCycle(recurringIncomeID: salaryIncomeID)
-        } else {
+        switch periodPolicyRaw {
+        case "calendarMonth":
             period = .calendarMonth(startDay: max(1, min(28, startDay)))
+        case "salaryCycle":
+            guard let salaryIncomeID else {
+                throw PersistenceDecodingError.unknownEnum(field: "Budget.salaryIncomeID", raw: "nil")
+            }
+            period = .salaryCycle(recurringIncomeID: salaryIncomeID)
+        default:
+            throw PersistenceDecodingError.unknownEnum(field: "Budget.periodPolicy", raw: periodPolicyRaw)
         }
 
         return Budget(

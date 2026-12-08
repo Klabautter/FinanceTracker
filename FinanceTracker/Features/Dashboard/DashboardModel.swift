@@ -179,7 +179,15 @@ final class DashboardModel {
     private(set) var loadState: LoadState = .idle
     var isLoading: Bool { loadState.isLoading }
     /// MacUX-Perf: Erstladung sofort, Revisions-Nachläufe gebündelt (View).
-    private(set) var hasLoaded = false
+    /// Abgeleitet statt eigener Merker: Sobald ein Laden begonnen hat,
+    /// bündelt die View weitere Anstöße.
+    var hasLoaded: Bool { loadState != .idle }
+    /// Jeder Ladevorgang bekommt eine fortlaufende Nummer. Die Monatsansicht
+    /// gilt schon vor den Bestandszahlen als geladen; ein danach begonnener
+    /// Ladevorgang (z. B. Monatswechsel) läuft deshalb parallel. Nur der
+    /// jüngste darf Zustand und Zahlen schreiben, sonst überschriebe ein
+    /// alter Lauf Gesamtstand und Reichweite des neuen Monats.
+    @ObservationIgnored private(set) var loadGeneration = 0
     /// Die Review-Kennzahl kann erst nach dem globalen Projection- und
     /// Annotation-Read als belastbarer Palette-/Toolbar-Wert angezeigt werden.
     private(set) var hasLoadedReviewSummary = false
@@ -316,16 +324,29 @@ final class DashboardModel {
             needsReload = true
             return
         }
+        var generation: Int
         repeat {
             needsReload = false
-            await performLoad()
-        } while needsReload
+            generation = await performLoad()
+            // Ein inzwischen begonnener, jüngerer Lauf übernimmt das
+            // Nachladen selbst.
+        } while needsReload && generation == loadGeneration
     }
 
-    private func performLoad() async {
+    /// Ob ein Lauf noch schreiben darf: jüngster Lauf und derselbe Monat.
+    private func isCurrentLoad(_ generation: Int, monthOffset requestedOffset: Int) -> Bool {
+        generation == loadGeneration && requestedOffset == monthOffset
+    }
+
+    @discardableResult
+    private func performLoad() async -> Int {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let requestedOffset = monthOffset
         loadState = .loading
         fxIsLoading = true
         var failure: String?
+        var wasCancelled = false
         let signpost = PerfSignpost.signposter.beginInterval("DashboardLoad")
         let revision = dependencies.changeTracker.revision
         // Alles Sichtbare wird erst am Ende in einem Schritt ausgetauscht.
@@ -340,16 +361,28 @@ final class DashboardModel {
         var newForecastInputs: ForecastInputs?
         var newFXSnapshot: FXRateSnapshot?
         defer {
-            loadState = failure.map { .failed($0) } ?? .loaded
-            fxIsLoading = false
-            hasLoaded = true
+            // Ein überholter Lauf lässt den Zustand dem jüngeren. Wechselte
+            // nur der Monat, bleibt „lädt“ stehen und der Lauf wiederholt sich.
+            if generation == loadGeneration {
+                if requestedOffset != monthOffset {
+                    needsReload = true
+                } else if wasCancelled {
+                    // Abbruch ist kein Fehler: vorhandene Zahlen bleiben gültig,
+                    // ohne Zahlen beginnt das nächste Erscheinen von vorn.
+                    loadState = snapshot != nil ? .loaded : .idle
+                    fxIsLoading = false
+                } else {
+                    loadState = failure.map { .failed($0) } ?? .loaded
+                    fxIsLoading = false
+                }
+            }
         }
 
         let today = now()
-        let isCurrentMonth = monthOffset == 0
-        guard let request = dashboardRequest(monthOffset: monthOffset, today: today) else {
+        let isCurrentMonth = requestedOffset == 0
+        guard let request = dashboardRequest(monthOffset: requestedOffset, today: today) else {
             failure = String(localized: "Der gewählte Monat konnte nicht ermittelt werden.")
-            return
+            return generation
         }
         let currentInterval = request.currentMonthInterval
         // Vergangene Monate werden als abgeschlossen betrachtet: Stichtag
@@ -492,6 +525,12 @@ final class DashboardModel {
                 }
             }
 
+            // Monat gewechselt oder von einem jüngeren Lauf überholt: nichts
+            // schreiben, sonst stünde kurz der alte Monat unter dem neuen Titel.
+            guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
+                PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
+                return generation
+            }
             // Zeitraum, Zahlen, Hinweise und Planung wechseln gemeinsam: Sonst
             // stünde beim Monatswechsel kurz der neue Titel über den alten
             // Werten, und die Seite würde mehrfach neu umbrechen.
@@ -537,6 +576,10 @@ final class DashboardModel {
                         calendar: detectionCalendar
                     )
                 }.value
+                guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
+                    PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
+                    return generation
+                }
                 insights = detected.filter { !dismissed.contains($0.id) }
             } else {
                 insights = []
@@ -550,7 +593,6 @@ final class DashboardModel {
             // Beim Monatswechsel liegen sie im Cache, dort springt nichts.
             loadState = .loaded
             fxIsLoading = false
-            hasLoaded = true
             // Erst jetzt die große Abfrage: Alle Abfragen laufen über einen
             // Persistenz-Actor, parallel gestartet stünde die Monatsansicht
             // hinter ihr in der Schlange.
@@ -560,6 +602,13 @@ final class DashboardModel {
                 balanceConverter: balanceConverter,
                 revision: revision
             )
+            // Während der Bestandsabfrage kann ein neuer Lauf (Monatswechsel,
+            // neue Daten) begonnen haben: Dann gehören Gesamtstand und
+            // Reichweite ihm, nicht diesem Lauf.
+            guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
+                PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
+                return generation
+            }
             let balances = isCurrentMonth && balancesCache?.revision == revision ? balancesCache?.balances : nil
             if let balances {
                 let calculator = LiquidityCalculator(
@@ -578,6 +627,8 @@ final class DashboardModel {
             // Erst nach den großen Abfragen, sonst konkurrieren sie um
             // Speicher und Kerne und die Übersicht wird später fertig.
             prefetchPreviousMonth(revision: revision, today: today)
+        } catch is CancellationError {
+            wasCancelled = true
         } catch {
             failure = String(localized: "Die Auswertung konnte nicht geladen werden.")
             // Die Zahl offener Prüfungen gilt für alle Monate.
@@ -589,6 +640,7 @@ final class DashboardModel {
             )
         }
         PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
+        return generation
     }
 
     /// Kontostände und Prüfzahl brauchen den ganzen Bestand. Beide entstehen
@@ -647,10 +699,11 @@ final class DashboardModel {
                     : nil
                 return (balances: balances, summary: needsSummary ? review.summary(calendar: calendar) : nil)
             }.value
-            if let balances = figures.balances {
+            // Parallele Läufe: Ein älterer Datenstand überschreibt nie einen neueren.
+            if let balances = figures.balances, revision >= (balancesCache?.revision ?? .min) {
                 balancesCache = (revision, balances)
             }
-            if let summary = figures.summary {
+            if let summary = figures.summary, revision >= (reviewSummaryRevision ?? .min) {
                 reviewSummary = summary
                 hasLoadedReviewSummary = true
                 reviewSummaryRevision = revision

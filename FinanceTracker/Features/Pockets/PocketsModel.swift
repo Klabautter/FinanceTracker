@@ -20,7 +20,17 @@ final class PocketsModel {
     /// Laden der Sammlungen (AGENTS #37); Speicher-, Lösch- und
     /// Zuordnungsfehler stehen getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
-    private(set) var isLoadingCandidates = false
+    /// Laden der Kandidaten für „Transaktion hinzufügen" (AGENTS #37),
+    /// getrennt von `loadState` und `actionError`: Ein Ladefehler der
+    /// Kandidaten ist kein Speicher- oder Löschfehler.
+    private(set) var candidatesLoadState: LoadState = .idle
+    var isLoadingCandidates: Bool { candidatesLoadState.isLoading }
+    /// Was der Kandidaten-Picker zeigt: Spinner, Fehler, leer oder Liste.
+    var candidatesScreenState: ScreenState {
+        ScreenState(load: candidatesLoadState, hasContent: !candidateRows.isEmpty)
+    }
+    /// Suche und Konto des letzten Kandidaten-Ladens, für „Erneut laden".
+    private var lastCandidateFilter: (searchText: String, accountID: UUID?) = ("", nil)
     private(set) var isSaving = false
     private(set) var isMutating = false
     private(set) var actionError: String?
@@ -206,9 +216,20 @@ final class PocketsModel {
         guard let collection = selectedItem?.collection else { return }
         let loadID = UUID()
         candidateLoadID = loadID
-        isLoadingCandidates = true
-        // Auch ein abgebrochenes Laden endet sichtbar (kein hängender Spinner).
-        defer { if candidateLoadID == loadID { isLoadingCandidates = false } }
+        lastCandidateFilter = (searchText, accountID)
+        candidatesLoadState = .loading
+        var failure: String?
+        // Auch ein abgebrochenes Laden endet sichtbar (kein hängender
+        // Spinner); nur das jüngste Laden setzt den Zustand.
+        defer {
+            if candidateLoadID == loadID {
+                if Task.isCancelled {
+                    candidatesLoadState = .idle
+                } else {
+                    candidatesLoadState = failure.map { .failed($0) } ?? .loaded
+                }
+            }
+        }
         candidateRows = []
 
         do {
@@ -253,10 +274,13 @@ final class PocketsModel {
                 candidateRows.removeLast(candidateRows.count - 300)
             }
         } catch {
-            if candidateLoadID == loadID, !Task.isCancelled {
-                actionError = String(localized: "Verfügbare Transaktionen konnten nicht geladen werden.")
-            }
+            failure = String(localized: "Verfügbare Transaktionen konnten nicht geladen werden.")
         }
+    }
+
+    /// Lädt die Kandidaten mit derselben Suche und demselben Konto erneut.
+    func retryCandidates() async {
+        await loadCandidates(searchText: lastCandidateFilter.searchText, accountID: lastCandidateFilter.accountID)
     }
 
     func clearError() {

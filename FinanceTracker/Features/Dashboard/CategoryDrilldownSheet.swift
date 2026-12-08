@@ -12,6 +12,9 @@ struct CategoryDrilldownSheet: View {
     let currency: CurrencyCode
     @Environment(\.dismiss) private var dismiss
 
+    private let dependencies: Dependencies
+    @State private var selectedTransaction: Transaction?
+    @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var model: CategoryDrilldownModel
 
     /// Eine einzelne Kategorie (`nil` = „Ohne Kategorie“).
@@ -44,6 +47,7 @@ struct CategoryDrilldownSheet: View {
         dependencies: Dependencies,
         scope: AnalyticsScope? = nil
     ) {
+        self.dependencies = dependencies
         self.categoryName = categoryName
         self.dateInterval = dateInterval
         self.currency = currency
@@ -89,13 +93,47 @@ struct CategoryDrilldownSheet: View {
         .frame(width: 520, height: 560)
         #endif
         .task { await model.load() }
+        .sheet(item: $selectedTransaction, onDismiss: { Task { await model.load() } }) { transaction in
+            // Hosts pass the live composition through their capability existential.
+            if let appDependencies = dependencies as? AppDependencies {
+                TransactionDetailSheet(transactionID: transaction.id, dependencies: appDependencies)
+            } else {
+                EmptyStateView(
+                    title: String(localized: "Transaktionsdetails"),
+                    message: String(localized: "Transaktionsdetails sind in dieser Vorschau nicht verfügbar."),
+                    systemImage: "doc.text.magnifyingglass"
+                )
+            }
+        }
     }
 
     private var transactionList: some View {
         Form {
+            Section {
+                LabeledContent("Geladene Transaktionen", value: "\(model.transactions.count)")
+                ForEach(model.totals, id: \.currency) { total in
+                    LabeledContent("Summe") {
+                        Text(PrivacyAwareMoney.string(total, privacy: privacyState))
+                            .monospacedDigit()
+                    }
+                }
+            }
             ForEach(model.transactions) { txn in
-                TransactionRowView(transaction: txn, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
-                    .accessibilityElement(children: .combine)
+                Button {
+                    selectedTransaction = txn
+                } label: {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        TransactionRowView(transaction: model.displayTransaction(for: txn), category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+                        if model.hasSplitPortion(txn.id) {
+                            Text("Kategorieanteil der aufgeteilten Buchung")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
             }
             if model.canLoadMore {
                 Button {
@@ -140,6 +178,22 @@ final class CategoryDrilldownModel {
     private var rawOffset = 0
 
     private(set) var transactions: [Transaction] = []
+    private var splitPortions: [UUID: Money] = [:]
+
+    func hasSplitPortion(_ id: UUID) -> Bool { splitPortions[id] != nil }
+
+    func displayTransaction(for transaction: Transaction) -> Transaction {
+        guard let portion = splitPortions[transaction.id] else { return transaction }
+        var displayed = transaction
+        displayed.amount = portion
+        return displayed
+    }
+
+    /// Original currencies stay separate; rows and summary use the same portion.
+    var totals: [Money] {
+        TransactionDaySection.totals(of: transactions.map { displayTransaction(for: $0) })
+    }
+
     /// Beginnt ladend (AGENTS #37); ein Fehler beim Nachladen ist eine
     /// Aktion und steht in `actionError`.
     private(set) var loadState: LoadState = .loading
@@ -186,6 +240,7 @@ final class CategoryDrilldownModel {
         loadState = .loading
         actionError = nil
         transactions = []
+        splitPortions = [:]
         rawOffset = 0
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
@@ -250,7 +305,16 @@ final class CategoryDrilldownModel {
             let visibleIDs = calculator?.transactionIDsContributing(
                 to: selectedCategoryIDs, transactions: effective, splitLines: splits
             ) ?? []
-            transactions.append(contentsOf: effective.filter { visibleIDs.contains($0.id) })
+            let visible = effective.filter { visibleIDs.contains($0.id) }
+            let splitsByParent = Dictionary(grouping: splits, by: \.parentTransactionID)
+            for transaction in visible {
+                guard let lines = splitsByParent[transaction.id], !lines.isEmpty else { continue }
+                let portion = lines.filter { selectedCategoryIDs.contains($0.categoryID) }
+                    .reduce(Decimal.zero) { $0 + $1.amount }
+                let sign: Decimal = transaction.amount.amount < 0 ? -1 : 1
+                splitPortions[transaction.id] = Money(amount: sign * portion, currency: transaction.amount.currency)
+            }
+            transactions.append(contentsOf: visible)
         } while transactions.count == visibleCountBeforeLoad && canLoadMore
     }
 

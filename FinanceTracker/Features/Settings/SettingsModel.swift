@@ -38,8 +38,18 @@ final class SettingsModel {
         isPreparingExport = true
         dataMessage = nil
         defer { isPreparingExport = false }
-        do { return try await CSVExportService.makeDocument(dependencies: dependencies) }
-        catch { dataMessage = String(localized: "Export konnte nicht erstellt werden."); return nil }
+        do {
+            // Kein Bankabruf währenddessen: Das seitenweise Lesen sähe sonst
+            // Buchungen doppelt oder gar nicht, wenn der Abruf dazwischen schreibt.
+            let dependencies = dependencies
+            let csv = try await dependencies.bankSyncCoordinator.runExclusively {
+                try await CSVExportService.makeDocument(dependencies: dependencies).csv
+            }
+            return TransactionsCSVDocument(csv: csv)
+        } catch {
+            dataMessage = String(localized: "Export konnte nicht erstellt werden.")
+            return nil
+        }
     }
 
     /// Was an einem neuen Backup-Passwort nicht stimmt; `nil`, wenn es passt.
@@ -165,24 +175,27 @@ final class SettingsModel {
         defer { isRestoring = false; self.preparedRestore = nil }
         var safetyURL: URL?
         do {
-            let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
-            let attachments = try AttachmentService.defaultBaseDirectory()
-            let target = attachments.deletingLastPathComponent()
-                .appendingPathComponent("RestoreSafety", isDirectory: true)
-                .appendingPathComponent("FinanceTracker-\(UUID().uuidString).ftbackup")
-            try await Task.detached(priority: .userInitiated) {
-                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: target, options: .atomic)
-            }.value
-            safetyURL = target
-            // Kein Bankabruf währenddessen: Er schriebe alte Buchungen in
-            // den wiederhergestellten Bestand.
+            // Sicherheitskopie UND Ersetzen ohne Bankabruf dazwischen: Ein
+            // Abruf zwischen Kopie und Ersetzen fehlte in der Kopie, einer
+            // während des Ersetzens schriebe alte Buchungen in den
+            // wiederhergestellten Bestand.
+            let dependencies = dependencies
             try await dependencies.bankSyncCoordinator.runExclusively {
+                let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
+                let attachments = try AttachmentService.defaultBaseDirectory()
+                let target = attachments.deletingLastPathComponent()
+                    .appendingPathComponent("RestoreSafety", isDirectory: true)
+                    .appendingPathComponent("FinanceTracker-\(UUID().uuidString).ftbackup")
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: target, options: .atomic)
+                }.value
+                safetyURL = target
                 try await service.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
             dependencies.changeTracker.markChanged()
             await refreshLocalNotifications()
-            lastSafetyBackupURL = target
+            lastSafetyBackupURL = safetyURL
             dataMessage = String(localized: "Backup wiederhergestellt. Der vorherige Stand ist als Sicherheitskopie gespeichert.")
         } catch {
             lastSafetyBackupURL = safetyURL

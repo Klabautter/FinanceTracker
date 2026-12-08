@@ -229,7 +229,7 @@ extension SDTransactionEntity {
     }
 
     func toDomain() throws -> Transaction {
-        guard let amount = Decimal(string: amountValue) else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "amount", raw: amountValue)
         }
         guard let status = TransactionStatus(rawValue: statusRaw) else {
@@ -239,9 +239,11 @@ extension SDTransactionEntity {
             throw PersistenceDecodingError.unknownSource(raw: sourceRaw)
         }
 
+        let kind = try Self.decodeKind(kindRaw)
+
         let originalAmount: Decimal?
         if let originalAmountValue {
-            guard let decoded = Decimal(string: originalAmountValue) else {
+            guard let decoded = Decimal.strictPersistence(originalAmountValue) else {
                 throw PersistenceDecodingError.invalidAmount(field: "originalAmount", raw: originalAmountValue)
             }
             originalAmount = decoded
@@ -251,7 +253,7 @@ extension SDTransactionEntity {
 
         let cryptoAmount: Decimal?
         if let cryptoAmountValue {
-            guard let decoded = Decimal(string: cryptoAmountValue) else {
+            guard let decoded = Decimal.strictPersistence(cryptoAmountValue) else {
                 throw PersistenceDecodingError.invalidAmount(field: "cryptoAmount", raw: cryptoAmountValue)
             }
             cryptoAmount = decoded
@@ -261,7 +263,7 @@ extension SDTransactionEntity {
 
         let cashbackAmount: Decimal?
         if let cashbackAmountValue {
-            guard let decoded = Decimal(string: cashbackAmountValue) else {
+            guard let decoded = Decimal.strictPersistence(cashbackAmountValue) else {
                 throw PersistenceDecodingError.invalidAmount(field: "cashback", raw: cashbackAmountValue)
             }
             cashbackAmount = decoded
@@ -276,7 +278,7 @@ extension SDTransactionEntity {
             externalID: externalID,
             sourceFingerprint: sourceFingerprint,
             status: status,
-            kind: kindRaw.flatMap(TransactionKind.init(rawValue:)) ?? .unknown,
+            kind: kind,
             amount: Money(
                 amount: amount,
                 currency: CurrencyCode(amountCurrencyRaw)
@@ -304,6 +306,16 @@ extension SDTransactionEntity {
             createdAt: createdAt,
             updatedAt: updatedAt
         )
+    }
+
+    /// Leer/nil ist eine Legacy-Zeile ohne Art (`.unknown`); ein unbekannter
+    /// Wert ist dagegen korrupt und darf nicht als `.unknown` erscheinen (§23).
+    static func decodeKind(_ raw: String?) throws -> TransactionKind {
+        guard let raw, !raw.isEmpty else { return .unknown }
+        guard let kind = TransactionKind(rawValue: raw) else {
+            throw PersistenceDecodingError.unknownEnum(field: "Transaction.kind", raw: raw)
+        }
+        return kind
     }
 
     private static func decimalString(_ value: Decimal) -> String {

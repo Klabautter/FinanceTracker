@@ -630,7 +630,7 @@ private struct MacTransactionsContent: View {
             // `Menu` ergab „Kategorie ▸ Kategorie ▸ …".
             Picker("Kategorie", selection: $model.filterCategoryID) {
                 Text("Alle Kategorien").tag(UUID?.none)
-                ForEach(model.parentCategories) { category in
+                ForEach(model.filterableCategories) { category in
                     Text(category.name).tag(UUID?.some(category.id))
                 }
             }
@@ -1115,7 +1115,7 @@ private struct TransactionInspectorPane: View {
         let byID = Dictionary(uniqueKeysWithValues: model.transactions.map { ($0.id, $0) })
         let selected = selection.compactMap { byID[$0] }
         // Summen je Währung, ohne Umrechnung werden Währungen nie addiert.
-        let totals = Dictionary(grouping: selected, by: \.amount.currency)
+        let totals = Dictionary(grouping: selected.filter { $0.status.isEffective }, by: \.amount.currency)
             .mapValues { $0.reduce(Decimal(0)) { $0 + $1.amount.amount } }
             .sorted { $0.key.rawValue < $1.key.rawValue }
         return VStack(alignment: .leading, spacing: AppSpacing.m) {
@@ -1153,12 +1153,21 @@ private struct MobileTransactionsContent: View {
     @FocusState private var isSearchFocused: Bool
     @Environment(PrivacyPresentationState.self) private var privacyState
 
-    private enum MobileTransactionSheet: String, Identifiable {
+    private enum MobileTransactionSheet: Identifiable {
         case addTransaction
         case addDataSource
         case filters
         case reviewQueue
-        var id: String { rawValue }
+        case transaction(UUID)
+        var id: String {
+            switch self {
+            case .addTransaction: "addTransaction"
+            case .addDataSource: "addDataSource"
+            case .filters: "filters"
+            case .reviewQueue: "reviewQueue"
+            case .transaction(let id): "transaction-\(id)"
+            }
+        }
     }
 
     /// WP24: Ausstehende Palette-Route (Transaktion/Tag), konsumiert beim
@@ -1201,6 +1210,8 @@ private struct MobileTransactionsContent: View {
                     AddDataSourceView(dependencies: dependencies) { activeSheet = nil }
                 case .reviewQueue:
                     ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
+                case .transaction(let id):
+                    TransactionDetailSheet(transactionID: id, dependencies: dependencies)
                 }
             }
             // Klassischer großer Titel: Er wandert beim Scrollen in die
@@ -1235,7 +1246,21 @@ private struct MobileTransactionsContent: View {
     }
 
     private var mobileContent: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
+            if let scope = model.inheritedAnalyticsScope {
+                Text(scope.summary).font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                Button("Analysefilter entfernen") { model.setMonthFilter(nil) }
+                    .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            } else if let title = model.monthFilterTitle {
+                HStack {
+                    Label(title, systemImage: "calendar")
+                    Spacer()
+                    Button("Monatsfilter entfernen") { model.setMonthFilter(nil) }
+                }
+                .font(.callout)
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            }
             if showsSearchPrompt, model.hasNoTransactionsAtAll {
                 EmptyStateView(
                     title: String(localized: "Noch nichts zu durchsuchen"),
@@ -1406,9 +1431,26 @@ private struct MobileTransactionsContent: View {
     }
 
     private func consumePendingRoute() {
-        guard case .reviewQueue = pendingRoute.wrappedValue else { return }
+        guard let route = pendingRoute.wrappedValue, TransactionsView.ownsRoute(route) else { return }
         pendingRoute.wrappedValue = nil
-        activeSheet = .reviewQueue
+        switch route {
+        case .transaction(let id):
+            activeSheet = .transaction(id)
+        case .tag(let id):
+            model.searchText = ""
+            model.setMonthFilter(nil)
+            model.resetFilters()
+            model.filterTagIDs = [id]
+            model.tagFilterMode = .any
+        case .transactionsMonth(let interval):
+            model.setMonthFilter(interval)
+        case .transactionsScope(let scope):
+            model.setAnalyticsScope(scope)
+        case .reviewQueue:
+            activeSheet = .reviewQueue
+        default:
+            break
+        }
     }
 
     /// Nach Datum sortiert gliedert die Liste nach Tagen; bei Sortierung nach

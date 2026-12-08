@@ -55,13 +55,15 @@ struct TagsView: View {
             }
         }
         .workspaceCanvas()
-        .overlay {
-            if model.isLoading, model.tags.isEmpty {
-                LoadingStateView()
-            }
-        }
         .syncRefreshable { await model.load() }
         .task(id: model.dataRevision) { await model.load() }
+    }
+
+    private func loadFailureNotice(_ message: String) -> some View {
+        HStack(spacing: AppSpacing.m) {
+            InlineNotice(message: message, title: String(localized: "Tags konnten nicht geladen werden"), tone: .critical)
+            Button("Erneut versuchen") { Task { await model.load() } }
+        }
     }
 
     private var scrollContent: some View {
@@ -92,12 +94,6 @@ struct TagsView: View {
                         .accessibilityLabel("Farbe des neuen Tags")
                     }
                 }
-                if let errorMessage = model.loadState.failureMessage {
-                    HStack(spacing: AppSpacing.m) {
-                        InlineNotice(message: errorMessage, title: String(localized: "Tags konnten nicht geladen werden"), tone: .critical)
-                        Button("Erneut versuchen") { Task { await model.load() } }
-                    }
-                }
                 if let actionError = model.actionError {
                     InlineNotice(message: actionError, tone: .critical, onDismiss: { model.dismissActionError() })
                 }
@@ -105,16 +101,29 @@ struct TagsView: View {
                     String(localized: "Deine Tags"),
                     subtitle: model.tags.isEmpty ? nil : (model.tags.count == 1 ? String(localized: "1 Tag") : String(localized: "\(model.tags.count) Tags"))
                 ) {
-                    if ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) == .empty {
+                    // AGENTS #37: Das Formular „Neuer Tag“ bleibt immer nutzbar;
+                    // nur die Liste folgt Spinner/Fehler/leer/Inhalt.
+                    switch ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) {
+                    case .loading:
+                        LoadingStateView()
+                            .frame(minHeight: 120)
+                    case .failed(let errorMessage):
+                        loadFailureNotice(errorMessage)
+                    case .empty:
                         Text("Noch keine Tags. Erstelle deinen ersten Tag oben.")
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("screen-ready-tags")
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(model.tags) { tag in
-                            tagRow(tag)
-                                .accessibilityIdentifier("screen-ready-tags")
-                            if tag.id != model.tags.last?.id { Divider() }
+                    case .content:
+                        // Nachladen fehlgeschlagen: Hinweis, Tags bleiben sichtbar.
+                        if let errorMessage = model.loadState.failureMessage {
+                            loadFailureNotice(errorMessage)
+                        }
+                        VStack(spacing: 0) {
+                            ForEach(model.tags) { tag in
+                                tagRow(tag)
+                                    .accessibilityIdentifier("screen-ready-tags")
+                                if tag.id != model.tags.last?.id { Divider() }
+                            }
                         }
                     }
                 }

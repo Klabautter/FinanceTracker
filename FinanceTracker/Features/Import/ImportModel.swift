@@ -20,6 +20,12 @@ final class ImportModel {
     private(set) var phase: Phase = .idle
     private(set) var accounts: [Account] = []
     private(set) var preparedImport: PreparedImport?
+    /// Session-local diagnostics survive commit; no schema change or retained file required.
+    private(set) var lastCommittedIssues: [ImportRowIssue] = []
+    var lastCommittedIssueCount: Int { lastCommittedIssues.count }
+
+    func dismissCommittedIssues() { lastCommittedIssues = [] }
+
     private(set) var lastCompletedBatchID: UUID?
     private(set) var lastCompletedAccountName: String?
     private(set) var recentBatches: [ImportBatch] = []
@@ -115,6 +121,7 @@ final class ImportModel {
     }
 
     func prepareFile(at url: URL) async {
+        dismissCommittedIssues()
         phase = .running
         preparedImport = nil
         lastCompletedBatchID = nil
@@ -380,6 +387,7 @@ final class ImportModel {
                     crossSourceDuplicateCount: prepared.crossSourceDuplicates.count
                 )
             )
+            lastCommittedIssues = prepared.issues
             pendingFile = nil
             preparedImport = nil
             await loadHistory()
@@ -421,6 +429,7 @@ final class ImportModel {
         do {
             let result = try await pipeline.commit(prepared)
             lastCompletedAccountName = accounts.first(where: { $0.id == prepared.targetAccountID })?.name
+            lastCommittedIssues = prepared.issues
             phase = .completed(result)
             if let batch = prepared.batch {
                 lastCompletedBatchID = batch.id
@@ -483,6 +492,7 @@ final class ImportModel {
                 self.dependencies.changeTracker.markChanged()
             }
             if lastCompletedBatchID == batchID {
+                dismissCommittedIssues()
                 lastCompletedBatchID = nil
                 if case .completed = phase {
                     phase = .idle
@@ -510,6 +520,7 @@ final class ImportModel {
     }
 
     func reset() {
+        dismissCommittedIssues()
         pendingFile = nil
         preparedImport = nil
         lastPreparation = nil

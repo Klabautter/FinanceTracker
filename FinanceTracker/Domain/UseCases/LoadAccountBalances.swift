@@ -135,7 +135,7 @@ struct AccountMovementAccumulator: Sendable {
             throw AccountBalanceLoadError.corruptRow(field: "status", raw: row.statusRaw)
         }
         guard status.isEffective else { return }
-        guard let amount = Decimal(string: row.amountValue, locale: Locale(identifier: "en_US_POSIX")) else {
+        guard let amount = Decimal.strictPersistence(row.amountValue) else {
             throw AccountBalanceLoadError.corruptRow(field: "amount", raw: row.amountValue)
         }
         guard let account = accountsByID[row.accountID] else { return }

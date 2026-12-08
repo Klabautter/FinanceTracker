@@ -495,7 +495,7 @@ final class AnalyticsModel {
     }
 
     var parentCategoriesForFilter: [Category] {
-        availableCategories.filter { $0.parentID == nil }
+        availableCategories.filter { $0.parentID == nil || filterCategoryIDs.contains($0.id) }
     }
 
     private func makeScope(

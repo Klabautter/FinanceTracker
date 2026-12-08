@@ -111,7 +111,11 @@ struct IOSPlanView: View {
                 }
                 Button("Abbrechen", role: .cancel) { budgetPendingDeletion = nil }
             } message: {
-                Text("Das monatliche Limit für diese Kategorie wird entfernt.")
+                if budgetPendingDeletion?.isSalaryCycle == true {
+                    Text("Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt.")
+                } else {
+                    Text("Das monatliche Limit für diese Kategorie wird entfernt.")
+                }
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {

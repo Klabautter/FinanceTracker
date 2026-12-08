@@ -494,6 +494,18 @@ struct ImportView: View {
                     .accessibilityLabel(ImportDedupNotices.fileAlreadyImported)
                 }
 
+                if !model.lastCommittedIssues.isEmpty {
+                    Label(model.lastCommittedIssueCount == 1 ? String(localized: "1 Zeile braucht Aufmerksamkeit") : String(localized: "\(model.lastCommittedIssueCount) Zeilen brauchen Aufmerksamkeit"), systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(AppPalette.warning)
+                    DisclosureGroup("Alle Zeilenhinweise anzeigen", isExpanded: $showsAllIssues) {
+                        ForEach(model.lastCommittedIssues, id: \.self) { issue in
+                            Text(issue.displayMessage)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("Zeilenhinweise ausblenden") { model.dismissCommittedIssues() }
+                }
                 if let batchID = model.lastCompletedBatchID {
                     Button(role: .destructive) {
                         rollbackBatchID = batchID

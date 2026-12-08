@@ -120,18 +120,20 @@ struct AccountsView: View {
 
     private var kontenContent: some View {
         Group {
-            if model.isLoading, model.accounts.isEmpty {
+            // AGENTS #37: Eine Regel für Spinner, Fehlerseite, leer und
+            // Inhalt. Getrennte Konten zählen als Inhalt: Ein fehlgeschlagenes
+            // Nachladen darf sie nicht hinter Spinner oder Fehlerseite verstecken.
+            switch ScreenState(load: model.loadState, hasContent: hasAccountsContent) {
+            case .loading:
                 LoadingStateView()
-            } else if let errorMessage = model.loadState.failureMessage,
-                      model.accounts.isEmpty,
-                      model.connections.isEmpty {
+            case .failed(let errorMessage):
                 ErrorStateView(message: errorMessage) {
                     Task { await model.load() }
                 }
-            } else if model.accounts.isEmpty, model.connections.isEmpty, model.disconnectedAccounts.isEmpty {
+            case .empty:
                 emptyState
                     .accessibilityIdentifier("screen-ready-accounts")
-            } else {
+            case .content:
                 accountsContent
                     .accessibilityIdentifier("screen-ready-accounts")
             }
@@ -249,11 +251,22 @@ struct AccountsView: View {
         }
     }
 
+    /// Verbundene, verbindungslose und getrennte Konten sind gleichermaßen Inhalt.
+    private var hasAccountsContent: Bool {
+        !model.accounts.isEmpty || !model.connections.isEmpty || !model.disconnectedAccounts.isEmpty
+    }
+
     private var accountsContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
                 if let errorMessage = model.loadState.failureMessage {
-                    InlineNotice(message: errorMessage, tone: .warning)
+                    // Nachladen fehlgeschlagen, vorhandene Konten bleiben
+                    // sichtbar: Hinweis mit Wiederholen statt Fehlerseite.
+                    HStack(spacing: AppSpacing.m) {
+                        InlineNotice(message: errorMessage, tone: .warning)
+                        Button("Erneut laden") { Task { await model.load() } }
+                            .accessibilityIdentifier("accounts-reload")
+                    }
                 }
                 if let actionError = model.actionError {
                     InlineNotice(message: actionError, tone: .warning, onDismiss: { model.dismissActionError() })
