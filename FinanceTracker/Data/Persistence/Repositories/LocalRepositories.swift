@@ -533,6 +533,10 @@ final class LocalMerchantRepository: MerchantRepository {
     func deleteAll() async throws {
         try await persistence.deleteAllMerchants()
     }
+
+    func deleteIfUnreferenced(id: UUID) async throws -> Bool {
+        try await persistence.deleteMerchantIfUnreferenced(id: id)
+    }
 }
 
 final class LocalCategoryRuleRepository: CategoryRuleRepository {
@@ -729,6 +733,10 @@ final class LocalBudgetRepository: BudgetRepository {
     func deleteAmountHistory(id: UUID) async throws {
         try await persistence.deleteBudgetAmountHistory(id: id)
     }
+
+    func mergeRemoteAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) async throws {
+        try await persistence.mergeRemoteBudgetAmountHistory(entry, remoteContentWins: remoteContentWins)
+    }
 }
 
 /// Data-interne Fähigkeit für den Sync: einzelne Historieneinträge löschen.
@@ -738,7 +746,15 @@ protocol BudgetAmountHistoryDeleting: Sendable {
     func deleteAmountHistory(id: UUID) async throws
 }
 
-extension LocalBudgetRepository: BudgetAmountHistoryDeleting {}
+/// Data-interne Fähigkeit für den Sync: einen empfangenen Historieneintrag
+/// geräteübergreifend deterministisch mit dem lokalen Eintrag derselben
+/// `(budgetID, periodStart)` zusammenführen (siehe
+/// `PersistenceModelActor.mergeRemoteBudgetAmountHistory`).
+protocol BudgetAmountHistorySyncMerging: Sendable {
+    func mergeRemoteAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) async throws
+}
+
+extension LocalBudgetRepository: BudgetAmountHistoryDeleting, BudgetAmountHistorySyncMerging {}
 
 
 final class LocalTransactionSplitRepository: TransactionSplitRepository {

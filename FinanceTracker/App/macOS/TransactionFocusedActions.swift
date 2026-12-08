@@ -22,31 +22,6 @@ struct TransactionFocusedActions: ViewModifier {
     }
 }
 
-/// Bearbeiten → Widerrufen nach „Nicht anzeigen“ oder „Bestätigen“ in den
-/// wiederkehrenden Vorschlägen. Nutzt dieselbe Menü-Anbindung wie die
-/// Transaktionen.
-struct SuggestionUndoFocusedAction: ViewModifier {
-    @Environment(\.isWorkspaceActive) private var isActive
-    let model: FixkostenModel
-
-    func body(content: Content) -> some View {
-        content
-            .focusedSceneValue(\.transactionUndoActions, isActive ? undoActions : nil)
-    }
-
-    private var undoActions: TransactionUndoActions? {
-        guard let step = model.lastSuggestionUndo else { return nil }
-        return TransactionUndoActions(
-            undo: { Task { await model.undoLastSuggestionAction() } },
-            redo: {},
-            canUndo: true,
-            canRedo: false,
-            undoName: step.undoName,
-            redoName: nil
-        )
-    }
-}
-
 extension TransactionUndoActions {
     /// Menü-Anbindung des gemeinsamen Verlaufs (`UndoService`): dieselben
     /// Schritte und Namen, egal aus welchem Bereich ⌘Z kommt.
@@ -74,19 +49,68 @@ struct SharedUndoFocusedAction: ViewModifier {
     }
 }
 
+extension TransactionUndoActions {
+    /// Bearbeiten → Widerrufen nach „Nicht anzeigen“ oder „Bestätigen“ in
+    /// den wiederkehrenden Vorschlägen; `nil`, solange es keinen Schritt gibt.
+    @MainActor
+    init?(suggestionUndoOf model: FixkostenModel) {
+        guard let step = model.lastSuggestionUndo else { return nil }
+        self.init(
+            undo: { Task { await model.undoLastSuggestionAction() } },
+            redo: {},
+            canUndo: true,
+            canRedo: false,
+            undoName: step.undoName,
+            redoName: nil
+        )
+    }
+
+    /// Vorrangregel für ⌘Z/⇧⌘Z in einem Bereich mit eigenem Schritt
+    /// (Wiederkehrend): Solange der Bereich einen eigenen Schritt hat,
+    /// widerruft ⌘Z diesen; sonst greift der gemeinsame Verlauf. Der eigene
+    /// Schritt kennt kein Wiederholen, deshalb bleibt ⇧⌘Z immer beim
+    /// gemeinsamen Verlauf. EIN Wert für den Fokus-Schlüssel, damit nicht
+    /// zwei Modifier um `transactionUndoActions` konkurrieren.
+    static func resolved(section: Self?, shared: Self?) -> Self? {
+        guard let section, section.canUndo else { return shared }
+        return TransactionUndoActions(
+            undo: section.undo,
+            redo: shared?.redo ?? {},
+            canUndo: true,
+            canRedo: shared?.canRedo ?? false,
+            undoName: section.undoName,
+            redoName: shared?.canRedo == true ? shared?.redoName : nil
+        )
+    }
+}
+
 /// ⌘R (und ⌘Z über den gemeinsamen Verlauf) für Bereiche ohne Suchfeld wie
-/// Übersicht und Analyse. ⌘F bleibt dort bewusst deaktiviert: Es wird kein
+/// Übersicht, Analyse, Budgets, Konten, Kategorien, Sammlungen und
+/// Wiederkehrend. ⌘F bleibt dort bewusst deaktiviert: Es wird kein
 /// `focusSearch` gesetzt, weil es nichts zu fokussieren gibt.
+///
+/// Nur der vorn liegende Bereich (`isWorkspaceActive`) setzt Werte; ein im
+/// Hintergrund eingehängter Bereich (`mountedSectionLimit`) setzt `nil`.
 struct SectionFocusedActions: ViewModifier {
     @Environment(\.isWorkspaceActive) private var isActive
     let refresh: @MainActor () async -> Void
     var undoService: UndoService?
+    /// Eigener Schritt des Bereichs; hat Vorrang vor dem gemeinsamen
+    /// Verlauf (siehe `TransactionUndoActions.resolved`).
+    var sectionUndo: TransactionUndoActions?
 
     func body(content: Content) -> some View {
         content
             .focusedSceneValue(\.refreshActiveScreen, isActive ? RefreshActiveScreenAction {
                 Task { await refresh() }
             } : nil)
-            .focusedSceneValue(\.transactionUndoActions, isActive ? undoService.map(TransactionUndoActions.init(undoService:)) : nil)
+            .focusedSceneValue(\.transactionUndoActions, isActive ? undoActions : nil)
+    }
+
+    private var undoActions: TransactionUndoActions? {
+        TransactionUndoActions.resolved(
+            section: sectionUndo,
+            shared: undoService.map(TransactionUndoActions.init(undoService:))
+        )
     }
 }

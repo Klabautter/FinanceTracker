@@ -60,16 +60,9 @@ extension PersistenceModelActor {
 
             // Ohne lesbare Mutationen ist unbekannt, was der Import geändert
             // hat. Dann nichts löschen und den Import nicht verwerfen (§17).
-            let mutations: [ImportMutation]
-            if let data = batchEntity.mutationsJSON {
-                do {
-                    mutations = try JSONDecoder().decode([ImportMutation].self, from: data)
-                } catch {
-                    throw PersistenceDecodingError.invalidJSON(field: "ImportBatch.mutationsJSON")
-                }
-            } else {
-                mutations = []
-            }
+            // Altform (Array) und neue Form (mit Zeilengründen) werden
+            // gelesen; die Zeilengründe verschwinden mit der Zeile.
+            let mutations = try batchEntity.decodedMutations()
 
             let transactionIDs = Set(mutations.map(\.transactionID))
             let transactionDescriptor = FetchDescriptor<SDTransactionEntity>(

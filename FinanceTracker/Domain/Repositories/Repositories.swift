@@ -313,6 +313,10 @@ protocol MerchantRepository: Sendable {
     func merchant(id: UUID) async throws -> Merchant?
     func upsert(_ merchants: [Merchant]) async throws
     func deleteAll() async throws
+    /// Löscht den Händler nur, wenn auf diesem Gerät nichts mehr auf ihn
+    /// verweist. Gibt `false` zurück, wenn er bleibt (noch referenziert oder
+    /// nicht vorhanden); Verweise werden nie umgeschrieben.
+    func deleteIfUnreferenced(id: UUID) async throws -> Bool
 }
 
 protocol CategoryRuleRepository: Sendable {

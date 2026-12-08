@@ -6216,6 +6216,26 @@
         }
       }
     },
+    "Bei diesem Import ist keine Zeile fehlgeschlagen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No rows failed in this import."
+          }
+        }
+      }
+    },
+    "Bei diesem Import sind %lld Zeilen fehlgeschlagen. Die Gründe wurden für diesen Import nicht gespeichert, weil er mit einer älteren App-Version erfolgte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld rows failed in this import. The reasons were not recorded because it was made with an older version of the app."
+          }
+        }
+      }
+    },
     "Beim aktuellen Tempo ist es am %@ aufgebraucht." : {
       "localizations" : {
         "en" : {
@@ -10599,6 +10619,16 @@
         }
       }
     },
+    "Die Zeilengründe dieses Imports konnten nicht geladen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The row reasons for this import could not be loaded."
+          }
+        }
+      }
+    },
     "Die Zugangsdaten konnten nicht gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -10941,6 +10971,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing due this month"
+          }
+        }
+      }
+    },
+    "Dieser Import wurde inzwischen rückgängig gemacht oder gelöscht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This import has since been undone or deleted."
           }
         }
       }
@@ -11367,6 +11407,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A shared, adaptive interface with clear typography and calm system surfaces."
+          }
+        }
+      }
+    },
+    "Eine Änderung aus iCloud konnte auf diesem Gerät nicht übernommen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A change from iCloud could not be applied on this device."
           }
         }
       }
@@ -12460,6 +12510,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Failed: %lld"
+          }
+        }
+      }
+    },
+    "Fehlgeschlagene Zeilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed rows"
+          }
+        }
+      }
+    },
+    "Fehlgeschlagene Zeilen anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show failed rows"
           }
         }
       }
@@ -13790,6 +13860,26 @@
         }
       }
     },
+    "Gründe der fehlgeschlagenen Zeilen dieses Imports anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the reasons for this import's failed rows"
+          }
+        }
+      }
+    },
+    "Gründe nicht gespeichert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reasons not recorded"
+          }
+        }
+      }
+    },
     "Hauptkategorie" : {
       "localizations" : {
         "de" : {
@@ -14588,6 +14678,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importing…"
+          }
+        }
+      }
+    },
+    "Import nicht mehr vorhanden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import no longer available"
           }
         }
       }
@@ -16057,6 +16157,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No payments found."
+          }
+        }
+      }
+    },
+    "Keine fehlgeschlagenen Zeilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No failed rows"
           }
         }
       }
@@ -19133,6 +19243,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not included: %@"
+          }
+        }
+      }
+    },
+    "Nicht geladen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not loaded"
           }
         }
       }
@@ -27123,6 +27243,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rows in File"
+          }
+        }
+      }
+    },
+    "Zeilengründe erneut laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload row reasons"
+          }
+        }
+      }
+    },
+    "Zeilengründe werden geladen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading row reasons"
           }
         }
       }

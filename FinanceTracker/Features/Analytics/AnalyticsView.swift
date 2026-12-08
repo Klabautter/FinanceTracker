@@ -101,7 +101,7 @@ struct AnalyticsFilterControls: View {
 
 struct AnalyticsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService
 
     private let dependencies: Dependencies
     @State private var model: AnalyticsModel
@@ -186,8 +186,9 @@ struct AnalyticsView: View {
             await consumePendingRoute()
         }
         #if os(macOS)
-        // ⌘R lädt die Analyse neu. Kein Suchfeld: ⌘F bleibt deaktiviert.
-        .modifier(SectionFocusedActions(refresh: { await model.load() }))
+        // ⌘R lädt die Analyse neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
+        // Kein Suchfeld: ⌘F bleibt deaktiviert.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
         #endif
         .onChange(of: pendingRoute.wrappedValue) { _, route in
             // WP24/MacUX-Perf: Deep-Link bei bereits sichtbarem Screen.

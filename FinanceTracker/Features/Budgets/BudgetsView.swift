@@ -2,7 +2,7 @@ import SwiftUI
 
 struct BudgetsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService
 
     let dependencies: Dependencies
     @Environment(\.isWorkspaceActive) private var isWorkspaceActive
@@ -111,6 +111,10 @@ struct BudgetsView: View {
             #endif
         }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
+        #if os(macOS)
+        // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
+        #endif
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .add:

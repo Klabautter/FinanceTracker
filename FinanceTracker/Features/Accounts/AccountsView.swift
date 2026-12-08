@@ -111,6 +111,10 @@ struct AccountsView: View {
             await model.load()
             await consumePendingRoute()
         }
+        #if os(macOS)
+        // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
+        #endif
         .onChange(of: pendingRoute.wrappedValue) { _, route in
             // WP24/MacUX-Perf: Deep-Link bei bereits sichtbarem Screen.
             guard route != nil else { return }

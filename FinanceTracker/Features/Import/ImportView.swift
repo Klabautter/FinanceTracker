@@ -8,6 +8,19 @@ struct ImportView: View {
     @State private var model: ImportModel
     @State private var showsFileImporter = false
     @State private var rollbackBatchID: UUID?
+    /// Ein item-basiertes Sheet statt mehrerer `isPresented`-Sheets
+    /// (AGENTS: Ghost-Sheets).
+    @State private var activeSheet: ImportSheet?
+
+    private enum ImportSheet: Identifiable {
+        case rowIssues(batchID: UUID, subtitle: String)
+
+        var id: String {
+            switch self {
+            case .rowIssues(let batchID, _): "rowIssues-\(batchID.uuidString)"
+            }
+        }
+    }
     @State private var showsAllIssues = false
     /// „Letzte Imports" zeigt zunächst nur die neuesten Einträge.
     @State private var showsAllBatches = false
@@ -83,6 +96,12 @@ struct ImportView: View {
             }
         } message: {
             Text("Neu importierte Transaktionen werden gelöscht, durch diesen Import aktualisierte auf ihren vorherigen Stand zurückgesetzt.")
+        }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .rowIssues(let batchID, let subtitle):
+                ImportBatchIssuesSheet(batchID: batchID, subtitle: subtitle, model: model)
+            }
         }
         .task {
             await model.loadAccounts()
@@ -575,6 +594,17 @@ struct ImportView: View {
                 Text(summaryLine(for: batch))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if batch.failedCount > 0 {
+                    Button {
+                        activeSheet = .rowIssues(batchID: batch.id, subtitle: issuesSubtitle(for: batch))
+                    } label: {
+                        Label("Fehlgeschlagene Zeilen anzeigen", systemImage: "list.bullet.rectangle")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Gründe der fehlgeschlagenen Zeilen dieses Imports anzeigen")
+                    .accessibilityIdentifier("import-history-issues")
+                }
             }
 
             Spacer()
@@ -593,6 +623,16 @@ struct ImportView: View {
             .help("Diesen Import rückgängig machen")
         }
         .padding(.vertical, 2)
+    }
+
+    private func issuesSubtitle(for batch: ImportBatch) -> String {
+        [
+            model.displayName(forProviderIdentifier: batch.providerIdentifier),
+            AppDateFormatter.day(batch.completedAt),
+            batch.fileName,
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
     }
 
     private func summaryLine(for batch: ImportBatch) -> String {

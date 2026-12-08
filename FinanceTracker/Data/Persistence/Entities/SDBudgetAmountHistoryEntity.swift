@@ -41,7 +41,17 @@ extension SDBudgetAmountHistoryEntity {
             budgetID: budgetID,
             periodStart: periodStart,
             amount: amount,
-            currency: CurrencyCode(currencyRaw)
+            currency: try Self.validatedCurrency(currencyRaw)
         )
+    }
+
+    /// ISO-4217-Form (drei Buchstaben A–Z). Alles andere ist korrupt und
+    /// wird nie still durch eine Standardwährung ersetzt (Regeln 17/23).
+    static func validatedCurrency(_ raw: String) throws -> CurrencyCode {
+        let isValid = raw.count == 3 && raw.unicodeScalars.allSatisfy { ("A"..."Z").contains($0) }
+        guard isValid else {
+            throw PersistenceDecodingError.unknownEnum(field: "BudgetAmountHistory.currency", raw: raw)
+        }
+        return CurrencyCode(raw)
     }
 }

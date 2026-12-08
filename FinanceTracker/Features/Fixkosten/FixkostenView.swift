@@ -2,7 +2,7 @@ import SwiftUI
 
 struct FixkostenView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService & HasUserDefaults
 
     private let dependencies: Dependencies
     @Environment(\.isWorkspaceActive) private var isWorkspaceActive
@@ -102,7 +102,9 @@ struct FixkostenView: View {
         .workspaceCanvas()
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         #if os(macOS)
-        .modifier(SuggestionUndoFocusedAction(model: model))
+        // ⌘R lädt neu. ⌘Z widerruft zuerst den eigenen Vorschlagsschritt,
+        // sonst den gemeinsamen Verlauf (`TransactionUndoActions.resolved`).
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService, sectionUndo: TransactionUndoActions(suggestionUndoOf: model)))
         #endif
         .workspaceToolbar {
             ToolbarItem(placement: .primaryAction) {

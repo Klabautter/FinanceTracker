@@ -784,18 +784,88 @@ actor PersistenceModelActor {
         return try modelContext.fetch(descriptor).map { try $0.toDomain() }
     }
 
+    /// Lokale Änderung: Pro `(budgetID, periodStart)` gibt es genau eine
+    /// Zeile. Eine vorhandene Zeile behält ihre ID (bei Altbestand mit
+    /// Dubletten die kleinste UUID) und übernimmt Betrag UND Währung.
     func upsertBudgetAmountHistory(_ entry: BudgetAmountHistory) throws {
-        let descriptor = FetchDescriptor<SDBudgetAmountHistoryEntity>(
-            predicate: #Predicate { $0.budgetID == entry.budgetID && $0.periodStart == entry.periodStart }
-        )
-        if let existing = try modelContext.fetch(descriptor).first {
-            existing.amountValue = NSDecimalNumber(decimal: entry.amount).stringValue
+        let currency = try SDBudgetAmountHistoryEntity.validatedCurrency(entry.currency.rawValue)
+        let rows = try budgetAmountHistoryRows(budgetID: entry.budgetID, periodStart: entry.periodStart)
+        if let keeper = rows.min(by: { Self.historyIDPrecedes($0.id, $1.id) }) {
+            keeper.amountValue = NSDecimalNumber(decimal: entry.amount).stringValue
+            keeper.currencyRaw = currency.rawValue
+            for row in rows where row.id != keeper.id {
+                modelContext.delete(row)
+            }
         } else {
             modelContext.insert(SDBudgetAmountHistoryEntity(from: entry))
         }
         if modelContext.hasChanges {
             try modelContext.save()
         }
+    }
+
+    /// Sync: führt einen empfangenen Eintrag mit dem lokalen Eintrag derselben
+    /// `(budgetID, periodStart)` zusammen. Beide Geräte rechnen dieselbe Regel:
+    /// Die ID, die überlebt, ist die kleinste UUID (String-Vergleich) aller
+    /// Beteiligten; den Inhalt (Betrag + Währung) liefert der Sieger der
+    /// Last-Write-Wins-Entscheidung (`remoteContentWins`). Verlierer-Zeilen
+    /// werden lokal entfernt, ihr Datensatz verschwindet über den normalen
+    /// Manifest-Diff auch aus der Cloud.
+    func mergeRemoteBudgetAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) throws {
+        let remoteCurrency = try SDBudgetAmountHistoryEntity.validatedCurrency(entry.currency.rawValue)
+        let entryID = entry.id
+        var rows = try budgetAmountHistoryRows(budgetID: entry.budgetID, periodStart: entry.periodStart)
+        let sameID = try modelContext.fetch(FetchDescriptor<SDBudgetAmountHistoryEntity>(
+            predicate: #Predicate { $0.id == entryID }
+        ))
+        for row in sameID where !rows.contains(where: { $0.id == row.id }) {
+            rows.append(row)
+        }
+
+        let survivorID = (rows.map(\.id) + [entryID]).min(by: Self.historyIDPrecedes) ?? entryID
+        let localSiblings = rows.filter { $0.id != entryID }
+        let amountValue: String
+        let currencyRaw: String
+        if !remoteContentWins, let localWinner = localSiblings.min(by: { Self.historyIDPrecedes($0.id, $1.id) }) {
+            amountValue = localWinner.amountValue
+            currencyRaw = try SDBudgetAmountHistoryEntity.validatedCurrency(localWinner.currencyRaw).rawValue
+        } else {
+            amountValue = NSDecimalNumber(decimal: entry.amount).stringValue
+            currencyRaw = remoteCurrency.rawValue
+        }
+
+        for row in rows where row.id != survivorID {
+            modelContext.delete(row)
+        }
+        if let survivor = rows.first(where: { $0.id == survivorID }) {
+            survivor.budgetID = entry.budgetID
+            survivor.periodStart = entry.periodStart
+            survivor.amountValue = amountValue
+            survivor.currencyRaw = currencyRaw
+        } else {
+            modelContext.insert(SDBudgetAmountHistoryEntity(
+                id: survivorID,
+                budgetID: entry.budgetID,
+                periodStart: entry.periodStart,
+                amountValue: amountValue,
+                currencyRaw: currencyRaw,
+                createdAt: Date()
+            ))
+        }
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+    }
+
+    private func budgetAmountHistoryRows(budgetID: UUID, periodStart: Date) throws -> [SDBudgetAmountHistoryEntity] {
+        try modelContext.fetch(FetchDescriptor<SDBudgetAmountHistoryEntity>(
+            predicate: #Predicate { $0.budgetID == budgetID && $0.periodStart == periodStart }
+        ))
+    }
+
+    /// Stabile, geräteunabhängige Reihenfolge für die überlebende Historien-ID.
+    static func historyIDPrecedes(_ lhs: UUID, _ rhs: UUID) -> Bool {
+        lhs.uuidString.lowercased() < rhs.uuidString.lowercased()
     }
 
     /// Entfernt einen Historieneintrag (Sync: entfernte Löschung).
@@ -1379,6 +1449,53 @@ actor PersistenceModelActor {
         }
         if modelContext.hasChanges {
             try modelContext.save()
+        }
+    }
+
+    /// Löscht einen Händler nur, wenn auf diesem Gerät nichts mehr auf ihn
+    /// verweist (Transaktionen, Händler-Regeln, wiederkehrende Zahlungen).
+    /// Verweise werden nie still umgeschrieben; `false` = Händler bleibt.
+    func deleteMerchantIfUnreferenced(id: UUID) throws -> Bool {
+        let rows = try modelContext.fetch(FetchDescriptor<SDMerchantEntity>(
+            predicate: #Predicate { $0.id == id }
+        ))
+        guard !rows.isEmpty else { return false }
+        guard try !isMerchantReferenced(id: id) else { return false }
+        for row in rows {
+            modelContext.delete(row)
+        }
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+        return true
+    }
+
+    func isMerchantReferenced(id: UUID) throws -> Bool {
+        let target: UUID? = id
+        let transactionCount = try modelContext.fetchCount(FetchDescriptor<SDTransactionEntity>(
+            predicate: #Predicate { $0.merchantID == target }
+        ))
+        if transactionCount > 0 { return true }
+
+        let idString = id.uuidString
+        let merchantRuleType = "merchant_id"
+        let rules = try modelContext.fetch(FetchDescriptor<SDRuleEntity>(
+            predicate: #Predicate { $0.conditionTypeRaw == merchantRuleType }
+        ))
+        if rules.contains(where: { $0.conditionValue.caseInsensitiveCompare(idString) == .orderedSame }) {
+            return true
+        }
+
+        // Wiederkehrende Zahlungen speichern die Händler-ID als Text,
+        // optional mit Konto-Präfix (`RecurringMerchantIdentity`).
+        let commitments = try modelContext.fetch(FetchDescriptor<SDRecurringCommitmentEntity>(
+            predicate: #Predicate { $0.merchantKey != nil }
+        ))
+        return commitments.contains { commitment in
+            guard let key = commitment.merchantKey else { return false }
+            let merchantKey = RecurringMerchantIdentity(persistedKey: key).merchantKey
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return merchantKey.caseInsensitiveCompare(idString) == .orderedSame
         }
     }
 

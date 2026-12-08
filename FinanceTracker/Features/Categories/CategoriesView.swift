@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CategoriesView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRuleRepository & HasTagRepository & HasTransactionRepository
+    typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRuleRepository & HasTagRepository & HasTransactionRepository & HasUndoService
 
     private let dependencies: Dependencies
     @State private var model: CategoriesModel
@@ -199,6 +199,10 @@ struct CategoriesView: View {
         .workspaceNavigationTitle(String(localized: "Kategorien"))
         .syncRefreshable { await model.load() }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
+        #if os(macOS)
+        // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
+        #endif
         .deletionDialog(
             "Regel löschen?",
             message: "Zukünftige Transaktionen werden nicht mehr automatisch zugeordnet.",

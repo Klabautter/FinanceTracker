@@ -78,7 +78,11 @@ actor CloudSyncEngine {
                 local: local,
                 lastSyncedHash: lastHash
             ) {
-                try await mapper.apply(decrypted: decrypted)
+                try await mapper.apply(
+                    decrypted: decrypted,
+                    localSnapshot: localBefore,
+                    syncedHashes: state.syncedHashes
+                )
                 state.syncedHashes[recordID.recordName] = decrypted.contentHash
                 state.syncedTimestamps[recordID.recordName] = decrypted.envelope.modifiedAt
                 appliedRemoteIDs.insert(recordID)
@@ -99,8 +103,11 @@ actor CloudSyncEngine {
             let lastHash = state.syncedHashes[deletedID.recordName]
             // Nur löschen, wenn lokal seit dem letzten Sync nicht verändert wurde.
             if local == nil || local?.contentHash == lastHash {
-                if local != nil {
-                    try await mapper.applyDeletion(recordID: deletedID)
+                // Bleibt der Datensatz bewusst bestehen (Händler mit lokalen
+                // Verweisen), fällt er unten aus dem Manifest und wird im
+                // selben Lauf erneut hochgeladen – das andere Gerät erhält ihn
+                // zurück, beide Stände sind danach identisch.
+                if local != nil, try await mapper.applyDeletion(recordID: deletedID) {
                     summary.deletedLocally += 1
                 }
                 state.syncedHashes.removeValue(forKey: deletedID.recordName)
@@ -181,7 +188,11 @@ actor CloudSyncEngine {
                         local: local,
                         lastSyncedHash: state.syncedHashes[conflict.recordID.recordName]
                     ) {
-                        try await mapper.apply(decrypted: decrypted)
+                        try await mapper.apply(
+                            decrypted: decrypted,
+                            localSnapshot: localAfterMerge,
+                            syncedHashes: state.syncedHashes
+                        )
                         state.syncedHashes[conflict.recordID.recordName] = decrypted.contentHash
                         state.syncedTimestamps[conflict.recordID.recordName] = decrypted.envelope.modifiedAt
                         summary.downloaded += 1

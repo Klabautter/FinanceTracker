@@ -872,7 +872,12 @@ struct ImportPipeline: Sendable {
                 updatedCount: updates.count,
                 duplicateCount: duplicateCount + crossSourceDuplicates.count,
                 failedCount: parseResult.issues.count,
-                mutations: mutations
+                mutations: mutations,
+                // Gründe bleiben nach dem Commit nachvollziehbar (§18),
+                // gekappt auf `ImportBatch.maxStoredRowIssues`.
+                rowIssues: parseResult.issues.prefix(ImportBatch.maxStoredRowIssues).map {
+                    ImportBatchRowIssue(rowIndex: $0.rowIndex, reason: $0.reason)
+                }
             ),
             isExactFileReplay: isExactFileReplay,
             crossSourceHints: crossSourceHints,

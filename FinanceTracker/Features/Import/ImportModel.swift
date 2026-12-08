@@ -34,6 +34,12 @@ final class ImportModel {
     private(set) var historyLoadState: LoadState = .idle
     private(set) var isRollingBack = false
 
+    /// Zeilengründe eines gespeicherten Imports (Verlauf → Sheet). Eigenes
+    /// Laden, damit der Stand nach Neustart oder Sync frisch aus dem Store
+    /// kommt (AGENTS #37).
+    private(set) var issueDetailBatch: ImportBatch?
+    private(set) var issueDetailLoadState: LoadState = .idle
+
     var selectedAccountID: UUID?
     /// Merkt sich, ob der Nutzer das Zielkonto bewusst im Picker umgestellt hat.
     private var hasExplicitAccountSelection = false
@@ -110,6 +116,24 @@ final class ImportModel {
         } catch {
             // Die bisher gezeigte Liste bleibt stehen; der Fehler ist sichtbar.
             historyLoadState = .failed(String(localized: "Der Import-Verlauf konnte nicht geladen werden."))
+        }
+    }
+
+    func loadIssueDetail(batchID: UUID) async {
+        if issueDetailBatch?.id != batchID { issueDetailBatch = nil }
+        issueDetailLoadState = .loading
+        // Abgebrochen bleibt es `idle`, nie hängend auf `loading` (AGENTS #37).
+        var outcome: LoadState = .idle
+        defer { issueDetailLoadState = outcome }
+        do {
+            let batch = try await dependencies.importBatchRepository.batch(id: batchID)
+            guard !Task.isCancelled else { return }
+            issueDetailBatch = batch
+            outcome = .loaded
+        } catch {
+            guard !Task.isCancelled else { return }
+            // Ein Lesefehler ist ein Fehler, nicht „keine Gründe gespeichert" (§23).
+            outcome = .failed(String(localized: "Die Zeilengründe dieses Imports konnten nicht geladen werden."))
         }
     }
 

@@ -13,11 +13,14 @@ struct SyncLocalRecord: Sendable {
 /// Ein entfernter Datensatz ließ sich lokal nicht einspielen.
 enum SyncApplyError: LocalizedError, Equatable, Sendable {
     case deletionUnsupported(kind: String)
+    case applyUnsupported(kind: String)
 
     var errorDescription: String? {
         switch self {
         case .deletionUnsupported:
             String(localized: "Eine Löschung aus iCloud konnte auf diesem Gerät nicht übernommen werden.")
+        case .applyUnsupported:
+            String(localized: "Eine Änderung aus iCloud konnte auf diesem Gerät nicht übernommen werden.")
         }
     }
 }
@@ -281,7 +284,17 @@ struct SyncRecordMapper: Sendable {
         return remoteHash > local.contentHash
     }
 
-    func apply(decrypted: DecryptedRecord) async throws {
+    /// - Parameters:
+    ///   - localSnapshot: Lokaler Stand vor dem Einspielen; nötig, damit
+    ///     Datensätze mit fachlichem Schlüssel (Budget-Betragshistorie) gegen
+    ///     ihr lokales Gegenstück nach derselben Last-Write-Wins-Regel
+    ///     entscheiden wie gleich benannte Datensätze.
+    ///   - syncedHashes: Manifest-Hashes zum selben Zeitpunkt.
+    func apply(
+        decrypted: DecryptedRecord,
+        localSnapshot: [SyncRecordID: SyncLocalRecord] = [:],
+        syncedHashes: [String: String] = [:]
+    ) async throws {
         let decoder = Self.makeDecoder()
         let data = decrypted.envelope.payload
 
@@ -327,7 +340,12 @@ struct SyncRecordMapper: Sendable {
             try await dependencies.budgetRepository.upsert([budget])
         case .budgetAmountHistory:
             let entry = try decoder.decode(BudgetAmountHistory.self, from: data)
-            try await dependencies.budgetRepository.upsertAmountHistory(entry)
+            try await applyAmountHistory(
+                entry,
+                decrypted: decrypted,
+                localSnapshot: localSnapshot,
+                syncedHashes: syncedHashes
+            )
         case .recurringCommitment:
             let commitment = try decoder.decode(RecurringCommitment.self, from: data)
             try await dependencies.recurringCommitmentRepository.upsert([commitment])
@@ -363,51 +381,92 @@ struct SyncRecordMapper: Sendable {
         }
     }
 
-    func applyDeletion(recordID: SyncRecordID) async throws {
+    /// Ein Historieneintrag ist fachlich über `(budgetID, periodStart)`
+    /// identifiziert, sein Sync-Schlüssel ist aber die Zeilen-ID. Haben zwei
+    /// Geräte unabhängig einen Eintrag für dieselbe Periode angelegt, gewinnt
+    /// der Inhalt nach derselben Regel wie bei gleichen IDs (`remoteWins`
+    /// gegen jedes lokale Gegenstück); die überlebende ID ist auf beiden
+    /// Geräten die kleinste UUID. So bleibt pro Periode genau ein Datensatz.
+    private func applyAmountHistory(
+        _ entry: BudgetAmountHistory,
+        decrypted: DecryptedRecord,
+        localSnapshot: [SyncRecordID: SyncLocalRecord],
+        syncedHashes: [String: String]
+    ) async throws {
+        guard let merger = dependencies.budgetRepository as? any BudgetAmountHistorySyncMerging else {
+            throw SyncApplyError.applyUnsupported(kind: SyncEntityKind.budgetAmountHistory.rawValue)
+        }
+        let localCounterparts = try await dependencies.budgetRepository.amountHistory(budgetID: entry.budgetID)
+            .filter { $0.periodStart == entry.periodStart && $0.id != entry.id }
+        let remoteContentWins = localCounterparts.allSatisfy { counterpart in
+            let counterpartID = SyncRecordID(
+                entityKind: .budgetAmountHistory,
+                entityKey: counterpart.id.uuidString.lowercased()
+            )
+            return Self.remoteWins(
+                remoteModifiedAt: decrypted.envelope.modifiedAt,
+                remoteHash: decrypted.contentHash,
+                local: localSnapshot[counterpartID],
+                lastSyncedHash: syncedHashes[counterpartID.recordName]
+            )
+        }
+        try await merger.mergeRemoteAmountHistory(entry, remoteContentWins: remoteContentWins)
+    }
+
+    /// Wendet eine entfernte Löschung an.
+    /// - Returns: `true`, wenn lokal etwas entfernt wurde; `false`, wenn der
+    ///   Datensatz bewusst bleibt (Händler mit lokalen Verweisen). Der Engine
+    ///   lädt ihn dann erneut hoch, sodass beide Geräte wieder gleich sind.
+    @discardableResult
+    func applyDeletion(recordID: SyncRecordID) async throws -> Bool {
         switch recordID.entityKind {
         case .account:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.accountRepository.deleteAccountWithTransactions(id: id)
         case .category:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.categoryRepository.delete(id: id, reassignTo: nil)
         case .merchant:
-            break
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
+            // Kinder (Transaktionen, Regeln, Wiederkehrendes) werden vorher
+            // gelöscht (umgekehrte applyOrder). Was danach noch verweist, hält
+            // den Händler am Leben – nie eine hängende Referenz.
+            return try await dependencies.merchantRepository.deleteIfUnreferenced(id: id)
         case .tag:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.tagRepository.delete(id: id)
         case .connection:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.connectionRepository.delete(id: id)
         case .importBatch:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.importBatchRepository.delete(id: id)
         case .transaction:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.transactionRepository.deleteTransactions(ids: [id])
         case .annotation:
-            guard let transactionID = UUID(uuidString: recordID.entityKey) else { return }
+            guard let transactionID = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.transactionAnnotationRepository.delete(transactionID: transactionID)
         case .transactionCollection:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.transactionCollectionRepository.delete(id: id)
         case .transactionCollectionOverride:
             let parts = recordID.entityKey.split(separator: "|", maxSplits: 1)
             guard parts.count == 2,
                   let collectionID = UUID(uuidString: String(parts[0])),
-                  let transactionID = UUID(uuidString: String(parts[1])) else { return }
+                  let transactionID = UUID(uuidString: String(parts[1])) else { return false }
             try await dependencies.transactionCollectionOverrideRepository.delete(
                 collectionID: collectionID,
                 transactionID: transactionID
             )
         case .rule:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.ruleRepository.delete(id: id)
         case .budget:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.budgetRepository.delete(id: id)
         case .budgetAmountHistory:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             // Keine stille Auslassung: Ohne Lösch-Fähigkeit bricht der Sync
             // sichtbar ab, statt den Eintrag lokal stehen zu lassen.
             guard let repository = dependencies.budgetRepository as? any BudgetAmountHistoryDeleting else {
@@ -415,19 +474,19 @@ struct SyncRecordMapper: Sendable {
             }
             try await repository.deleteAmountHistory(id: id)
         case .recurringCommitment:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.recurringCommitmentRepository.delete(id: id)
         case .recurringOccurrence:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.recurringCommitmentRepository.removeOccurrence(id: id)
         case .splitLine:
-            guard let parentID = UUID(uuidString: recordID.entityKey) else { return }
+            guard let parentID = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.transactionSplitRepository.deleteAll(parentTransactionID: parentID)
         case .sharedExpenseShare:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.sharedExpenseShareRepository.delete(id: id)
         case .attachment:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             let all = try await dependencies.transactionAttachmentRepository.allAttachments()
             if let existing = all.first(where: { $0.id == id }) {
                 if let service = try? resolvedAttachmentService() {
@@ -436,6 +495,7 @@ struct SyncRecordMapper: Sendable {
             }
             try await dependencies.transactionAttachmentRepository.delete(id: id)
         }
+        return true
     }
 
     private func pagedAllTransactions() async throws -> [Transaction] {

@@ -108,6 +108,10 @@ struct PocketsView: View {
             onDelete: delete
         )
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
+        #if os(macOS)
+        // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
+        #endif
     }
 
     private static let deletionTitle: LocalizedStringKey = "Sammlung löschen?"
