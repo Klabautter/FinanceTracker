@@ -3,6 +3,8 @@ import SwiftUI
 struct MacRootView: View {
     let dependencies: AppDependencies
     @State private var navigationState = AppSectionNavigationState()
+    /// Fenster dieser Ansicht, für die Sperre hinter offenen Rückfragen.
+    @State private var hostWindow = HostWindowReference()
     @State private var dashboardModel: DashboardModel
     /// Ein item-basiertes Sheet für alles, was das Hauptfenster selbst zeigt
     /// (mehrere `sheet(isPresented:)` am selben View erzeugen leere Sheets).
@@ -90,14 +92,24 @@ struct MacRootView: View {
         }
         // WP22: ⌘K läuft über die native Command-Bar (FinanceCommands),
         // der unsichtbare 0×0-Shortcut-Button ist entfernt.
+        .readingHostWindow(into: hostWindow)
+        // Prüf-Badge (Seitenleiste, Kopf der Transaktionen) nach jeder
+        // Änderung, auch wenn die Übersicht nicht vorn liegt. Entprellt,
+        // damit eine Folge von Schreibvorgängen nur einmal zählt.
+        .task(id: dependencies.changeTracker.revision) {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await dashboardModel.refreshReviewSummaryIfStale()
+        }
+        // Nicht hinter einer offenen Rückfrage (WindowModality).
         .focusedSceneValue(\.openCommandPalette, OpenCommandPaletteAction {
-            rootSheet = .commandPalette
+            WindowModality.performUnlessModal(in: hostWindow.window) { rootSheet = .commandPalette }
         })
         .focusedSceneValue(\.openReviewQueue, OpenReviewQueueAction {
-            openReviewQueue()
+            WindowModality.performUnlessModal(in: hostWindow.window) { openReviewQueue() }
         })
         .focusedSceneValue(\.selectSection, SelectSectionAction { section in
-            navigationState.select(section)
+            WindowModality.performUnlessModal(in: hostWindow.window) { navigationState.select(section) }
         })
         .focusedSceneValue(\.syncAllBanks, bankSyncAction)
         .sheet(item: $rootSheet) { sheet in

@@ -39,13 +39,19 @@ extension TransactionUndoActions {
 }
 
 /// ⌘Z/⇧⌘Z in Sheets (Detail der Übersicht, Prüfliste): Ein Sheet ist
-/// modal und fokussiert, deshalb ohne `isWorkspaceActive`-Bedingung.
+/// modal, deshalb ohne `isWorkspaceActive`-Bedingung. Der Fokuswert kommt
+/// nur an, wenn im Sheet etwas fokussiert ist; sonst greift das Menü über
+/// `SheetUndoRouting` auf denselben Verlauf zu.
 struct SharedUndoFocusedAction: ViewModifier {
     let undoService: UndoService
+    @Environment(SheetUndoRouting.self) private var routing: SheetUndoRouting?
+    @State private var token = UUID()
 
     func body(content: Content) -> some View {
         content
             .focusedSceneValue(\.transactionUndoActions, TransactionUndoActions(undoService: undoService))
+            .onAppear { routing?.sheetAppeared(token, undoService: undoService) }
+            .onDisappear { routing?.sheetDisappeared(token) }
     }
 }
 

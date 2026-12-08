@@ -205,6 +205,9 @@ final class DashboardModel {
     /// wechsel und Rückkehr zur Übersicht nutzen das Ergebnis weiter.
     @ObservationIgnored private var balancesCache: (revision: Int, balances: AccountBalances)?
     @ObservationIgnored private var reviewSummaryRevision: Int?
+    /// Datenstand, für den die Prüfzahl gerade gezählt wird: Das Badge der
+    /// Seitenleiste wartet dann auf diese Zählung, statt sie zu wiederholen.
+    @ObservationIgnored private var reviewSummaryInFlightRevision: Int?
     /// Der Vormonat, im Hintergrund vorbereitet, sobald ein Monat steht:
     /// Sein Verlauf (sechs Monate) liest bei großen Beständen tausende
     /// Buchungen. Gilt nur für denselben Datenstand und dieselben Zeiträume.
@@ -643,6 +646,23 @@ final class DashboardModel {
         return generation
     }
 
+    /// Prüfzahl für Seitenleiste und Kopf der Transaktionen. Sie hängt an
+    /// diesem Model, das sonst nur nachlädt, solange die Übersicht vorn
+    /// liegt: Nach dem Kategorisieren in der Prüfliste blieb das Badge
+    /// „Prüfen · 5“ deshalb stehen. Zählt nur, wenn der Datenstand neuer ist
+    /// als die letzte Zählung und keine für ihn läuft.
+    func refreshReviewSummaryIfStale() async {
+        let revision = dependencies.changeTracker.revision
+        guard !(hasLoadedReviewSummary && reviewSummaryRevision == revision),
+              reviewSummaryInFlightRevision != revision else { return }
+        await loadWholeStoreFigures(
+            needsBalances: false,
+            needsSummary: true,
+            balanceConverter: nil,
+            revision: revision
+        )
+    }
+
     /// Kontostände und Prüfzahl brauchen den ganzen Bestand. Beide entstehen
     /// in EINEM Durchgang über die leichten Zeilen, Scheibe für Scheibe
     /// zusammengezählt: Bei 100.000 Buchungen liegen so nie alle Buchungen
@@ -658,6 +678,14 @@ final class DashboardModel {
         revision: Int
     ) async -> Bool {
         guard needsBalances || needsSummary else { return true }
+        // Merkt die laufende Zählung, damit `refreshReviewSummaryIfStale`
+        // nicht denselben Durchgang über den Bestand noch einmal startet.
+        if needsSummary { reviewSummaryInFlightRevision = revision }
+        defer {
+            if needsSummary, reviewSummaryInFlightRevision == revision {
+                reviewSummaryInFlightRevision = nil
+            }
+        }
         do {
             let accounts = try await dependencies.accountRepository.accounts()
             let annotations = needsSummary ? try await dependencies.transactionAnnotationRepository.annotations() : []

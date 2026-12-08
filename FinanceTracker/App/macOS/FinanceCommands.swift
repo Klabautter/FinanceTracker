@@ -162,6 +162,13 @@ struct FinanceCommands: Commands {
     @FocusedValue(\.transactionUndoActions) private var undoActions: TransactionUndoActions?
     @FocusedValue(\.selectSection) private var selectSection: SelectSectionAction?
     @Bindable var updateChecker: UpdateChecker
+    let sheetUndoRouting: SheetUndoRouting
+
+    /// Fokuswert des Bereichs oder Sheets; ohne ihn der Verlauf eines
+    /// offenen Sheets (Prüfliste, Detail), siehe `SheetUndoRouting`.
+    private var effectiveUndoActions: TransactionUndoActions? {
+        undoActions ?? sheetUndoRouting.actions
+    }
 
     var body: some Commands {
         // App-Menü: Updates über Sparkle.
@@ -239,7 +246,7 @@ struct FinanceCommands: Commands {
             // sonst das der Transaktionsliste; ohne beides der Standardweg
             // über die Responder-Kette (Formulare, Sheets).
             Button(Self.isEditingText ? String(localized: "Rückgängig machen") : undoTitle) {
-                if !Self.isEditingText, let undoActions, undoActions.canUndo {
+                if !Self.isEditingText, let undoActions = effectiveUndoActions, undoActions.canUndo {
                     undoActions.undo()
                 } else {
                     NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
@@ -248,7 +255,7 @@ struct FinanceCommands: Commands {
             .keyboardShortcut("z", modifiers: .command)
 
             Button(Self.isEditingText ? String(localized: "Wiederholen") : redoTitle) {
-                if !Self.isEditingText, let undoActions, undoActions.canRedo {
+                if !Self.isEditingText, let undoActions = effectiveUndoActions, undoActions.canRedo {
                     undoActions.redo()
                 } else {
                     NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
@@ -264,7 +271,7 @@ struct FinanceCommands: Commands {
     }
 
     private var undoTitle: String {
-        if let name = undoActions?.undoName {
+        if let name = effectiveUndoActions?.undoName {
             String(localized: "„\(name)“ rückgängig machen")
         } else {
             String(localized: "Rückgängig machen")
@@ -272,7 +279,7 @@ struct FinanceCommands: Commands {
     }
 
     private var redoTitle: String {
-        if let name = undoActions?.redoName {
+        if let name = effectiveUndoActions?.redoName {
             String(localized: "„\(name)“ wiederholen")
         } else {
             String(localized: "Wiederholen")

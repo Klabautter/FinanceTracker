@@ -77,6 +77,8 @@ struct FinanceTrackerApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(WindowPresentationAppDelegate.self) private var appDelegate
     @State private var updateChecker = UpdateChecker()
+    /// ⌘Z in Sheets mit gemeinsamem Verlauf, unabhängig vom Fokus.
+    @State private var sheetUndoRouting = SheetUndoRouting()
     #endif
     @State private var bootstrapper: AppBootstrapper
     /// Katalog und Migrationen des Starts sind durch.
@@ -229,6 +231,7 @@ struct FinanceTrackerApp: App {
             }
             #if os(macOS)
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+            .environment(sheetUndoRouting)
             #endif
         }
         .financeWindowConfiguration
@@ -237,7 +240,7 @@ struct FinanceTrackerApp: App {
         // auch bei direktem Binary-Launch (z. B. durch XCUITest).
         .defaultLaunchBehavior(.presented)
         .commands {
-            FinanceCommands(updateChecker: updateChecker)
+            FinanceCommands(updateChecker: updateChecker, sheetUndoRouting: sheetUndoRouting)
         }
         #endif
 
