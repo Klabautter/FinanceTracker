@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.8.6</title>
-      <pubDate>Tue, 08 Dec 2026 20:37:22 +0000</pubDate>
-      <sparkle:version>28</sparkle:version>
-      <sparkle:shortVersionString>0.8.6</sparkle:shortVersionString>
+      <title>Version 0.8.7</title>
+      <pubDate>Tue, 08 Dec 2026 21:46:34 +0000</pubDate>
+      <sparkle:version>29</sparkle:version>
+      <sparkle:shortVersionString>0.8.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Faster bank refresh, and iCloud sync no longer repeats itself after every refresh.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.6/FinanceTracker-0.8.6.zip"
-                 sparkle:edSignature="tXzDCehdkbq0JbnXGdffLfiVLIukX+tFyA7dYAhuwWvrpU+6YhrImyXLQPWnXByHzA7+9cOOyvJLbQPPND5dAA==" length="10757118" type="application/octet-stream"/>
+      <description><![CDATA[Bank refreshes now spare the banks' daily request limits, and request limits no longer show up as an error.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.7/FinanceTracker-0.8.7.zip"
+                 sparkle:edSignature="6quG0FsTPQNvl4h/bqkvC9nie4A5zVQxcUs130asi/WTZZgHc2dXv797KPjLxSjVIXhvDJKgUAxvQIG5Y9dhDg==" length="10768282" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
