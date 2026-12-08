@@ -42,6 +42,10 @@ struct TransactionCollection: Identifiable, Hashable, Codable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, name, systemIconName, startDate, endDateExclusive, accountIDs, createdAt, updatedAt
+    }
+
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         do {
@@ -61,6 +65,27 @@ struct TransactionCollection: Identifiable, Hashable, Codable, Sendable {
                 debugDescription: "Invalid transaction collection: \(error)"
             ))
         }
+    }
+
+    /// Konten sortiert schreiben (siehe `Budget.encode(to:)`): sonst wechselt
+    /// der kodierte Inhalt und iCloud-Sync lädt die Sammlung grundlos hoch.
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(systemIconName, forKey: .systemIconName)
+        try container.encode(startDate, forKey: .startDate)
+        try container.encode(endDateExclusive, forKey: .endDateExclusive)
+        try container.encode(accountIDs.sortedForEncoding, forKey: .accountIDs)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+    }
+}
+
+extension Set where Element == UUID {
+    /// Feste Reihenfolge für kodierte Mengen (Sync-Prüfwerte, Backups).
+    var sortedForEncoding: [UUID] {
+        sorted { $0.uuidString < $1.uuidString }
     }
 }
 

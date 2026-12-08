@@ -403,7 +403,10 @@ struct BankSyncCoordinatorTests {
         #expect(summary.message.contains("Zugang erneuern: Volksbank"))
     }
 
-    @Test("Einzelabruf und Sammelabruf laufen nie gleichzeitig")
+    /// Seit dem Vorabruf (08.12.2026) dürfen sich Anfragen an verschiedene
+    /// Banken überlappen; verarbeitet und gespeichert wird weiter nur ein
+    /// Abruf zur Zeit, und der Einzelabruf wartet auf den Sammelabruf.
+    @Test("Einzelabruf und Sammelabruf verarbeiten nie gleichzeitig")
     func syncsAreSerialized() async throws {
         let log = CallLog()
         let slow = SlowProvider(log: log)
@@ -419,8 +422,47 @@ struct BankSyncCoordinatorTests {
         _ = try await single
 
         #expect(log.statusCallCount == 3)
-        #expect(log.maxConcurrent == 1)
         #expect(coordinator.syncingConnectionIDs.isEmpty)
+        let stored = try await dependencies.connectionRepository.connections()
+        #expect(stored.allSatisfy { $0.lastSuccessfulSyncAt != nil })
+    }
+
+    @Test("Sammelabruf fragt alle Banken gleichzeitig an und verarbeitet sie nacheinander")
+    func batchPrefetchesBanksConcurrently() async throws {
+        let log = CallLog()
+        let slow = SlowProvider(log: log)
+        let dependencies = try makeDependencies(providers: ["a": slow, "b": slow, "c": slow])
+        try await dependencies.connectionRepository.upsert([
+            connection(session: "a", name: "Bank A"),
+            connection(session: "b", name: "Bank B", createdOffset: 1),
+            connection(session: "c", name: "Bank C", createdOffset: 2)
+        ])
+        let coordinator = dependencies.bankSyncCoordinator
+
+        let summary = try #require(await coordinator.syncAll(trigger: .manual, dependencies: dependencies))
+
+        #expect(summary.syncedConnectionCount == 3)
+        // Jede Bank genau einmal gefragt, und zwar überlappend.
+        #expect(log.statusCallCount == 3)
+        #expect(log.maxConcurrent == 3)
+        #expect(coordinator.syncingConnectionIDs.isEmpty)
+    }
+
+    @Test("Ohne fällige Verbindung startet der Vorabruf keine Anfrage")
+    func prefetchSkipsConnectionsThatAreNotDue() async throws {
+        let log = CallLog()
+        let slow = SlowProvider(log: log)
+        let dependencies = try makeDependencies(providers: ["fresh": slow, "expired": slow])
+        let fresh = connection(session: "fresh", name: "Frisch", lastSyncHoursAgo: 0.5)
+        let expired = connection(session: "expired", name: "Abgelaufen", consentExpiresInDays: -1, createdOffset: 1)
+
+        let providers = dependencies.bankSyncCoordinator.prefetchingProviders(
+            for: [fresh, expired], trigger: .automatic, dependencies: dependencies, now: Date()
+        )
+
+        #expect(providers.isEmpty)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(log.statusCallCount == 0)
     }
 
     @Test("Ein laufender Sammelabruf startet keinen zweiten")

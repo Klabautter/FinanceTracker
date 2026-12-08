@@ -42,7 +42,7 @@ struct BankSyncService: Sendable {
         let now = Date()
         let connection = Connection(
             id: UUID(),
-            userID: UUID(),
+            userID: Connection.localUserID,
             provider: providerRaw,
             providerConnectionID: providerConnectionID,
             institutionID: institution.id,
@@ -173,6 +173,16 @@ struct BankSyncService: Sendable {
         return suffix.isEmpty ? nil : suffix
     }
 
+    /// Beginn des Umsatzabrufs: der ausdrücklich angefragte Beginn, sonst
+    /// der letzte erfolgreiche Abruf mit sieben Tagen Überlappung, beim
+    /// ersten Abruf `nil` (Standard der Bank). Auch der Vorabruf des
+    /// Sammelabrufs fragt damit genau diesen Zeitraum an.
+    static func fetchStart(for connection: Connection, historyStart: Date?, calendar: Calendar = .current) -> Date? {
+        historyStart ?? connection.lastSuccessfulSyncAt.flatMap {
+            calendar.date(byAdding: .day, value: -7, to: $0)
+        }
+    }
+
     /// - Parameter historyStart: Ausdrücklich angefragter Beginn der Umsätze
     ///   (z. B. „ein Jahr zurück“ beim Verbinden). Ohne Angabe: seit dem
     ///   letzten Abruf mit Überlappung, beim ersten Abruf der Bank-Standard.
@@ -228,9 +238,7 @@ struct BankSyncService: Sendable {
                 provider: backgroundProvider
             )
             for remoteAccountID in state.linkedAccountIDs {
-                let overlapStart = historyStart ?? connectionSnapshot.lastSuccessfulSyncAt.flatMap {
-                    calendar.date(byAdding: .day, value: -7, to: $0)
-                }
+                let overlapStart = Self.fetchStart(for: connectionSnapshot, historyStart: historyStart, calendar: calendar)
                 let data: RemoteBankAccountData
                 let fetchedAt: Date
                 do {

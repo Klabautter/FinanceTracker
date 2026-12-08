@@ -102,6 +102,30 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
         updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt ?? Date(timeIntervalSince1970: 0)
     }
 
+    /// Mengen sortiert schreiben: Eine `Set` hat keine feste Reihenfolge, und
+    /// iCloud-Sync vergleicht den kodierten Inhalt. Unsortiert sah ein Budget
+    /// mit mehreren Kategorien sonst gelegentlich geändert aus und wurde
+    /// erneut hochgeladen. Felder und Format bleiben wie bisher.
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(systemIconName, forKey: .systemIconName)
+        try values.encode(amount, forKey: .amount)
+        try values.encode(currency, forKey: .currency)
+        try values.encode(periodPolicy, forKey: .periodPolicy)
+        try values.encode(categoryIDs.sortedForEncoding, forKey: .categoryIDs)
+        try values.encode(tagIDs.sortedForEncoding, forKey: .tagIDs)
+        try values.encode(accountIDs.sortedForEncoding, forKey: .accountIDs)
+        try values.encode(rolloverPolicy, forKey: .rolloverPolicy)
+        try values.encode(includeInForecast, forKey: .includeInForecast)
+        try values.encode(enabled, forKey: .enabled)
+        try values.encodeIfPresent(createdAt, forKey: .createdAt)
+        try values.encodeIfPresent(targetAmount, forKey: .targetAmount)
+        try values.encodeIfPresent(targetDate, forKey: .targetDate)
+        try values.encode(updatedAt, forKey: .updatedAt)
+    }
+
     /// Sparziel gesetzt (Zielbetrag > 0 erforderlich; Datum optional).
     var hasSavingsGoal: Bool {
         if let targetAmount, targetAmount > 0 { return true }

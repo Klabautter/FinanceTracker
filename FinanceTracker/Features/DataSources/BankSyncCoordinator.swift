@@ -180,10 +180,21 @@ final class BankSyncCoordinator {
         var summary = BankSyncRunSummary(trigger: trigger)
         do {
             let connections = try await dependencies.connectionRepository.connections()
-            for connection in connections.sorted(by: { $0.createdAt < $1.createdAt }) {
+                .sorted(by: { $0.createdAt < $1.createdAt })
+            // Alle fälligen Banken gleichzeitig anfragen; verarbeitet und
+            // gespeichert wird danach weiter eine Verbindung nach der anderen.
+            let prefetched = prefetchingProviders(for: connections, trigger: trigger, dependencies: dependencies, now: now)
+            for connection in connections {
                 // Fenster geschlossen oder App beendet: nicht weiter abrufen.
                 if Task.isCancelled { break }
-                await syncIfDue(connection.id, trigger: trigger, dependencies: dependencies, now: now, into: &summary)
+                await syncIfDue(
+                    connection.id,
+                    trigger: trigger,
+                    dependencies: dependencies,
+                    now: now,
+                    provider: prefetched[connection.id],
+                    into: &summary
+                )
             }
         } catch {
             BankSyncService.logger.error("Sammelabruf: Verbindungen nicht lesbar: \(String(describing: type(of: error)), privacy: .public)")
@@ -206,11 +217,36 @@ final class BankSyncCoordinator {
 
     // MARK: - Privat
 
+    /// Startet für jede Verbindung, die jetzt abgerufen würde, den Vorabruf
+    /// (`PrefetchingBankDataProvider`). Wer nicht fällig ist, eine erneute
+    /// Zustimmung braucht oder von der Automatik zurückgestellt wurde,
+    /// bekommt keinen und löst damit auch keine Anfrage aus.
+    func prefetchingProviders(
+        for connections: [Connection],
+        trigger: BankSyncPolicy.Trigger,
+        dependencies: Dependencies,
+        now: Date
+    ) -> [UUID: any BankDataProvider] {
+        var providers: [UUID: any BankDataProvider] = [:]
+        for connection in connections {
+            guard let providerConnectionID = connection.providerConnectionID,
+                  policy.decision(for: connection, trigger: trigger, automaticNotBefore: automaticNotBefore[connection.id], now: now) == .sync,
+                  !(trigger == .automatic && rejectedConnectionIDs.contains(connection.id)) else { continue }
+            providers[connection.id] = PrefetchingBankDataProvider(
+                base: dependencies.bankProviderFactory.makeBankDataProvider(for: connection),
+                providerConnectionID: providerConnectionID,
+                dateFrom: BankSyncService.fetchStart(for: connection, historyStart: nil)
+            )
+        }
+        return providers
+    }
+
     private func syncIfDue(
         _ connectionID: UUID,
         trigger: BankSyncPolicy.Trigger,
         dependencies: Dependencies,
         now: Date,
+        provider prefetchedProvider: (any BankDataProvider)? = nil,
         into summary: inout BankSyncRunSummary
     ) async {
         await acquire()
@@ -237,7 +273,7 @@ final class BankSyncCoordinator {
             summary.reauthorizations.append(.init(connectionID: connection.id, connectionName: connection.displayName))
         case .sync:
             do {
-                let result = try await performSync(connection, historyStart: nil, provider: nil, dependencies: dependencies)
+                let result = try await performSync(connection, historyStart: nil, provider: prefetchedProvider, dependencies: dependencies)
                 summary.syncedConnectionCount += 1
                 summary.importedCount += result.importedCount
                 summary.updatedCount += result.updatedCount

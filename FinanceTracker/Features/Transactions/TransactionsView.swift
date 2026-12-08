@@ -1509,7 +1509,9 @@ private struct MobileTransactionsContent: View {
         .navigationDestination(for: UUID.self) { id in
             MobileTransactionDetailDestination(model: model, transactionID: id, dependencies: dependencies)
         }
-        .syncRefreshable { await model.refresh() }
+        // Wie Übersicht und Konten: Herunterziehen holt auch neue Umsätze
+        // von den Banken, nicht nur den iCloud-Stand.
+        .syncRefreshable(includingBanks: true) { await model.refresh() }
     }
 
     private func dayHeader(_ section: TransactionDaySection) -> some View {

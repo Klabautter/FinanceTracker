@@ -79,7 +79,7 @@ extension SDConnectionEntity {
         }
         return Connection(
             id: id,
-            userID: UUID(),
+            userID: Connection.localUserID,
             provider: provider,
             providerConnectionID: providerConnectionID,
             institutionID: institutionID,

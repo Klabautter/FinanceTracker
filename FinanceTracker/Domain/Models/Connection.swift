@@ -28,6 +28,11 @@ enum ConnectionStatus: String, Codable, Sendable {
 
 struct Connection: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
+    /// Die App kennt nur einen lokalen Nutzer; die Datenbank speichert das
+    /// Feld nicht. Fester Wert statt Zufalls-ID: Sonst sah jede Verbindung
+    /// bei jedem Lesen geändert aus und ging bei jedem iCloud-Abgleich
+    /// erneut hoch.
+    static let localUserID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     var userID: UUID
     var provider: ConnectionProvider
     var providerConnectionID: String?
