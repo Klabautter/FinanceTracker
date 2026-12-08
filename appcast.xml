@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.8.0</title>
-      <pubDate>Thu, 03 Dec 2026 21:58:43 +0000</pubDate>
-      <sparkle:version>26</sparkle:version>
-      <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
+      <title>Version 0.8.5</title>
+      <pubDate>Tue, 08 Dec 2026 19:03:30 +0000</pubDate>
+      <sparkle:version>27</sparkle:version>
+      <sparkle:shortVersionString>0.8.5</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[A calmer iPhone app in one design language, plus clearer ways out of empty filter results on the Mac.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.0/FinanceTracker-0.8.0.zip"
-                 sparkle:edSignature="q7davIsD5l3RDpjlWnhQYi/IpS3mhz0HxjdcXIgqH7UINhAiO/y2ZAn3z8qz+S7lmtDuZlVM8BopF5LOsFTWAw==" length="18231374" type="application/octet-stream"/>
+      <description><![CDATA[Spending is now net of refunds everywhere, undo works in every section, and iCloud sync keeps two devices in step.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.5/FinanceTracker-0.8.5.zip"
+                 sparkle:edSignature="uxiA4JP8Kvz//rmK/mUMmAQXhKGMuCxOjA2rbVh3itjMBEyFCq8Vl95LH0TTVptKypp9EpjM1omVJqAPpyMWBA==" length="10740140" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
