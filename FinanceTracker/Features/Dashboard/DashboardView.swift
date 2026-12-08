@@ -533,6 +533,51 @@ struct DashboardView: View {
     }
 
     private func bankSyncNotice(_ summary: BankSyncRunSummary) -> some View {
+        #if os(iOS)
+        // iPhone: Text über die volle Breite, ohne Karte (ruhige iPhone-
+        // Gestaltung), Aktion darunter. Neben den Knöpfen wurde der Text
+        // vorher in eine schmale Spalte gequetscht und sehr hoch.
+        let tone: AppTone = summary.hasProblems ? .warning : .positive
+        return HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                // Wie die übrigen Hinweise der Übersicht (`highlightRow`).
+                Image(systemName: tone.defaultSystemImage)
+                    .foregroundStyle(tone.foregroundColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.hasProblems
+                         ? String(localized: "Bankabruf unvollständig")
+                         : String(localized: "Bankabruf fertig"))
+                        .font(.body.weight(.medium))
+                    Text(summary.message)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
+                    if summary.hasProblems, let onShowAccounts {
+                        // Im Textblock, damit der Link bündig unter dem Text steht.
+                        Button("Konten öffnen", action: onShowAccounts)
+                            .secondaryActionStyle()
+                            .padding(.top, 2)
+                            .accessibilityIdentifier("dashboard-sync-open-accounts")
+                    }
+                }
+                Spacer(minLength: 0)
+                Button {
+                    bankSync.dismissSummary()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 30, height: 30)
+                        .padding(7)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Meldung zum Bankabruf schließen")
+                .accessibilityIdentifier("dashboard-sync-dismiss")
+        }
+        .accessibilityIdentifier("dashboard-sync-notice")
+        #else
         HStack(alignment: .center, spacing: AppSpacing.s) {
             InlineNotice(
                 message: summary.message,
@@ -556,6 +601,7 @@ struct DashboardView: View {
             .accessibilityIdentifier("dashboard-sync-dismiss")
         }
         .accessibilityIdentifier("dashboard-sync-notice")
+        #endif
     }
 
     /// WP12 (§91): Drilldown routet die Kategorie-ID; Namen sind kein

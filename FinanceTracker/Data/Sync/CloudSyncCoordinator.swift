@@ -23,6 +23,8 @@ final class CloudSyncCoordinator {
 
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var isSyncing = false
+    /// Wartet auf das Ende eines laufenden Abgleichs (`waitUntilIdle`).
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     /// Verhindert eine Rückkopplung, wenn der Sync selbst `changeTracker.markChanged()`
     /// nach dem Einspielen entfernter Daten aufruft.
     @ObservationIgnored private var lastRevisionFromRemoteSync: Int?
@@ -108,6 +110,10 @@ final class CloudSyncCoordinator {
         trigger: BankSyncPolicy.Trigger,
         dependencies: BankAndCloudDependencies
     ) async {
+        // Erst den iCloud-Stand holen, auch wenn gerade ein Abgleich läuft:
+        // Nur so sieht dieses Gerät, dass das andere die Banken eben erst
+        // abgerufen hat, und lässt sie in Ruhe (Abruflimit der Banken).
+        await waitUntilIdle()
         await syncIfEnabled(dependencies: dependencies)
         let summary = await dependencies.bankSyncCoordinator.syncAll(
             trigger: trigger,
@@ -122,7 +128,12 @@ final class CloudSyncCoordinator {
         guard isEnabled, !isSyncing else { return }
         isSyncing = true
         status = .syncing
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            let waiters = idleWaiters
+            idleWaiters.removeAll()
+            waiters.forEach { $0.resume() }
+        }
 
         if syncBankCredentialsEnabled {
             await syncBankCredentials(dependencies: dependencies)
@@ -174,6 +185,12 @@ final class CloudSyncCoordinator {
             Self.logger.error("iCloud-Sync fehlgeschlagen: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
             status = .failed(CloudKitSyncTransport.userFacingErrorMessage(for: error))
         }
+    }
+
+    /// Kehrt zurück, sobald kein Abgleich mehr läuft.
+    func waitUntilIdle() async {
+        guard isSyncing else { return }
+        await withCheckedContinuation { idleWaiters.append($0) }
     }
 
     private func syncBankCredentials(dependencies: Dependencies) async {

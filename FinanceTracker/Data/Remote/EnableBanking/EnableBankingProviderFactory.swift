@@ -14,11 +14,15 @@ struct EnableBankingProviderFactory: BankProviderResolving {
 
     let redirectURL: String
     let credentialStore: any EnableBankingCredentialStoring
+    /// Eine Instanz für die Laufzeit der App (gehört `AppDependencies`), damit
+    /// alle Provider dieselben gemerkten Kontodetails nutzen.
+    var accountDetailsCache = AccountDetailsCache()
 
     func makeBankDataProvider() -> any BankDataProvider {
         EnableBankingBankDataProvider(
             redirectURL: redirectURL,
-            transport: URLSessionTransport()
+            transport: URLSessionTransport(),
+            accountDetailsCache: accountDetailsCache
         ) { [store = credentialStore] in
             guard let applicationID = store.readApplicationID(), !applicationID.isEmpty,
                   let privateKeyPEM = store.readPrivateKey(), !privateKeyPEM.isEmpty else {

@@ -177,7 +177,7 @@ struct BankSyncCoordinatorTests {
         let fresh = mockProvider(accountID: "acc-fresh-0002", transactionIDs: ["F1"])
         let dependencies = try makeDependencies(providers: ["due": due, "fresh": fresh])
         try await dependencies.connectionRepository.upsert([
-            connection(session: "due", name: "Alte Bank", lastSyncHoursAgo: 7),
+            connection(session: "due", name: "Alte Bank", lastSyncHoursAgo: 9),
             connection(session: "fresh", name: "Frische Bank", lastSyncHoursAgo: 1, createdOffset: 1)
         ])
         let coordinator = dependencies.bankSyncCoordinator
@@ -202,14 +202,31 @@ struct BankSyncCoordinatorTests {
         #expect(coordinator.lastSummary == nil)
     }
 
-    @Test("„Alle aktualisieren“ ruft jede Bank ab, auch kurz nach dem letzten Abruf")
-    func manualIgnoresInterval() async throws {
+    @Test("„Alle aktualisieren“ schont eben abgerufene Banken und fragt die übrigen an")
+    func manualSkipsRecentlySyncedBanks() async throws {
+        let recent = mockProvider(accountID: "acc-r-0003", transactionIDs: ["R1"])
+        let dependencies = try makeDependencies(providers: ["r": recent])
+        try await dependencies.connectionRepository.upsert([
+            connection(session: "r", name: "Eben erst", lastSyncHoursAgo: 0.5)
+        ])
+
+        let summary = try #require(await dependencies.bankSyncCoordinator.syncAll(trigger: .manual, dependencies: dependencies))
+
+        #expect(summary.syncedConnectionCount == 0)
+        #expect(recent.fetchAccountDataCallCount == 0)
+        #expect(!summary.hasProblems)
+        #expect(summary.recentlySynced.map(\.connectionName) == ["Eben erst"])
+        #expect(summary.message.contains("Eben erst abgerufen, deshalb geschont: Eben erst"))
+    }
+
+    @Test("„Alle aktualisieren“ ruft Banken ab, deren letzter Abruf zwei Stunden her ist")
+    func manualIgnoresAutomaticInterval() async throws {
         let first = mockProvider(accountID: "acc-a-0001", transactionIDs: ["A1"])
         let second = mockProvider(accountID: "acc-b-0002", transactionIDs: ["B1", "B2"])
         let dependencies = try makeDependencies(providers: ["a": first, "b": second])
         try await dependencies.connectionRepository.upsert([
-            connection(session: "a", name: "Bank A", lastSyncHoursAgo: 0.1),
-            connection(session: "b", name: "Bank B", lastSyncHoursAgo: 0.1, createdOffset: 1)
+            connection(session: "a", name: "Bank A", lastSyncHoursAgo: 3),
+            connection(session: "b", name: "Bank B", lastSyncHoursAgo: 3, createdOffset: 1)
         ])
 
         let summary = try #require(await dependencies.bankSyncCoordinator.syncAll(trigger: .manual, dependencies: dependencies))
@@ -446,6 +463,49 @@ struct BankSyncCoordinatorTests {
         #expect(log.statusCallCount == 3)
         #expect(log.maxConcurrent == 3)
         #expect(coordinator.syncingConnectionIDs.isEmpty)
+    }
+
+    @Test("Abruflimit bei aktuellem Stand ist keine Warnung, nur eine Auskunft")
+    func rateLimitWithCurrentDataIsQuiet() async throws {
+        let log = CallLog()
+        let limited = ThrowingProvider(bankError: .requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
+        let dependencies = try makeDependencies(providers: ["limited": limited])
+        try await dependencies.connectionRepository.upsert([
+            connection(session: "limited", name: "Volksbank", lastSyncHoursAgo: 9)
+        ])
+
+        let summary = try #require(await dependencies.bankSyncCoordinator.syncAll(trigger: .manual, dependencies: dependencies))
+
+        #expect(!summary.hasProblems)
+        #expect(summary.failures.isEmpty)
+        #expect(summary.limitedButCurrent.map(\.connectionName) == ["Volksbank"])
+        #expect(summary.message.contains("Für heute keine weiteren Abrufe bei Volksbank"))
+    }
+
+    @Test("Abruflimit der Bank (429) bei altem Stand wird benannt und nicht gleich wieder angefragt")
+    func rateLimitedBankIsNamedAndWaits() async throws {
+        let log = CallLog()
+        let limited = ThrowingProvider(bankError: .requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
+        let healthy = mockProvider(accountID: "acc-ok-0001", transactionIDs: ["OK1"])
+        let dependencies = try makeDependencies(providers: ["limited": limited, "ok": healthy])
+        try await dependencies.connectionRepository.upsert([
+            connection(session: "limited", name: "Volksbank", lastSyncHoursAgo: 30),
+            connection(session: "ok", name: "Andere Bank", lastSyncHoursAgo: 30, createdOffset: 1)
+        ])
+        let coordinator = dependencies.bankSyncCoordinator
+
+        let summary = try #require(await coordinator.syncAll(trigger: .automatic, dependencies: dependencies))
+
+        #expect(summary.syncedConnectionCount == 1)
+        #expect(summary.failures.count == 1)
+        #expect(summary.failures.first?.isRateLimited == true)
+        #expect(summary.message.contains("Abruflimit erreicht: Volksbank"))
+        #expect(!summary.message.contains("Abruf fehlgeschlagen"))
+
+        // Eine Stunde später fragt die Automatik die Bank noch nicht wieder.
+        let calls = log.statusCallCount
+        _ = await coordinator.syncAll(trigger: .automatic, dependencies: dependencies, now: Date().addingTimeInterval(3_600))
+        #expect(log.statusCallCount == calls)
     }
 
     @Test("Ohne fällige Verbindung startet der Vorabruf keine Anfrage")

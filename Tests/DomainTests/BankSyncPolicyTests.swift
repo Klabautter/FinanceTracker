@@ -59,15 +59,17 @@ struct BankSyncPolicyTests {
         #expect(policy.decision(for: consentOver, trigger: .manual, now: now) == .needsReauthorization)
     }
 
-    @Test("Automatik hält sechs Stunden Abstand, ein Klick gilt immer")
+    @Test("Automatik hält acht Stunden Abstand, ein Klick zwei Stunden")
     func automaticRespectsMinimumInterval() {
         let never = connection(lastSyncAgo: nil)
-        let fresh = connection(lastSyncAgo: 5 * 3_600)
-        let due = connection(lastSyncAgo: 6 * 3_600)
+        let fresh = connection(lastSyncAgo: 7 * 3_600)
+        let due = connection(lastSyncAgo: 8 * 3_600)
         #expect(policy.decision(for: never, trigger: .automatic, now: now) == .sync)
         #expect(policy.decision(for: fresh, trigger: .automatic, now: now) == .notDue)
         #expect(policy.decision(for: due, trigger: .automatic, now: now) == .sync)
-        #expect(policy.decision(for: connection(lastSyncAgo: 60), trigger: .manual, now: now) == .sync)
+        #expect(policy.decision(for: connection(lastSyncAgo: 60), trigger: .manual, now: now) == .notDue)
+        #expect(policy.decision(for: connection(lastSyncAgo: 2 * 3_600), trigger: .manual, now: now) == .sync)
+        #expect(policy.decision(for: never, trigger: .manual, now: now) == .sync)
     }
 
     @Test("Nach einem Fehlversuch wartet die Automatik, der Klick nicht")
@@ -80,12 +82,12 @@ struct BankSyncPolicyTests {
         #expect(policy.decision(for: due, trigger: .automatic, automaticNotBefore: earlier, now: now) == .sync)
     }
 
-    @Test("Wartezeit: offline kurz, erste Störung eine Stunde, danach sechs, ohne Zugang nie")
+    @Test("Wartezeit: offline kurz, erste Störung eine Stunde, danach acht, ohne Zugang nie")
     func retryDelayEscalates() {
         #expect(policy.automaticRetryDelay(after: .offline, consecutiveFailures: 5) == 600)
         #expect(policy.automaticRetryDelay(after: .transient, consecutiveFailures: 1) == 3_600)
-        #expect(policy.automaticRetryDelay(after: .transient, consecutiveFailures: 2) == 21_600)
-        #expect(policy.automaticRetryDelay(after: .transient, consecutiveFailures: 9) == 21_600)
+        #expect(policy.automaticRetryDelay(after: .transient, consecutiveFailures: 2) == 28_800)
+        #expect(policy.automaticRetryDelay(after: .transient, consecutiveFailures: 9) == 28_800)
         #expect(policy.automaticRetryDelay(after: .needsUserAction, consecutiveFailures: 1) == nil)
     }
 

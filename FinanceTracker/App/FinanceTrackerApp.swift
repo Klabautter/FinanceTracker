@@ -137,6 +137,11 @@ struct FinanceTrackerApp: App {
                                 accountRepository: dependencies.accountRepository,
                                 transactionRepository: dependencies.transactionRepository
                             ).run()
+                            #if DEBUG
+                            if AppLaunchEnvironment.live.showsSampleBankSyncNotice {
+                                dependencies.bankSyncCoordinator.presentSampleSummaryForScreenshots()
+                            }
+                            #endif
                             if let smokeTest = AppSmokeTest.current {
                                 await smokeTest.recordOpened(dependencies)
                                 smokeTest.removeIsolatedStore()

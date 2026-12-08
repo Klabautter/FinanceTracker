@@ -75,4 +75,31 @@ struct EnableBankingReauthTests {
         #expect(data.account.id == "session-uid")
         #expect(data.account.providerAccountID == "stable-hash")
     }
+
+    @Test("Kontodetails werden nur einmal am Tag angefragt, Umsätze bei jedem Abruf")
+    func accountDetailsAreCachedForADay() async throws {
+        let transport = RoutingTransport()
+        final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+        let clock = Clock()
+        let cache = AccountDetailsCache(now: { clock.now })
+        func makeProvider() -> EnableBankingBankDataProvider {
+            EnableBankingBankDataProvider(redirectURL: "https://enablebanking.com/redirect", transport: transport, accountDetailsCache: cache) {
+                EnableBankingCredentials(applicationID: "test-application", privateKeyPEM: EnableBankingTestKeys.privatePEM)
+            }
+        }
+
+        // Zwei Abrufe mit getrennten Provider-Instanzen (wie zwei Sammelabrufe).
+        _ = try await makeProvider().fetchAccountData(accountID: "session-uid", dateFrom: nil)
+        let second = try await makeProvider().fetchAccountData(accountID: "session-uid", dateFrom: nil)
+        #expect(second.account.providerAccountID == "stable-hash")
+        var paths = await transport.paths
+        #expect(paths.filter { $0.hasSuffix("/details") }.count == 1)
+        #expect(paths.filter { $0.hasSuffix("/transactions") }.count == 2)
+
+        // Nach einem Tag werden die Details erneut geholt.
+        clock.now = clock.now.addingTimeInterval(24 * 60 * 60 + 1)
+        _ = try await makeProvider().fetchAccountData(accountID: "session-uid", dateFrom: nil)
+        paths = await transport.paths
+        #expect(paths.filter { $0.hasSuffix("/details") }.count == 2)
+    }
 }

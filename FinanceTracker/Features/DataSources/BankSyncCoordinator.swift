@@ -6,6 +6,9 @@ struct BankSyncRunSummary: Equatable, Sendable {
         let connectionID: UUID
         let connectionName: String
         let kind: SyncFailureKind
+        /// HTTP 429: Die Bank lässt vorerst keine weiteren Abrufe zu. Viele
+        /// Banken erlauben nur wenige Abrufe pro Tag und Konto.
+        var isRateLimited = false
     }
 
     /// Verbindung, deren Zustimmung abgelaufen ist: nicht abgerufen.
@@ -14,12 +17,25 @@ struct BankSyncRunSummary: Equatable, Sendable {
         let connectionName: String
     }
 
+    /// Bank mit aktuellem Stand, die diesmal nicht angefragt wurde: eben
+    /// erst abgerufen (auch vom anderen Gerät) oder ihr Tageslimit ist
+    /// erreicht. Kein Problem, nur eine Auskunft.
+    struct Skipped: Equatable, Sendable {
+        let connectionID: UUID
+        let connectionName: String
+        let lastSyncAt: Date
+    }
+
     let trigger: BankSyncPolicy.Trigger
     var syncedConnectionCount = 0
     var importedCount = 0
     var updatedCount = 0
     var failures: [Failure] = []
     var reauthorizations: [Reauthorization] = []
+    /// Klick kurz nach dem letzten Abruf: Bank geschont.
+    var recentlySynced: [Skipped] = []
+    /// Abruflimit erreicht, die Daten sind aber höchstens einen Tag alt.
+    var limitedButCurrent: [Skipped] = []
     /// Die Liste der Verbindungen ließ sich nicht lesen.
     var couldNotLoadConnections = false
 
@@ -48,7 +64,19 @@ struct BankSyncRunSummary: Equatable, Sendable {
             parts.append(String(localized: "\(syncedConnectionCount) Banken aktualisiert: \(importedCount) neu, \(updatedCount) aktualisiert."))
         }
 
-        let retryNames = failures.filter { $0.kind == .transientRetry }.map(\.connectionName)
+        if !recentlySynced.isEmpty {
+            let names = recentlySynced.map(\.connectionName).formatted(.list(type: .and))
+            parts.append(String(localized: "Eben erst abgerufen, deshalb geschont: \(names). Neue Umsätze kommen beim nächsten Abruf."))
+        }
+        if let oldest = limitedButCurrent.map(\.lastSyncAt).min() {
+            let names = limitedButCurrent.map(\.connectionName).formatted(.list(type: .and))
+            parts.append(String(localized: "Für heute keine weiteren Abrufe bei \(names), Stand \(oldest.formatted(.relative(presentation: .named)))."))
+        }
+        let limitedNames = failures.filter(\.isRateLimited).map(\.connectionName)
+        if !limitedNames.isEmpty {
+            parts.append(String(localized: "Abruflimit erreicht: \(limitedNames.formatted(.list(type: .and))). Später klappt es wieder."))
+        }
+        let retryNames = failures.filter { $0.kind == .transientRetry && !$0.isRateLimited }.map(\.connectionName)
         if !retryNames.isEmpty {
             parts.append(String(localized: "Abruf fehlgeschlagen: \(retryNames.formatted(.list(type: .and))). Bitte später erneut versuchen."))
         }
@@ -102,6 +130,11 @@ final class BankSyncCoordinator {
     /// Probleme, die zuletzt gemeldet (und vielleicht geschlossen) wurden.
     @ObservationIgnored private var reportedProblemSignature: Set<String> = []
     @ObservationIgnored private var isBusy = false
+    #if DEBUG
+    /// Screenshot-Demo: Die Beispiel-Meldung gehört zu keiner echten
+    /// Verbindung und darf beim Aufräumen nicht verschwinden.
+    @ObservationIgnored private var keepsSampleSummary = false
+    #endif
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
     nonisolated init(policy: BankSyncPolicy = BankSyncPolicy()) {
@@ -265,7 +298,12 @@ final class BankSyncCoordinator {
         // erinnert nur. Ein Klick versucht es wieder.
         let isRejected = trigger == .automatic && rejectedConnectionIDs.contains(connectionID)
         switch decision {
-        case .notSyncable, .notDue:
+        case .notSyncable:
+            return
+        case .notDue:
+            if trigger == .manual, let lastSync = connection.lastSuccessfulSyncAt {
+                summary.recentlySynced.append(.init(connectionID: connection.id, connectionName: connection.displayName, lastSyncAt: lastSync))
+            }
             return
         case .needsReauthorization:
             summary.reauthorizations.append(.init(connectionID: connection.id, connectionName: connection.displayName))
@@ -282,10 +320,17 @@ final class BankSyncCoordinator {
                 // Fehlt nur das Netz, meldet die Automatik nichts: Sie
                 // versucht es gleich wieder.
                 if failure == .offline, trigger == .automatic { return }
+                // Abruflimit bei aktuellen Daten: keine Warnung, nur Auskunft.
+                if Self.isRateLimited(error), let lastSync = connection.lastSuccessfulSyncAt,
+                   now.timeIntervalSince(lastSync) < Self.rateLimitQuietPeriod {
+                    summary.limitedButCurrent.append(.init(connectionID: connection.id, connectionName: connection.displayName, lastSyncAt: lastSync))
+                    return
+                }
                 summary.failures.append(.init(
                     connectionID: connection.id,
                     connectionName: connection.displayName,
-                    kind: healthEvaluator.classify(syncError: error, connection: connection)
+                    kind: healthEvaluator.classify(syncError: error, connection: connection),
+                    isRateLimited: Self.isRateLimited(error)
                 ))
             }
         }
@@ -326,11 +371,25 @@ final class BankSyncCoordinator {
         let count = (consecutiveFailures[connection.id] ?? 0) + (failure == .offline ? 0 : 1)
         consecutiveFailures[connection.id] = count
         if let delay = policy.automaticRetryDelay(after: failure, consecutiveFailures: count) {
-            automaticNotBefore[connection.id] = now.addingTimeInterval(delay)
+            // Abruflimit: frühestens nach dem normalen Abstand wieder, sonst
+            // fragte die Automatik nach kurzer Zeit erneut und scheiterte.
+            let wait = Self.isRateLimited(error) ? max(delay, policy.minimumInterval) : delay
+            automaticNotBefore[connection.id] = now.addingTimeInterval(wait)
         } else {
             rejectedConnectionIDs.insert(connection.id)
         }
         return failure
+    }
+
+    /// So lange gilt ein Stand nach einem Abruflimit noch als aktuell.
+    static let rateLimitQuietPeriod: TimeInterval = 24 * 60 * 60
+
+    /// HTTP 429 der Bank oder von Enable Banking.
+    static func isRateLimited(_ error: Error) -> Bool {
+        if case .requestFailed(_, let status, _) = error as? BankProviderError {
+            return status == 429
+        }
+        return false
     }
 
     static func attemptFailure(for error: Error, kind: SyncFailureKind) -> BankSyncPolicy.AttemptFailure? {
@@ -352,6 +411,23 @@ final class BankSyncCoordinator {
         }
     }
 
+    #if DEBUG
+    /// Screenshot-Demo (`-screenshot-demo-bank-notice`): Beispiel-Meldung mit
+    /// einer gestörten Bank, ohne dass etwas abgerufen wird.
+    func presentSampleSummaryForScreenshots() {
+        var summary = BankSyncRunSummary(trigger: .manual)
+        summary.syncedConnectionCount = 2
+        summary.failures = [.init(
+            connectionID: UUID(),
+            connectionName: "VR Bank Beispiel",
+            kind: .transientRetry,
+            isRateLimited: true
+        )]
+        lastSummary = summary
+        keepsSampleSummary = true
+    }
+    #endif
+
     /// Meldet das Ergebnis eines Sammelabrufs. Ein Klick wird immer
     /// gemeldet; die Automatik nur, wenn sich die Probleme geändert haben,
     /// sonst käme eine geschlossene Meldung bei jedem Lauf wieder.
@@ -370,6 +446,9 @@ final class BankSyncCoordinator {
     /// Nimmt erledigte Probleme aus der sichtbaren Meldung. Bleibt keines
     /// übrig, verschwindet eine Problemmeldung ganz.
     private func pruneSummary(_ prune: (inout BankSyncRunSummary) -> Void) {
+        #if DEBUG
+        if keepsSampleSummary { return }
+        #endif
         guard var summary = lastSummary, summary.hasProblems else { return }
         prune(&summary)
         guard summary != lastSummary else { return }

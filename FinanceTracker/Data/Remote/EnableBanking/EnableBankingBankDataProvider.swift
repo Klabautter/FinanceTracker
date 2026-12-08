@@ -27,6 +27,9 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
     /// Bank-Maxima für die Consent-Dauer aus `/aspsps`, damit `/auth` nie mehr
     /// Gültigkeit anfragt, als die Bank erlaubt (sonst HTTP 400).
     private let consentCache = ConsentValidityCache()
+    /// Kontodetails (Inhaber, Währung, IBAN-Endung) ändern sich praktisch
+    /// nie, kosten aber bei vielen Banken eine Anfrage vom Tageslimit.
+    private let accountDetailsCache: AccountDetailsCache
 
     /// Gewünschte Consent-Dauer (PSD2-üblich 90 Tage); die Bank kann weniger
     /// erlauben, dann gilt ihr Maximum.
@@ -43,10 +46,12 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
     init(
         redirectURL: String,
         transport: any HTTPTransport = URLSessionTransport(),
+        accountDetailsCache: AccountDetailsCache = AccountDetailsCache(),
         credentialsProvider: @escaping @Sendable () async throws -> EnableBankingCredentials
     ) {
         self.redirectURL = redirectURL
         self.transport = transport
+        self.accountDetailsCache = accountDetailsCache
         self.credentialsProvider = credentialsProvider
     }
 
@@ -245,7 +250,13 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
     // MARK: - Account Data
 
     func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
-        let account = try await fetchAccountDetails(accountID: accountID)
+        let account: RemoteBankAccount
+        if let cached = accountDetailsCache.details(for: accountID) {
+            account = cached
+        } else {
+            account = try await fetchAccountDetails(accountID: accountID)
+            accountDetailsCache.store(account, for: accountID)
+        }
         var queryItems: [URLQueryItem] = []
         if let dateFrom {
             let formatter = DateFormatter()
@@ -469,6 +480,33 @@ struct EnableBankingCredentials: Sendable {
     let applicationID: String
     /// Privater Schlüssel der Anwendung (PEM, PKCS#8): Keychain-only.
     let privateKeyPEM: String
+}
+
+/// Kontodetails je Konto-uid, nur im Speicher und höchstens einen Tag alt.
+/// Spart bei jedem weiteren Abruf die Detail-Anfrage, die viele Banken auf
+/// ihr Tageslimit anrechnen (HTTP 429 am 08.12.2026). Bewusst keine Datei:
+/// Die Details enthalten den Kontoinhaber.
+final class AccountDetailsCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: (account: RemoteBankAccount, storedAt: Date)] = [:]
+    private let maxAge: TimeInterval
+    private let now: @Sendable () -> Date
+
+    init(maxAge: TimeInterval = 24 * 60 * 60, now: @escaping @Sendable () -> Date = Date.init) {
+        self.maxAge = maxAge
+        self.now = now
+    }
+
+    func details(for accountID: String) -> RemoteBankAccount? {
+        lock.withLock {
+            guard let entry = entries[accountID], now().timeIntervalSince(entry.storedAt) < maxAge else { return nil }
+            return entry.account
+        }
+    }
+
+    func store(_ account: RemoteBankAccount, for accountID: String) {
+        lock.withLock { entries[accountID] = (account, now()) }
+    }
 }
 
 /// Gemerkte Consent-Maxima je Institut (Sekunden) aus `/aspsps`. Referenz-

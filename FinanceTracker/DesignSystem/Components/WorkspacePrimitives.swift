@@ -361,6 +361,7 @@ struct FinanceProgressBar: View {
     var fillColor: Color?
 
     var body: some View {
+        let shownMarker = Self.visibleMarker(fraction: fraction, marker: marker)
         GeometryReader { proxy in
             let clamped = max(0, min(1, fraction.isFinite ? fraction : 0))
             ZStack(alignment: .leading) {
@@ -368,17 +369,33 @@ struct FinanceProgressBar: View {
                 Capsule()
                     .fill(fillColor ?? (tone == .neutral ? Color.primary.opacity(0.7) : tone.foregroundColor))
                     .frame(width: max(clamped > 0 ? height : 0, proxy.size.width * clamped))
-                if let marker, marker > 0, marker < 1 {
+                if let shownMarker {
                     Capsule()
                         .fill(Color.primary.opacity(0.55))
                         .frame(width: 2, height: height + 6)
-                        .offset(x: proxy.size.width * marker - 1)
+                        .offset(x: proxy.size.width * shownMarker - 1)
                 }
             }
         }
         .frame(height: height)
         .accessibilityElement()
-        .accessibilityValue("\(Int(((fraction.isFinite ? fraction : 0) * 100).rounded())) Prozent")
+        .accessibilityValue(accessibilityValue(marker: shownMarker))
+    }
+
+    /// Die Markierung (erwarteter Stand heute) zeigt sich nur, wenn sie
+    /// etwas aussagt: Ist noch nichts verbraucht, stünde sie allein auf dem
+    /// leeren Balken; ist das Budget überschritten, säße sie mitten in der
+    /// vollen Füllung. In beiden Fällen sagt der Text daneben mehr.
+    static func visibleMarker(fraction: Double, marker: Double?) -> Double? {
+        guard let marker, marker > 0, marker < 1,
+              fraction.isFinite, fraction > 0, fraction < 1 else { return nil }
+        return marker
+    }
+
+    private func accessibilityValue(marker: Double?) -> String {
+        let percent = Int(((fraction.isFinite ? fraction : 0) * 100).rounded())
+        guard let marker else { return String(localized: "\(percent) Prozent") }
+        return String(localized: "\(percent) Prozent, bis heute erwartet \(Int((marker * 100).rounded())) Prozent")
     }
 }
 
@@ -429,15 +446,42 @@ struct InlineNotice: View {
                 .help("Hinweis schließen")
             }
         }
+        #if os(iOS)
+        // iPhone: ruhige Gestaltung ohne Karten; der Hinweis steht wie die
+        // übrigen Zeilen direkt auf der Seite.
+        .padding(.vertical, 4)
+        #else
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(
             RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
                 .fill(AppPalette.sunken)
         )
+        #endif
     }
 
     private var content: some View {
+        #if os(iOS)
+        // iPhone: dieselbe Zeile wie die Hinweise der Übersicht.
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+            Image(systemName: systemImage ?? tone.defaultSystemImage)
+                .foregroundStyle(tone.foregroundColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let title {
+                    Text(title)
+                        .font(.body.weight(.medium))
+                }
+                Text(message)
+                    .font(title == nil ? .body : .subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        #else
         HStack(alignment: .top, spacing: AppSpacing.m) {
             Image(systemName: systemImage ?? tone.defaultSystemImage)
                 .font(.callout)
@@ -457,6 +501,7 @@ struct InlineNotice: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
+        #endif
     }
 
     private var accessibilityLabel: String {

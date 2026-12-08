@@ -1542,6 +1542,16 @@
         }
       }
     },
+    "%lld Prozent, bis heute erwartet %lld Prozent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld percent, %lld percent expected by today"
+          }
+        }
+      }
+    },
     "%lld Std" : {
       "localizations" : {
         "de" : {
@@ -3084,6 +3094,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh: %@"
+          }
+        }
+      }
+    },
+    "Abruflimit erreicht: %@. Später klappt es wieder." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request limit reached: %@. It will work again later."
           }
         }
       }
@@ -11163,6 +11183,16 @@
         }
       }
     },
+    "Eben erst abgerufen, deshalb geschont: %@. Neue Umsätze kommen beim nächsten Abruf." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetched just now, so skipped to spare the bank: %@. New transactions arrive with the next refresh."
+          }
+        }
+      }
+    },
     "Eigene Konten verknüpfen" : {
       "localizations" : {
         "de" : {
@@ -13184,6 +13214,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To create a collection, you first need an active account or card."
+          }
+        }
+      }
+    },
+    "Für heute keine weiteren Abrufe bei %@, Stand %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No more requests today at %@, data as of %@."
           }
         }
       }

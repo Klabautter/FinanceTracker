@@ -75,6 +75,13 @@ struct AppLaunchEnvironment: Sendable {
         configuration == .debug && arguments.contains("-screenshot-demo")
     }
 
+    /// Nur DEBUG, nur im Screenshot-Demo: zeigt eine Beispiel-Meldung zum
+    /// Bankabruf (eine Bank mit Abruflimit), damit UI-Durchläufe sie sehen.
+    /// Der Demo-Modus ruft nie echte Banken ab.
+    var showsSampleBankSyncNotice: Bool {
+        isScreenshotDemoMode && arguments.contains("-screenshot-demo-bank-notice")
+    }
+
     var requiresIsolatedStore: Bool {
         isUITestingEmptyMode || isUITestingStorageErrorMode || isScreenshotDemoMode || isSmokeTestMode
     }
