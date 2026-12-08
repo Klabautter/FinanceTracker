@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 env:
-  XCODEGEN_VERSION: 2.46.0
+  XCODEGEN_VERSION: 2.49.0
   REQUIRED_XCODE_MAJOR: 27
 
 jobs:
