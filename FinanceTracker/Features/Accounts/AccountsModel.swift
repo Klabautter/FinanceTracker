@@ -167,21 +167,20 @@ final class AccountsModel {
 
     private func deleteAccountWithTransactions(_ account: Account) async {
         do {
-            // Belege der betroffenen Buchungen zuerst: Datei, dann Metadaten
-            // (wie beim Einzel-Löschen, §218). Schlägt das fehl, bleibt das
-            // Konto unangetastet: keine verwaisten Dateien, kein stiller Verlust.
+            // Quarantine receipts until the account deletion commits.
             let transactionIDs = Set(
                 try await dependencies.transactionRepository
                     .transactions(matching: TransactionQuery(accountIDs: [account.id]))
                     .map(\.id)
             )
-            try await AttachmentCleanup.removeAttachments(
+            try await AttachmentCleanup.withAttachmentCleanup(
                 of: transactionIDs,
                 dependencies: dependencies,
                 baseDirectory: attachmentsBaseDirectory
-            )
-            try await dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
-            dependencies.changeTracker.markChanged()
+            ) {
+                try await self.dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
+                self.dependencies.changeTracker.markChanged()
+            }
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()
         } catch {

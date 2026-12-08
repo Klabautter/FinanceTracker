@@ -7,7 +7,6 @@ struct CategoryDrilldownSheet: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
-    let categoryID: UUID?
     let categoryName: String
     let dateInterval: DateInterval
     let currency: CurrencyCode
@@ -15,6 +14,7 @@ struct CategoryDrilldownSheet: View {
 
     @State private var model: CategoryDrilldownModel
 
+    /// Eine einzelne Kategorie (`nil` = „Ohne Kategorie“).
     init(
         categoryID: UUID?,
         categoryName: String,
@@ -23,12 +23,32 @@ struct CategoryDrilldownSheet: View {
         dependencies: Dependencies,
         scope: AnalyticsScope? = nil
     ) {
-        self.categoryID = categoryID
+        self.init(
+            categoryIDs: [categoryID],
+            categoryName: categoryName,
+            dateInterval: dateInterval,
+            currency: currency,
+            dependencies: dependencies,
+            scope: scope
+        )
+    }
+
+    /// Mehrere Kategorien auf einmal, etwa der Sammelposten „Weitere
+    /// Kategorien“. `nil` in der Liste steht für „Ohne Kategorie“ und wird
+    /// nur dann gezeigt, wenn es ausdrücklich dazugehört.
+    init(
+        categoryIDs: [UUID?],
+        categoryName: String,
+        dateInterval: DateInterval,
+        currency: CurrencyCode,
+        dependencies: Dependencies,
+        scope: AnalyticsScope? = nil
+    ) {
         self.categoryName = categoryName
         self.dateInterval = dateInterval
         self.currency = currency
         _model = State(initialValue: CategoryDrilldownModel(
-            categoryID: categoryID,
+            categoryIDs: categoryIDs,
             dateInterval: dateInterval,
             currency: currency,
             dependencies: dependencies,
@@ -104,7 +124,8 @@ final class CategoryDrilldownModel {
     /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
-    private let categoryID: UUID?
+    /// Gewählte Kategorien wie übergeben (`nil` = „Ohne Kategorie“).
+    let requestedCategoryIDs: [UUID?]
     private let dateInterval: DateInterval
     private let currency: CurrencyCode
     private let dependencies: Dependencies
@@ -112,7 +133,8 @@ final class CategoryDrilldownModel {
     private var calculator: AnalyticsCalculator?
     private let pageSize: Int
     private let scope: AnalyticsScope?
-    private var categoryIDs: Set<UUID> = []
+    /// Aufgelöste Auswahl inklusive aller Unterkategorien.
+    private(set) var selectedCategoryIDs: Set<UUID?> = []
     /// Die gezeigte Kategorie, für die Farbe der Zeilen.
     private(set) var category: Category?
     private var rawOffset = 0
@@ -126,7 +148,7 @@ final class CategoryDrilldownModel {
     private(set) var isLoadingPage = false
     var isLoading: Bool { loadState.isLoading }
 
-    init(
+    convenience init(
         categoryID: UUID?,
         dateInterval: DateInterval,
         currency: CurrencyCode,
@@ -134,7 +156,25 @@ final class CategoryDrilldownModel {
         pageSize: Int = 300,
         scope: AnalyticsScope? = nil
     ) {
-        self.categoryID = categoryID
+        self.init(
+            categoryIDs: [categoryID],
+            dateInterval: dateInterval,
+            currency: currency,
+            dependencies: dependencies,
+            pageSize: pageSize,
+            scope: scope
+        )
+    }
+
+    init(
+        categoryIDs: [UUID?],
+        dateInterval: DateInterval,
+        currency: CurrencyCode,
+        dependencies: Dependencies,
+        pageSize: Int = 300,
+        scope: AnalyticsScope? = nil
+    ) {
+        self.requestedCategoryIDs = categoryIDs
         self.dateInterval = dateInterval
         self.currency = currency
         self.dependencies = dependencies
@@ -152,8 +192,14 @@ final class CategoryDrilldownModel {
 
         do {
             let categories = try await dependencies.categoryRepository.categories()
-            category = categoryID.flatMap { id in categories.first { $0.id == id } }
-            categoryIDs = categoryID.map { CategoryHierarchy().descendantIDs(of: $0, in: categories) } ?? []
+            // Farbe nur bei genau einer echten Kategorie; ein Sammelposten
+            // bleibt neutral.
+            if requestedCategoryIDs.count == 1, let only = requestedCategoryIDs.first, let id = only {
+                category = categories.first { $0.id == id }
+            } else {
+                category = nil
+            }
+            selectedCategoryIDs = Self.resolvedCategoryIDs(requestedCategoryIDs, in: categories)
             calculator = AnalyticsCalculator(baseCurrency: currency, converter: await dependencies.fxRateProvider.converter())
             try await appendPagesUntilVisible()
         } catch {
@@ -201,12 +247,28 @@ final class CategoryDrilldownModel {
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
             )
-            let selectedCategories: Set<UUID?> = categoryID == nil ? [nil] : Set(categoryIDs.map { Optional($0) })
             let visibleIDs = calculator?.transactionIDsContributing(
-                to: selectedCategories, transactions: effective, splitLines: splits
+                to: selectedCategoryIDs, transactions: effective, splitLines: splits
             ) ?? []
             transactions.append(contentsOf: effective.filter { visibleIDs.contains($0.id) })
         } while transactions.count == visibleCountBeforeLoad && canLoadMore
+    }
+
+    /// Jede echte Kategorie zählt mit all ihren Unterkategorien; `nil`
+    /// („Ohne Kategorie“) nur, wenn es selbst Teil der Auswahl ist.
+    static func resolvedCategoryIDs(_ requested: [UUID?], in categories: [Category]) -> Set<UUID?> {
+        let hierarchy = CategoryHierarchy()
+        var result: Set<UUID?> = []
+        for entry in requested {
+            if let id = entry {
+                for descendant in hierarchy.descendantIDs(of: id, in: categories) {
+                    result.insert(descendant)
+                }
+            } else {
+                result.insert(nil)
+            }
+        }
+        return result
     }
 
 }

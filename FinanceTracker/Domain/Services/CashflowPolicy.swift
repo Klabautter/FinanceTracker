@@ -45,6 +45,19 @@ struct CashflowPolicy: Sendable {
         amount.isNegative ? [.purchase, .transfer] : [.income, .refund, .transfer]
     }
 
+    /// Vorzeichenbehafteter Ausgabenbeitrag für Kategorie-, Händler- und
+    /// Tagesaufschlüsselungen (Regel 28): exakt `contribution(for:)`, also
+    /// netto nach Erstattungen und Cashback (negativ), wie `totalSpending`
+    /// und `BudgetContributionCalculator`. `nil` für Einnahmen und Transfers.
+    func netSpendingContribution(_ transaction: Transaction) -> Decimal? {
+        if case .spending(let delta) = contribution(for: transaction) { return delta }
+        return nil
+    }
+
+    /// Konsumtive Belastung (Kauf/Gebühr/unbekannte Belastung) ohne
+    /// Erstattungen: Grundlage für die Prüfliste unkategorisierter Ausgaben
+    /// und Zeilenlisten. Für Beträge in Aufschlüsselungen gilt
+    /// `netSpendingContribution(_:)`.
     func countsTowardBreakdowns(_ transaction: Transaction) -> Bool {
         switch transaction.kind {
         case .purchase, .fee:

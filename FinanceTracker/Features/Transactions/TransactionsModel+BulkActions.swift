@@ -88,14 +88,15 @@ extension TransactionsModel {
             let rawTransactions = try await dependencies.transactionRepository.transactions(ids: ids)
             let annotations = try await dependencies.transactionAnnotationRepository.annotations(transactionIDs: ids)
 
-            let removedAttachments = try await AttachmentCleanup.removeAttachments(
+            let removedAttachments = try await AttachmentCleanup.withAttachmentCleanup(
                 of: ids,
                 dependencies: dependencies,
                 baseDirectory: attachmentsBaseDirectory
-            )
-            try await dependencies.transactionRepository.deleteTransactions(ids: ids)
-            transactions.removeAll { ids.contains($0.id) }
-            markLocallyChanged()
+            ) {
+                try await self.dependencies.transactionRepository.deleteTransactions(ids: ids)
+                self.noteDeleted(ids)
+                self.markLocallyChanged()
+            }
 
             // Beleg-Dateien sind endgültig weg, dann wäre ein Undo nur halb.
             guard removedAttachments == 0 else { return }
@@ -108,6 +109,7 @@ extension TransactionsModel {
                         if !annotations.isEmpty {
                             try await self.dependencies.transactionAnnotationRepository.upsert(annotations)
                         }
+                        self.noteRestored(ids)
                         self.dependencies.changeTracker.markChanged()
                         await self.refresh()
                     } catch {
@@ -118,7 +120,7 @@ extension TransactionsModel {
                     guard let self else { return }
                     do {
                         try await self.dependencies.transactionRepository.deleteTransactions(ids: ids)
-                        self.transactions.removeAll { ids.contains($0.id) }
+                        self.noteDeleted(ids)
                         self.markLocallyChanged()
                     } catch {
                         self.actionError = String(localized: "Die Buchung konnte nicht gelöscht werden.")

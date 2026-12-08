@@ -79,7 +79,7 @@ extension SDBudget2Entity {
             includeInForecast: budget.includeInForecast,
             enabled: budget.enabled,
             createdAt: budget.createdAt ?? Date(),
-            updatedAt: Date()
+            updatedAt: budget.updatedAt
         )
     }
 
@@ -97,7 +97,7 @@ extension SDBudget2Entity {
         rolloverRaw = budget.rolloverPolicy.rawValue
         includeInForecast = budget.includeInForecast
         enabled = budget.enabled
-        updatedAt = Date()
+        updatedAt = budget.updatedAt
     }
 
     /// Leere Felder sind leere Mengen; unlesbares JSON ist ein Fehler (§23).
@@ -140,7 +140,8 @@ extension SDBudget2Entity {
             rolloverPolicy: try Self.rollover(rolloverRaw),
             includeInForecast: includeInForecast,
             enabled: enabled,
-            createdAt: createdAt
+            createdAt: createdAt,
+            updatedAt: updatedAt
         )
     }
 }

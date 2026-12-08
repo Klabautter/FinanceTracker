@@ -10,21 +10,27 @@ struct TransactionSplitSection: View {
 
     @State private var splits: [TransactionSplitLine] = []
     @State private var showsSplitEditor = false
-    @State private var isLoading = false
+    /// Laden der Positionen (AGENTS #37). Ein Fehler erscheint als Hinweis
+    /// mit „Erneut laden“, nie als „keine Positionen“ (AGENTS #17).
+    @State private var loadState: LoadState = .idle
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
         Section("Split") {
-            if isLoading {
+            switch ScreenState(load: loadState, hasContent: !splits.isEmpty) {
+            case .loading:
                 ProgressView()
-            } else if splits.isEmpty {
+            case .failed(let message):
+                InlineNotice(message: message, tone: .critical)
+                retryButton
+            case .empty:
                 Button {
                     showsSplitEditor = true
                 } label: {
                     Label("In Positionen splitten", systemImage: "square.split.2x1")
                 }
                 .accessibilityLabel("Diese Transaktion in Positionen splitten")
-            } else {
+            case .content:
                 ForEach(splits) { line in
                     HStack {
                         Text(line.note ?? String(localized: "Position"))
@@ -39,10 +45,18 @@ struct TransactionSplitSection: View {
                     showsSplitEditor = true
                 }
                 .font(.caption)
+
+                // Nachladen nach dem Speichern schlug fehl: Die angezeigten
+                // Positionen sind womöglich veraltet.
+                if let message = loadState.failureMessage {
+                    InlineNotice(message: message, tone: .critical)
+                    retryButton
+                }
             }
         }
         .task(id: transaction.id) {
             splits = []
+            loadState = .idle
             showsSplitEditor = false
             await load(transactionID: transaction.id)
         }
@@ -59,18 +73,37 @@ struct TransactionSplitSection: View {
         }
     }
 
+    private var retryButton: some View {
+        Button("Erneut laden") {
+            let transactionID = transaction.id
+            Task { await load(transactionID: transactionID) }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("Splits erneut laden")
+    }
+
     private func load(transactionID: Transaction.ID) async {
-        isLoading = true
-        defer { isLoading = false }
+        loadState = .loading
+        // Abgebrochen bleibt es `idle`, nie hängend auf `loading` (AGENTS #37).
+        var outcome: LoadState = .idle
+        defer {
+            // Inzwischen eine andere Transaktion: deren Laden gehört der Zustand.
+            if transaction.id == transactionID { loadState = outcome }
+        }
         do {
             let loaded = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionID: transactionID
             )
             guard !Task.isCancelled, transaction.id == transactionID else { return }
             splits = loaded
+            outcome = .loaded
+        } catch is CancellationError {
+            return
         } catch {
-            guard transaction.id == transactionID else { return }
-            splits = []
+            guard !Task.isCancelled, transaction.id == transactionID else { return }
+            // Vorhandene Positionen bleiben stehen; der Fehler erscheint als
+            // Hinweis darunter, ohne sie leer zu machen.
+            outcome = .failed(String(localized: "Splits konnten nicht geladen werden."))
         }
     }
 }

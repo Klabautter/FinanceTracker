@@ -3267,6 +3267,16 @@
         }
       }
     },
+    "Aktualisieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        }
+      }
+    },
     "Aktualisiert (Pending→Booked)" : {
       "localizations" : {
         "de" : {
@@ -3344,6 +3354,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There’s nothing to review right now. New uncategorized or unusual transactions will appear here."
+          }
+        }
+      }
+    },
+    "Aktuell, %lld neue Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to date, %lld new transactions"
+          }
+        }
+      }
+    },
+    "Aktuell, 1 neue Buchung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to date, 1 new transaction"
+          }
+        }
+      }
+    },
+    "Aktuell, keine neuen Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to date, no new transactions"
           }
         }
       }
@@ -5069,6 +5109,16 @@
         }
       }
     },
+    "Ausgaben im %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spending in %@"
+          }
+        }
+      }
+    },
     "Ausgaben im Analysebereich" : {
       "localizations" : {
         "de" : {
@@ -6001,6 +6051,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loading banks in %@…"
+          }
+        }
+      }
+    },
+    "Banken werden abgerufen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fetching banks …"
           }
         }
       }
@@ -7734,6 +7794,16 @@
         }
       }
     },
+    "Buchung wurde gelöscht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction deleted"
+          }
+        }
+      }
+    },
     "Buchungen" : {
       "localizations" : {
         "de" : {
@@ -8511,6 +8581,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open Control Panel"
+          }
+        }
+      }
+    },
+    "Control Panel öffnen und deine bestehende Anwendung wählen. Keine neue Anwendung anlegen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the Control Panel and select your existing application. Don't create a new application."
           }
         }
       }
@@ -11280,6 +11360,16 @@
         }
       }
     },
+    "Diese Buchung gibt es nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This transaction no longer exists."
+          }
+        }
+      }
+    },
     "Diese Datei enthält keinen lesbaren privaten Schlüssel. Wähle die .pem-Datei, die beim Anlegen der Anwendung heruntergeladen wurde." : {
       "localizations" : {
         "de" : {
@@ -11590,6 +11680,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duplicate IDs: %@."
+          }
+        }
+      }
+    },
+    "Dort Konten verknüpfen, %@ wählen und dich anmelden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link accounts there, choose %@, and sign in."
           }
         }
       }
@@ -14641,6 +14741,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        }
+      }
+    },
+    "Hier „Erneut verbinden“ wählen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Then choose “Connect Again” here."
           }
         }
       }
@@ -19353,6 +19463,16 @@
         }
       }
     },
+    "Netto nach Erstattungen und Cashback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net after refunds and cashback"
+          }
+        }
+      }
+    },
     "Netto · %@" : {
       "localizations" : {
         "de" : {
@@ -23507,6 +23627,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Splits don’t add up to the transaction amount."
+          }
+        }
+      }
+    },
+    "Splits erneut laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload splits"
+          }
+        }
+      }
+    },
+    "Splits konnten nicht geladen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Splits couldn't be loaded."
           }
         }
       }

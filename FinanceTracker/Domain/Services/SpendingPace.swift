@@ -1,7 +1,7 @@
 import Foundation
 
 /// Kumulierter Ausgabenverlauf eines Monats im Vergleich zum Vormonat
-/// („Ausgabentempo"). Basis sind die täglichen Bruttoausgaben aus dem
+/// („Ausgabentempo"). Basis sind die täglichen Nettoausgaben aus dem
 /// `AnalyticsSnapshot`, damit Übersicht und Analyse dieselbe effektive
 /// Transaktionssemantik verwenden.
 struct SpendingPacePoint: Identifiable, Hashable, Sendable {

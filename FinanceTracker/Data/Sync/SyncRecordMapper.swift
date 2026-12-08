@@ -48,7 +48,7 @@ struct SyncRecordMapper: Sendable {
 
     // MARK: - Snapshot (Local -> Records)
 
-    func captureLocalSnapshot(fallbackTimestamps: [String: Date]) async throws -> [SyncRecordID: SyncLocalRecord] {
+    func captureLocalSnapshot(fallbackTimestamps: [String: Date], syncedHashes: [String: String] = [:], now: Date = Date()) async throws -> [SyncRecordID: SyncLocalRecord] {
         async let accountsTask = dependencies.accountRepository.accounts()
         async let categoriesTask = dependencies.categoryRepository.categories()
         async let merchantsTask = dependencies.merchantRepository.merchants()
@@ -82,7 +82,22 @@ struct SyncRecordMapper: Sendable {
             let id = SyncRecordID(entityKind: kind, entityKey: key)
             let json = try encoder.encode(value)
             let hash = Self.sha256Hex(json)
-            let effectiveDate = modifiedAt ?? fallbackTimestamps[id.recordName] ?? Date(timeIntervalSince1970: 0)
+            let lacksMutableTimestamp: Bool
+            switch kind {
+            case .account, .category, .merchant, .tag, .rule, .budgetAmountHistory, .splitLine:
+                lacksMutableTimestamp = true
+            default:
+                lacksMutableTimestamp = modifiedAt == nil
+            }
+            let fallback = fallbackTimestamps[id.recordName]
+            let effectiveDate: Date
+            if lacksMutableTimestamp {
+                effectiveDate = syncedHashes[id.recordName] != hash
+                    ? max(now, fallback ?? .distantPast)
+                    : fallback ?? modifiedAt ?? now
+            } else {
+                effectiveDate = modifiedAt ?? fallback ?? now
+            }
             records[id] = SyncLocalRecord(
                 id: id,
                 modifiedAt: effectiveDate,
@@ -126,7 +141,7 @@ struct SyncRecordMapper: Sendable {
             try register(kind: .rule, key: item.id.uuidString.lowercased(), modifiedAt: nil, value: item)
         }
         for item in try await budgetsTask {
-            try register(kind: .budget, key: item.id.uuidString.lowercased(), modifiedAt: item.createdAt, value: item)
+            try register(kind: .budget, key: item.id.uuidString.lowercased(), modifiedAt: item.updatedAt, value: item)
         }
         for item in try await historyTask {
             try register(kind: .budgetAmountHistory, key: item.id.uuidString.lowercased(), modifiedAt: item.periodStart, value: item)

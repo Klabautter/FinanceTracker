@@ -40,6 +40,38 @@ struct ForecastSnapshot: Sendable, Equatable {
     /// Währungen aus Transaktionen, Budgetfortschritten oder Commitments,
     /// deren Beträge mangels passendem Kurs nicht in die Summen eingehen.
     let foreignCurrenciesExcluded: [CurrencyCode]
+
+    /// Je reservierendem Budget (aktiv, im Forecast, Periode überlappt die
+    /// Prognoseperiode): welcher Teil seines Rests in diese Periode fällt.
+    /// Budgets mit abweichender Periode (Gehaltszyklus, Monatsbeginn ≠ 1.)
+    /// werden anteilig reserviert statt still zu entfallen.
+    var budgetReservations: [ForecastBudgetReservation] = []
+    /// Aktive Forecast-Budgets, deren aufgelöste Periode die Prognose-
+    /// periode gar nicht berührt: Sie reservieren nichts.
+    var budgetIDsOutsidePeriod: [UUID] = []
+
+    /// Mindestens ein Budget ist nur anteilig reserviert.
+    var hasProratedBudgetReservations: Bool {
+        budgetReservations.contains(where: \.isProrated)
+    }
+}
+
+/// Anteil eines Budget-Rests an der Prognoseperiode (Basiswährung).
+struct ForecastBudgetReservation: Sendable, Equatable {
+    let budgetID: UUID
+    /// Rest des Budgets bis zum Ende SEINER Periode, umgerechnet.
+    let remaining: Decimal
+    /// Davon in der Prognoseperiode reserviert (vor der Überlappungs-
+    /// bereinigung zwischen Budgets mit gemeinsamem Scope).
+    let reserved: Decimal
+    /// Tage des verbleibenden Budgetzeitraums innerhalb der Prognose-
+    /// periode bzw. insgesamt. Beide 0 = voller Rest (identische Periode
+    /// oder Budget endet in der Prognoseperiode); 0 von 1 = Budget-
+    /// zeitraum bereits abgelaufen.
+    let daysInPeriod: Int
+    let daysRemaining: Int
+
+    var isProrated: Bool { reserved != remaining }
 }
 
 /// Deterministischer Forecast-Service (#122–125, WP7).
@@ -160,17 +192,27 @@ struct ForecastService: Sendable {
             $0.status == .active && $0.direction == .income && $0.currency == baseCurrency
         }
 
-        let reservingProgresses = budgetProgresses.filter { progress in
+        // Budgets mit eigener Periode (Gehaltszyklus, Monatsbeginn ≠ 1.)
+        // reservieren anteilig, statt still zu entfallen: Überlappung statt
+        // Gleichheit der Perioden.
+        let forecastBudgets = budgetProgresses.filter { progress in
             let budget = progress.budget
             return budget.enabled
                 && budget.includeInForecast
                 && budget.currency == progress.currency
-                && progress.period.start == period.start
-                && progress.period.end == period.end
         }
+        let reservingProgresses = forecastBudgets.filter { progress in
+            progress.period.start < period.end && progress.period.end > period.start
+        }
+        let budgetIDsOutsidePeriod = forecastBudgets
+            .filter { progress in
+                !(progress.period.start < period.end && progress.period.end > period.start)
+            }
+            .map(\.budget.id)
         for progress in reservingProgresses {
             excludedCurrencies.formUnion(progress.excludedCurrencies)
         }
+        var budgetReservations: [ForecastBudgetReservation] = []
         let convertedReservations: [(progress: BudgetProgress, amount: Decimal)] = reservingProgresses.compactMap { progress in
             guard let converted = currencyConverter.convert(
                 Money(amount: progress.remaining, currency: progress.currency),
@@ -179,7 +221,28 @@ struct ForecastService: Sendable {
                 excludedCurrencies.insert(progress.currency)
                 return nil
             }
-            return (progress, converted.amount)
+            let share = reservationShare(
+                budgetPeriod: progress.period,
+                forecastPeriod: period,
+                now: now,
+                calendar: calendar
+            )
+            let reserved: Decimal
+            if share.daysRemaining == 0 {
+                reserved = converted.amount
+            } else {
+                reserved = Self.roundedMoney(
+                    converted.amount * Decimal(share.daysInPeriod) / Decimal(share.daysRemaining)
+                )
+            }
+            budgetReservations.append(ForecastBudgetReservation(
+                budgetID: progress.budget.id,
+                remaining: converted.amount,
+                reserved: reserved,
+                daysInPeriod: share.daysInPeriod,
+                daysRemaining: share.daysRemaining
+            ))
+            return (progress, reserved)
         }
 
         var realizedFixed: Decimal = 0
@@ -315,8 +378,49 @@ struct ForecastService: Sendable {
             availableAmount: available,
             availablePerDay: perDay,
             daysRemaining: daysLeft,
-            foreignCurrenciesExcluded: foreignCurrencies
+            foreignCurrenciesExcluded: foreignCurrencies,
+            budgetReservations: budgetReservations,
+            budgetIDsOutsidePeriod: budgetIDsOutsidePeriod
         )
+    }
+
+    /// Welcher Teil eines Budget-Rests in die Prognoseperiode fällt.
+    ///
+    /// `remaining` gilt für den noch offenen Teil der Budgetperiode, also
+    /// ab heute (bzw. ab Budgetbeginn, falls dieser später liegt) bis zum
+    /// Budgetende. Davon zählt der Anteil der Kalendertage, die vor dem
+    /// Ende der Prognoseperiode liegen: Endet das Budget vorher, der ganze
+    /// Rest; reicht es darüber hinaus (Gehaltszyklus 25.–25.), anteilig.
+    /// Identische Perioden (Regelfall Kalendermonat) → `daysRemaining == 0`
+    /// = voller Rest, unverändert zur bisherigen Semantik.
+    private func reservationShare(
+        budgetPeriod: DateInterval,
+        forecastPeriod: DateInterval,
+        now: Date,
+        calendar: Calendar
+    ) -> (daysInPeriod: Int, daysRemaining: Int) {
+        if budgetPeriod.start == forecastPeriod.start && budgetPeriod.end == forecastPeriod.end {
+            return (0, 0)
+        }
+        // Budgetzeitraum bereits abgelaufen: nichts mehr zu reservieren.
+        guard budgetPeriod.end > now else { return (0, 1) }
+        // Budget endet innerhalb der Prognoseperiode: ganzer Rest.
+        guard budgetPeriod.end > forecastPeriod.end else { return (0, 0) }
+        let windowStart = calendar.startOfDay(for: max(now, budgetPeriod.start))
+        let budgetEnd = calendar.startOfDay(for: budgetPeriod.end)
+        let inPeriodEnd = calendar.startOfDay(for: forecastPeriod.end)
+        let remainingDays = calendar.dateComponents([.day], from: windowStart, to: budgetEnd).day ?? 0
+        let inPeriodDays = calendar.dateComponents([.day], from: windowStart, to: inPeriodEnd).day ?? 0
+        guard remainingDays > 0 else { return (0, 0) }
+        return (min(max(0, inPeriodDays), remainingDays), remainingDays)
+    }
+
+    /// Kaufmännisch auf Cent gerundet (Decimal, kein Double).
+    private static func roundedMoney(_ value: Decimal) -> Decimal {
+        var input = value
+        var result = Decimal()
+        NSDecimalRound(&result, &input, 2, .plain)
+        return result
     }
 
     /// Budgets mit überlappenden Kategorie-/Kontoscopes reservieren

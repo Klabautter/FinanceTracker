@@ -34,6 +34,14 @@ struct ImportView: View {
             hintSection
         }
         .financeFormStyle()
+        // Spürbares Ende eines Imports: Erfolg oder Fehler.
+        .sensoryFeedback(trigger: model.phase) { _, phase in
+            switch phase {
+            case .completed: .success
+            case .failed: .error
+            default: nil
+            }
+        }
         .navigationTitle("Import")
         .accessibilityIdentifier("screen-ready-import")
         // Datei aus dem Finder hineinziehen statt über den Dialog wählen.
@@ -254,8 +262,9 @@ struct ImportView: View {
             }
 
             // Die Bestätigung steht direkt unter der Zusammenfassung; unter der
-            // Vorschau lag sie außerhalb des sichtbaren Bereichs.
-            HStack {
+            // Vorschau lag sie außerhalb des sichtbaren Bereichs. Auf dem
+            // iPhone rutschen die Nebenaktionen unter die Bestätigung.
+            ActionRow {
                 Button {
                     Task { await model.confirmImport() }
                 } label: {
@@ -278,12 +287,14 @@ struct ImportView: View {
                     Button("Nur Kontostand übernehmen") {
                         Task { await model.confirmBalanceOnly() }
                     }
+                    .secondaryActionStyle()
                     .help(String(localized: "Übernimmt den Kontostand aus der Datei, ohne ihre Buchungen zu importieren."))
                 }
 
                 Button("Andere Datei") {
                     model.reset()
                 }
+                .secondaryActionStyle()
             }
 
             previewTable(prepared)

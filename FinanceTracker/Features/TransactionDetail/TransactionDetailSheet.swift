@@ -50,17 +50,36 @@ struct TransactionDetailSheet: View {
         .manualTransactionPresenter(model, dependencies: dependencies)
     }
 
+    /// AGENTS #37: Zustand über `ScreenState`. Ohne Buchung bei geladenem
+    /// Model (gelöscht) gibt es einen echten Leerzustand statt eines
+    /// endlosen Spinners.
     @ViewBuilder
     private var sheetContent: some View {
-        if model.transaction(withID: transactionID) != nil {
-            TransactionDetailView(model: model, transactionID: transactionID, dependencies: dependencies)
-        } else if let errorMessage = model.loadState.failureMessage {
+        switch ScreenState(load: model.loadState, hasContent: model.transaction(withID: transactionID) != nil) {
+        case .content:
+            TransactionDetailView(
+                model: model,
+                transactionID: transactionID,
+                dependencies: dependencies,
+                onDeleted: { dismiss() }
+            )
+        case .loading:
+            LoadingStateView()
+        case .failed(let errorMessage):
             ErrorStateView(message: errorMessage) {
                 Task { await model.load(transactionID: transactionID) }
             }
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .empty:
+            EmptyStateView(
+                title: model.wasDeleted(transactionID)
+                    ? String(localized: "Buchung wurde gelöscht")
+                    : String(localized: "Transaktion nicht gefunden"),
+                message: String(localized: "Diese Buchung gibt es nicht mehr."),
+                systemImage: "trash"
+            ) {
+                Button("Fertig") { dismiss() }
+                    .secondaryActionStyle()
+            }
         }
     }
 }

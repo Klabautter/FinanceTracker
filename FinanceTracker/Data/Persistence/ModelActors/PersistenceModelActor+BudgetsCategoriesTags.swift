@@ -151,6 +151,18 @@ extension PersistenceModelActor {
     /// Regeln mit ihr als Ziel entfallen. Ein Verweis ins Leere ließe jedes
     /// spätere Backup an der Verweisprüfung der Wiederherstellung scheitern.
     func deleteCategory(id: UUID, reassignTo newCategoryID: UUID?) throws {
+        // Validate before touching any tracked entity, including callers bypassing the use case.
+        let categories = try modelContext.fetch(FetchDescriptor<SDCategoryEntity>())
+        guard !categories.contains(where: { $0.parentID == id }) else {
+            throw DeleteCategoryError.hasChildren
+        }
+        if let newCategoryID {
+            guard newCategoryID != id,
+                  categories.contains(where: { $0.id == newCategoryID }),
+                  !categories.contains(where: { $0.parentID == newCategoryID }) else {
+                throw DeleteCategoryError.invalidReassignmentTarget
+            }
+        }
         let now = Date()
         let txnDescriptor = FetchDescriptor<SDTransactionEntity>(
             predicate: #Predicate { $0.categoryID == id }

@@ -1,6 +1,9 @@
 import Foundation
 
 enum DeleteCategoryError: Error, Equatable {
+    case hasChildren
+    case invalidReassignmentTarget
+
     /// Namen der Budgets, deren einzige Kategorie gelöscht würde.
     case onlyCategoryOfBudgets([String])
 }
@@ -19,6 +22,17 @@ struct DeleteCategory: Sendable {
     let budgetRepository: any BudgetRepository
 
     func callAsFunction(_ categoryID: UUID, reassignTo newCategoryID: UUID?) async throws {
+        let categories = try await categoryRepository.categories()
+        guard !categories.contains(where: { $0.parentID == categoryID }) else {
+            throw DeleteCategoryError.hasChildren
+        }
+        if let newCategoryID {
+            guard newCategoryID != categoryID,
+                  categories.contains(where: { $0.id == newCategoryID }),
+                  !categories.contains(where: { $0.parentID == newCategoryID }) else {
+                throw DeleteCategoryError.invalidReassignmentTarget
+            }
+        }
         if newCategoryID == nil {
             let emptied = try await budgetRepository.budgets()
                 .filter { $0.categoryIDs == [categoryID] }

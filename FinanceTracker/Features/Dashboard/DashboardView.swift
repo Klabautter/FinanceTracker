@@ -41,6 +41,10 @@ struct DashboardView: View {
     }
 
     @State private var activeSheet: ActiveSheet?
+    #if os(iOS)
+    /// Ziehen zum Abrufen zeichnet seinen Tropfen anstelle des Monatstitels.
+    @State private var pullIndicator = PullRefreshIndicator()
+    #endif
 
     init(
         dependencies: AppDependencies,
@@ -89,7 +93,9 @@ struct DashboardView: View {
                         onOpenTransaction: $4,
                         onShowBudgets: onShowBudgets,
                         onShowRecurring: onShowRecurring,
-                        onShowAccounts: onShowAccounts
+                        onShowAccounts: onShowAccounts,
+                        bankRefreshStatus: bankRefreshStatus,
+                        onBankRefreshStatusShown: { bankSync.dismissSummary() }
                     )
                 }
                 .accessibilityIdentifier("screen-ready-dashboard")
@@ -151,7 +157,13 @@ struct DashboardView: View {
             #endif
         }
         #if os(iOS)
-        .modifier(MonthTitleMenu(model: model, isEnabled: showsDashboardContent))
+        .modifier(MonthTitleMenu(
+            model: model,
+            title: navigationTitle,
+            isEnabled: showsDashboardContent,
+            indicator: pullIndicator
+        ))
+        .pullRefreshIndicator(pullIndicator)
         #endif
         .task(id: model.dataRevision) {
             // MacUX-Perf (Apple: <100 ms Main-Thread pro diskreter
@@ -386,8 +398,12 @@ struct DashboardView: View {
 
     #if os(macOS)
     private static let showsInlineFXNotice = true
+    /// iPhone: Ein problemloser eigener Abruf erscheint als Zeile unter der
+    /// großen Zahl (`BankRefreshStatusLine`), nicht als Hinweiskasten.
+    private static let showsSuccessfulSyncNotice = true
     #else
     private static let showsInlineFXNotice = false
+    private static let showsSuccessfulSyncNotice = false
     #endif
 
     static func importStatusText(for batch: ImportBatch) -> String {
@@ -507,8 +523,18 @@ struct DashboardView: View {
     /// gezeigt werden Probleme und das Ergebnis eines eigenen Klicks.
     private var visibleBankSyncSummary: BankSyncRunSummary? {
         guard let summary = bankSync.lastSummary,
-              summary.hasProblems || summary.trigger == .manual else { return nil }
+              summary.hasProblems || (summary.trigger == .manual && Self.showsSuccessfulSyncNotice) else { return nil }
         return summary
+    }
+
+    /// Abruf läuft, oder ein eigener Abruf ist eben ohne Probleme fertig.
+    private var bankRefreshStatus: BankRefreshStatus? {
+        if bankSync.isSyncingAll { return .syncing }
+        if let summary = bankSync.lastSummary, summary.trigger == .manual,
+           !summary.hasProblems, summary.syncedConnectionCount > 0 {
+            return .finished(newCount: summary.importedCount)
+        }
+        return nil
     }
 
     private func bankSyncNotice(_ summary: BankSyncRunSummary) -> some View {
@@ -782,28 +808,56 @@ struct MonthlyCashflowChart: View {
 
 #if os(iOS)
 /// Monatsauswahl im Titel der iPhone-Übersicht. Ohne Daten gibt es nichts
-/// auszuwählen; dann entfällt das Menü samt Pfeil neben dem Titel.
+/// auszuwählen; dann entfallen Menü und Pfeil neben dem Titel. Eigener
+/// Titel statt `toolbarTitleMenu`, damit er beim Ziehen zum Abrufen dem
+/// Tropfen weichen kann (`PullRefreshTitle`).
 private struct MonthTitleMenu: ViewModifier {
     let model: DashboardModel
+    let title: String
     let isEnabled: Bool
+    let indicator: PullRefreshIndicator
 
     func body(content: Content) -> some View {
-        if isEnabled {
-            content.toolbarTitleMenu {
-                ForEach(0..<12, id: \.self) { back in
-                    Button {
-                        Task { await model.showMonth(offset: -back) }
-                    } label: {
-                        if model.monthOffset == -back {
-                            Label(DashboardView.monthTitle(offset: -back), systemImage: "checkmark")
-                        } else {
-                            Text(DashboardView.monthTitle(offset: -back))
+        content.toolbar {
+            ToolbarItem(placement: .principal) {
+                PullRefreshTitle(indicator: indicator) {
+                    if isEnabled {
+                        Menu {
+                            ForEach(0..<12, id: \.self) { back in
+                                Button {
+                                    Task { await model.showMonth(offset: -back) }
+                                } label: {
+                                    if model.monthOffset == -back {
+                                        Label(DashboardView.monthTitle(offset: -back), systemImage: "checkmark")
+                                    } else {
+                                        Text(DashboardView.monthTitle(offset: -back))
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(title)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20, height: 20)
+                                    .background(.quaternary, in: Circle())
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(title))
+                        .accessibilityHint(Text("Monat wählen"))
+                        .accessibilityIdentifier("dashboard-month-menu")
+                    } else {
+                        Text(title)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                     }
                 }
             }
-        } else {
-            content
         }
     }
 }

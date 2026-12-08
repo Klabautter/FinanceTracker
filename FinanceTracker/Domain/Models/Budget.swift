@@ -19,6 +19,8 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
     var rolloverPolicy: BudgetRolloverPolicy
     var includeInForecast: Bool
     var enabled: Bool
+    /// Mutable conflict timestamp, also preserved when applying remote records.
+    var updatedAt: Date
     /// Beginn der fachlichen Budgethistorie. `nil` ist nur für ältere
     /// Archive ohne diesen Wert zulässig.
     var createdAt: Date?
@@ -51,7 +53,8 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
         enabled: Bool = true,
         targetAmount: Decimal? = nil,
         targetDate: Date? = nil,
-        createdAt: Date? = Date()
+        createdAt: Date? = Date(),
+        updatedAt: Date = Date()
     ) {
         self.id = id
         self.name = name
@@ -65,9 +68,34 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
         self.rolloverPolicy = rolloverPolicy
         self.includeInForecast = includeInForecast
         self.enabled = enabled
+        self.updatedAt = updatedAt
         self.createdAt = createdAt
         self.targetAmount = targetAmount
         self.targetDate = targetDate
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, systemIconName, amount, currency, periodPolicy, categoryIDs, tagIDs, accountIDs, rolloverPolicy, includeInForecast, enabled, createdAt, targetAmount, targetDate, updatedAt
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        systemIconName = try values.decode(String.self, forKey: .systemIconName)
+        amount = try values.decode(Decimal.self, forKey: .amount)
+        currency = try values.decode(CurrencyCode.self, forKey: .currency)
+        periodPolicy = try values.decode(BudgetPeriodPolicy.self, forKey: .periodPolicy)
+        categoryIDs = try values.decode(Set<UUID>.self, forKey: .categoryIDs)
+        tagIDs = try values.decode(Set<UUID>.self, forKey: .tagIDs)
+        accountIDs = try values.decode(Set<UUID>.self, forKey: .accountIDs)
+        rolloverPolicy = try values.decode(BudgetRolloverPolicy.self, forKey: .rolloverPolicy)
+        includeInForecast = try values.decode(Bool.self, forKey: .includeInForecast)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        createdAt = try values.decodeIfPresent(Date.self, forKey: .createdAt)
+        targetAmount = try values.decodeIfPresent(Decimal.self, forKey: .targetAmount)
+        targetDate = try values.decodeIfPresent(Date.self, forKey: .targetDate)
+        updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt ?? Date(timeIntervalSince1970: 0)
     }
 
     /// Sparziel gesetzt (Zielbetrag > 0 erforderlich; Datum optional).
@@ -116,6 +144,7 @@ struct BudgetFormEdit: Sendable {
             categoryIDs: categoryIDs,
             rolloverPolicy: rolloverAccumulate ? .accumulate : .reset
         )
+        budget.updatedAt = Date()
         budget.periodPolicy = periodPolicy
         budget.name = name
         budget.systemIconName = systemIconName

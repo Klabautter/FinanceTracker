@@ -32,6 +32,18 @@ struct TransactionsView: View {
         MobileTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount, presentation: presentation)
         #endif
     }
+
+    /// Routen, die die Transaktionsansicht selbst konsumiert. Alle anderen
+    /// (Kategorie, Konto, Abschnitt …) gehören anderen, evtl. gleichzeitig
+    /// gemounteten Bereichen und dürfen hier nicht gelöscht werden.
+    static func ownsRoute(_ route: PaletteRoute) -> Bool {
+        switch route {
+        case .transaction, .tag, .transactionsMonth, .transactionsScope, .reviewQueue:
+            true
+        case .section, .settings, .account, .category:
+            false
+        }
+    }
 }
 
 #if os(macOS)
@@ -160,7 +172,11 @@ private struct MacTransactionsContent: View {
                 isTableFocused = false
             }
         }
-        .onChange(of: selection) { _, _ in
+        .onChange(of: selection) { _, newSelection in
+            // Ein Deep-Link-Ziel bleibt nur gebunden, solange es ausgewählt ist.
+            if let pinned = model.pinnedTransactionID, !newSelection.contains(pinned) {
+                model.unpin(transactionID: pinned)
+            }
             isSearchFocused = false
             isTableFocused = true
             // P0 (#31): Eine (neue) Auswahl öffnet den Inspector NICHT
@@ -339,7 +355,7 @@ private struct MacTransactionsContent: View {
                 message: String(localized: "Verbinde eine Datenquelle oder erfasse die erste Transaktion manuell."),
                 systemImage: "list.bullet.rectangle.fill"
             ) {
-                HStack(spacing: AppSpacing.s) {
+                ActionRow(spacing: AppSpacing.s) {
                     Button("Datenquelle hinzufügen") {
                         activeSheet = .addDataSource
                     }
@@ -365,7 +381,9 @@ private struct MacTransactionsContent: View {
 
     /// WP24: Deep-Link-Konsum, exaktes Ziel statt Sektionswechsel.
     private func consumePendingRoute() {
-        guard let route = pendingRoute.wrappedValue else { return }
+        // Fremde Routen bleiben liegen: MacRootView hält mehrere Bereiche
+        // gemountet, das Ziel (Analyse, Konten …) konsumiert sie selbst.
+        guard let route = pendingRoute.wrappedValue, TransactionsView.ownsRoute(route) else { return }
         pendingRoute.wrappedValue = nil
         switch route {
         case .transaction(let id):
@@ -373,6 +391,9 @@ private struct MacTransactionsContent: View {
             // P0: Deep-Link ist ein explizites Öffnungs-Ziel (kein
             // Auto-Open bei normaler Auswahl).
             inspector.openExplicitly()
+            // Liegt die Buchung hinter den geladenen Seiten oder verdecken
+            // Suche/Filter sie, lädt das Model sie gezielt nach.
+            Task { await model.focus(transactionID: id) }
         case .tag(let tagID):
             // Sprung zu einem Tag zeigt alle seine Buchungen: alte Suche,
             // Filter und Monatsauswahl gelten dafür nicht mehr.
@@ -1075,7 +1096,11 @@ private struct TransactionInspectorPane: View {
             // einer einzelnen zufälligen Transaktion.
             multiSelectionSummary
         } else if let id = selection.first, model.transaction(withID: id) != nil {
-            TransactionDetailView(model: model, transactionID: id, dependencies: dependencies)
+            // Aktionsfehler stehen bereits im Kopf der Liste.
+            TransactionDetailView(model: model, transactionID: id, dependencies: dependencies, showsActionError: false)
+        } else if let id = selection.first, model.focusingTransactionID == id {
+            // Deep-Link-Ziel wird gerade nachgeladen.
+            LoadingStateView()
         } else {
             ContentUnavailableView(
                 "Keine Auswahl",
@@ -1427,11 +1452,7 @@ private struct MobileTransactionsContent: View {
             }
         }
         .navigationDestination(for: UUID.self) { id in
-            if model.transaction(withID: id) != nil {
-                TransactionDetailView(model: model, transactionID: id, dependencies: dependencies)
-            } else {
-                EmptyView()
-            }
+            MobileTransactionDetailDestination(model: model, transactionID: id, dependencies: dependencies)
         }
         .syncRefreshable { await model.refresh() }
     }
@@ -1725,6 +1746,39 @@ private struct MobileTransactionSearch: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// iOS: Detailziel der Liste. Hält die Buchung im Model gebunden, damit
+/// ein Neuladen (nur erste Seite) sie nicht aus der Liste nimmt, und kehrt
+/// zur Liste zurück, sobald sie gelöscht wurde.
+private struct MobileTransactionDetailDestination: View {
+    let model: TransactionsModel
+    let transactionID: Transaction.ID
+    let dependencies: AppDependencies
+    @Environment(\.dismiss) private var dismiss
+    @State private var isResolving = true
+
+    var body: some View {
+        Group {
+            if isResolving, model.transaction(withID: transactionID) == nil, !model.wasDeleted(transactionID) {
+                // Wird nach einem Neuladen gerade wieder angehängt.
+                LoadingStateView()
+            } else {
+                TransactionDetailView(
+                    model: model,
+                    transactionID: transactionID,
+                    dependencies: dependencies,
+                    onDeleted: { dismiss() }
+                )
+            }
+        }
+        .task {
+            isResolving = true
+            defer { isResolving = false }
+            await model.keepResolvable(transactionID: transactionID)
+        }
+        .onDisappear { model.unpin(transactionID: transactionID) }
     }
 }
 

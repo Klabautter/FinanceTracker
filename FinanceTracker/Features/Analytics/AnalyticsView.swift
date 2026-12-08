@@ -424,14 +424,14 @@ struct AnalyticsView: View {
                         .accessibilityHint("Öffnet die Buchungen dieser Kategorie")
                     }
                 }
-                Text("Bruttoausgaben vor Erstattungen und Cashback")
+                Text("Netto nach Erstattungen und Cashback")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
         .sheet(item: $categoryDetail) { item in
             if let scope = model.scope, let interval = scope.query.dateInterval {
-                CategoryDrilldownSheet(categoryID: item.categoryID, categoryName: item.name,
+                CategoryDrilldownSheet(categoryIDs: model.drilldownCategoryIDs(for: item), categoryName: item.name,
                                        dateInterval: interval, currency: model.currency,
                                        dependencies: dependencies, scope: scope)
             }
@@ -638,7 +638,7 @@ struct AnalyticsView: View {
     private var categoryPie: some View {
         PageSection(
             String(localized: "Ausgaben nach Kategorie"),
-            subtitle: String(localized: "Bruttoausgaben vor Erstattungen und Cashback")
+            subtitle: String(localized: "Netto nach Erstattungen und Cashback")
         ) {
             categoryPieContent
         } accessory: {
@@ -761,7 +761,7 @@ struct AnalyticsView: View {
         .accessibilityElement(children: .contain)
         .sheet(item: $categoryDetail) { item in
             if let scope = model.scope, let interval = scope.query.dateInterval {
-                CategoryDrilldownSheet(categoryID: item.categoryID, categoryName: item.name,
+                CategoryDrilldownSheet(categoryIDs: model.drilldownCategoryIDs(for: item), categoryName: item.name,
                                        dateInterval: interval, currency: model.currency,
                                        dependencies: dependencies, scope: scope)
             }

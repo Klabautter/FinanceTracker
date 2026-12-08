@@ -19,6 +19,9 @@ struct IOSHomeView: View {
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
+    var bankRefreshStatus: BankRefreshStatus?
+    /// Das Ergebnis stand lange genug da und darf verschwinden.
+    var onBankRefreshStatusShown: (() -> Void)?
 
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var selectedDay: Int?
@@ -34,6 +37,11 @@ struct IOSHomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero
                     .padding(.top, AppSpacing.l)
+                if let bankRefreshStatus {
+                    BankRefreshStatusLine(status: bankRefreshStatus)
+                        .padding(.top, AppSpacing.s)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 chart
                     .padding(.top, AppSpacing.xl)
                 if let statusHeader {
@@ -54,7 +62,15 @@ struct IOSHomeView: View {
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
             .padding(.bottom, AppSpacing.xl)
         }
-        .syncRefreshable { await model.load() }
+        .bankRefreshable { await model.load() }
+        .animation(.snappy, value: bankRefreshStatus)
+        .task(id: bankRefreshStatus) {
+            // Das Ergebnis nur kurz zeigen, dann blendet die Zeile aus.
+            guard case .finished = bankRefreshStatus else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            onBankRefreshStatusShown?()
+        }
         .background(AppPalette.plainCanvas)
         .sheet(isPresented: $showsForecastDetails) {
             ForecastDetailsSheet(model: model, snapshot: snapshot, includesForecast: false)
@@ -198,7 +214,7 @@ struct IOSHomeView: View {
                     }
                 }
                 .chartXScale(domain: 1...max(pace.daysInCurrentMonth, pace.previous.count, 2))
-                .chartYScale(domain: 0...Self.chartMaximum(pace))
+                .chartYScale(domain: Self.chartMinimum(pace)...Self.chartMaximum(pace))
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
                 .chartXSelection(value: $selectedDay)
@@ -210,6 +226,13 @@ struct IOSHomeView: View {
                 legend(pace)
             }
         }
+    }
+
+    /// Untergrenze der y-Achse: 0, außer Erstattungen drücken den
+    /// Nettoverlauf unter null (Ausgaben sind netto nach Erstattungen).
+    private static func chartMinimum(_ pace: SpendingPace) -> Double {
+        let values = (pace.current + pace.previous).map { NSDecimalNumber(decimal: $0.cumulative).doubleValue }
+        return min(values.min() ?? 0, 0)
     }
 
     /// Obergrenze der y-Achse: höchster Wert beider Monate, mindestens 1.
@@ -505,6 +528,8 @@ struct IOSHomeView: View {
                         .foregroundStyle(liquidity.total.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+                        .contentTransition(.numericText())
+                        .animation(.snappy, value: liquidity.total)
                         .accessibilityIdentifier("dashboard-liquidity-total")
                 }
                 .padding(.vertical, 10)

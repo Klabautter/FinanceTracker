@@ -1000,7 +1000,7 @@ struct BankConnectView: View {
                 setupHint(3, "Hier „Erneut verbinden“ wählen.")
             }
             .frame(maxWidth: 460, alignment: .leading)
-            HStack(spacing: AppSpacing.m) {
+            ActionRow(alignment: .center) {
                 Button("Control Panel öffnen", systemImage: "arrow.up.right.square") {
                     openURL(BankConnectModel.controlPanelURL)
                 }
@@ -1024,7 +1024,9 @@ struct BankConnectView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func setupHint(_ number: Int, _ text: String) -> some View {
+    /// Nummerierter Hinweis; `text` als `LocalizedStringResource`, damit er
+    /// wie `setupStep`/`copyRow` in den Katalog extrahiert und übersetzt wird.
+    private func setupHint(_ number: Int, _ text: LocalizedStringResource) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
             Text("\(number).")
                 .monospacedDigit()

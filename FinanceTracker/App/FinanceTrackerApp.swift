@@ -183,6 +183,13 @@ struct FinanceTrackerApp: App {
                             guard Self.allowsAutomaticBankSync else { return }
                             await dependencies.cloudSyncCoordinator.syncIfEnabled(dependencies: dependencies)
                         })
+                        .environment(\.syncBanksBeforeRefresh, CloudRefreshAction {
+                            guard Self.allowsAutomaticBankSync else { return }
+                            await dependencies.cloudSyncCoordinator.syncWithBanks(
+                                trigger: .manual,
+                                dependencies: dependencies
+                            )
+                        })
 
                 case .failed(let message):
                     StorageRecoveryView(message: message) {

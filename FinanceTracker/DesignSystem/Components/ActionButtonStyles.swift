@@ -35,17 +35,40 @@ extension View {
     }
 }
 
+/// Aktionen nebeneinander, solange sie in die Breite passen; sonst
+/// untereinander. Verhindert, dass die Primär-Kapsel auf dem iPhone neben
+/// weiteren Buttons umbricht und zu einer hohen Fläche aufquillt.
+struct ActionRow<Content: View>: View {
+    var spacing: CGFloat = AppSpacing.m
+    /// Ausrichtung, wenn die Aktionen untereinander stehen.
+    var alignment: HorizontalAlignment = .leading
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) { content }
+            VStack(alignment: alignment, spacing: AppSpacing.s) { content }
+        }
+    }
+}
+
 #if os(iOS)
 /// Gefüllte Kapsel in der Textfarbe der Seite (dunkel auf hell, hell auf
 /// dunkel), eine Höhe für alle Seiten.
 struct CalmPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Color(uiColor: .systemBackground))
+            // Einzeilig, damit die Kapsel nicht in die Höhe wächst; bei den
+            // Bedienungshilfe-Schriftgrößen zweizeilig, sonst würde die
+            // Beschriftung trotz Verkleinern mit „…“ abgeschnitten.
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 20)
             .padding(.vertical, 11)
             .frame(minHeight: 44)

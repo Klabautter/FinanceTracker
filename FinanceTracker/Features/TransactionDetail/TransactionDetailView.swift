@@ -12,11 +12,22 @@ struct TransactionDetailView: View {
     let transactionID: Transaction.ID
     /// Für Unteransichten (Teilen, Belege); das Model hält nur, was es nutzt.
     let dependencies: Dependencies
+    /// Zeigt `model.actionError` im Detail. Aus, wo der Screen den Fehler
+    /// bereits selbst zeigt (macOS-Transaktionsliste über dem Detailbereich).
+    var showsActionError = true
+    /// Die Buchung wurde gelöscht: Der Container schließt Sheet bzw. Detail.
+    var onDeleted: (() -> Void)?
 
     var body: some View {
         Group {
             if let txn = model.transaction(withID: transactionID) {
                 content(txn)
+            } else if model.wasDeleted(transactionID) {
+                EmptyStateView(
+                    title: String(localized: "Buchung wurde gelöscht"),
+                    message: String(localized: "Diese Buchung gibt es nicht mehr."),
+                    systemImage: "trash"
+                )
             } else {
                 EmptyStateView(
                     title: String(localized: "Transaktion nicht gefunden"),
@@ -24,6 +35,9 @@ struct TransactionDetailView: View {
                     systemImage: "questionmark.folder"
                 )
             }
+        }
+        .onChange(of: model.wasDeleted(transactionID)) { _, deleted in
+            if deleted { onDeleted?() }
         }
     }
 
@@ -33,6 +47,17 @@ struct TransactionDetailView: View {
     private func content(_ txn: Transaction) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
+                // Speicher-/Löschfehler sichtbar machen (Dashboard-Sheet,
+                // iOS-Detail): dort zeigt sonst niemand `actionError`.
+                if showsActionError, let error = model.actionError {
+                    InlineNotice(
+                        message: error,
+                        tone: .warning,
+                        systemImage: "exclamationmark.triangle",
+                        onDismiss: { model.dismissActionError() }
+                    )
+                    .accessibilityIdentifier("transaction-detail-action-error")
+                }
                 TransactionFactsContent(
                     txn: txn,
                     category: model.category(for: txn),

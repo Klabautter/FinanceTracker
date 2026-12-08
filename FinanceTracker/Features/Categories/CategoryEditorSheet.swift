@@ -44,60 +44,71 @@ struct CategoryEditorSheet: View {
     var body: some View {
         @Bindable var model = model
         AdaptiveSheet(title: editing == nil ? String(localized: "Neue Kategorie") : String(localized: "Kategorie bearbeiten")) {
-            Form {
-                Section("Name") {
-                    TextField("Kategoriename", text: $model.name)
-                        .onSubmit { save() }
-                }
-
-                Section("Icon") {
-                    // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe.
-                    HStack {
-                        #if os(iOS)
-                        // Vorschau so, wie die Kategorie in Listen erscheint.
-                        Circle()
-                            .fill(model.colorToken.pastel)
-                            .frame(width: 12, height: 12)
-                        #else
-                        Image(systemName: model.iconInput.isEmpty ? "tag" : model.iconInput)
-                            .foregroundStyle(model.colorToken.color)
-                            .frame(width: 28)
-                        #endif
-                        FinanceIconPicker(selection: $model.iconInput)
+            Group {
+                switch ScreenState(load: model.loadState, hasContent: model.hasLoadedContent) {
+                case .loading:
+                    LoadingStateView()
+                case .failed(let message):
+                    ErrorStateView(message: message) {
+                        Task { await model.load(suggestedName: suggestedName, suggestedParentID: suggestedParentID) }
                     }
-                }
+                case .empty, .content:
+                    Form {
+                        Section("Name") {
+                            TextField("Kategoriename", text: $model.name)
+                                .onSubmit { save() }
+                        }
 
-                Section("Farbe") {
-                    ColorSwatchPicker(
-                        tokens: CategoryColorToken.allCases,
-                        selection: $model.colorToken,
-                        color: Self.swatchColor,
-                        name: \.localizedName,
-                        size: 22
-                    )
-                    .padding(.vertical, 4)
-                    .accessibilityLabel("Farbe: \(model.colorToken.localizedName)")
-                }
+                        Section("Icon") {
+                            // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe.
+                            HStack {
+                                #if os(iOS)
+                                // Vorschau so, wie die Kategorie in Listen erscheint.
+                                Circle()
+                                    .fill(model.colorToken.pastel)
+                                    .frame(width: 12, height: 12)
+                                #else
+                                Image(systemName: model.iconInput.isEmpty ? "tag" : model.iconInput)
+                                    .foregroundStyle(model.colorToken.color)
+                                    .frame(width: 28)
+                                #endif
+                                FinanceIconPicker(selection: $model.iconInput)
+                            }
+                        }
 
-                Section {
-                    Picker("Übergeordnete Kategorie", selection: $model.parentID) {
-                        Text("Hauptkategorie").tag(UUID?.none)
-                        ForEach(model.parents.filter { $0.id != editing?.id }) { parent in
-                            Text(parent.name).tag(UUID?.some(parent.id))
+                        Section("Farbe") {
+                            ColorSwatchPicker(
+                                tokens: CategoryColorToken.allCases,
+                                selection: $model.colorToken,
+                                color: Self.swatchColor,
+                                name: \.localizedName,
+                                size: 22
+                            )
+                            .padding(.vertical, 4)
+                            .accessibilityLabel("Farbe: \(model.colorToken.localizedName)")
+                        }
+
+                        Section {
+                            Picker("Übergeordnete Kategorie", selection: $model.parentID) {
+                                Text("Hauptkategorie").tag(UUID?.none)
+                                ForEach(model.parents.filter { $0.id != editing?.id }) { parent in
+                                    Text(parent.name).tag(UUID?.some(parent.id))
+                                }
+                            }
+                            .disabled(editing != nil && editing?.parentID == nil && model.hasChildren(editing?.id))
+                        } footer: {
+                            if editing != nil && editing?.parentID == nil && model.hasChildren(editing?.id) {
+                                Text("Hauptkategorien mit Unterkategorien bleiben Hauptkategorien.")
+                            } else {
+                                Text("Unterkategorien sind diejenigen, die Transaktionen zugewiesen werden.")
+                            }
+                        }
+
+                        if let actionError = model.actionError ?? model.loadState.failureMessage {
+                            Label(actionError, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(AppPalette.critical)
                         }
                     }
-                    .disabled(editing != nil && editing?.parentID == nil && model.hasChildren(editing?.id))
-                } footer: {
-                    if editing != nil && editing?.parentID == nil && model.hasChildren(editing?.id) {
-                        Text("Hauptkategorien mit Unterkategorien bleiben Hauptkategorien.")
-                    } else {
-                        Text("Unterkategorien sind diejenigen, die Transaktionen zugewiesen werden.")
-                    }
-                }
-
-                if let errorMessage = model.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(AppPalette.critical)
                 }
             }
             .financeFormStyle()
@@ -110,7 +121,7 @@ struct CategoryEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") { save() }
-                        .disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!model.canSave)
                 }
             }
             .task { await model.load(suggestedName: suggestedName, suggestedParentID: suggestedParentID) }
@@ -150,7 +161,12 @@ final class CategoryEditorModel {
     var parentID: UUID?
     private(set) var parents: [Category] = []
     private(set) var existingNames: Set<String> = []
-    private(set) var errorMessage: String?
+    private(set) var hasLoadedContent = false
+    private(set) var loadState: LoadState = .idle
+    private(set) var actionError: String?
+    private var allCategories: [Category] = []
+
+    var canSave: Bool { loadState == .loaded && !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     init(dependencies: Dependencies, editing: Category?) {
         self.dependencies = dependencies
@@ -165,12 +181,15 @@ final class CategoryEditorModel {
 
     func hasChildren(_ id: UUID?) -> Bool {
         guard let id else { return false }
-        return parents.contains { $0.parentID == id }
+        return allCategories.contains { $0.parentID == id }
     }
 
     func load(suggestedName: String? = nil, suggestedParentID: UUID? = nil) async {
+        loadState = .loading
+        defer { if loadState == .loading { loadState = .idle } }
         do {
             let all = try await dependencies.categoryRepository.categories()
+            allCategories = all
             parents = all.filter { $0.parentID == nil }.sorted { $0.name < $1.name }
             existingNames = Set(all.filter { $0.id != editing?.id }.map { Self.comparisonKey($0.name) })
             if editing == nil {
@@ -189,19 +208,23 @@ final class CategoryEditorModel {
                 colorToken = editing.colorToken
                 parentID = editing.parentID
             }
+            hasLoadedContent = true
+            loadState = .loaded
         } catch {
-            errorMessage = String(localized: "Kategorien konnten nicht geladen werden.")
+            loadState = .failed(String(localized: "Kategorien konnten nicht geladen werden."))
         }
     }
 
     /// Speichert und liefert die Kategorie; `nil` bei Eingabe- oder Speicherfehler.
     func save() async -> Category? {
+        guard canSave else { return nil }
+        if hasChildren(editing?.id), parentID != nil { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
         // Keine zweite Kategorie gleichen Namens, sonst wächst die Liste mit
         // Dubletten, die Analyse und Budgets zerteilen.
         guard !existingNames.contains(Self.comparisonKey(trimmed)) else {
-            errorMessage = String(localized: "Eine Kategorie „\(trimmed)“ gibt es schon.")
+            actionError = String(localized: "Eine Kategorie „\(trimmed)“ gibt es schon.")
             return nil
         }
         let category = Category(
@@ -213,10 +236,10 @@ final class CategoryEditorModel {
         )
         do {
             try await dependencies.categoryRepository.upsert([category])
-            errorMessage = nil
+            actionError = nil
             return category
         } catch {
-            errorMessage = String(localized: "Speichern fehlgeschlagen.")
+            actionError = String(localized: "Speichern fehlgeschlagen.")
             return nil
         }
     }

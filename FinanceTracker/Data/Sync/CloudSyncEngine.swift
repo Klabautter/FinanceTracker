@@ -24,6 +24,7 @@ enum CloudSyncEngineError: LocalizedError, Equatable, Sendable {
 actor CloudSyncEngine {
     private static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "cloud-sync")
 
+    private let changeTracker: DataChangeTracker
     private let mapper: SyncRecordMapper
     private let stateStore: SyncStateStore
     private let keyStore: any SyncKeyStoring
@@ -31,13 +32,14 @@ actor CloudSyncEngine {
     private let onRemoteDataApplied: (@Sendable () -> Void)?
 
     init(
-        dependencies: BackupService.Dependencies,
+        dependencies: any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasChangeTracker,
         stateStore: SyncStateStore,
         keyStore: any SyncKeyStoring,
         transport: any CloudSyncTransporting,
         attachmentsDirectoryURL: URL? = nil,
         onRemoteDataApplied: (@Sendable () -> Void)? = nil
     ) {
+        self.changeTracker = dependencies.changeTracker
         self.mapper = SyncRecordMapper(
             dependencies: dependencies,
             attachmentsDirectoryURL: attachmentsDirectoryURL
@@ -59,7 +61,7 @@ actor CloudSyncEngine {
 
         // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
         let fetched = try await transport.fetchChanges()
-        let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps)
+        let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps, syncedHashes: state.syncedHashes, now: now)
 
         var appliedRemoteIDs = Set<SyncRecordID>()
         let decryptedSaves: [(SyncRecordID, SyncRecordMapper.DecryptedRecord)] = try fetched.savedRecords
@@ -121,7 +123,9 @@ actor CloudSyncEngine {
         }
 
         // 2. Lokalen Stand erneut erfassen und Diff zum Manifest berechnen.
-        let localAfterMerge = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps)
+        let revisionBefore = await changeTracker.revision
+        let localAfterMerge = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps, syncedHashes: state.syncedHashes, now: now)
+        let revisionAfter = await changeTracker.revision
         var toUpload: [EncryptedSyncRecord] = []
         var uploadedRecordHashes: [String: (hash: String, modifiedAt: Date)] = [:]
 
@@ -134,13 +138,13 @@ actor CloudSyncEngine {
             }
         }
 
-        var toDelete: [SyncRecordID] = []
-        for recordName in state.syncedHashes.keys {
-            guard let recordID = SyncRecordID(recordName: recordName) else { continue }
-            if localAfterMerge[recordID] == nil, !remotelyDeletedIDs.contains(recordID) {
-                toDelete.append(recordID)
-            }
-        }
+        let toDelete = Self.remoteDeletionCandidates(
+            syncedRecordNames: Set(state.syncedHashes.keys),
+            snapshotRecordIDs: Set(localAfterMerge.keys),
+            remotelyDeletedIDs: remotelyDeletedIDs,
+            revisionBefore: revisionBefore,
+            revisionAfter: revisionAfter
+        )
 
         // 3. Änderungen verschlüsselt hochladen.
         if !toUpload.isEmpty || !toDelete.isEmpty {
@@ -218,6 +222,22 @@ actor CloudSyncEngine {
             "iCloud-Sync abgeschlossen: hoch=\(summary.uploaded, privacy: .public), runter=\(summary.downloaded, privacy: .public), lokalGeloescht=\(summary.deletedLocally, privacy: .public), remoteGeloescht=\(summary.deletedRemotely, privacy: .public)"
         )
         return summary
+    }
+
+    /// Offset-paged snapshots are not consistent if local mutations occurred.
+    /// A later stable cycle will process genuine deletions; never delete from
+    /// an incomplete snapshot in the meantime.
+    static func remoteDeletionCandidates(
+        syncedRecordNames: Set<String>,
+        snapshotRecordIDs: Set<SyncRecordID>,
+        remotelyDeletedIDs: Set<SyncRecordID>,
+        revisionBefore: Int,
+        revisionAfter: Int
+    ) -> [SyncRecordID] {
+        guard revisionBefore == revisionAfter else { return [] }
+        return syncedRecordNames.compactMap(SyncRecordID.init(recordName:))
+            .filter { !snapshotRecordIDs.contains($0) && !remotelyDeletedIDs.contains($0) }
+            .sorted()
     }
 
     func stop() async {

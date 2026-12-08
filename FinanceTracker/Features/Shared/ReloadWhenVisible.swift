@@ -30,8 +30,11 @@ extension View {
     /// Pull-to-Refresh mit vorgeschaltetem stillem iCloud-Abgleich (sofern
     /// aktiviert). Ist iCloud-Sync ausgeschaltet, entsteht weder Fehler noch
     /// Verzögerung.
-    func syncRefreshable(_ action: @escaping @MainActor () async -> Void) -> some View {
-        modifier(SyncRefreshable(action: action))
+    ///
+    /// - Parameter includingBanks: Ruft vorher zusätzlich alle verbundenen
+    ///   Banken ab (Übersicht und Konten: „Kontostand neu laden“).
+    func syncRefreshable(includingBanks: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(SyncRefreshable(includingBanks: includingBanks, action: action))
     }
 }
 
@@ -52,16 +55,34 @@ extension EnvironmentValues {
     /// Stiller iCloud-Abgleich für Pull-to-Refresh; Standard ist ein No-op
     /// (Tests, Previews oder deaktiviertes iCloud-Sync).
     @Entry var syncCloudBeforeRefresh = CloudRefreshAction()
+
+    /// iCloud-Abgleich plus Abruf aller Banken für Pull-to-Refresh auf
+    /// Übersicht und Konten; Standard ist ein No-op (Tests, Previews,
+    /// `-ui-testing*`, Demo – dort ruft die App nie echte Banken ab).
+    @Entry var syncBanksBeforeRefresh = CloudRefreshAction()
 }
 
 private struct SyncRefreshable: ViewModifier {
     @Environment(\.syncCloudBeforeRefresh) private var syncCloudBeforeRefresh
+    @Environment(\.syncBanksBeforeRefresh) private var syncBanksBeforeRefresh
+    let includingBanks: Bool
     let action: @MainActor () async -> Void
+    /// Zählt abgeschlossene Aktualisierungen für das haptische Feedback.
+    @State private var finishedRefreshes = 0
 
     func body(content: Content) -> some View {
-        content.refreshable {
-            await syncCloudBeforeRefresh()
-            await action()
-        }
+        content
+            .refreshable {
+                // Auch ein abgebrochenes Laden meldet sich zurück.
+                defer { finishedRefreshes += 1 }
+                if includingBanks {
+                    await syncBanksBeforeRefresh()
+                } else {
+                    await syncCloudBeforeRefresh()
+                }
+                // Neue Zahlen rollen (`HeroAmountText`) statt zu springen.
+                await action()
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: finishedRefreshes)
     }
 }

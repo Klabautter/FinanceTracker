@@ -214,9 +214,13 @@ struct AnalyticsCalculator: Sendable {
             relevant,
             splitLines: splitLines,
             ratesByTransactionID: conversion.ratesByTransactionID
-        ).filter {
-            policy.countsTowardBreakdowns($0)
-                && (categoryIDs.isEmpty || $0.categoryID.map { categoryIDs.contains($0) } == true)
+        ).compactMap { txn -> (txn: Transaction, amount: Decimal)? in
+            // Regel 28: Aufschlüsselungen sind netto nach Erstattungen und
+            // Cashback, wie `totalSpending` und Budgets.
+            guard let amount = policy.netSpendingContribution(txn),
+                  categoryIDs.isEmpty || txn.categoryID.map({ categoryIDs.contains($0) }) == true
+            else { return nil }
+            return (txn, amount)
         }
 
         var totalSpending = Decimal(0)
@@ -249,11 +253,16 @@ struct AnalyticsCalculator: Sendable {
             uniquingKeysWith: { first, _ in first }
         )
 
+        // Netto je Kategorie/Händler. Ein Posten, dessen Erstattungen die
+        // Käufe im Zeitraum erreichen oder übersteigen (Netto ≤ 0), hat
+        // keinen Ausgabenanteil und fehlt in Kreisdiagramm und Top-Listen;
+        // `totalSpending` enthält den Überschuss weiterhin vorzeichenrichtig.
         var byCategory: [UUID?: Decimal] = [:]
-        for txn in expenses {
-            byCategory[txn.categoryID, default: 0] += abs(txn.amount.amount)
+        for entry in expenses {
+            byCategory[entry.txn.categoryID, default: 0] += entry.amount
         }
         let spendingByCategory = byCategory
+            .filter { $0.value > 0 }
             .map { key, value -> CategoryTotal in
                 let name: String
                 if let key, let resolved = namesByID[key] {
@@ -275,12 +284,13 @@ struct AnalyticsCalculator: Sendable {
 
         var byMerchant: [String: Decimal] = [:]
         var merchantCategories: [String: [UUID?: Decimal]] = [:]
-        for txn in expenses {
-            let key = merchantKey(for: txn)
-            byMerchant[key, default: 0] += abs(txn.amount.amount)
-            merchantCategories[key, default: [:]][txn.categoryID, default: 0] += abs(txn.amount.amount)
+        for entry in expenses {
+            let key = merchantKey(for: entry.txn)
+            byMerchant[key, default: 0] += entry.amount
+            merchantCategories[key, default: [:]][entry.txn.categoryID, default: 0] += entry.amount
         }
         let spendingByMerchant = byMerchant
+            .filter { $0.value > 0 }
             .map { name, amount in
                 MerchantTotal(
                     name: name,
@@ -290,12 +300,16 @@ struct AnalyticsCalculator: Sendable {
             }
             .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.name < $1.name }
 
+        // Tageswerte bleiben vorzeichenbehaftet (ein Erstattungstag kann
+        // negativ sein), damit ihre Summe `totalSpending` entspricht und das
+        // kumulierte Ausgabentempo dieselbe Nettozahl zeigt.
         var byDay: [Date: Decimal] = [:]
-        for txn in expenses {
-            let day = calendar.startOfDay(for: txn.displayDate)
-            byDay[day, default: 0] += abs(txn.amount.amount)
+        for entry in expenses {
+            let day = calendar.startOfDay(for: entry.txn.displayDate)
+            byDay[day, default: 0] += entry.amount
         }
         let dailySpending = byDay
+            .filter { $0.value != 0 }
             .map { DailyTotal(day: $0.key, amount: $0.value) }
             .sorted { $0.day < $1.day }
 

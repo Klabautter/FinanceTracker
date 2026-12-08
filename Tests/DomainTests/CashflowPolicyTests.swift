@@ -150,8 +150,8 @@ struct CashflowPolicyTests {
         #expect(points[0].spending == 300)
     }
 
-    @Test("Breakdowns enthalten nur konsumtive Ausgaben")
-    func breakdownsExcludeRefundsAndTransfers() {
+    @Test("Breakdowns sind netto nach Erstattungen und ohne Transfers (Regel 28)")
+    func breakdownsAreNetOfRefundsWithoutTransfers() {
         let groceries = Category(name: "Lebensmittel", systemIconName: "cart")
         let transactions = [
             txn(kind: .purchase, amount: -40),
@@ -165,9 +165,11 @@ struct CashflowPolicyTests {
             calendar: calendar
         )
 
+        #expect(snapshot.totalSpending == 25)
         #expect(snapshot.spendingByCategory.count == 1)
-        #expect(snapshot.spendingByCategory.first?.amount == 40)
+        #expect(snapshot.spendingByCategory.first?.amount == 25)
         #expect(snapshot.spendingByMerchant.count == 1)
+        #expect(snapshot.spendingByMerchant.first?.amount == 25)
     }
     @Test("Monatsverlauf und Kennzahlen verwenden dieselben Ausschlüsse und Erstattungen")
     func monthlyAndSnapshotParity() {

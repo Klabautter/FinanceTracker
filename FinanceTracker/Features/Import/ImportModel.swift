@@ -476,20 +476,18 @@ final class ImportModel {
         isRollingBack = true
         defer { isRollingBack = false }
         do {
-            // Belege eingefügter Buchungen zuerst entfernen (Datei, dann
-            // Metadaten), sonst bleiben Dateien ohne Buchung zurück.
-            if let batch = try await dependencies.importBatchRepository.batch(id: batchID) {
-                let insertedIDs = Set(batch.mutations.filter { $0.kind == .inserted }.map(\.transactionID))
-                try await AttachmentCleanup.removeAttachments(of: insertedIDs, dependencies: dependencies)
+            let batch = try await dependencies.importBatchRepository.batch(id: batchID)
+            let insertedIDs = Set(batch?.mutations.filter { $0.kind == .inserted }.map(\.transactionID) ?? [])
+            try await AttachmentCleanup.withAttachmentCleanup(of: insertedIDs, dependencies: dependencies) {
+                try await self.dependencies.importBatchRepository.rollbackImportBatch(id: batchID)
+                self.dependencies.changeTracker.markChanged()
             }
-            try await dependencies.importBatchRepository.rollbackImportBatch(id: batchID)
             if lastCompletedBatchID == batchID {
                 lastCompletedBatchID = nil
                 if case .completed = phase {
                     phase = .idle
                 }
             }
-            dependencies.changeTracker.markChanged()
             await loadHistory()
         } catch {
             // Eine laufende Vorschau bleibt erhalten.

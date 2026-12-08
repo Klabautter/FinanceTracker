@@ -286,9 +286,169 @@ final class TransactionsModel {
         self.tableSortOrder = [KeyPathComparator(\.displayDate, order: .reverse)]
     }
 
+    // MARK: - Single Transaction Context / Pinning
+
+    /// Gesetzt von `load(transactionID:)`: Das Model zeigt genau eine
+    /// Buchung (Detail-Sheet). `refresh()` lädt dann diese Buchung neu,
+    /// statt sie durch die erste Listenseite zu ersetzen (sonst verschwände
+    /// eine ältere Buchung nach dem Bearbeiten).
+    private(set) var singleTransactionID: Transaction.ID?
+
+    /// Buchung, die in der Liste auflösbar bleiben muss, auch wenn sie nicht
+    /// auf den geladenen Seiten liegt (Deep-Link, geöffnetes iOS-Detail).
+    /// `refresh()` hängt sie bei Bedarf hinter die geladenen Seiten an.
+    private(set) var pinnedTransactionID: Transaction.ID?
+
+    /// So angehängte Buchungen gehören (noch) zu keiner geladenen Seite;
+    /// sie zählen beim Seiten-Offset nicht mit.
+    private(set) var detachedTransactionIDs: Set<Transaction.ID> = []
+
+    /// Deep-Link-Ziel, das gerade aufgelöst wird (Detailbereich zeigt dann
+    /// einen Ladezustand statt „Keine Auswahl“).
+    private(set) var focusingTransactionID: Transaction.ID?
+
+    enum TransactionFocusResult: Equatable {
+        /// Die Buchung war bereits in der sichtbaren Liste.
+        case visible
+        /// Suche oder Filter verdeckten sie; beides wurde zurückgesetzt.
+        case revealedByClearingFilters
+        /// Sie liegt hinter den geladenen Seiten und wurde einzeln geladen.
+        case loadedSeparately
+        /// Es gibt sie nicht (mehr).
+        case notFound
+        case failed
+    }
+
+    /// Hält eine Buchung auflösbar (siehe `pinnedTransactionID`).
+    func pin(transactionID: Transaction.ID) {
+        pinnedTransactionID = transactionID
+    }
+
+    /// Bindet die Buchung und lädt sie nach, falls ein Neuladen sie
+    /// inzwischen aus der Liste genommen hat (iOS-Detail beim Wiedererscheinen).
+    func keepResolvable(transactionID: Transaction.ID) async {
+        pin(transactionID: transactionID)
+        await attachPinnedTransactionIfNeeded()
+    }
+
+    /// In dieser Sitzung gelöschte Buchungen. Detailansichten unterscheiden
+    /// damit „gelöscht“ (schließen) von „nicht geladen“.
+    private(set) var deletedTransactionIDs: Set<Transaction.ID> = []
+
+    func wasDeleted(_ id: Transaction.ID) -> Bool {
+        deletedTransactionIDs.contains(id)
+    }
+
+    /// Nach dem Löschen: aus Liste und Bindung nehmen, als gelöscht merken.
+    func noteDeleted(_ ids: Set<Transaction.ID>) {
+        transactions.removeAll { ids.contains($0.id) }
+        detachedTransactionIDs.subtract(ids)
+        deletedTransactionIDs.formUnion(ids)
+        if let pinned = pinnedTransactionID, ids.contains(pinned) {
+            pinnedTransactionID = nil
+        }
+    }
+
+    /// Rückgängig gemachtes Löschen.
+    func noteRestored(_ ids: Set<Transaction.ID>) {
+        deletedTransactionIDs.subtract(ids)
+    }
+
+    /// Gibt die Bindung frei, falls sie noch für diese Buchung gilt.
+    func unpin(transactionID: Transaction.ID) {
+        guard pinnedTransactionID == transactionID else { return }
+        pinnedTransactionID = nil
+    }
+
+    /// Deep-Link auf eine Buchung (Befehlspalette): Sie muss danach über
+    /// `transaction(withID:)` auflösbar und – wenn möglich – in der
+    /// sichtbaren Liste sein. Verdecken Suche oder Filter sie, werden beide
+    /// zurückgesetzt; liegt sie hinter den geladenen Seiten, wird sie
+    /// einzeln geladen und hinten angehängt.
+    @discardableResult
+    func focus(transactionID id: Transaction.ID) async -> TransactionFocusResult {
+        if visibleTransactions.contains(where: { $0.id == id }) {
+            pin(transactionID: id)
+            return .visible
+        }
+        focusingTransactionID = id
+        defer { if focusingTransactionID == id { focusingTransactionID = nil } }
+        pin(transactionID: id)
+
+        do {
+            guard try await dependencies.transactionRepository.transaction(id: id) != nil else {
+                unpin(transactionID: id)
+                actionError = String(localized: "Die Transaktion wurde nicht gefunden.")
+                return .notFound
+            }
+        } catch {
+            unpin(transactionID: id)
+            actionError = String(localized: "Die Transaktionsdetails konnten nicht geladen werden.")
+            return .failed
+        }
+
+        let clearsFilters = !isUnfiltered
+        if clearsFilters {
+            clearSearchAndFiltersWithoutReload()
+            await refresh()
+        } else if transaction(withID: id) == nil {
+            await attachPinnedTransactionIfNeeded()
+        }
+
+        guard transaction(withID: id) != nil else {
+            if loadState.failureMessage == nil, actionError == nil {
+                actionError = String(localized: "Die Transaktionsdetails konnten nicht geladen werden.")
+            }
+            return .failed
+        }
+        if clearsFilters, !detachedTransactionIDs.contains(id) {
+            return .revealedByClearingFilters
+        }
+        return detachedTransactionIDs.contains(id) ? .loadedSeparately : .visible
+    }
+
+    /// Suche, Listenfilter, Monats- und Analysefilter zurücksetzen, ohne
+    /// dass jede einzelne Änderung neu lädt.
+    private func clearSearchAndFiltersWithoutReload() {
+        searchDebounceTask?.cancel()
+        suppressesFilterReload = true
+        searchText = ""
+        monthFilter = nil
+        inheritedAnalyticsScope = nil
+        filterCategoryID = nil
+        filterTagIDs = []
+        filterAccountID = nil
+        filterStatus = nil
+        filterPeriod = .all
+        suppressesFilterReload = false
+    }
+
+    /// Hängt die gepinnte Buchung hinter die geladenen Seiten, wenn sie dort
+    /// fehlt. Eine nicht (mehr) existierende Buchung löst die Bindung.
+    private func attachPinnedTransactionIfNeeded() async {
+        guard let id = pinnedTransactionID, transaction(withID: id) == nil else { return }
+        let generation = loadGeneration
+        do {
+            guard let stored = try await dependencies.transactionRepository.transaction(id: id) else {
+                unpin(transactionID: id)
+                return
+            }
+            let resolved = try await resolveAnnotations(for: [stored])
+            guard generation == loadGeneration, transaction(withID: id) == nil else { return }
+            transactions.append(contentsOf: resolved)
+            detachedTransactionIDs.formUnion(resolved.map(\.id))
+        } catch {
+            actionError = String(localized: "Die Transaktionsdetails konnten nicht geladen werden.")
+        }
+    }
+
     // MARK: - Data Loading
 
     func refresh() async {
+        if let singleTransactionID {
+            await load(transactionID: singleTransactionID)
+            return
+        }
         let signpost = PerfSignpost.signposter.beginInterval("TransactionsRefresh")
         defer { PerfSignpost.signposter.endInterval("TransactionsRefresh", signpost) }
         searchDebounceTask?.cancel()
@@ -316,6 +476,7 @@ final class TransactionsModel {
             guard generation == loadGeneration else { return }
 
             transactions = try await resolveAnnotations(for: page.transactions)
+            detachedTransactionIDs = []
             canLoadMore = page.hasMore
             if !transactions.isEmpty {
                 hasNoTransactionsAtAll = false
@@ -338,6 +499,9 @@ final class TransactionsModel {
             accountsByID = Dictionary(
                 uniqueKeysWithValues: fetchedAccounts.map { ($0.id, $0) }
             )
+            // Ein geöffnetes Detail bzw. Deep-Link-Ziel bleibt auflösbar,
+            // auch wenn es nicht auf der ersten Seite liegt.
+            await attachPinnedTransactionIfNeeded()
         } catch {
             failure = String(localized: "Die Transaktionen konnten nicht geladen werden.")
         }
@@ -347,6 +511,7 @@ final class TransactionsModel {
     /// dürfen nicht erst eine komplette Seite laden und hoffen, dass die
     /// angeklickte Transaktion darin enthalten ist.
     func load(transactionID: Transaction.ID) async {
+        singleTransactionID = transactionID
         loadState = .loading
         var failure: String?
         defer {
@@ -404,10 +569,26 @@ final class TransactionsModel {
             }
         }
         do {
-            let page = try await fetchPage(offset: transactions.count)
+            // Einzeln angehängte Buchungen gehören zu keiner Seite.
+            let detachedCount = transactions.reduce(0) { detachedTransactionIDs.contains($1.id) ? $0 + 1 : $0 }
+            let page = try await fetchPage(offset: transactions.count - detachedCount)
             guard generation == loadGeneration else { return }
             canLoadMore = page.hasMore
-            transactions.append(contentsOf: try await resolveAnnotations(for: page.transactions))
+            let resolved = try await resolveAnnotations(for: page.transactions)
+            guard generation == loadGeneration else { return }
+            if detachedTransactionIDs.isEmpty {
+                transactions.append(contentsOf: resolved)
+            } else {
+                // Angehängte Buchungen bleiben hinter den Seiten, bis ihre
+                // eigene Seite kommt; doppelt erscheinen sie nie.
+                let pageIDs = Set(resolved.map(\.id))
+                let detached = transactions.filter {
+                    detachedTransactionIDs.contains($0.id) && !pageIDs.contains($0.id)
+                }
+                transactions = transactions.filter { !detachedTransactionIDs.contains($0.id) }
+                    + resolved + detached
+                detachedTransactionIDs = Set(detached.map(\.id))
+            }
         } catch {
             actionError = String(localized: "Weitere Transaktionen konnten nicht geladen werden.")
         }

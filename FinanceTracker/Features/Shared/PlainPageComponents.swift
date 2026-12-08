@@ -125,6 +125,8 @@ struct HeroAmountText: View {
         .lineLimit(1)
         .minimumScaleFactor(0.5)
         .foregroundStyle(tint)
+        // Neue Werte (Aktualisieren, Monatswechsel) rollen auf die Zahl.
+        .animation(.snappy, value: value)
         .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(value, currency: currency, privacy: privacyState))
     }
 }

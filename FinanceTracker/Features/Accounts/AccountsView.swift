@@ -319,8 +319,9 @@ struct AccountsView: View {
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Vor dem Seitenhintergrund: das Leuchten liegt hinter dem Inhalt.
+        .bankRefreshable { await model.load() }
         .workspaceCanvas()
-        .syncRefreshable { await model.load() }
     }
 
     /// iPhone: Zeilen gliedert der Abstand, wie in allen Listen.
@@ -347,6 +348,8 @@ struct AccountsView: View {
                     .font(AppTypography.heroMetric)
                     .monospacedDigit()
                     .foregroundStyle(liquidity.total.amount < 0 ? AppPalette.critical : Color.primary)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: liquidity.total)
                     .accessibilityLabel(String(localized: "Gesamtstand \(PrivacyAwareMoney.accessibilityLabel(liquidity.total, privacy: privacyState, signed: true))"))
                     .accessibilityIdentifier("accounts-liquidity-total")
                 LiquidityShareBar(overview: liquidity)

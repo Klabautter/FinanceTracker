@@ -22,6 +22,9 @@ struct BentoDashboardContent: View {
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
+    /// iPhone: Bankabruf läuft / eben fertig (Zeile unter der großen Zahl).
+    var bankRefreshStatus: BankRefreshStatus?
+    var onBankRefreshStatusShown: (() -> Void)?
 
     var body: some View {
         #if os(iOS)
@@ -36,7 +39,9 @@ struct BentoDashboardContent: View {
             onOpenTransaction: onOpenTransaction,
             onShowBudgets: onShowBudgets,
             onShowRecurring: onShowRecurring,
-            onShowAccounts: onShowAccounts
+            onShowAccounts: onShowAccounts,
+            bankRefreshStatus: bankRefreshStatus,
+            onBankRefreshStatusShown: onBankRefreshStatusShown
         )
         #else
         if scrollsContent {
@@ -784,8 +789,8 @@ struct BentoDashboardContent: View {
         PageSection(
             String(localized: "Top-Kategorien"),
             subtitle: model.isShowingCurrentMonth
-                ? String(localized: "Bruttoausgaben diesen Monat")
-                : String(localized: "Bruttoausgaben im \(monthTitle)")
+                ? String(localized: "Ausgaben diesen Monat")
+                : String(localized: "Ausgaben im \(monthTitle)")
         ) {
             if snapshot.spendingByCategory.isEmpty {
                 Text("Noch keine Ausgaben in diesem Monat.").font(.callout).foregroundStyle(.secondary)

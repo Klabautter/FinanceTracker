@@ -472,6 +472,24 @@ final class AnalyticsModel {
         return top + [restBucket]
     }
 
+    /// Kategorien hinter dem Sammelposten „Weitere Kategorien“, in der
+    /// Reihenfolge der Rangliste. `nil` steht für „Ohne Kategorie“ und ist
+    /// nur enthalten, wenn dieser Posten selbst unter den kleineren liegt.
+    var remainderCategoryIDs: [UUID?] {
+        Self.remainderCategoryIDs(in: snapshot?.spendingByCategory ?? [])
+    }
+
+    /// Welche Kategorien ein Eintrag der Kategorienliste öffnet: der
+    /// Sammelposten alle kleineren Kategorien, sonst genau seine eigene.
+    func drilldownCategoryIDs(for item: CategoryTotal) -> [UUID?] {
+        item.isRemainder ? remainderCategoryIDs : [item.categoryID]
+    }
+
+    static func remainderCategoryIDs(in spendingByCategory: [CategoryTotal]) -> [UUID?] {
+        guard spendingByCategory.count > 8 else { return [] }
+        return spendingByCategory.dropFirst(8).map(\.categoryID)
+    }
+
     var topMerchants: [MerchantTotal] {
         Array(snapshot?.spendingByMerchant.prefix(10) ?? [])
     }
