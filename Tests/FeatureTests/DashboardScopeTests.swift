@@ -276,6 +276,7 @@ struct DashboardScopeTests {
         let foreignID = UUID()
         let splitID = UUID()
         let uncategorizedID = UUID()
+        let refundID = UUID()
         var uncategorized = transaction(id: uncategorizedID, categoryID: other.id)
         uncategorized.categoryID = nil
         let rows = [
@@ -288,7 +289,7 @@ struct DashboardScopeTests {
             transaction(id: excludedID, categoryID: child.id),
             transaction(id: overriddenID, categoryID: child.id),
             transaction(categoryID: child.id, status: .cancelled),
-            transaction(categoryID: child.id, kind: .refund),
+            transaction(id: refundID, categoryID: child.id, kind: .refund),
             transaction(categoryID: other.id)
         ]
         try await dependencies.transactionRepository.upsert(rows)
@@ -313,7 +314,7 @@ struct DashboardScopeTests {
             await model.loadNextPage()
         }
 
-        #expect(Set(model.transactions.map(\.id)) == Set([directID, descendantID, foreignID, splitID]))
+        #expect(Set(model.transactions.map(\.id)) == Set([directID, descendantID, foreignID, splitID, refundID]))
         #expect(model.transactions.allSatisfy { interval.contains($0.displayDate) })
         #expect(model.transactions.contains { $0.amount.currency == .usd })
         #expect(model.canLoadMore == false)

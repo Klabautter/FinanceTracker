@@ -810,23 +810,6 @@
         }
       }
     },
-    "%@ → %@: %@. Es wird nur eine manuelle Buchung angelegt, kein Geldversand. Die Gegenbuchung ggf. manuell auf dem Absender-Konto anlegen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@: %@. Es wird nur eine manuelle Buchung angelegt, kein Geldversand. Die Gegenbuchung ggf. manuell auf dem Absender-Konto anlegen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@: %@. Only a manual transaction is created, no money is sent. If needed, add the offsetting transaction manually on the sending account."
-          }
-        }
-      }
-    },
     "%@%@" : {
       "localizations" : {
         "de" : {
@@ -1425,6 +1408,16 @@
         }
       }
     },
+    "%lld Datensätze aus iCloud waren unvollständig und wurden nicht übernommen. Der nächste Abgleich lädt sie erneut." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld records from iCloud were incomplete and were not applied. The next sync will download them again."
+          }
+        }
+      }
+    },
     "%lld Duplikate" : {
       "localizations" : {
         "de" : {
@@ -1505,23 +1498,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lld Hinweise sind in eindeutigen Transaktionen gebündelt." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Hinweise sind in eindeutigen Transaktionen gebündelt."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld notices are grouped into distinct transactions."
           }
         }
       }
@@ -3341,23 +3317,6 @@
         }
       }
     },
-    "Aktuell gibt es nichts zu prüfen. Neue Buchungen ohne Kategorie oder mit Auffälligkeiten erscheinen hier." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktuell gibt es nichts zu prüfen. Neue Buchungen ohne Kategorie oder mit Auffälligkeiten erscheinen hier."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There’s nothing to review right now. New uncategorized or unusual transactions will appear here."
-          }
-        }
-      }
-    },
     "Aktuell, %lld neue Buchungen" : {
       "localizations" : {
         "en" : {
@@ -3520,23 +3479,6 @@
         }
       }
     },
-    "Alle Daten bleiben auf diesem Mac. Keine Zahlungen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle Daten bleiben auf diesem Mac. Keine Zahlungen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All data stays on this Mac. No payments."
-          }
-        }
-      }
-    },
     "Alle Daten bleiben lokal auf diesem Gerät." : {
       "localizations" : {
         "de" : {
@@ -3647,23 +3589,6 @@
         }
       }
     },
-    "Alle Kontobewegungen an einem Ort" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle Kontobewegungen an einem Ort"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All account activity in one place"
-          }
-        }
-      }
-    },
     "Alle Quellen" : {
       "localizations" : {
         "de" : {
@@ -3756,6 +3681,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apply All Suggestions (%lld)"
+          }
+        }
+      }
+    },
+    "Alle Vorschläge übernehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept All Suggestions"
           }
         }
       }
@@ -6155,23 +6090,6 @@
         }
       }
     },
-    "Bankzugriff nur zum Lesen. Du behältst die Kontrolle über deine Daten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bankzugriff nur zum Lesen. Du behältst die Kontrolle über deine Daten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read-only bank access. You stay in control of your data."
-          }
-        }
-      }
-    },
     "Bargeld" : {
       "comment" : "Settings-Sektion: Bargeld-Automatik",
       "localizations" : {
@@ -6195,23 +6113,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cash or an account without a bank connection. You enter transactions yourself"
-          }
-        }
-      }
-    },
-    "Bargeld, Geldbeutel oder ein Konto ohne Anbindung, mit Anfangsbestand. Buchungen trägst du selbst ein" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bargeld, Geldbeutel oder ein Konto ohne Anbindung, mit Anfangsbestand. Buchungen trägst du selbst ein"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cash, a wallet, or an unconnected account, with an opening balance. You enter transactions yourself"
           }
         }
       }
@@ -6666,23 +6567,6 @@
         }
       }
     },
-    "Beliebte Banken. Alle %@ Banken in %@ findest du über die Suche, auch deine Sparkasse oder Volksbank." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beliebte Banken. Alle %@ Banken in %@ findest du über die Suche, auch deine Sparkasse oder Volksbank."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Popular banks. Use search to find all %@ banks in %@, including your Sparkasse or Volksbank."
-          }
-        }
-      }
-    },
     "Beliebte Banken. Alle %@ Banken in %@ findest du über die Suche." : {
       "localizations" : {
         "de" : {
@@ -6785,23 +6669,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ready for the first sync"
-          }
-        }
-      }
-    },
-    "Bereit für echte Konten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bereit für echte Konten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready for real accounts."
           }
         }
       }
@@ -7560,22 +7427,6 @@
         }
       }
     },
-    "Bitte erst Unterkategorien verschieben oder löschen." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte erst Unterkategorien verschieben oder löschen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please move or delete the subcategories first."
-          }
-        }
-      }
-    },
     "Bitte für jede Position einen gültigen Betrag eingeben." : {
       "localizations" : {
         "de" : {
@@ -7846,23 +7697,6 @@
         }
       }
     },
-    "Buchungen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags oder zum genauen Gegenwert aus der Datei, Kontostände zum aktuellen Kurs. Ohne Tageskurs gilt der aktuelle." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchungen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags oder zum genauen Gegenwert aus der Datei, Kontostände zum aktuellen Kurs. Ohne Tageskurs gilt der aktuelle."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Foreign-currency transactions count at the ECB rate of their booking day or at the exact amount from the file, balances at the current rate. Without a daily rate, the current one is used."
-          }
-        }
-      }
-    },
     "Buchungen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags, Kontostände zum aktuellen Kurs." : {
       "localizations" : {
         "en" : {
@@ -7873,46 +7707,12 @@
         }
       }
     },
-    "Buchungen sind manuell und Cashflow-neutral, es wird kein Geld versendet." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchungen sind manuell und Cashflow-neutral, es wird kein Geld versendet."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions are manual and cash-flow neutral, no money is sent."
-          }
-        }
-      }
-    },
     "Buchungen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transactions already in the account are not imported twice, even if they came from another file or from bank sync."
-          }
-        }
-      }
-    },
-    "Buchungen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen. Gleiche Zeilen in einem anderen Konto gelten nicht als doppelt." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchungen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen. Gleiche Zeilen in einem anderen Konto gelten nicht als doppelt."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions already in the account are not imported twice, even if they come from another file or from bank sync. Identical rows in a different account are not treated as duplicates."
           }
         }
       }
@@ -8242,23 +8042,6 @@
         }
       }
     },
-    "Budgets konnten nicht vollständig geladen werden" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Budgets konnten nicht vollständig geladen werden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Budgets couldn't be fully loaded"
-          }
-        }
-      }
-    },
     "Budgets nach Status filtern" : {
       "localizations" : {
         "de" : {
@@ -8451,23 +8234,6 @@
         }
       }
     },
-    "CSV- und Excel-Dateien sowie PDF-Kontoauszüge mit einer Datums- und einer Betragsspalte, egal von welcher Bank oder Karte. Spalten und Buchungsarten (Kartenzahlung, Aufladung, Erstattung, Cashback, Gebühr, Zinsen) werden auf Deutsch und Englisch erkannt; unbekannte Arten ordnest du einmal zu. Kategorien kommen aus deinen Regeln." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CSV- und Excel-Dateien sowie PDF-Kontoauszüge mit einer Datums- und einer Betragsspalte, egal von welcher Bank oder Karte. Spalten und Buchungsarten (Kartenzahlung, Aufladung, Erstattung, Cashback, Gebühr, Zinsen) werden auf Deutsch und Englisch erkannt; unbekannte Arten ordnest du einmal zu. Kategorien kommen aus deinen Regeln."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CSV and Excel files as well as PDF statements with a date and an amount column, from any bank or card. Columns and transaction types (card payments, top-ups, refunds, cashback, fees, interest) are recognised in English and German; you assign unknown types once. Categories come from your rules."
-          }
-        }
-      }
-    },
     "CSV- und Excel-Dateien sowie PDF-Kontoauszüge mit einer Datums- und einer Betragsspalte. Spalten und Buchungsarten werden auf Deutsch und Englisch erkannt." : {
       "localizations" : {
         "en" : {
@@ -8490,23 +8256,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read CSV, Excel, or PDF statements from your bank locally."
-          }
-        }
-      }
-    },
-    "CSV-, Excel- und PDF-Importe werden lokal verarbeitet. FinanceTracker führt keine Zahlungen aus." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CSV-, Excel- und PDF-Importe werden lokal verarbeitet. FinanceTracker führt keine Zahlungen aus."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CSV, Excel, and PDF imports are processed locally. FinanceTracker doesn't make payments."
           }
         }
       }
@@ -8917,23 +8666,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The monthly limit for this category will be removed."
-          }
-        }
-      }
-    },
-    "Das vollständige Backup enthält alles, auch deine Belege, und lässt sich komplett wiederherstellen. Ohne Belege ist es kleiner, Belegdateien fehlen dann nach einer Wiederherstellung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Das vollständige Backup enthält alles, auch deine Belege, und lässt sich komplett wiederherstellen. Ohne Belege ist es kleiner, Belegdateien fehlen dann nach einer Wiederherstellung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The full backup contains everything, including your receipts, and can be fully restored. Without receipts it is smaller, but receipt files are missing after a restore."
           }
         }
       }
@@ -9428,23 +9160,6 @@
         }
       }
     },
-    "Deine Ausgaben planen und Grenzen im Blick behalten" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Ausgaben planen und Grenzen im Blick behalten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan your spending and keep an eye on your limits"
-          }
-        }
-      }
-    },
     "Deine Bankverbindungen" : {
       "localizations" : {
         "de" : {
@@ -9461,23 +9176,6 @@
         }
       }
     },
-    "Deine Einnahmen und Ausgaben im Überblick" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Einnahmen und Ausgaben im Überblick"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your income and expenses at a glance"
-          }
-        }
-      }
-    },
     "Deine Konten" : {
       "localizations" : {
         "de" : {
@@ -9490,23 +9188,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your Accounts"
-          }
-        }
-      }
-    },
-    "Deine Konten und Bankverbindungen an einem Ort" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Konten und Bankverbindungen an einem Ort"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your accounts and bank connections in one place"
           }
         }
       }
@@ -9649,23 +9330,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The opening balance is the balance at the start of the chosen day. Transactions from that day on change the current balance."
-          }
-        }
-      }
-    },
-    "Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Buchungen ab diesem Tag verändern den aktuellen Stand. Er zählt nicht als Einnahme und verändert keine Auswertung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Buchungen ab diesem Tag verändern den aktuellen Stand. Er zählt nicht als Einnahme und verändert keine Auswertung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The opening balance is the balance at the start of the selected day. Transactions from this day on change the current balance. It doesn't count as income and doesn't change any analytics."
           }
         }
       }
@@ -9874,23 +9538,6 @@
         }
       }
     },
-    "Der Schlüssel deiner %@-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.\n\nNur eine Bank entfernen? Dann bei der Bank „Trennen“ wählen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Schlüssel deiner %@-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.\n\nNur eine Bank entfernen? Dann bei der Bank „Trennen“ wählen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The key for your %@ application will be removed from this Mac. %@ until you load it again. Accounts and transactions are kept.\n\nOnly want to remove one bank? Then choose “Disconnect” for that bank."
-          }
-        }
-      }
-    },
     "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Datenquelle hinzufügen erneut." : {
       "localizations" : {
         "en" : {
@@ -10021,23 +9668,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Access was denied: either the key doesn’t match the application or the bank’s consent has expired. Reconnect under Accounts."
-          }
-        }
-      }
-    },
-    "Der gesamte Bis-Tag gehört zur Sammlung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der gesamte Bis-Tag gehört zur Sammlung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The entire end day belongs to the collection."
           }
         }
       }
@@ -10338,57 +9968,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The application couldn't be verified. Check your internet connection."
-          }
-        }
-      }
-    },
-    "Die App fragt bei Enable Banking nach, ob die Anwendung auf Production steht, aktiv ist und die Redirect-URL stimmt. Danach wählst du deine Bank und gibst sie im Browser frei. Deine Bank-Login-Daten gehören nie in diese App." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die App fragt bei Enable Banking nach, ob die Anwendung auf Production steht, aktiv ist und die Redirect-URL stimmt. Danach wählst du deine Bank und gibst sie im Browser frei. Deine Bank-Login-Daten gehören nie in diese App."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app asks Enable Banking whether the application is set to Production, is active, and has the correct redirect URL. Then you choose your bank and grant access in the browser. Your bank login details never belong in this app."
-          }
-        }
-      }
-    },
-    "Die App liest nur. Zahlungen sind nicht möglich." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die App liest nur. Zahlungen sind nicht möglich."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app is read-only. Payments aren't possible."
-          }
-        }
-      }
-    },
-    "Die Ausgleichsbuchung wird manuell auf dem gewählten Konto angelegt, kein Geldversand." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Ausgleichsbuchung wird manuell auf dem gewählten Konto angelegt, kein Geldversand."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The settlement transaction is created manually on the selected account. No money is sent."
           }
         }
       }
@@ -11047,23 +10626,6 @@
         }
       }
     },
-    "Die Summe der Positionen muss exakt dem Transaktionsbetrag entsprechen. Die Split-Positionen ersetzen die Original-Buchung in Budgets und Analysen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Summe der Positionen muss exakt dem Transaktionsbetrag entsprechen. Die Split-Positionen ersetzen die Original-Buchung in Budgets und Analysen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The sum of the items must exactly match the transaction amount. The split items replace the original transaction in budgets and analytics."
-          }
-        }
-      }
-    },
     "Die Tags konnten nicht gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -11472,23 +11034,6 @@
         }
       }
     },
-    "Diese Transaktion existiert nicht mehr." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Transaktion existiert nicht mehr."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This transaction no longer exists."
-          }
-        }
-      }
-    },
     "Diese Transaktion in Positionen splitten" : {
       "localizations" : {
         "de" : {
@@ -11593,35 +11138,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Month"
-          }
-        }
-      }
-    },
-    "Dieser Tag ist %lld Transaktionen zugewiesen. Die Transaktionen selbst bleiben unverändert." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Tag ist %lld Transaktionen zugewiesen. Die Transaktionen selbst bleiben unverändert."
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This tag is assigned to %lld transaction. The transaction itself remains unchanged."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "This tag is assigned to %lld transactions. The transactions themselves remain unchanged."
-                }
-              }
-            }
           }
         }
       }
@@ -11800,23 +11316,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Link Your Own Accounts"
-          }
-        }
-      }
-    },
-    "Eigene Markierungen für deine Transaktionen" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eigene Markierungen für deine Transaktionen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom labels for your transactions"
           }
         }
       }
@@ -12001,6 +11500,16 @@
         }
       }
     },
+    "Eine Löschung aus iCloud konnte auf diesem Gerät nicht übernommen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A deletion from iCloud could not be applied on this device."
+          }
+        }
+      }
+    },
     "Eine Sammlung bündelt die Buchungen einer Reise oder eines Projekts und zeigt, was es gekostet hat." : {
       "localizations" : {
         "en" : {
@@ -12159,23 +11668,6 @@
         }
       }
     },
-    "Einmal am Tag prüft die App, ob es eine neue Version gibt. Updates sind signiert und werden erst nach deiner Bestätigung installiert." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einmal am Tag prüft die App, ob es eine neue Version gibt. Updates sind signiert und werden erst nach deiner Bestätigung installiert."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Once a day, the app checks whether a new version is available. Updates are signed and are only installed after you confirm."
-          }
-        }
-      }
-    },
     "Einmalig: deine eigene Enable-Banking-Anwendung einrichten." : {
       "localizations" : {
         "de" : {
@@ -12278,57 +11770,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Income %@, expenses %@."
-          }
-        }
-      }
-    },
-    "Einnahmen und Ausgaben der letzten Monate" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einnahmen und Ausgaben der letzten Monate"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Income and expenses over the last few months"
-          }
-        }
-      }
-    },
-    "Einnahmen und Ausgaben pro Monat · Monat anklicken für Details" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einnahmen und Ausgaben pro Monat · Monat anklicken für Details"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Income and expenses per month · Click a month for details"
-          }
-        }
-      }
-    },
-    "Einnahmen − Ausgaben" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einnahmen − Ausgaben"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Income − Spending"
           }
         }
       }
@@ -12512,23 +11953,6 @@
         }
       }
     },
-    "Entfernt dieses selbst angelegte Konto samt seiner Buchungen. Importierte Buchungen lassen sich danach erneut importieren." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entfernt dieses selbst angelegte Konto samt seiner Buchungen. Importierte Buchungen lassen sich danach erneut importieren."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removes this manually created account along with its transactions. Imported transactions can be imported again afterwards."
-          }
-        }
-      }
-    },
     "Enthalten" : {
       "localizations" : {
         "de" : {
@@ -12567,23 +11991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Includes amounts converted from %@"
-          }
-        }
-      }
-    },
-    "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt, damit Termine und Zahlstatus an einem Ort sichtbar sind." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt, damit Termine und Zahlstatus an einem Ort sichtbar sind."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Track recurring amounts like rent, subscriptions, or salary so due dates and payment status are visible in one place."
           }
         }
       }
@@ -12684,23 +12091,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get notified about budgets, due payments, and bank connections."
-          }
-        }
-      }
-    },
-    "Erkannte Abhebungen (Geldautomat, Bargeldauszahlung) aus Bank-Sync und Datei-Import werden als Transfer gebucht und dem gewählten Bargeldkonto gutgeschrieben. Einzelne Buchungen gehen auch per Rechtsklick in den Transaktionen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erkannte Abhebungen (Geldautomat, Bargeldauszahlung) aus Bank-Sync und Datei-Import werden als Transfer gebucht und dem gewählten Bargeldkonto gutgeschrieben. Einzelne Buchungen gehen auch per Rechtsklick in den Transaktionen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detected withdrawals (ATM, cash withdrawal) from bank sync and file import are booked as a transfer and credited to the selected cash account. You can also do this for individual transactions by right-clicking them in Transactions."
           }
         }
       }
@@ -13021,23 +12411,6 @@
         }
       }
     },
-    "Es sind noch keine Kategorien vorhanden." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es sind noch keine Kategorien vorhanden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There are no categories yet."
-          }
-        }
-      }
-    },
     "Es sind noch keine Transaktionen vorhanden." : {
       "localizations" : {
         "de" : {
@@ -13204,23 +12577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Group trips, projects or shared expenses by period and accounts."
-          }
-        }
-      }
-    },
-    "Fasse Reisen, Projekte oder gemeinsame Ausgaben nach Zeitraum und Konten zusammen. Analysen und Budgets bleiben unverändert." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fasse Reisen, Projekte oder gemeinsame Ausgaben nach Zeitraum und Konten zusammen. Analysen und Budgets bleiben unverändert."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Group trips, projects, or shared expenses by period and accounts. Analytics and budgets remain unchanged."
           }
         }
       }
@@ -13835,23 +13191,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change for All"
-          }
-        }
-      }
-    },
-    "Für den gewählten Zeitraum und Filter gibt es keine Transaktionen. Passe „Zeitraum & Filter“ an oder importiere Daten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Für den gewählten Zeitraum und Filter gibt es keine Transaktionen. Passe „Zeitraum & Filter“ an oder importiere Daten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There are no transactions for the selected period and filters. Adjust “Period & Filters” or import data."
           }
         }
       }
@@ -14506,23 +13845,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Applies to withdrawals from bank sync and file import."
-          }
-        }
-      }
-    },
-    "Gilt für alle Banken. Um nur eine Bank zu entfernen, nutze oben bei der Bank „Trennen“." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gilt für alle Banken. Um nur eine Bank zu entfernen, nutze oben bei der Bank „Trennen“."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Applies to all banks. To remove just one bank, use “Disconnect” for that bank above."
           }
         }
       }
@@ -15641,23 +14963,6 @@
         }
       }
     },
-    "In den nächsten 30 Tagen sind keine offenen Einnahmen oder Ausgaben geplant. Alle Einträge findest du unter Zahlungspläne." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In den nächsten 30 Tagen sind keine offenen Einnahmen oder Ausgaben geplant. Alle Einträge findest du unter Zahlungspläne."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No open income or expenses are planned for the next 30 days. You can find all entries under Payment Plans."
-          }
-        }
-      }
-    },
     "In den nächsten 30 Tagen steht nichts an." : {
       "localizations" : {
         "en" : {
@@ -15942,23 +15247,6 @@
         }
       }
     },
-    "Kategorie auswählen und künftig automatisch zuordnen" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kategorie auswählen und künftig automatisch zuordnen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a category and assign it automatically in the future"
-          }
-        }
-      }
-    },
     "Kategorie bearbeiten" : {
       "localizations" : {
         "de" : {
@@ -16071,6 +15359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Category for Merchant"
+          }
+        }
+      }
+    },
+    "Kategorie hat Unterkategorien" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Category has subcategories"
           }
         }
       }
@@ -16474,23 +15772,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No current balance. Set an opening balance via “Edit”."
-          }
-        }
-      }
-    },
-    "Kein aktueller Kontostand. Lege über „Bearbeiten“ einen Anfangsbestand fest. Fremdwährungen werden getrennt ausgewiesen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein aktueller Kontostand. Lege über „Bearbeiten“ einen Anfangsbestand fest. Fremdwährungen werden getrennt ausgewiesen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No current balance. Set an opening balance via “Edit”. Foreign currencies are shown separately."
           }
         }
       }
@@ -18062,23 +17343,6 @@
         }
       }
     },
-    "Lege Limits für Kategorien fest und verfolge Verbrauch, Restbetrag und Prognose direkt in der Übersicht." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lege Limits für Kategorien fest und verfolge Verbrauch, Restbetrag und Prognose direkt in der Übersicht."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set limits for categories and track spending, remaining amount and forecast right in the Overview."
-          }
-        }
-      }
-    },
     "Lege Limits für Kategorien fest." : {
       "localizations" : {
         "en" : {
@@ -18741,23 +18005,6 @@
         }
       }
     },
-    "Mehr als etwa 90 Tage liefern nicht alle Banken. Die App zeigt danach, ab wann Umsätze kamen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mehr als etwa 90 Tage liefern nicht alle Banken. Die App zeigt danach, ab wann Umsätze kamen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not all banks provide more than about 90 days. Afterwards, the app shows from when transactions arrived."
-          }
-        }
-      }
-    },
     "Mehrere Anmerkungen für dieselbe Buchung." : {
       "localizations" : {
         "de" : {
@@ -18926,23 +18173,6 @@
         }
       }
     },
-    "Mit den gewählten Filtern gibt es keine Buchungen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit den gewählten Filtern gibt es keine Buchungen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There are no transactions matching the selected filters."
-          }
-        }
-      }
-    },
     "Mit diesen Filtern gibt es keine Buchung zu „%@“." : {
       "localizations" : {
         "en" : {
@@ -18966,23 +18196,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications"
-          }
-        }
-      }
-    },
-    "Mitteilungen sind aktiv. Hinweise entstehen nur aus lokalen Daten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mitteilungen sind aktiv. Hinweise entstehen nur aus lokalen Daten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notifications are on. Alerts are generated only from local data."
           }
         }
       }
@@ -19919,23 +19132,6 @@
         }
       }
     },
-    "Neue Zugänge sind pausiert. Dieser Weg funktioniert nur mit einem bestehenden Bank-Account-Data-Konto." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Zugänge sind pausiert. Dieser Weg funktioniert nur mit einem bestehenden Bank-Account-Data-Konto."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New access is paused. This option only works with an existing Bank Account Data account."
-          }
-        }
-      }
-    },
     "Neue wiederkehrende Einnahme" : {
       "localizations" : {
         "de" : {
@@ -19958,23 +19154,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New recurring patterns appear here for confirmation."
-          }
-        }
-      }
-    },
-    "Neue wiederkehrende Muster erscheinen hier zur ausdrücklichen Bestätigung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue wiederkehrende Muster erscheinen hier zur ausdrücklichen Bestätigung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New recurring patterns appear here for your explicit confirmation."
           }
         }
       }
@@ -20721,23 +19900,6 @@
         }
       }
     },
-    "Nur %@ wird getrennt. Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen. Andere Banken sind nicht betroffen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur %@ wird getrennt. Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen. Andere Banken sind nicht betroffen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only %@ is disconnected. Accounts and transactions are kept but no longer fetched. Other banks aren’t affected."
-          }
-        }
-      }
-    },
     "Nur Ansicht" : {
       "localizations" : {
         "de" : {
@@ -20796,23 +19958,6 @@
         }
       }
     },
-    "Nur ausprobieren? Eine Sandbox-Anwendung mit der Testbank „Mock ASPSP“ genügt, ganz ohne echte Konten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur ausprobieren? Eine Sandbox-Anwendung mit der Testbank „Mock ASPSP“ genügt, ganz ohne echte Konten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Just trying it out? A sandbox application with the test bank “Mock ASPSP” is enough, no real accounts needed."
-          }
-        }
-      }
-    },
     "Nur die neuesten anzeigen" : {
       "localizations" : {
         "de" : {
@@ -20841,23 +19986,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only This One"
-          }
-        }
-      }
-    },
-    "Nur diese Bank trennen. Konten und Buchungen bleiben erhalten." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur diese Bank trennen. Konten und Buchungen bleiben erhalten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Disconnect only this bank. Accounts and transactions are kept."
           }
         }
       }
@@ -21274,23 +20402,6 @@
         }
       }
     },
-    "Ordne deine Ausgaben, automatisiere Zuordnungen und markiere Buchungen mit Tags" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordne deine Ausgaben, automatisiere Zuordnungen und markiere Buchungen mit Tags"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Organize your spending, automate assignments and label transactions with tags"
-          }
-        }
-      }
-    },
     "Ordnung" : {
       "localizations" : {
         "en" : {
@@ -21423,23 +20534,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pausing is saved immediately."
-          }
-        }
-      }
-    },
-    "Pausieren ändert nur den Status. Offene Formularänderungen werden erst mit „Speichern“ übernommen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pausieren ändert nur den Status. Offene Formularänderungen werden erst mit „Speichern“ übernommen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pausing only changes the status. Unsaved form changes are applied only when you click “Save”."
           }
         }
       }
@@ -21765,23 +20859,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forecast End of Period"
-          }
-        }
-      }
-    },
-    "Prognose · kein Kontostand" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Prognose · kein Kontostand"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forecast · No Balance"
           }
         }
       }
@@ -22112,23 +21189,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reference ID"
-          }
-        }
-      }
-    },
-    "Referenzwährung: %@. Kurse werden täglich aktualisiert; ohne Verbindung gelten die zuletzt verfügbaren Kurse." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Referenzwährung: %@. Kurse werden täglich aktualisiert; ohne Verbindung gelten die zuletzt verfügbaren Kurse."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reference currency: %@. Rates are updated daily; without a connection, the most recently available rates apply."
           }
         }
       }
@@ -22565,23 +21625,6 @@
         }
       }
     },
-    "Rücklagen-Budgets (z. B. Autoversicherung) übertragen nicht ausgegebenes Geld in den Folgemonat." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rücklagen-Budgets (z. B. Autoversicherung) übertragen nicht ausgegebenes Geld in den Folgemonat."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sinking fund budgets (e.g. car insurance) carry unspent money over to the next month."
-          }
-        }
-      }
-    },
     "Sagt, wie viel du im laufenden Monat ausgegeben hast." : {
       "localizations" : {
         "en" : {
@@ -22801,23 +21844,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The collections couldn’t be loaded."
-          }
-        }
-      }
-    },
-    "Sammlungen ändern weder globale Analysen noch Budgets und erzeugen keine Kopien von Transaktionen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sammlungen ändern weder globale Analysen noch Budgets und erzeugen keine Kopien von Transaktionen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Collections don’t change global analytics or budgets and don’t create copies of transactions."
           }
         }
       }
@@ -23470,23 +22496,6 @@
         }
       }
     },
-    "Sparziele nutzen Rücklagen-Budgets: Der verbleibende Rest zählt als Gespartes. Leeres Ziel = kein Sparziel." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sparziele nutzen Rücklagen-Budgets: Der verbleibende Rest zählt als Gespartes. Leeres Ziel = kein Sparziel."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Savings goals use reserve budgets: the remaining amount counts as saved. Empty goal = no savings goal."
-          }
-        }
-      }
-    },
     "Speichern" : {
       "localizations" : {
         "de" : {
@@ -23841,23 +22850,6 @@
         }
       }
     },
-    "Stand = Anfangsbestand plus Buchungen ab dem Stichtag. Fremdwährungen werden getrennt ausgewiesen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stand = Anfangsbestand plus Buchungen ab dem Stichtag. Fremdwährungen werden getrennt ausgewiesen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Balance = opening balance plus transactions from the reference date. Foreign currencies are shown separately."
-          }
-        }
-      }
-    },
     "Stand = gemeldeter Stand plus spätere Buchungen." : {
       "localizations" : {
         "en" : {
@@ -23916,23 +22908,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "As of today %@"
-          }
-        }
-      }
-    },
-    "Stand laut Bank, Kontoauszug oder Anfangsbestand, sonst die Summe der Transaktionen" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stand laut Bank, Kontoauszug oder Anfangsbestand, sonst die Summe der Transaktionen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Balance from the bank, a statement or the opening balance, otherwise the sum of transactions"
           }
         }
       }
@@ -25326,23 +24301,6 @@
         }
       }
     },
-    "Transaktionen warten auf deine Entscheidung." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaktionen warten auf deine Entscheidung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions are waiting for your decision."
-          }
-        }
-      }
-    },
     "Transaktionen werden automatisch nach Zeitraum und Konten zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -25869,23 +24827,6 @@
         }
       }
     },
-    "Umsätze über Enable Banking abrufen (ausschließlich lesend)." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Umsätze über Enable Banking abrufen (ausschließlich lesend)."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fetch transactions via Enable Banking (read-only)."
-          }
-        }
-      }
-    },
     "Umsätze über Enable Banking abrufen." : {
       "localizations" : {
         "en" : {
@@ -26323,23 +25264,6 @@
         }
       }
     },
-    "Verbinde deine Bank oder importiere einen Export." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde deine Bank oder importiere einen Export."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect your bank or import an export."
-          }
-        }
-      }
-    },
     "Verbinde deine Bank über Enable Banking oder importiere einen CSV-/Excel-Export." : {
       "localizations" : {
         "en" : {
@@ -26350,46 +25274,12 @@
         }
       }
     },
-    "Verbinde deine Bank über Enable Banking oder importiere einen CSV-/Excel-Export. Der Bankzugriff ist ausschließlich lesend." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde deine Bank über Enable Banking oder importiere einen CSV-/Excel-Export. Der Bankzugriff ist ausschließlich lesend."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect your bank via Enable Banking or import a CSV/Excel export. Bank access is read-only."
-          }
-        }
-      }
-    },
     "Verbinde eine Bank oder importiere eine Datei. Danach siehst du Cashflow, Kategorien und Prognose für den aktuellen Monat." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connect a bank or import a file. Then you see cash flow, categories and the forecast for the current month."
-          }
-        }
-      }
-    },
-    "Verbinde eine Bank oder importiere eine Datei. FinanceTracker trennt Währungen und zeigt danach Cashflow, Kategorien und Prognose für den aktuellen Monat." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinde eine Bank oder importiere eine Datei. FinanceTracker trennt Währungen und zeigt danach Cashflow, Kategorien und Prognose für den aktuellen Monat."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect a bank or import a file. FinanceTracker keeps currencies separate and then shows cash flow, categories and forecast for the current month."
           }
         }
       }
@@ -26592,23 +25482,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spent"
-          }
-        }
-      }
-    },
-    "Verbrauch im jeweiligen Zeitraum" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbrauch im jeweiligen Zeitraum"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spending in the respective period"
           }
         }
       }
@@ -27444,23 +26317,6 @@
         }
       }
     },
-    "Weitere Quellen lassen sich jederzeit unter „Konten“ ergänzen." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weitere Quellen lassen sich jederzeit unter „Konten“ ergänzen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can add more sources at any time under “Accounts”."
-          }
-        }
-      }
-    },
     "Weitere Transaktionen konnten nicht geladen werden." : {
       "localizations" : {
         "de" : {
@@ -27551,46 +26407,12 @@
         }
       }
     },
-    "Wer hat bezahlt, und wer schuldet welchen Anteil?" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wer hat bezahlt, und wer schuldet welchen Anteil?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who paid, and who owes which share?"
-          }
-        }
-      }
-    },
     "Wer schuldet dir etwas von dieser Ausgabe?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Who owes you part of this expense?"
-          }
-        }
-      }
-    },
-    "Wer schuldet dir etwas von dieser Ausgabe? Nur eine Notiz, es wird kein Geld versendet." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wer schuldet dir etwas von dieser Ausgabe? Nur eine Notiz, es wird kein Geld versendet."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who owes you something for this expense? Just a note, no money is sent."
           }
         }
       }
@@ -27886,23 +26708,6 @@
         }
       }
     },
-    "Wo im gewählten Zeitraum das meiste Geld hinging" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wo im gewählten Zeitraum das meiste Geld hinging"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Where most of the money went in the selected period"
-          }
-        }
-      }
-    },
     "Wochenmarkt" : {
       "localizations" : {
         "de" : {
@@ -27961,23 +26766,6 @@
         }
       }
     },
-    "Wähle deine Bank. Die App liest nur. Zahlungen sind nicht möglich." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle deine Bank. Die App liest nur. Zahlungen sind nicht möglich."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose your bank. The app only reads. Payments aren’t possible."
-          }
-        }
-      }
-    },
     "Wähle die heruntergeladene .pem-Datei oder ziehe sie hierher." : {
       "localizations" : {
         "en" : {
@@ -27994,23 +26782,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose the downloaded .pem file."
-          }
-        }
-      }
-    },
-    "Wähle die heruntergeladene .pem-Datei. Sie bleibt im Schlüsselbund dieses Macs." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle die heruntergeladene .pem-Datei. Sie bleibt im Schlüsselbund dieses Macs."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose the downloaded .pem file. It stays in this Mac’s keychain."
           }
         }
       }
@@ -28319,23 +27090,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filter payment plans"
-          }
-        }
-      }
-    },
-    "Zahlungspläne konnten nicht geladen werden" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zahlungspläne konnten nicht geladen werden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Payment Plans Couldn’t Be Loaded"
           }
         }
       }
@@ -28972,40 +27726,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "For example “business” or “reimbursable”."
-          }
-        }
-      }
-    },
-    "Zum Beispiel „dienstlich“ oder „erstattbar“. Mehrere Tags pro Transaktion sind möglich." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zum Beispiel „dienstlich“ oder „erstattbar“. Mehrere Tags pro Transaktion sind möglich."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "For example “business” or “reimbursable”. Multiple tags per transaction are possible."
-          }
-        }
-      }
-    },
-    "Zum Verlängern reicht „Standard der Bank“. Ein längerer Zeitraum holt zusätzlich ältere Umsätze nach, ohne Doppelte." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zum Verlängern reicht „Standard der Bank“. Ein längerer Zeitraum holt zusätzlich ältere Umsätze nach, ohne Doppelte."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To extend, “Bank Default” is enough. A longer period also fetches older transactions, without duplicates."
           }
         }
       }
@@ -29738,23 +28458,6 @@
         }
       }
     },
-    "nicht mit Ausgaben verrechnet" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nicht mit Ausgaben verrechnet"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "not offset against expenses"
-          }
-        }
-      }
-    },
     "noch %@" : {
       "localizations" : {
         "en" : {
@@ -30125,23 +28828,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Older transactions are usually only available right after a fresh sign-in."
-          }
-        }
-      }
-    },
-    "Ältere Umsätze gibt es meist nur direkt nach einer frischen Anmeldung. Vorhandene Buchungen werden nicht doppelt angelegt." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ältere Umsätze gibt es meist nur direkt nach einer frischen Anmeldung. Vorhandene Buchungen werden nicht doppelt angelegt."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Older transactions are usually only available right after a fresh sign-in. Existing transactions won’t be duplicated."
           }
         }
       }
@@ -30711,6 +29397,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” has reached its limit."
+          }
+        }
+      }
+    },
+    "„%@“ hat noch %lld Unterkategorien. Ordne sie über „Bearbeiten“ einer anderen Oberkategorie zu oder lösche sie, danach lässt sich „%@“ löschen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” still has %lld subcategories. Assign them to another parent category via “Edit” or delete them; then “%@” can be deleted."
+          }
+        }
+      }
+    },
+    "„%@“ hat noch die Unterkategorie „%@“. Ordne sie über „Bearbeiten“ einer anderen Oberkategorie zu oder lösche sie, danach lässt sich „%@“ löschen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” still has the subcategory “%@”. Assign it to another parent category via “Edit” or delete it; then “%@” can be deleted."
           }
         }
       }

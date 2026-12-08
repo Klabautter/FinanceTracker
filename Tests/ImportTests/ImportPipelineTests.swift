@@ -24,8 +24,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
         let file = ImportFile(fileName: "export.csv", data: sampleCSV)
@@ -54,8 +53,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
 
@@ -79,8 +77,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         let messyCSV = Data("""
@@ -101,8 +98,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         let csvWithBadDate = Data("""
@@ -129,8 +125,7 @@ struct ImportPipelineTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let accountID = UUID()
         let file = ImportFile(fileName: nil, data: sampleCSV)
@@ -158,8 +153,7 @@ struct ImportPipelineTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
 
         _ = try await pipeline.run(ImportFile(fileName: nil, data: sampleCSV), into: UUID())
@@ -187,8 +181,7 @@ struct ImportPipelineTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            categoryRepository: nil,
-            fallbackCurrency: .eur
+            categoryRepository: nil
         )
 
         _ = try await pipeline.run(
@@ -207,8 +200,7 @@ struct ImportPipelineTests {
         let pipeline = ImportPipeline(
             providers: [],
             transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            fallbackCurrency: .eur
+            ruleRepository: dependencies.ruleRepository
         )
 
         _ = try await pipeline.commitParsedTransactions(
@@ -256,8 +248,7 @@ struct ImportPipelineTests {
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let csv = Data("""
         Date,Merchant,Amount,Currency
@@ -302,8 +293,7 @@ struct ImportPipelineTests {
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let csv = Data("""
         Date,Merchant,Amount,Currency
@@ -321,8 +311,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         let csvWithReference = Data("""
@@ -342,8 +331,7 @@ struct ImportPipelineTests {
         let csvDependencies = try makeDependencies()
         let csvPipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: csvDependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: csvDependencies.transactionRepository
         )
         let csvAccountID = UUID()
         func csv(_ currency: String) -> ImportFile {
@@ -368,8 +356,7 @@ struct ImportPipelineTests {
         let parsedDependencies = try makeDependencies()
         let parsedPipeline = ImportPipeline(
             providers: [],
-            transactionRepository: parsedDependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: parsedDependencies.transactionRepository
         )
         let parsedAccountID = UUID()
         func parsed(_ currency: CurrencyCode) -> ImportedTransaction {
@@ -408,8 +395,7 @@ struct ImportPipelineTests {
         let dependencies = try makeDependencies()
         let pipeline = ImportPipeline(
             providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         do {

@@ -42,8 +42,7 @@ struct ManualColumnMappingTests {
         let pipeline = ImportPipeline(
             providers: [provider],
             transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            fallbackCurrency: .eur
+            ruleRepository: dependencies.ruleRepository
         )
         let result = try await pipeline.run(file, into: UUID())
         #expect(result.importedCount == 2)
@@ -59,8 +58,7 @@ struct ManualColumnMappingTests {
 
         let pipeline = ImportPipeline(
             providers: [],
-            transactionRepository: (try makeDependencies()).transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: (try makeDependencies()).transactionRepository
         )
 
         let csvHeaders = pipeline.headers(of: ImportFile(fileName: nil, data: Data("A,B\n1,2\n".utf8)))

@@ -207,10 +207,6 @@ struct MacRootView: View {
                 dependencies: dependencies,
                 model: dashboardModel,
                 onShowAllTransactions: { navigationState.select(.transactions) },
-                onShowTransactionsInMonth: { interval in
-                    navigationState.select(.transactions)
-                    pendingRoute = .transactionsMonth(interval)
-                },
                 onShowBudgets: { navigationState.select(.budgets) },
                 onShowRecurring: { navigationState.select(.recurring) },
                 onShowAccounts: { navigationState.select(.accounts) }

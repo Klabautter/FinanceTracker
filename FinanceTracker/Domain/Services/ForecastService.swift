@@ -285,8 +285,11 @@ struct ForecastService: Sendable {
                 for (groupIndex, group) in reservationGroups.enumerated() where uncoveredOpen > 0 {
                     let covers = group.contains { index in
                         let budget = convertedReservations[index].progress.budget
+                        // Konto- oder Tag-Scope: Ob die Fixkosten-Buchung
+                        // dort landet, ist vorab unbekannt → keine Deckung.
                         return convertedReservations[index].amount > 0
                             && budget.accountIDs.isEmpty
+                            && budget.tagIDs.isEmpty
                             && (budget.categoryIDs.contains(categoryID)
                                 || (budget.isSalaryCycle && budget.categoryIDs.isEmpty))
                     }
@@ -449,7 +452,7 @@ struct ForecastService: Sendable {
 
             while let current = frontier.popLast() {
                 let overlaps = remainingIndices.filter { candidate in
-                    scopesOverlap(reservations[current].progress.budget, reservations[candidate].progress.budget)
+                    Self.scopesOverlap(reservations[current].progress.budget, reservations[candidate].progress.budget)
                 }
                 for index in overlaps {
                     remainingIndices.remove(index)
@@ -462,7 +465,13 @@ struct ForecastService: Sendable {
         return components
     }
 
-    private func scopesOverlap(_ lhs: Budget, _ rhs: Budget) -> Bool {
+    /// Können zwei Budgets dieselbe Buchung zählen? Kategorien und Konten
+    /// trennen sicher (eine Buchung hat genau eine Kategorie je Position
+    /// und genau ein Konto). Tags trennen NIE: Eine Buchung kann mehrere
+    /// Tags tragen, also können auch Budgets mit disjunkten Tag-Mengen
+    /// dieselbe Buchung zählen. Tag-Scopes bleiben deshalb bewusst ohne
+    /// Einfluss auf die Überlappung (konservativ: keine Doppelreservation).
+    static func scopesOverlap(_ lhs: Budget, _ rhs: Budget) -> Bool {
         let lhsAllCategories = lhs.isSalaryCycle && lhs.categoryIDs.isEmpty
         let rhsAllCategories = rhs.isSalaryCycle && rhs.categoryIDs.isEmpty
         let categoriesOverlap = lhsAllCategories || rhsAllCategories

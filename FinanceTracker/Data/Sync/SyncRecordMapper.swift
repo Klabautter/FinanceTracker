@@ -10,6 +10,18 @@ struct SyncLocalRecord: Sendable {
     let attachmentRelativePath: String?
 }
 
+/// Ein entfernter Datensatz ließ sich lokal nicht einspielen.
+enum SyncApplyError: LocalizedError, Equatable, Sendable {
+    case deletionUnsupported(kind: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .deletionUnsupported:
+            String(localized: "Eine Löschung aus iCloud konnte auf diesem Gerät nicht übernommen werden.")
+        }
+    }
+}
+
 /// Bildet alle 18 Domänen-Repositories auf deterministische, verschlüsselbare
 /// Sync-Datensätze ab und wendet entschlüsselte Remote-Änderungen in
 /// Abhängigkeitsreihenfolge an.
@@ -395,7 +407,13 @@ struct SyncRecordMapper: Sendable {
             guard let id = UUID(uuidString: recordID.entityKey) else { return }
             try await dependencies.budgetRepository.delete(id: id)
         case .budgetAmountHistory:
-            break
+            guard let id = UUID(uuidString: recordID.entityKey) else { return }
+            // Keine stille Auslassung: Ohne Lösch-Fähigkeit bricht der Sync
+            // sichtbar ab, statt den Eintrag lokal stehen zu lassen.
+            guard let repository = dependencies.budgetRepository as? any BudgetAmountHistoryDeleting else {
+                throw SyncApplyError.deletionUnsupported(kind: recordID.entityKind.rawValue)
+            }
+            try await repository.deleteAmountHistory(id: id)
         case .recurringCommitment:
             guard let id = UUID(uuidString: recordID.entityKey) else { return }
             try await dependencies.recurringCommitmentRepository.delete(id: id)

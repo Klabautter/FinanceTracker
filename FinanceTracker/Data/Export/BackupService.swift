@@ -1,6 +1,4 @@
 import Foundation
-import SwiftUI
-import UniformTypeIdentifiers
 
 /// Vollständiges Backup (Roadmap #151–153 / WP29): versioniert, ohne
 /// Secrets. Die Wiederherstellung übernimmt BackupRestoreService.
@@ -501,27 +499,6 @@ enum BackupService {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"
         return "\(version) (\(build))"
-    }
-}
-
-/// WP29: FileDocument für den `.ftbackup`-Export.
-struct BackupPackageDocument: FileDocument {
-    static var readableContentTypes: [UTType] {
-        [.init(exportedAs: "de.klabautter.ftbackup")]
-    }
-
-    var data: Data
-
-    init(data: Data) {
-        self.data = data
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
     }
 }
 

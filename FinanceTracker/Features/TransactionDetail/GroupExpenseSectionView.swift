@@ -385,7 +385,7 @@ private struct GroupExpenseAddShareSheet: View {
     @State private var amountText = ""
     @State private var currency: CurrencyCode = .eur
     @State private var isSaving = false
-    @State private var localError: String?
+    @State private var actionError: String?
 
     private static let offeredCurrencies: [CurrencyCode] = CurrencyCode.offered
 
@@ -455,8 +455,8 @@ private struct GroupExpenseAddShareSheet: View {
                         .accessibilityIdentifier("group-expense-currency")
                     }
                 }
-                if let localError {
-                    InlineNotice(message: localError, tone: .critical)
+                if let actionError {
+                    InlineNotice(message: actionError, tone: .critical)
                 }
             }
         } actions: {
@@ -480,7 +480,7 @@ private struct GroupExpenseAddShareSheet: View {
     private func save() async {
         guard !isSaving else { return }
         isSaving = true
-        localError = nil
+        actionError = nil
         defer { isSaving = false }
         let ok = await onAdd(paidBy, owedBy, amountText, currency)
         if ok {
@@ -489,7 +489,7 @@ private struct GroupExpenseAddShareSheet: View {
         if ok {
             dismiss()
         } else {
-            localError = failureMessage() ?? String(localized: "Anteil konnte nicht gespeichert werden. Eingaben prüfen.")
+            actionError = failureMessage() ?? String(localized: "Anteil konnte nicht gespeichert werden. Eingaben prüfen.")
         }
     }
 }

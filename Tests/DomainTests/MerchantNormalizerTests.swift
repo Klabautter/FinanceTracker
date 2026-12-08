@@ -95,8 +95,7 @@ struct MerchantPipelineIntegrationTests {
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            fallbackCurrency: .eur
+            merchantRepository: dependencies.merchantRepository
         )
         let accountID = UUID()
         let fileData = try cardExportFixture()

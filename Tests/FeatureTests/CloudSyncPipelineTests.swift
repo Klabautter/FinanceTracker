@@ -484,6 +484,46 @@ struct CloudSyncPipelineTests {
         #expect(coordinator.status == .disabled)
     }
 
+    @Test("Unlesbare iCloud-Datensätze blockieren den Abgleich nicht und werden gemeldet")
+    func unreadableRemoteRecordsAreReportedWithoutBlockingSync() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let attachmentsDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ft-sync-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: attachmentsDir) }
+        let stateStore = SyncStateStore.inMemory()
+        let keyStore = InMemorySyncKeyStore()
+        let transport = UnreadableRecordsTransport()
+        let coordinator = CloudSyncCoordinator(stateStore: stateStore, keyStore: keyStore, transport: transport)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            preferences: InMemoryAppPreferences(),
+            cloudSyncCoordinator: coordinator
+        )
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let engine = CloudSyncEngine(
+            dependencies: dependencies,
+            stateStore: stateStore,
+            keyStore: keyStore,
+            transport: transport,
+            attachmentsDirectoryURL: attachmentsDir
+        )
+
+        // Der Lauf wirft nicht: lokale Änderungen werden trotzdem hochgeladen.
+        let summary = try await engine.synchronize()
+        #expect(summary.unreadableRemoteRecords == 2)
+        #expect(summary.uploaded > 0)
+
+        // Die Oberfläche weist den Lauf nicht als Erfolg aus.
+        await coordinator.setEnabled(true, dependencies: dependencies)
+        let expected = CloudKitSyncTransport.userFacingErrorMessage(
+            for: CloudKitSyncTransportError.unreadableRecords(count: 2)
+        )
+        #expect(coordinator.status == .failed(expected))
+    }
+
     @Test("syncIfEnabled holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")
     func syncIfEnabledPullsRemoteChangesWhenEnabled() async throws {
         let relay = InMemoryCloudRelay()
@@ -521,6 +561,21 @@ struct CloudSyncPipelineTests {
         let iphoneTxns = try await iphone.dependencies.transactionRepository.transactions(matching: TransactionQuery())
         #expect(iphoneTxns.map(\.id) == [txn.id])
     }
+}
+
+/// Transport, der unlesbare Datensätze meldet (z. B. Beleg ohne Datei).
+private actor UnreadableRecordsTransport: CloudSyncTransporting {
+    func checkAvailability() async -> CloudSyncAvailability { .available }
+
+    func fetchChanges() async throws -> CloudSyncFetchResult {
+        CloudSyncFetchResult(savedRecords: [], deletedRecordIDs: [], unreadableRecordCount: 2)
+    }
+
+    func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
+        CloudSyncPushResult(savedRecordIDs: saves.map(\.recordID), deletedRecordIDs: deletions, serverConflicts: [])
+    }
+
+    func stop() async {}
 }
 
 private actor ConflictOnFirstPushTransport: CloudSyncTransporting {

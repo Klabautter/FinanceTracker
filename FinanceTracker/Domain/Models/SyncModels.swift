@@ -129,6 +129,9 @@ struct SyncSummary: Equatable, Sendable {
     var downloaded: Int = 0
     var deletedLocally: Int = 0
     var deletedRemotely: Int = 0
+    /// Entfernte Datensätze, die in diesem Lauf nicht lesbar waren und
+    /// deshalb nicht übernommen wurden (werden beim nächsten Lauf erneut geladen).
+    var unreadableRemoteRecords: Int = 0
 
     var hasChanges: Bool {
         uploaded > 0 || downloaded > 0 || deletedLocally > 0 || deletedRemotely > 0

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ReviewQueueView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService
 
     @State private var model: ReviewQueueModel
     @Environment(\.dismiss) private var dismiss
@@ -48,7 +48,13 @@ struct ReviewQueueView: View {
             }
         }
         .accessibilityIdentifier("screen-ready-review")
-        .task { await model.load() }
+        // Erstladen und Nachladen nach fremden Änderungen (Bankabruf,
+        // Bearbeitung in der Liste, ⌘Z), Inhalt bleibt dabei sichtbar.
+        .task(id: model.dataRevision) { await model.reloadIfNeeded() }
+        #if os(macOS)
+        // Aktionen der Prüfliste liegen im gemeinsamen Verlauf (AGENTS #31).
+        .modifier(SharedUndoFocusedAction(undoService: dependencies.undoService))
+        #endif
         .sheet(item: $model.categoryCreationRequest) { request in
             CategoryEditorSheet(
                 dependencies: dependencies,

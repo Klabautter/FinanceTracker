@@ -433,7 +433,7 @@ struct TransactionFactsContent: View {
                             .foregroundStyle(isAssigned ? tag.colorToken.color : Color.primary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(isAssigned ? tag.colorToken.color.opacity(0.15) : Color.primary.opacity(0.05)))
+                            .background(Capsule().fill(isAssigned ? AppFill.tinted(tag.colorToken.color) : AppFill.subtle))
                             .overlay(Capsule().strokeBorder(isAssigned ? tag.colorToken.color.opacity(0.4) : Color.clear))
                             .contentShape(Capsule())
                         }
@@ -452,7 +452,7 @@ struct TransactionFactsContent: View {
             .font(.caption.weight(.medium))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(statusColor(for: status).opacity(0.15)))
+            .background(Capsule().fill(AppFill.tinted(statusColor(for: status))))
             .foregroundStyle(statusColor(for: status))
     }
 

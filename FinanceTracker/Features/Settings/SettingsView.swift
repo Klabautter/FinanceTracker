@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults & HasUndoService
 
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     @State private var confirmsDeleteAll = false
@@ -448,13 +448,13 @@ struct SettingsView: View {
                 }
                 .disabled(model.isBusyWithData)
                 .accessibilityIdentifier("settings-delete-all")
-                .confirmationDialog("Alle Daten löschen?", isPresented: $confirmsDeleteAll) {
-                    Button("Sicherheitskopie speichern und alles löschen", role: .destructive) {
-                        Task { await model.deleteAllData() }
-                    }
-                    Button("Abbrechen", role: .cancel) {}
-                } message: {
-                    Text("Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund.")
+                .deletionDialog(
+                    "Alle Daten löschen?",
+                    message: Text("Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund."),
+                    destructiveTitle: "Sicherheitskopie speichern und alles löschen",
+                    isPresented: $confirmsDeleteAll
+                ) {
+                    Task { await model.deleteAllData() }
                 }
 
                 // Privacy Mode ist UI-Presentation: Exporte enthalten immer

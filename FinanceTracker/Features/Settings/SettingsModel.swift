@@ -4,7 +4,7 @@ import Foundation
 @Observable
 final class SettingsModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService
 
     static let notificationsEnabledKey = "localNotificationsEnabled"
 
@@ -102,6 +102,7 @@ final class SettingsModel {
                 try await LocalDataResetService(dependencies: dependencies).wipe()
                 return target
             }
+            dependencies.undoService.removeAll()
             lastSafetyBackupURL = target
             await refreshLocalNotifications()
             dataMessage = String(localized: "Alle Daten wurden gelöscht. Der vorherige Stand ist als Sicherheitskopie gespeichert.")
@@ -193,6 +194,7 @@ final class SettingsModel {
                 safetyURL = target
                 try await service.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
+            dependencies.undoService.removeAll()
             dependencies.changeTracker.markChanged()
             await refreshLocalNotifications()
             lastSafetyBackupURL = safetyURL

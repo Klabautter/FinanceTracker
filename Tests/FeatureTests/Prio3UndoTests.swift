@@ -1,0 +1,310 @@
+import Foundation
+import Testing
+
+@testable import FinanceTracker
+
+/// Audit 3 M8/L11: EIN Rückgängig-Verlauf (`UndoService` in
+/// `AppDependencies`) für Liste, Detail-Sheet und Prüfliste; die Prüfliste
+/// lädt bei fremden Änderungen nach.
+@MainActor
+@Suite("Prio3Undo")
+struct Prio3UndoTests {
+    private struct Fixture {
+        let dependencies: AppDependencies
+        let account: Account
+        let food: FinanceTracker.Category
+        let drugstore: FinanceTracker.Category
+    }
+
+    private func makeFixture() async throws -> Fixture {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let food = Category(name: "Lebensmittel", systemIconName: "cart")
+        let drugstore = Category(name: "Drogerie", systemIconName: "cross")
+        try await dependencies.categoryRepository.upsert([food, drugstore])
+        return Fixture(dependencies: dependencies, account: account, food: food, drugstore: drugstore)
+    }
+
+    private func transaction(_ merchant: String, categoryID: UUID?, in fixture: Fixture) -> Transaction {
+        Transaction(
+            accountID: fixture.account.id,
+            source: .manual,
+            status: .booked,
+            kind: .purchase,
+            amount: Money(amount: -12, currency: .eur),
+            bookedAt: Date(),
+            rawDescription: merchant,
+            rawMerchantName: merchant,
+            merchantDisplayName: merchant,
+            categoryID: categoryID
+        )
+    }
+
+    /// REWE: drei zugeordnete, zwei offene; dm: zwei zugeordnete, eine offene.
+    private func seedSuggestionHistory(in fixture: Fixture) async throws {
+        try await fixture.dependencies.transactionRepository.upsert([
+            transaction("REWE 111", categoryID: fixture.food.id, in: fixture),
+            transaction("REWE 222", categoryID: fixture.food.id, in: fixture),
+            transaction("REWE 333", categoryID: fixture.food.id, in: fixture),
+            transaction("REWE 444", categoryID: nil, in: fixture),
+            transaction("REWE 555", categoryID: nil, in: fixture),
+            transaction("dm Drogerie 1", categoryID: fixture.drugstore.id, in: fixture),
+            transaction("dm Drogerie 2", categoryID: fixture.drugstore.id, in: fixture),
+            transaction("dm Drogerie 3", categoryID: nil, in: fixture),
+        ])
+    }
+
+    private func uncategorizedCount(_ dependencies: AppDependencies) async throws -> Int {
+        try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
+            .filter { $0.categoryID == nil }
+            .count
+    }
+
+    // MARK: - Detail-Sheet
+
+    @Test("Edit im Detail-Sheet: ⌘Z über den gemeinsamen Verlauf, auch nach dem Schließen")
+    func detailSheetEditUndoesAfterDismissal() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        let original = transaction("Bäcker", categoryID: nil, in: fixture)
+        try await dependencies.transactionRepository.upsert([original])
+
+        do {
+            // Das Sheet besitzt ein eigenes Model; nach diesem Block ist es weg.
+            let sheetModel = TransactionsModel(dependencies: dependencies)
+            await sheetModel.load(transactionID: original.id)
+            let loaded = try #require(sheetModel.transaction(withID: original.id))
+            await sheetModel.changeCategory(loaded, to: fixture.food.id)
+        }
+
+        #expect(dependencies.undoService.canUndo)
+        #expect(dependencies.undoService.undoActionName == "Kategorie")
+        let revisionBefore = dependencies.changeTracker.revision
+
+        await dependencies.undoService.undo()
+
+        let stored = try #require(await dependencies.transactionRepository.transaction(id: original.id))
+        #expect(stored.categoryID == nil)
+        #expect(dependencies.changeTracker.revision > revisionBefore)
+        #expect(dependencies.undoService.redoActionName == "Kategorie")
+    }
+
+    @Test("Redo im gemeinsamen Verlauf schreibt die Änderung wieder")
+    func redoReappliesDetailEdit() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        let original = transaction("Bäcker", categoryID: nil, in: fixture)
+        try await dependencies.transactionRepository.upsert([original])
+        let sheetModel = TransactionsModel(dependencies: dependencies)
+        await sheetModel.load(transactionID: original.id)
+        await sheetModel.changeCategory(try #require(sheetModel.transaction(withID: original.id)), to: fixture.food.id)
+
+        await dependencies.undoService.undo()
+        let revisionBeforeRedo = dependencies.changeTracker.revision
+        await dependencies.undoService.redo()
+
+        let stored = try #require(await dependencies.transactionRepository.transaction(id: original.id))
+        #expect(stored.categoryID == fixture.food.id)
+        #expect(dependencies.changeTracker.revision > revisionBeforeRedo)
+        #expect(dependencies.undoService.canUndo)
+        #expect(!dependencies.undoService.canRedo)
+    }
+
+    // MARK: - Liste
+
+    @Test("Verlauf überlebt eine neue TransactionsModel-Instanz (Bereich ausgehängt)")
+    func undoSurvivesNewListModel() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        let original = transaction("Kiosk", categoryID: nil, in: fixture)
+        try await dependencies.transactionRepository.upsert([original])
+
+        var firstList: TransactionsModel? = TransactionsModel(dependencies: dependencies)
+        await firstList?.refresh()
+        let row = try #require(firstList?.transaction(withID: original.id))
+        await firstList?.toggleReviewed(row, reviewed: true)
+        firstList = nil
+
+        let secondList = TransactionsModel(dependencies: dependencies)
+        await secondList.refresh()
+        #expect(secondList.canUndo)
+        #expect(secondList.undoActionName == "Prüfstatus")
+
+        await secondList.undo()
+
+        let annotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: original.id)
+        #expect(annotation?.reviewed != true)
+        #expect(secondList.canRedo)
+        #expect(secondList.redoActionName == "Prüfstatus")
+    }
+
+    // MARK: - Prüfliste
+
+    @Test("Einzelner Vorschlag: Undo nimmt Kategorie und Händler-Regel zurück")
+    func reviewSingleAcceptUndo() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let rulesBefore = try await dependencies.ruleRepository.rules()
+
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let rewe = try #require(model.entries(for: .categorize).first { $0.transaction.effectiveMerchantName.hasPrefix("REWE") })
+        await model.acceptSuggestion(rewe)
+
+        #expect(try await uncategorizedCount(dependencies) == 1)
+        #expect(try await dependencies.ruleRepository.rules().count == rulesBefore.count + 1)
+        #expect(dependencies.undoService.undoActionName == "Kategorie")
+
+        await dependencies.undoService.undo()
+
+        #expect(try await uncategorizedCount(dependencies) == 3)
+        #expect(try await dependencies.ruleRepository.rules().map(\.id).sorted { $0.uuidString < $1.uuidString }
+            == rulesBefore.map(\.id).sorted { $0.uuidString < $1.uuidString })
+        // Die noch offene Prüfliste lädt über die neue Revision nach.
+        await model.reloadIfNeeded()
+        #expect(model.entries(for: .categorize).count == 3)
+    }
+
+    @Test("„Alle Vorschläge übernehmen“: ein Schritt, Undo entfernt alle angelegten Regeln, Redo legt sie wieder an")
+    func reviewAcceptAllUndoAndRedo() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let rulesBefore = try await dependencies.ruleRepository.rules()
+
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        #expect(model.bulkAcceptableEntries.count == 3)
+        await model.acceptAllSuggestions()
+
+        #expect(try await uncategorizedCount(dependencies) == 0)
+        let rulesAfterAccept = try await dependencies.ruleRepository.rules()
+        #expect(rulesAfterAccept.count == rulesBefore.count + 2)
+        #expect(dependencies.undoService.undoActionName == "Alle Vorschläge übernehmen")
+
+        await dependencies.undoService.undo()
+
+        #expect(try await uncategorizedCount(dependencies) == 3)
+        #expect(try await dependencies.ruleRepository.rules().count == rulesBefore.count)
+        // Genau EIN Schritt: Danach liegt nichts mehr auf dem Undo-Stack.
+        #expect(!dependencies.undoService.canUndo)
+        #expect(dependencies.undoService.redoActionName == "Alle Vorschläge übernehmen")
+
+        await dependencies.undoService.redo()
+
+        #expect(try await uncategorizedCount(dependencies) == 0)
+        #expect(Set(try await dependencies.ruleRepository.rules().map(\.id)) == Set(rulesAfterAccept.map(\.id)))
+    }
+
+    @Test("Prüfung abschließen: Undo stellt den Prüfstatus wieder her")
+    func reviewMarkReviewedUndo() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entry = try #require(model.entries.first)
+        await model.markReviewed(entry.item())
+        #expect(!model.entries.contains { $0.id == entry.id })
+        #expect(dependencies.undoService.undoActionName == "Prüfstatus")
+
+        await dependencies.undoService.undo()
+
+        let annotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: entry.id)
+        #expect(annotation?.reviewed != true)
+        await model.reloadIfNeeded()
+        #expect(model.entries.contains { $0.id == entry.id })
+    }
+
+    @Test("Prüfliste lädt bei fremden Änderungen nach, nicht bei eigenen")
+    func reviewReloadsOnExternalRevisionOnly() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.reloadIfNeeded()
+        #expect(model.entries(for: .categorize).count == 3)
+
+        // Eigene Aktion: im Speicher nachgezogen, Liste gilt als aktuell.
+        let entry = try #require(model.entries(for: .categorize).first)
+        await model.assignCategory(entry.item(for: .uncategorized), categoryID: fixture.food.id)
+        #expect(model.loadedRevision == model.dataRevision)
+
+        // Fremde Änderung (z. B. Bankabruf) während die Prüfliste offen ist.
+        try await dependencies.transactionRepository.upsert([
+            transaction("Neuer Händler", categoryID: nil, in: fixture)
+        ])
+        dependencies.changeTracker.markChanged()
+        #expect(model.loadedRevision != model.dataRevision)
+
+        await model.reloadIfNeeded()
+        #expect(model.entries(for: .categorize).contains { $0.transaction.effectiveMerchantName == "Neuer Händler" })
+        #expect(model.loadedRevision == model.dataRevision)
+    }
+
+    // MARK: - Verlauf
+
+    @Test("Ein Verlauf für alle: Namen folgen der Stack-Spitze über Bereiche hinweg")
+    func actionNamesAcrossFeatures() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let list = TransactionsModel(dependencies: dependencies)
+        await list.refresh()
+        let row = try #require(list.transactions.first)
+        await list.toggleExcluded(row, excluded: true)
+        #expect(list.undoActionName == "Analyse-Ausschluss")
+
+        let review = ReviewQueueModel(dependencies: dependencies)
+        await review.load()
+        await review.markReviewed(try #require(review.entries.first).item())
+
+        // Die Liste sieht den Schritt der Prüfliste als Spitze.
+        #expect(list.undoActionName == "Prüfstatus")
+        await list.undo()
+        #expect(list.undoActionName == "Analyse-Ausschluss")
+        #expect(list.redoActionName == "Prüfstatus")
+        await list.undo()
+        #expect(!list.canUndo)
+        #expect(list.redoActionName == "Analyse-Ausschluss")
+    }
+
+    @Test("Neuer Schritt leert Wiederholen; Obergrenze verwirft die ältesten")
+    func stackSemantics() async {
+        let service = UndoService(changeTracker: DataChangeTracker(), limit: 2)
+        var log: [String] = []
+        for name in ["A", "B", "C"] {
+            service.register(name: name, revert: { log.append("undo \(name)") }, apply: { log.append("redo \(name)") })
+        }
+        await service.undo()
+        #expect(service.redoActionName == "C")
+        service.register(name: "D", revert: {}, apply: {})
+        #expect(!service.canRedo)
+        await service.undo()
+        await service.undo()
+        // A wurde wegen der Obergrenze verworfen.
+        #expect(!service.canUndo)
+        #expect(log == ["undo C", "undo B"])
+    }
+
+    @Test("Verlauf wird verworfen, wenn Buchungen en bloc verschwinden")
+    func removeAllClearsUndoAndRedo() async {
+        let service = UndoService(changeTracker: DataChangeTracker())
+        var reverted = 0
+        service.register(name: "A", revert: { reverted += 1 }, apply: {})
+        service.register(name: "B", revert: { reverted += 1 }, apply: {})
+        await service.undo()
+        #expect(service.canUndo && service.canRedo)
+
+        service.removeAll()
+        #expect(!service.canUndo && !service.canRedo)
+        await service.undo()
+        await service.redo()
+        #expect(reverted == 1)
+    }
+}

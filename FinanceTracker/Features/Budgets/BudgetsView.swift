@@ -123,31 +123,21 @@ struct BudgetsView: View {
                 }
             }
         }
-        .confirmationDialog(
+        .deletionDialog(
             "Budget löschen?",
-            isPresented: Binding(
-                get: { budgetPendingDeletion != nil },
-                set: { if !$0 { budgetPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Löschen", role: .destructive) {
-                if let budget = budgetPendingDeletion {
-                    if selectedBudgetID == budget.id {
-                        selectedBudgetID = nil
-                    }
-                    Task { await model.delete(budget) }
+            pending: $budgetPendingDeletion,
+            message: { budget in
+                budget.isSalaryCycle
+                    ? Text("Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt.")
+                    : Text("Das monatliche Limit für diese Kategorie wird entfernt.")
+            },
+            onDelete: { budget in
+                if selectedBudgetID == budget.id {
+                    selectedBudgetID = nil
                 }
-                budgetPendingDeletion = nil
+                Task { await model.delete(budget) }
             }
-            Button("Abbrechen", role: .cancel) { budgetPendingDeletion = nil }
-        } message: {
-            if budgetPendingDeletion?.isSalaryCycle == true {
-                Text("Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt.")
-            } else {
-                Text("Das monatliche Limit für diese Kategorie wird entfernt.")
-            }
-        }
+        )
         .onChange(of: model.progresses) { _, progresses in
             guard let selectedBudgetID,
                   !progresses.contains(where: { $0.id == selectedBudgetID }) else { return }

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AccountsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUserDefaults & HasUndoService
 
     private let dependencies: Dependencies
     @State private var model: AccountsModel
@@ -191,42 +191,28 @@ struct AccountsView: View {
             accountDetail(account, isPushed: true)
         }
         #endif
-        .alert(
+        .deletionDialog(
             "Verbindung trennen?",
-            isPresented: Binding(
-                get: { connectionPendingDisconnect != nil },
-                set: { if !$0 { connectionPendingDisconnect = nil } }
-            ),
-            presenting: connectionPendingDisconnect
-        ) { connection in
-            Button("Verbindung trennen", role: .destructive) {
-                connectionPendingDisconnect = nil
+            pending: $connectionPendingDisconnect,
+            destructiveTitle: { _ in "Verbindung trennen" },
+            message: { connection in
+                Text("Die Verbindung zu \(connection.displayName) wird entfernt. Zugehörige Konten wandern in „Getrennte Konten“; bereits importierte Transaktionen bleiben erhalten, bis du das Konto dort löschst.")
+            },
+            onDelete: { connection in
                 Task { await model.disconnect(connection: connection) }
             }
-            Button("Abbrechen", role: .cancel) {
-                connectionPendingDisconnect = nil
-            }
-        } message: { connection in
-            Text("Die Verbindung zu \(connection.displayName) wird entfernt. Zugehörige Konten wandern in „Getrennte Konten“; bereits importierte Transaktionen bleiben erhalten, bis du das Konto dort löschst.")
-        }
-        .alert(
+        )
+        .deletionDialog(
             "Konto und Buchungen löschen?",
-            isPresented: Binding(
-                get: { accountPendingDeletion != nil },
-                set: { if !$0 { accountPendingDeletion = nil } }
-            ),
-            presenting: accountPendingDeletion
-        ) { summary in
-            Button("Konto löschen", role: .destructive) {
-                accountPendingDeletion = nil
+            pending: $accountPendingDeletion,
+            destructiveTitle: { _ in "Konto löschen" },
+            message: { summary in
+                Text("„\(summary.account.name.trimmingCharacters(in: .whitespaces))“ (\(summary.account.presentationIdentifier)) wird mit \(summary.transactionCount) Buchungen endgültig entfernt. Das lässt sich nicht rückgängig machen.")
+            },
+            onDelete: { summary in
                 Task { await model.deleteDisconnectedAccount(summary.account) }
             }
-            Button("Abbrechen", role: .cancel) {
-                accountPendingDeletion = nil
-            }
-        } message: { summary in
-            Text("„\(summary.account.name.trimmingCharacters(in: .whitespaces))“ (\(summary.account.presentationIdentifier)) wird mit \(summary.transactionCount) Buchungen endgültig entfernt. Das lässt sich nicht rückgängig machen.")
-        }
+        )
     }
 
     /// WP24: Deep-Link-Konsum: Konto-Detail exakt öffnen.

@@ -61,6 +61,7 @@ actor CloudSyncEngine {
 
         // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
         let fetched = try await transport.fetchChanges()
+        summary.unreadableRemoteRecords = fetched.unreadableRecordCount
         let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps, syncedHashes: state.syncedHashes, now: now)
 
         var appliedRemoteIDs = Set<SyncRecordID>()

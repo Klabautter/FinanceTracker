@@ -153,8 +153,7 @@ struct DisconnectedAccountDeletionTests {
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         _ = try await pipeline.run(file, into: wrong.id)
         _ = try await pipeline.run(file, into: other.id)

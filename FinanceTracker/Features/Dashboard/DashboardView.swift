@@ -5,12 +5,6 @@ struct DashboardView: View {
     let dependencies: AppDependencies
     /// Roadmap #79: „Alle anzeigen": Navigation zur Transaktionsliste.
     var onShowAllTransactions: (() -> Void)?
-    /// P2-Entflechtung: Der Verlauf/Cashflow-Klick lebt in der Analyse
-    /// (`AnalyticsView.onShowTransactionsInMonth`); die Übersicht zeigt
-    /// Kennzahlen, letzte Transaktionen und Review-Einstieg ohne klickbaren
-    /// Verlauf. Der Callback bleibt für Hosts verfügbar, die zur Analyse
-    /// auf einen Monat verlinken wollen.
-    var onShowTransactionsInMonth: ((DateInterval) -> Void)?
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
@@ -50,7 +44,6 @@ struct DashboardView: View {
         dependencies: AppDependencies,
         model: DashboardModel? = nil,
         onShowAllTransactions: (() -> Void)? = nil,
-        onShowTransactionsInMonth: ((DateInterval) -> Void)? = nil,
         onShowBudgets: (() -> Void)? = nil,
         onShowRecurring: (() -> Void)? = nil,
         onShowAccounts: (() -> Void)? = nil,
@@ -58,7 +51,6 @@ struct DashboardView: View {
     ) {
         self.dependencies = dependencies
         self.onShowAllTransactions = onShowAllTransactions
-        self.onShowTransactionsInMonth = onShowTransactionsInMonth
         self.onShowBudgets = onShowBudgets
         self.onShowRecurring = onShowRecurring
         self.onShowAccounts = onShowAccounts
@@ -90,10 +82,9 @@ struct DashboardView: View {
                         snapshot: snapshot,
                         statusHeader: AnyView(sharedStatusHeader(snapshot)),
                         onShowAllTransactions: $0,
-                        onShowTransactionsInMonth: $1,
-                        onOpenCategory: $2,
-                        onOpenReviewQueue: $3,
-                        onOpenTransaction: $4,
+                        onOpenCategory: $1,
+                        onOpenReviewQueue: $2,
+                        onOpenTransaction: $3,
                         onShowBudgets: onShowBudgets,
                         onShowRecurring: onShowRecurring,
                         onShowAccounts: onShowAccounts,
@@ -168,7 +159,7 @@ struct DashboardView: View {
         ))
         .pullRefreshIndicator(pullIndicator)
         #endif
-        .task(id: model.dataRevision) {
+        .reloadWhenVisible(revision: model.dataRevision) {
             // MacUX-Perf (Apple: <100 ms Main-Thread pro diskreter
             // Interaktion): Revisions-Stürme (Bulk-Aktionen, Import-Folgen)
             // kumulieren in EINEN Load; die Erstladung bleibt sofortig.
@@ -179,6 +170,11 @@ struct DashboardView: View {
             await model.load()
             await bankSync.refreshAvailability(dependencies: dependencies)
         }
+        #if os(macOS)
+        // ⌘R lädt die Übersicht neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf
+        // (auch nach dem Schließen des Detail-Sheets). Kein Suchfeld: ⌘F aus.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
+        #endif
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .categoryDrilldown(let id, let name, let interval, let currency):
@@ -430,7 +426,6 @@ struct DashboardView: View {
         _ snapshot: AnalyticsSnapshot,
         @ViewBuilder build: (
             (() -> Void)?,
-            ((DateInterval) -> Void)?,
             @escaping (CategoryTotal) -> Void,
             @escaping () -> Void,
             @escaping (Transaction.ID) -> Void
@@ -438,7 +433,6 @@ struct DashboardView: View {
     ) -> some View {
         build(
             onShowAllTransactions,
-            onShowTransactionsInMonth,
             openCategoryDrilldown,
             { activeSheet = .reviewQueue },
             { activeSheet = .transactionDetail($0) }

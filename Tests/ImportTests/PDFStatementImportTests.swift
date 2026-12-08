@@ -177,8 +177,7 @@ struct PDFStatementImportTests {
         let pipeline = ImportPipeline(
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         let prepared = try await pipeline.prepare(ImportFile(fileName: "auszug.pdf", data: Self.savingsStatement), into: account.id)
         #expect(prepared.transactions.map(\.amount.amount) == [Decimal(string: "4.20")!])
@@ -227,8 +226,7 @@ struct PDFStatementImportTests {
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
             importBatchRepository: dependencies.importBatchRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         let prepared = try await pipeline.prepare(ImportFile(fileName: "statement.pdf", data: Self.boxedStatement), into: account.id)
         #expect(prepared.reportedBalance?.amount == Money(amount: Decimal(string: "812.40")!, currency: .usd))
@@ -388,8 +386,7 @@ struct PDFStatementImportTests {
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
             categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
 
         let file = ImportFile(fileName: "card-statement.pdf", data: Self.cryptoCardStatement)

@@ -208,8 +208,7 @@ struct PendingReconciliationTests {
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let pipeline = ImportPipeline(
             providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
         func imported(_ amount: Decimal, pending: Bool, merchant: String) -> ImportedTransaction {

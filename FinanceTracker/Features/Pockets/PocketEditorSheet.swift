@@ -5,7 +5,7 @@ struct PocketEditorSheet: View {
     let editing: TransactionCollection?
 
     @State private var input: PocketEditorInput
-    @State private var localError: String?
+    @State private var actionError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(model: PocketsModel, editing: TransactionCollection?) {
@@ -77,7 +77,7 @@ struct PocketEditorSheet: View {
                     )
                 }
 
-                if let message = localError ?? validationError?.message {
+                if let message = actionError ?? validationError?.message {
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)
@@ -96,11 +96,11 @@ struct PocketEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
                         Task {
-                            localError = nil
+                            actionError = nil
                             if await model.save(input: input, replacing: editing) {
                                 dismiss()
                             } else {
-                                localError = model.actionError
+                                actionError = model.actionError
                             }
                         }
                     }

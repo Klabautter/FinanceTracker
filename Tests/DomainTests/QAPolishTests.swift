@@ -109,8 +109,7 @@ struct SameDayDuplicateRowsTests {
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let day = Date(timeIntervalSince1970: 1_790_000_000)
         let row = ImportedTransaction(amount: Money(amount: -60.10, currency: .eur), bookedAt: day, rawDescription: "Tanken", rawMerchantName: "Shell")

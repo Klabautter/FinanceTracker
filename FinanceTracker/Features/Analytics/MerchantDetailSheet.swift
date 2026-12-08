@@ -4,7 +4,7 @@ import SwiftUI
 @Observable
 final class MerchantDetailModel {
     /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository
+    typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     let merchantName: String
     let scope: AnalyticsScope
@@ -47,9 +47,9 @@ final class MerchantDetailModel {
         fxSnapshot = nil
 
         do {
-            let candidates = try await dependencies.transactionRepository.transactions(
-                matching: scope.query(searchText: merchantName)
-            )
+            var query = scope.query(searchText: merchantName)
+            query.categoryIDs = []
+            let candidates = try await dependencies.transactionRepository.transactions(matching: query)
             let annotations = try await dependencies.transactionAnnotationRepository.annotations(
                 transactionIDs: Set(candidates.map(\.id))
             )
@@ -57,13 +57,19 @@ final class MerchantDetailModel {
                 annotations: annotations,
                 to: candidates
             )
+            let splits = try await dependencies.transactionSplitRepository.splitLines(
+                parentTransactionIDs: Set(effective.map(\.id))
+            )
+            let scoped = TransactionCategoryScope.projectingAmounts(
+                transactions: effective, splitLines: splits, categoryIDs: scope.query.categoryIDs
+            )
             let targetName = normalizedMerchantName(merchantName)
             let baseCurrency = dependencies.baseCurrency
-            let matchingSpending = effective.filter { transaction in
+            let matchingSpending = scoped.filter { transaction in
                 normalizedMerchantName(transaction.effectiveMerchantName) == targetName
                     && transaction.status.isEffective
                     && !cashflowPolicy.isExcluded(transaction)
-                    && cashflowPolicy.countsTowardBreakdowns(transaction)
+                    && cashflowPolicy.netSpendingContribution(transaction) != nil
             }
 
             // Produkt-Entscheid 29.08.2026: Fremdwährungen fließen zum
@@ -91,7 +97,9 @@ final class MerchantDetailModel {
                 if transaction.amount.currency != baseCurrency {
                     converted.insert(transaction.amount.currency)
                 }
-                convertedTotal += abs(baseAmount.amount)
+                var convertedTransaction = transaction
+                convertedTransaction.amount = baseAmount
+                convertedTotal += cashflowPolicy.netSpendingContribution(convertedTransaction) ?? 0
                 included.append(transaction)
             }
 
@@ -111,6 +119,12 @@ final class MerchantDetailModel {
         }
     }
 
+    /// Zeilenbetrag mit dem Vorzeichen der Transaktionsliste (Kauf negativ,
+    /// Erstattung/Cashback positiv); `total` bleibt der positive Netto-Wert.
+    func displayAmount(for transaction: Transaction) -> Money {
+        Money(amount: -(cashflowPolicy.netSpendingContribution(transaction) ?? 0), currency: transaction.amount.currency)
+    }
+
     private func normalizedMerchantName(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).folding(
             options: [.caseInsensitive, .diacriticInsensitive],
@@ -123,7 +137,7 @@ final class MerchantDetailModel {
 /// Transaktionssemantik wie die Ausgangsanalyse.
 struct MerchantDetailSheet: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository
+    typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     @State private var model: MerchantDetailModel
     @Environment(\.dismiss) private var dismiss
@@ -264,7 +278,7 @@ struct MerchantDetailSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.m)
-            Text(transactionAmountText(transaction.amount))
+            Text(transactionAmountText(model.displayAmount(for: transaction)))
                 .amountStyle()
             #else
             VStack(alignment: .leading, spacing: 3) {
@@ -275,13 +289,13 @@ struct MerchantDetailSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.m)
-            Text(transactionAmountText(transaction.amount))
+            Text(transactionAmountText(model.displayAmount(for: transaction)))
                 .font(.callout.monospacedDigit())
             #endif
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(transaction.effectiveMerchantName), \(AppDateFormatter.day(transaction.displayDate)), \(PrivacyAwareMoney.accessibilityLabel(transaction.amount, privacy: privacyState, signed: true))"
+            "\(transaction.effectiveMerchantName), \(AppDateFormatter.day(transaction.displayDate)), \(PrivacyAwareMoney.accessibilityLabel(model.displayAmount(for: transaction), privacy: privacyState, signed: true))"
         )
     }
 

@@ -178,15 +178,31 @@ struct AnalyticsCalculator: Sendable {
         transactions: [Transaction],
         splitLines: [TransactionSplitLine] = []
     ) -> Set<UUID> {
+        Set(spendingRowsContributing(to: categoryIDs, transactions: transactions, splitLines: splitLines).map(\.id))
+    }
+
+    /// Display-ready net spending rows in base currency. Split shares retain
+    /// their exact portion; refunds and cashback deduct from purchases.
+    func spendingRowsContributing(
+        to categoryIDs: Set<UUID?>,
+        transactions: [Transaction],
+        splitLines: [TransactionSplitLine] = []
+    ) -> [Transaction] {
         let conversion = convertingToBase(relevantTransactions(transactions))
         let breakdown = expandingSplits(
             conversion.transactions,
             splitLines: splitLines,
             ratesByTransactionID: conversion.ratesByTransactionID
         )
-        return Set(breakdown.filter {
-            policy.countsTowardBreakdowns($0) && categoryIDs.contains($0.categoryID)
-        }.map(\.id))
+        var rows: [UUID: Transaction] = [:]
+        for transaction in breakdown where categoryIDs.contains(transaction.categoryID) {
+            guard let contribution = policy.netSpendingContribution(transaction) else { continue }
+            var row = rows[transaction.id] ?? transaction
+            let existing = rows[transaction.id]?.amount.amount ?? 0
+            row.amount = Money(amount: existing + contribution, currency: baseCurrency)
+            rows[transaction.id] = row
+        }
+        return rows.values.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
     /// Kategorie mit dem höchsten Betrag; Gleichstand nach ID, damit die

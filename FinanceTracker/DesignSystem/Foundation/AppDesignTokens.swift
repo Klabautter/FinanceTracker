@@ -235,6 +235,26 @@ enum AppRadius {
     static let pill: CGFloat = 1_000
 }
 
+/// Flächen kleiner Kennzeichnungen: Chips, Badges, Pillen und die Spur
+/// hinter Balken. Eine Stelle statt verstreuter Deckkraftwerte.
+enum AppFill {
+    /// Deckkraft der neutralen Chip-/Badge-Fläche.
+    static let subtleOpacity: Double = 0.06
+    /// Deckkraft der Spur hinter Fortschritts- und Anteilsbalken.
+    static let trackOpacity: Double = 0.08
+    /// Deckkraft einer in der Inhaltsfarbe getönten Chip-Fläche.
+    static let tintedOpacity: Double = 0.14
+
+    /// Neutrale Chip-/Badge-Fläche.
+    static var subtle: Color { Color.primary.opacity(subtleOpacity) }
+    /// Spur hinter Balken.
+    static var track: Color { Color.primary.opacity(trackOpacity) }
+    /// Chip-Fläche in der Farbe ihres Inhalts (Tag, Status, Ton).
+    static func tinted(_ color: Color) -> Color { color.opacity(tintedOpacity) }
+    /// Wie `tinted(_:)` für Formstile wie `.tint`.
+    static func tinted<S: ShapeStyle>(_ style: S) -> some ShapeStyle { style.opacity(tintedOpacity) }
+}
+
 /// Layout values are semantic rather than screen-specific. Feature views can
 /// compose these values without owning a second spacing system.
 enum AppLayout {
@@ -413,16 +433,16 @@ enum AppTone: String, CaseIterable, Sendable {
 
 // MARK: - Surfaces
 
-/// Content surfaces stay solid. Material is reserved for controls that
-/// functionally float above content; Liquid Glass remains in
-/// `floatingControlSurface` and is never used by these content roles.
+/// Content surfaces stay solid (AGENTS rule 36): finance content cards never
+/// use Liquid Glass or material as their background. Glass is reserved for
+/// the functional layer (toolbars, floating controls) and is applied there
+/// directly, never through these content roles.
 enum AppSurface: Sendable {
     case plain
     /// Inhaltskarte mit Haarlinie und sehr weichem Schatten.
     case groupedContent
     /// Vertiefte Fläche innerhalb einer Karte.
     case insetContent
-    case functionalControl
 }
 
 private struct AppSurfaceModifier: ViewModifier {
@@ -452,9 +472,6 @@ private struct AppSurfaceModifier: ViewModifier {
         case .insetContent:
             content
                 .background(shape.fill(AppPalette.sunken))
-        case .functionalControl:
-            content
-                .background(shape.fill(.regularMaterial))
         }
     }
 }

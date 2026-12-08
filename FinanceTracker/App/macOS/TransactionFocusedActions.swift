@@ -46,3 +46,47 @@ struct SuggestionUndoFocusedAction: ViewModifier {
         )
     }
 }
+
+extension TransactionUndoActions {
+    /// Menü-Anbindung des gemeinsamen Verlaufs (`UndoService`): dieselben
+    /// Schritte und Namen, egal aus welchem Bereich ⌘Z kommt.
+    @MainActor
+    init(undoService: UndoService) {
+        self.init(
+            undo: { Task { await undoService.undo() } },
+            redo: { Task { await undoService.redo() } },
+            canUndo: undoService.canUndo,
+            canRedo: undoService.canRedo,
+            undoName: undoService.undoActionName,
+            redoName: undoService.redoActionName
+        )
+    }
+}
+
+/// ⌘Z/⇧⌘Z in Sheets (Detail der Übersicht, Prüfliste): Ein Sheet ist
+/// modal und fokussiert, deshalb ohne `isWorkspaceActive`-Bedingung.
+struct SharedUndoFocusedAction: ViewModifier {
+    let undoService: UndoService
+
+    func body(content: Content) -> some View {
+        content
+            .focusedSceneValue(\.transactionUndoActions, TransactionUndoActions(undoService: undoService))
+    }
+}
+
+/// ⌘R (und ⌘Z über den gemeinsamen Verlauf) für Bereiche ohne Suchfeld wie
+/// Übersicht und Analyse. ⌘F bleibt dort bewusst deaktiviert: Es wird kein
+/// `focusSearch` gesetzt, weil es nichts zu fokussieren gibt.
+struct SectionFocusedActions: ViewModifier {
+    @Environment(\.isWorkspaceActive) private var isActive
+    let refresh: @MainActor () async -> Void
+    var undoService: UndoService?
+
+    func body(content: Content) -> some View {
+        content
+            .focusedSceneValue(\.refreshActiveScreen, isActive ? RefreshActiveScreenAction {
+                Task { await refresh() }
+            } : nil)
+            .focusedSceneValue(\.transactionUndoActions, isActive ? undoService.map(TransactionUndoActions.init(undoService:)) : nil)
+    }
+}

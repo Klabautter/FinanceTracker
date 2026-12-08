@@ -71,8 +71,7 @@ struct CardUSDLocalExportTests {
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .usd)
         let pipeline = ImportPipeline(
             providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .usd
+            transactionRepository: dependencies.transactionRepository
         )
         let result = try await pipeline.run(fixture(), into: UUID())
         #expect(result.importedCount == 6)

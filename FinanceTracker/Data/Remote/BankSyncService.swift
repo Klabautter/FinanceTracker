@@ -198,8 +198,7 @@ struct BankSyncService: Sendable {
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: dependencies.baseCurrency
+            categoryRepository: dependencies.categoryRepository
         )
 
         var totalImported = 0

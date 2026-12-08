@@ -102,9 +102,11 @@ extension FocusedValues {
     }
 }
 
-/// Transaktions-Undo (Roadmap #26, P1): eigener deterministischer Stack im
-/// `TransactionsModel` (await-bar, unit-testbar). Die View liefert die
-/// Aktionen als FocusedValue; das Menü ruft nur auf (keine Logik hier).
+/// Transaktions-Undo (Roadmap #26, P1, AGENTS #31): EIN deterministischer
+/// Stack im `UndoService` von `AppDependencies` (await-bar, unit-testbar),
+/// gemeinsam für Transaktionsliste, Detail-Sheet der Übersicht und
+/// Prüfliste. Die Bereiche liefern die Aktionen als FocusedValue; das Menü
+/// ruft nur auf (keine Logik hier).
 /// Bewusst `replacing: .undoRedo` (vorher ausgeschlossen, jetzt aktiviert):
 /// ⌘Z/⇧⌘Z wirken auf Transaktions-Edits, solange kein Texteingabe-Fokus
 /// besteht (die View liefert dann `nil`, Buttons sind disabled).

@@ -84,6 +84,7 @@ struct BudgetContributionCalculator: Sendable {
         let splitsByParent = Dictionary(grouping: splitLines, by: \.parentTransactionID)
         let parentIDsWithSplits = Set(splitsByParent.keys)
         let accountScope = budget.accountIDs
+        let tagScope = budget.tagIDs
         // WP9-Perf: Parent-Lookup als Dictionary statt linearer Suche pro
         // Split-Gruppe (vorher O(splits × transactions)).
         let transactionsByID = Dictionary(
@@ -100,6 +101,7 @@ struct BudgetContributionCalculator: Sendable {
                 && !policy.isExcluded(txn)
                 && period.containsHalfOpen(txn.displayDate)
                 && (accountScope.isEmpty || accountScope.contains(txn.accountID))
+                && Self.matchesTagScope(txn, tagScope: tagScope)
         }
 
         /// Kurs in die Budget-Währung; `nil` meldet die Währung als
@@ -186,6 +188,16 @@ struct BudgetContributionCalculator: Sendable {
         contributions.reduce(into: Decimal(0)) { partial, contribution in
             partial += contribution.amount
         }
+    }
+
+    /// Tag-Scope (Regel 28/30): Ein Budget mit Tags zählt nur Buchungen,
+    /// deren EFFEKTIVE Tags (Annotation über `EffectiveTransactionResolver`)
+    /// mindestens einen davon tragen. Ohne Tags keine Einschränkung.
+    /// Split-Zeilen erben die Tags ihrer Eltern-Buchung.
+    static func matchesTagScope(_ txn: Transaction, tagScope: Set<UUID>) -> Bool {
+        guard !tagScope.isEmpty else { return true }
+        guard let tagIDs = txn.tagIDs else { return false }
+        return tagIDs.contains { tagScope.contains($0) }
     }
 
     private func matchesCategory(_ txn: Transaction, budget: Budget) -> Bool {

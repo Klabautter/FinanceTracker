@@ -149,7 +149,15 @@ final class CloudSyncCoordinator {
             lastSummary = summary
             let savedState = await stateStore.load()
             lastSyncedAt = savedState.lastSyncedAt
-            status = .idle(lastSyncedAt: lastSyncedAt)
+            if summary.unreadableRemoteRecords > 0 {
+                // Der Abgleich lief durch, aber einzelne Datensätze fehlen noch:
+                // sichtbar melden statt als Erfolg ausweisen.
+                status = .failed(CloudKitSyncTransport.userFacingErrorMessage(
+                    for: CloudKitSyncTransportError.unreadableRecords(count: summary.unreadableRemoteRecords)
+                ))
+            } else {
+                status = .idle(lastSyncedAt: lastSyncedAt)
+            }
         } catch let error as CloudSyncEngineError {
             switch error {
             case .unavailable(let reason):

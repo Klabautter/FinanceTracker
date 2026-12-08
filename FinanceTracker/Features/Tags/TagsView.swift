@@ -17,7 +17,7 @@ struct TagChip: View {
         .font(.caption)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(tag.colorToken.color.opacity(0.14)))
+        .background(Capsule().fill(AppFill.tinted(tag.colorToken.color)))
         .foregroundStyle(.primary)
         .accessibilityLabel("Tag \(tag.name)")
     }
@@ -133,28 +133,16 @@ struct TagsView: View {
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .confirmationDialog(
+        .deletionDialog(
             "Tag löschen?",
-            isPresented: Binding(
-                get: { tagPendingDeletion != nil },
-                set: { if !$0 { tagPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Löschen", role: .destructive) {
-                if let tag = tagPendingDeletion {
-                    Task { await model.delete(tag) }
-                }
-                tagPendingDeletion = nil
-            }
-            Button("Abbrechen", role: .cancel) {
-                tagPendingDeletion = nil
-            }
-        } message: {
-            if let tag = tagPendingDeletion {
+            pending: $tagPendingDeletion,
+            message: { tag in
                 Text("Der Tag wird von \(model.usageCount(for: tag.id)) Transaktionen entfernt.")
+            },
+            onDelete: { tag in
+                Task { await model.delete(tag) }
             }
-        }
+        )
     }
 
     private func tagRow(_ tag: Tag) -> some View {

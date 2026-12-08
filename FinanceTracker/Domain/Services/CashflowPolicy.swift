@@ -18,7 +18,12 @@ struct CashflowPolicy: Sendable {
 
         switch transaction.kind {
         case .purchase, .fee:
-            return .spending(magnitude)
+            // Vorzeichen entscheidet (wie beim Import, `TransactionTypeMeaning
+            // .agrees(withSignOf:)`): Eine Gutschrift mit Typ Kauf/Gebühr ist
+            // eine Rückbuchung und mindert Ausgaben wie eine Erstattung, statt
+            // sie zu erhöhen. Summen, Aufschlüsselungen und Budgets folgen
+            // damit derselben Richtung (Regel 28).
+            return .spending(-transaction.amount.amount)
 
         case .refund, .cashback:
             return .spending(-magnitude)
@@ -55,7 +60,8 @@ struct CashflowPolicy: Sendable {
     }
 
     /// Konsumtive Belastung (Kauf/Gebühr/unbekannte Belastung) ohne
-    /// Erstattungen: Grundlage für die Prüfliste unkategorisierter Ausgaben
+    /// Erstattungen und Rückbuchungen (Gutschrift mit Typ Kauf/Gebühr
+    /// mindert wie eine Erstattung, siehe `contribution(for:)`): Grundlage für die Prüfliste unkategorisierter Ausgaben
     /// und Zeilenlisten. Für Beträge in Aufschlüsselungen gilt
     /// `netSpendingContribution(_:)`.
     func countsTowardBreakdowns(_ transaction: Transaction) -> Bool {

@@ -582,3 +582,19 @@ final class AnalyticsModel {
         return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
     }
 }
+
+/// Pure presentation calculation shared by dashboard and analytics.
+enum SpendingShare {
+    static func fraction(_ amount: Decimal, total: Decimal) -> Double {
+        guard total > 0 else { return 0 }
+        return NSDecimalNumber(decimal: amount / total).doubleValue
+    }
+
+    static func percent(_ amount: Decimal, total: Decimal) -> Int {
+        guard total > 0 else { return 0 }
+        return NSDecimalNumber(decimal: amount / total * 100).rounding(accordingToBehavior:
+            NSDecimalNumberHandler(roundingMode: .plain, scale: 0, raiseOnExactness: false,
+                                   raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false)
+        ).intValue
+    }
+}

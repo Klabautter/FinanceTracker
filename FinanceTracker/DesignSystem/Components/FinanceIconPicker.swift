@@ -145,7 +145,7 @@ struct FinanceIconPicker: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: AppRadius.medium)
                                     .fill(entry.symbol == selection ? Color.accentColor.opacity(0.15) : .clear)
                             )
                             .contentShape(Rectangle())

@@ -725,7 +725,20 @@ final class LocalBudgetRepository: BudgetRepository {
     func upsertAmountHistory(_ entry: BudgetAmountHistory) async throws {
         try await persistence.upsertBudgetAmountHistory(entry)
     }
+
+    func deleteAmountHistory(id: UUID) async throws {
+        try await persistence.deleteBudgetAmountHistory(id: id)
+    }
 }
+
+/// Data-interne Fähigkeit für den Sync: einzelne Historieneinträge löschen.
+/// Bewusst nicht im Domain-Protokoll `BudgetRepository`, weil nur das
+/// Einspielen entfernter Löschungen sie braucht.
+protocol BudgetAmountHistoryDeleting: Sendable {
+    func deleteAmountHistory(id: UUID) async throws
+}
+
+extension LocalBudgetRepository: BudgetAmountHistoryDeleting {}
 
 
 final class LocalTransactionSplitRepository: TransactionSplitRepository {

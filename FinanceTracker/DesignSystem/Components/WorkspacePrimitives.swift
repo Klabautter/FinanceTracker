@@ -305,128 +305,6 @@ struct MetricTile: View {
     #endif
 }
 
-// MARK: - Hero
-
-/// Die wichtigste Zahl einer Seite: rein typografisch, ohne Farbfläche.
-/// Nebenkennzahlen stehen rechts, durch Haarlinien getrennt.
-struct HeroPanel<Footer: View>: View {
-    let eyebrow: String
-    let value: String
-    var valueAccessibilityLabel: String?
-    var caption: String?
-    var valueTone: AppTone = .neutral
-    var systemImage: String?
-    var metrics: [MetricStripItem] = []
-    private let footer: Footer
-
-    init(
-        eyebrow: String,
-        value: String,
-        valueAccessibilityLabel: String? = nil,
-        caption: String? = nil,
-        valueTone: AppTone = .neutral,
-        systemImage: String? = nil,
-        metrics: [MetricStripItem] = [],
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.eyebrow = eyebrow
-        self.value = value
-        self.valueAccessibilityLabel = valueAccessibilityLabel
-        self.caption = caption
-        self.valueTone = valueTone
-        self.systemImage = systemImage
-        self.metrics = metrics
-        self.footer = footer()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.m) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom, spacing: AppSpacing.xl) {
-                    primary
-                    Spacer(minLength: AppSpacing.l)
-                    if !metrics.isEmpty { metricRow }
-                }
-                .frame(minWidth: metrics.isEmpty ? 0 : 640)
-
-                VStack(alignment: .leading, spacing: AppSpacing.l) {
-                    primary
-                    if !metrics.isEmpty { metricRow }
-                }
-            }
-            footer
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var primary: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(eyebrow).eyebrowStyle()
-            Text(value)
-                .font(AppTypography.heroMetric)
-                .tracking(-1.2)
-                .monospacedDigit()
-                .foregroundStyle(valueTone.metricColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .accessibilityLabel(valueAccessibilityLabel ?? value)
-            if let caption {
-                Text(caption)
-                    .font(AppTypography.supporting)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var metricRow: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
-                if index > 0 {
-                    Rectangle().fill(AppPalette.hairline).frame(width: 1)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(metric.label).eyebrowStyle()
-                    Text(metric.value)
-                        .font(AppTypography.metric)
-                        .tracking(-0.3)
-                        .monospacedDigit()
-                        .foregroundStyle(metric.tone.metricColor)
-                        .lineLimit(1)
-                        .accessibilityLabel(metric.accessibilityValue ?? metric.value)
-                    if let caption = metric.caption {
-                        Text(caption)
-                            .font(AppTypography.metadata)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, AppSpacing.l)
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .fixedSize()
-    }
-}
-
-extension HeroPanel where Footer == EmptyView {
-    init(
-        eyebrow: String,
-        value: String,
-        valueAccessibilityLabel: String? = nil,
-        caption: String? = nil,
-        valueTone: AppTone = .neutral,
-        systemImage: String? = nil,
-        metrics: [MetricStripItem] = []
-    ) {
-        self.init(
-            eyebrow: eyebrow, value: value, valueAccessibilityLabel: valueAccessibilityLabel,
-            caption: caption, valueTone: valueTone, systemImage: systemImage, metrics: metrics
-        ) { EmptyView() }
-    }
-}
-
 // MARK: - Building blocks
 
 /// Kreisförmiges Symbol mit getönter Fläche (Kategorien, Konten).
@@ -486,7 +364,7 @@ struct FinanceProgressBar: View {
         GeometryReader { proxy in
             let clamped = max(0, min(1, fraction.isFinite ? fraction : 0))
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(AppFill.track)
                 Capsule()
                     .fill(fillColor ?? (tone == .neutral ? Color.primary.opacity(0.7) : tone.foregroundColor))
                     .frame(width: max(clamped > 0 ? height : 0, proxy.size.width * clamped))
@@ -521,7 +399,7 @@ struct StatusBadge: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(
-            Capsule().fill(Color.primary.opacity(0.05))
+            Capsule().fill(AppFill.subtle)
         )
         .fixedSize()
         .accessibilityElement(children: .ignore)

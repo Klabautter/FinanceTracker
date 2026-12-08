@@ -62,8 +62,7 @@ struct PendingBookedReconcilerTests {
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
 
@@ -91,8 +90,7 @@ struct PendingBookedReconcilerTests {
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let accountID = UUID()
 
@@ -118,8 +116,7 @@ struct PendingBookedReconcilerTests {
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         let accountID = UUID()
 
@@ -143,8 +140,7 @@ struct PendingBookedReconcilerTests {
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
 

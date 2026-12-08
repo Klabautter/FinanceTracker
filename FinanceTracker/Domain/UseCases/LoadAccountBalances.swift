@@ -169,7 +169,7 @@ extension AccountMovementRow {
             amountValue: "\(transaction.amount.amount)",
             currencyRaw: transaction.amount.currency.rawValue,
             statusRaw: transaction.status.rawValue,
-            date: transaction.bookedAt ?? transaction.authorizedAt ?? transaction.createdAt
+            date: transaction.displayDate
         )
     }
 }

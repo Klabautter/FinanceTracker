@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Präsentiert die kanonische `TransactionDetailView` in Kontexten ohne
-/// vorhandenes `TransactionsModel` (z. B. Dashboard-Sheet).
+/// vorhandenes `TransactionsModel` (z. B. Dashboard-Sheet). Rückgängig
+/// läuft über den gemeinsamen `UndoService`, nicht über dieses Model.
 struct TransactionDetailSheet: View {
     let transactionID: Transaction.ID
     let dependencies: AppDependencies
@@ -44,10 +45,22 @@ struct TransactionDetailSheet: View {
         }
         #endif
         }
-        .task(id: transactionID) {
-            await model.load(transactionID: transactionID)
+        // Erstladen und Nachladen bei fremden Änderungen (⌘Z eines Schritts
+        // aus einem anderen Bereich, Bankabruf); eigene Edits sind aktuell.
+        .task(id: DetailReloadKey(transactionID: transactionID, revision: model.dataRevision)) {
+            await model.reloadDetailIfNeeded(transactionID: transactionID)
         }
         .manualTransactionPresenter(model, dependencies: dependencies)
+        #if os(macOS)
+        // Die Änderungen dieses Sheets landen im gemeinsamen Verlauf; ⌘Z
+        // wirkt hier und nach dem Schließen weiter (AGENTS #31).
+        .modifier(SharedUndoFocusedAction(undoService: dependencies.undoService))
+        #endif
+    }
+
+    private struct DetailReloadKey: Hashable {
+        let transactionID: Transaction.ID
+        let revision: Int
     }
 
     /// AGENTS #37: Zustand über `ScreenState`. Ohne Buchung bei geladenem

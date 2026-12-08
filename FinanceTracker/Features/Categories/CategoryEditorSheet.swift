@@ -104,7 +104,13 @@ struct CategoryEditorSheet: View {
                             }
                         }
 
-                        if let actionError = model.actionError ?? model.loadState.failureMessage {
+                        // Ladefehler und Speicher-/Eingabefehler getrennt
+                        // (AGENTS #37), nie in einem Hinweis vermischt.
+                        if let loadFailure = model.loadState.failureMessage {
+                            Label(loadFailure, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(AppPalette.critical)
+                        }
+                        if let actionError = model.actionError {
                             Label(actionError, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(AppPalette.critical)
                         }

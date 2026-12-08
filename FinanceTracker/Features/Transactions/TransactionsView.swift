@@ -228,7 +228,6 @@ private struct MacTransactionsContent: View {
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
                 .accessibilityIdentifier("transactions-search")
-                #if os(macOS)
                 // macOS-Konvention: Esc leert das Suchfeld bzw. verlässt es.
                 .onExitCommand {
                     if model.searchText.isEmpty {
@@ -237,7 +236,6 @@ private struct MacTransactionsContent: View {
                         model.searchText = ""
                     }
                 }
-                #endif
             if !model.searchText.isEmpty {
                 Button {
                     model.searchText = ""
@@ -251,7 +249,7 @@ private struct MacTransactionsContent: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 28)
-        .background(AppPalette.sunken, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(AppPalette.sunken, in: RoundedRectangle(cornerRadius: AppRadius.small, style: .continuous))
         .frame(width: 280)
     }
 
@@ -479,9 +477,6 @@ private struct MacTransactionsContent: View {
             .help(inspector.isPresented ? String(localized: "Transaktionsdetails ausblenden (⌘I)") : String(localized: "Transaktionsdetails einblenden (⌘I)"))
 
 
-            #if !os(macOS)
-            PrivacyToggleToolbarButton()
-            #endif
         }
     }
 
@@ -773,7 +768,7 @@ private struct MacTransactionsTable: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 (model.canLoadMore
-                    ? Text("\(model.visibleTransactions.count) angezeigt")
+                    ? Text("\(model.visibleTransactions.count) angezeigt · weitere Buchungen verfügbar")
                     : Text("\(model.visibleTransactions.count) angezeigt"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -1006,8 +1001,9 @@ private struct MacTransactionsTable: View {
     /// (wie im Finder); auf eine andere Zeile nur auf diese.
     private func withTransactionContextMenu<V: View>(_ txn: Transaction, _ content: V) -> some View {
         content.contextMenu {
-            if selection.count > 1, selection.contains(txn.id) {
-                selectionMenuItems(selection)
+            let visibleSelection = selection.intersection(model.visibleTransactions.map(\.id))
+            if visibleSelection.count > 1, visibleSelection.contains(txn.id) {
+                selectionMenuItems(visibleSelection)
             } else {
                 transactionMenuItems(txn)
             }
@@ -1019,9 +1015,19 @@ private struct MacTransactionsTable: View {
         Text("\(ids.count) Buchungen")
         Menu("Kategorie") {
             Button("Ohne Kategorie") { Task { await model.bulkChangeCategory(nil, for: ids) } }
+            Button("Neue Kategorie …") { model.categoryCreationTarget = .selection(ids) }
             Divider()
-            ForEach(model.assignableCategories) { category in
-                Button(category.name) { Task { await model.bulkChangeCategory(category.id, for: ids) } }
+            ForEach(model.parentCategories) { parent in
+                let children = model.categories.filter { $0.parentID == parent.id }
+                if children.isEmpty {
+                    Button(parent.name) { Task { await model.bulkChangeCategory(parent.id, for: ids) } }
+                } else {
+                    Menu(parent.name) {
+                        ForEach(children) { child in
+                            Button(child.name) { Task { await model.bulkChangeCategory(child.id, for: ids) } }
+                        }
+                    }
+                }
             }
         }
         Menu("Tags") {

@@ -16,6 +16,7 @@ struct CommandPaletteView: View {
     @State private var transactionResults: [CommandPaletteModel.Entry] = []
     /// Antwort, wenn die Eingabe eine Frage ist („Wie viel für Restaurants im Sommer?").
     @State private var questionAnswer: CommandPaletteModel.QuestionAnswer?
+    @State private var completedSearchQuery: String?
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
     /// Per Tastatur markierter Treffer (↑/↓, Return öffnet ihn).
@@ -144,7 +145,7 @@ struct CommandPaletteView: View {
 
                 // Bei einer Frage kommt die Antwort einen Moment später: bis
                 // dahin nicht „Keine Treffer" aufblitzen lassen.
-                if allResultCount == 0, questionAnswer == nil, !CommandPaletteModel.looksLikeQuestion(query),
+                if completedSearchQuery == query, allResultCount == 0, questionAnswer == nil,
                    !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text("Keine Treffer für „\(query)“.")
                         .foregroundStyle(.secondary)
@@ -159,16 +160,23 @@ struct CommandPaletteView: View {
             .onChange(of: query) { _, newValue in
                 highlightedIndex = 0
                 searchTask?.cancel()
+                completedSearchQuery = nil
+                transactionResults = []
+                questionAnswer = nil
                 searchTask = Task {
                     try? await Task.sleep(for: .milliseconds(250))
                     guard !Task.isCancelled else { return }
-                    transactionResults = await model?.transactionEntries(query: newValue) ?? []
+                    let results = await model?.transactionEntries(query: newValue) ?? []
+                    guard !Task.isCancelled else { return }
                     let answer = await model?.answer(question: newValue)
                     // Eine überholte Frage überschreibt die Antwort der neuen nicht.
                     guard !Task.isCancelled else { return }
+                    transactionResults = results
                     questionAnswer = answer
+                    completedSearchQuery = newValue
                 }
             }
+            .onDisappear { searchTask?.cancel() }
             .task {
                 let paletteModel = CommandPaletteModel(dependencies: dependencies, privacyState: privacyState)
                 model = paletteModel
@@ -276,7 +284,7 @@ struct CommandPaletteView: View {
         .buttonStyle(.plain)
         .listRowBackground(
             isHighlighted
-                ? RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.08))
+                ? RoundedRectangle(cornerRadius: AppRadius.small, style: .continuous).fill(AppFill.track)
                 : nil
         )
     }

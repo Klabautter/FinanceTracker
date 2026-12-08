@@ -41,9 +41,9 @@ struct ChartHoverTooltip: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(minWidth: 170)
-        .background(AppPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(AppPalette.card, in: RoundedRectangle(cornerRadius: AppRadius.large, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: AppRadius.large, style: .continuous)
                 .strokeBorder(AppPalette.hairline, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.16), radius: 14, y: 6)

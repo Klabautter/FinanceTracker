@@ -9,7 +9,6 @@ struct BentoDashboardContent: View {
     /// Import-/Kurs-/Planungshinweise aus dem Host (optional).
     var statusHeader: AnyView?
     var onShowAllTransactions: (() -> Void)?
-    var onShowTransactionsInMonth: ((DateInterval) -> Void)?
     let onOpenCategory: (CategoryTotal) -> Void
     let onOpenReviewQueue: () -> Void
     let onOpenTransaction: (Transaction.ID) -> Void
@@ -252,7 +251,7 @@ struct BentoDashboardContent: View {
         .foregroundStyle(color)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Capsule().fill(color.opacity(0.12)))
+        .background(Capsule().fill(AppFill.tinted(color)))
         .accessibilityLabel(model.isShowingCurrentMonth ? String(localized: "\(text) bis zum heutigen Tag") : text)
     }
 
@@ -801,7 +800,7 @@ struct BentoDashboardContent: View {
                     ForEach(top) { category in
                         let meta = category.categoryID.flatMap { model.categoriesByID[$0] }
                         let color = meta?.colorToken.color ?? .gray
-                        let share = total > 0 ? NSDecimalNumber(decimal: category.amount / total).doubleValue : 0
+                        let share = SpendingShare.fraction(category.amount, total: total)
                         Button { onOpenCategory(category) } label: {
                             HStack(spacing: AppSpacing.m) {
                                 IconTile(systemName: meta?.systemIconName ?? "questionmark", color: color, size: 30)
@@ -817,7 +816,7 @@ struct BentoDashboardContent: View {
                                     }
                                     GeometryReader { proxy in
                                         ZStack(alignment: .leading) {
-                                            Capsule().fill(Color.primary.opacity(0.07))
+                                            Capsule().fill(AppFill.track)
                                             Capsule().fill(color).frame(width: max(4, proxy.size.width * share))
                                         }
                                     }
@@ -827,7 +826,7 @@ struct BentoDashboardContent: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(category.name), \(amountString(category.amount)), \(Int((share * 100).rounded())) Prozent, Buchungen anzeigen")
+                        .accessibilityLabel("\(category.name), \(amountString(category.amount)), \(SpendingShare.percent(category.amount, total: total)) Prozent, Buchungen anzeigen")
                     }
                 }
             }

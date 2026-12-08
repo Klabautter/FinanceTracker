@@ -179,17 +179,19 @@ final class CategoryDrilldownModel {
 
     private(set) var transactions: [Transaction] = []
     private var splitPortions: [UUID: Money] = [:]
+    private var displayAmounts: [UUID: Money] = [:]
 
     func hasSplitPortion(_ id: UUID) -> Bool { splitPortions[id] != nil }
 
     func displayTransaction(for transaction: Transaction) -> Transaction {
-        guard let portion = splitPortions[transaction.id] else { return transaction }
+        guard let portion = displayAmounts[transaction.id] else { return transaction }
         var displayed = transaction
         displayed.amount = portion
         return displayed
     }
 
-    /// Original currencies stay separate; rows and summary use the same portion.
+    /// Basiswährungs-Beiträge wie die Kategoriekarte, mit Listen-Vorzeichen:
+    /// Der Betrag der Summe ist der Netto-Wert der Karte, negativ = Ausgabe.
     var totals: [Money] {
         TransactionDaySection.totals(of: transactions.map { displayTransaction(for: $0) })
     }
@@ -241,6 +243,7 @@ final class CategoryDrilldownModel {
         actionError = nil
         transactions = []
         splitPortions = [:]
+        displayAmounts = [:]
         rawOffset = 0
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
@@ -302,17 +305,19 @@ final class CategoryDrilldownModel {
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
             )
-            let visibleIDs = calculator?.transactionIDsContributing(
+            let rows = calculator?.spendingRowsContributing(
                 to: selectedCategoryIDs, transactions: effective, splitLines: splits
             ) ?? []
+            let visibleIDs = Set(rows.map(\.id))
             let visible = effective.filter { visibleIDs.contains($0.id) }
-            let splitsByParent = Dictionary(grouping: splits, by: \.parentTransactionID)
-            for transaction in visible {
-                guard let lines = splitsByParent[transaction.id], !lines.isEmpty else { continue }
-                let portion = lines.filter { selectedCategoryIDs.contains($0.categoryID) }
-                    .reduce(Decimal.zero) { $0 + $1.amount }
-                let sign: Decimal = transaction.amount.amount < 0 ? -1 : 1
-                splitPortions[transaction.id] = Money(amount: sign * portion, currency: transaction.amount.currency)
+            let splitIDs = Set(splits.map(\.parentTransactionID))
+            for row in rows {
+                // Zeilen behalten das Vorzeichen der Transaktionsliste (Kauf
+                // negativ, Erstattung positiv); der Betrag der Summe entspricht
+                // dem Netto-Wert der Kategoriekarte.
+                let displayed = Money(amount: -row.amount.amount, currency: row.amount.currency)
+                displayAmounts[row.id] = displayed
+                if splitIDs.contains(row.id) { splitPortions[row.id] = displayed }
             }
             transactions.append(contentsOf: visible)
         } while transactions.count == visibleCountBeforeLoad && canLoadMore

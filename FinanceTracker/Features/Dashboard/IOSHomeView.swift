@@ -401,6 +401,7 @@ struct IOSHomeView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 30, height: 30)
+                    .padding(7)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

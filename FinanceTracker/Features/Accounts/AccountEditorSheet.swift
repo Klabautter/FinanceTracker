@@ -93,9 +93,9 @@ struct AccountEditorSheet: View {
                     Text("Für Konten, die du nicht mehr nutzt. Buchungen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste.")
                 }
 
-                if let errorMessage = model.errorMessage {
+                if let actionError = model.actionError {
                     Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                        Label(actionError, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.warning)
                     }
                 }
@@ -134,7 +134,7 @@ final class AccountEditorModel {
     typealias Dependencies = any HasAccountRepository & HasChangeTracker
 
     var draft: AccountEditorDraft
-    private(set) var errorMessage: String?
+    private(set) var actionError: String?
     private(set) var isSaving = false
     private let dependencies: Dependencies
 
@@ -146,7 +146,7 @@ final class AccountEditorModel {
     /// `true`, wenn das Konto gespeichert wurde.
     func save() async -> Bool {
         guard draft.canSave else {
-            errorMessage = draft.validationMessage
+            actionError = draft.validationMessage
             return false
         }
         isSaving = true
@@ -154,10 +154,10 @@ final class AccountEditorModel {
         do {
             try await dependencies.accountRepository.upsert([draft.makeAccount()])
             dependencies.changeTracker.markChanged()
-            errorMessage = nil
+            actionError = nil
             return true
         } catch {
-            errorMessage = String(localized: "Das Konto konnte nicht gespeichert werden.")
+            actionError = String(localized: "Das Konto konnte nicht gespeichert werden.")
             return false
         }
     }

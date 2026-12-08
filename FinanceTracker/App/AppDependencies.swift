@@ -21,6 +21,10 @@ struct AppDependencies: Sendable {
     let bankProviderFactory: any BankProviderResolving
     let importProviders: [any ImportProvider]
     let changeTracker: DataChangeTracker
+    /// EIN Rückgängig-Verlauf für Liste, Detail-Sheet und Prüfliste
+    /// (AGENTS #31). Lebt so lange wie die Abhängigkeiten, nicht wie eine
+    /// View; kein Singleton.
+    let undoService: UndoService
     let baseCurrency: CurrencyCode
     /// Reine Scheduler-Regeln (80/100 %, 3-Tage-Fenster, Sync-Hinweise),
     /// kein Singleton, keine Übermittlung (die liegt an der App-Grenze).
@@ -81,6 +85,7 @@ struct AppDependencies: Sendable {
         bankProviderFactory: any BankProviderResolving,
         importProviders: [any ImportProvider],
         changeTracker: DataChangeTracker,
+        undoService: UndoService? = nil,
         baseCurrency: CurrencyCode,
         notificationScheduler: NotificationScheduler,
         fxRateProvider: any FXRateProvider = ECBFXRateProvider(loadsHistory: false),
@@ -113,6 +118,7 @@ struct AppDependencies: Sendable {
         self.bankProviderFactory = bankProviderFactory
         self.importProviders = importProviders
         self.changeTracker = changeTracker
+        self.undoService = undoService ?? UndoService(changeTracker: changeTracker)
         self.baseCurrency = baseCurrency
         self.notificationScheduler = notificationScheduler
         self.fxRateProvider = fxRateProvider
@@ -241,6 +247,8 @@ struct AppDependencies: Sendable {
         )
     }
 }
+
+extension AppDependencies: HasUndoService {}
 
 extension MirrorCashWithdrawal {
     init(dependencies: any HasTransactionRepository & HasTransactionAnnotationRepository & HasAccountRepository & HasPreferences) {

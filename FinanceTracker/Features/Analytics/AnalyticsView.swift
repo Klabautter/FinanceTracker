@@ -185,6 +185,10 @@ struct AnalyticsView: View {
             await model.load()
             await consumePendingRoute()
         }
+        #if os(macOS)
+        // ⌘R lädt die Analyse neu. Kein Suchfeld: ⌘F bleibt deaktiviert.
+        .modifier(SectionFocusedActions(refresh: { await model.load() }))
+        #endif
         .onChange(of: pendingRoute.wrappedValue) { _, route in
             // WP24/MacUX-Perf: Deep-Link bei bereits sichtbarem Screen.
             guard route != nil else { return }
@@ -791,7 +795,7 @@ struct AnalyticsView: View {
 
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.07))
+                            Capsule().fill(AppFill.track)
                             Capsule()
                                 .fill(rankingBarColor(for: item))
                                 .frame(width: max(4, proxy.size.width * ratio(item.amount, maximum: maximum)))
@@ -854,11 +858,7 @@ struct AnalyticsView: View {
     }
 
     private func percentText(_ amount: Decimal, total: Decimal) -> String {
-        guard total > 0 else { return "0 %" }
-        let percent = NSDecimalNumber(decimal: (amount / total) * Decimal(100)).rounding(accordingToBehavior:
-            NSDecimalNumberHandler(roundingMode: .plain, scale: 0, raiseOnExactness: false, raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false)
-        ).intValue
-        return "\(percent) %"
+        "\(SpendingShare.percent(amount, total: total)) %"
     }
 
     /// Roadmap #90: Merchant-Klick öffnet das Merchant-Detail.
@@ -890,7 +890,7 @@ struct AnalyticsView: View {
                                     .font(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .frame(width: 26, height: 26)
-                                    .background(Circle().fill(Color.primary.opacity(0.06)))
+                                    .background(Circle().fill(AppFill.subtle))
                                 #endif
                                 Text(merchant.name)
                                     .font(.callout.weight(.medium))

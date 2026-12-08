@@ -32,8 +32,7 @@ struct CardCashbackExportTests {
     private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
         ImportPipeline(
             providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
     }
 
@@ -111,8 +110,7 @@ struct CardCashbackExportTests {
         )
         let pipeline = ImportPipeline(
             providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         _ = try await pipeline.run(
@@ -161,8 +159,7 @@ struct CardCashbackExportTests {
         )
         let pipeline = ImportPipeline(
             providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
 
         let accountID = UUID()

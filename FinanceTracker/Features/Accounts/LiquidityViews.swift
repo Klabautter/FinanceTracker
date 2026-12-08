@@ -124,7 +124,7 @@ struct LiquidityShareBar: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            .background(Capsule().fill(AppFill.track))
             .clipShape(Capsule())
         }
         .frame(height: height)

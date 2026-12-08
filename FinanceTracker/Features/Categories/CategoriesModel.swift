@@ -15,6 +15,20 @@ struct CategoryWithCount: Identifiable, Hashable, Sendable {
     var id: UUID { category.id }
 }
 
+/// Warum eine Kategorie gerade nicht gelöscht werden kann.
+struct CategoryDeletionBlock: Equatable {
+    enum Reason: Equatable {
+        /// Oberkategorie mit Unterkategorien: Weder Löschen noch Verschieben
+        /// ist möglich, solange Unterkategorien an ihr hängen.
+        case hasSubcategories
+        /// Einzige Kategorie eines oder mehrerer Budgets.
+        case onlyCategoryOfBudgets
+    }
+
+    let reason: Reason
+    let message: String
+}
+
 @MainActor
 @Observable
 final class CategoriesModel {
@@ -34,7 +48,8 @@ final class CategoriesModel {
     private(set) var actionError: String?
     var isLoading: Bool { loadState.isLoading }
     /// Hinweis, warum eine Kategorie gerade nicht gelöscht werden kann.
-    private(set) var deletionBlockedMessage: String?
+    private(set) var deletionBlock: CategoryDeletionBlock?
+    var deletionBlockedMessage: String? { deletionBlock?.message }
     private(set) var isApplyingRules = false
     private(set) var applyResultMessage: String?
 
@@ -141,16 +156,33 @@ final class CategoriesModel {
         }
     }
 
+    /// Unterkategorien einer Oberkategorie (leer für Unterkategorien).
+    func subcategories(of category: Category) -> [Category] {
+        guard category.parentID == nil else { return [] }
+        return groups.first { $0.parent.id == category.id }?.children.map(\.category) ?? []
+    }
+
+    /// Erster Schritt des Löschens: `true`, wenn die Rückfrage (ohne
+    /// Kategorie setzen oder verschieben) erscheinen darf. Eine
+    /// Oberkategorie mit Unterkategorien lässt sich auf keinem der beiden
+    /// Wege löschen; statt einer Rückfrage, die ins Leere führt, erklärt
+    /// `deletionBlock`, dass erst die Unterkategorien umziehen müssen.
+    func requestDeletion(of category: Category) -> Bool {
+        actionError = nil
+        if let block = subcategoryBlock(for: category) {
+            deletionBlock = block
+            return false
+        }
+        return true
+    }
+
     /// Löscht eine Kategorie. Parent-Kategorien mit Kindern werden
     /// abgelehnt (erst Kinder entfernen oder verschieben).
     func delete(_ category: Category, reassignTo newCategoryID: UUID?) async {
         actionError = nil
-        if category.parentID == nil {
-            let hasChildren = groups.contains { $0.parent.id == category.id && !$0.children.isEmpty }
-            if hasChildren {
-                actionError = String(localized: "Bitte erst Unterkategorien verschieben oder löschen.")
-                return
-            }
+        if let block = subcategoryBlock(for: category) {
+            deletionBlock = block
+            return
         }
 
         do {
@@ -163,16 +195,26 @@ final class CategoriesModel {
             await load()
         } catch DeleteCategoryError.onlyCategoryOfBudgets(let budgetNames) {
             let names = budgetNames.map { "„\($0)“" }.joined(separator: ", ")
-            deletionBlockedMessage = budgetNames.count == 1
+            let message = budgetNames.count == 1
                 ? String(localized: "„\(category.name)“ ist die einzige Kategorie des Budgets \(names). Verschiebe sie beim Löschen zu einer anderen Kategorie oder ändere zuerst das Budget.")
                 : String(localized: "„\(category.name)“ ist die einzige Kategorie der Budgets \(names). Verschiebe sie beim Löschen zu einer anderen Kategorie oder ändere zuerst die Budgets.")
+            deletionBlock = CategoryDeletionBlock(reason: .onlyCategoryOfBudgets, message: message)
         } catch {
             actionError = String(localized: "Kategorie konnte nicht gelöscht werden.")
         }
     }
 
     func dismissDeletionBlocked() {
-        deletionBlockedMessage = nil
+        deletionBlock = nil
+    }
+
+    private func subcategoryBlock(for category: Category) -> CategoryDeletionBlock? {
+        let children = subcategories(of: category)
+        guard !children.isEmpty else { return nil }
+        let message = children.count == 1
+            ? String(localized: "„\(category.name)“ hat noch die Unterkategorie „\(children[0].name)“. Ordne sie über „Bearbeiten“ einer anderen Oberkategorie zu oder lösche sie, danach lässt sich „\(category.name)“ löschen.")
+            : String(localized: "„\(category.name)“ hat noch \(children.count) Unterkategorien. Ordne sie über „Bearbeiten“ einer anderen Oberkategorie zu oder lösche sie, danach lässt sich „\(category.name)“ löschen.")
+        return CategoryDeletionBlock(reason: .hasSubcategories, message: message)
     }
 
     func dismissActionError() {

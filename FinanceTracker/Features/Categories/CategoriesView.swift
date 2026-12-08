@@ -185,15 +185,16 @@ struct CategoriesView: View {
             }
         }
         .alert(
-            "Kategorie wird noch verwendet",
+            deletionBlockTitle,
             isPresented: Binding(
-                get: { model.deletionBlockedMessage != nil },
+                get: { model.deletionBlock != nil },
                 set: { if !$0 { model.dismissDeletionBlocked() } }
-            )
-        ) {
+            ),
+            presenting: model.deletionBlock
+        ) { _ in
             Button("OK", role: .cancel) { model.dismissDeletionBlocked() }
-        } message: {
-            Text(model.deletionBlockedMessage ?? "")
+        } message: { block in
+            Text(block.message)
         }
         .workspaceNavigationTitle(String(localized: "Kategorien"))
         .syncRefreshable { await model.load() }
@@ -266,12 +267,27 @@ struct CategoriesView: View {
                         CategoryGroupRows(
                             group: group,
                             onEdit: { activeSheet = .categoryEditor($0) },
-                            onDelete: { categoryPendingDeletion = $0 }
+                            onDelete: { requestDeletion(of: $0) }
                         )
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
             }
+        }
+    }
+
+    /// Löschen anfragen: Die Rückfrage erscheint nur, wenn einer ihrer Wege
+    /// auch funktioniert; sonst erklärt ein Hinweis, warum nicht.
+    private func requestDeletion(of category: Category) {
+        if model.requestDeletion(of: category) {
+            categoryPendingDeletion = category
+        }
+    }
+
+    private var deletionBlockTitle: LocalizedStringKey {
+        switch model.deletionBlock?.reason {
+        case .hasSubcategories: "Kategorie hat Unterkategorien"
+        case .onlyCategoryOfBudgets, nil: "Kategorie wird noch verwendet"
         }
     }
 
@@ -442,11 +458,11 @@ struct CategoriesView: View {
         .tint(.primary)
         .listRowSeparator(.hidden)
         .swipeActions(edge: .trailing) {
-            Button("Löschen", role: .destructive) { categoryPendingDeletion = category }
+            Button("Löschen", role: .destructive) { requestDeletion(of: category) }
         }
         .contextMenu {
             Button("Bearbeiten") { activeSheet = .categoryEditor(category) }
-            Button("Löschen", role: .destructive) { categoryPendingDeletion = category }
+            Button("Löschen", role: .destructive) { requestDeletion(of: category) }
         }
         .accessibilityLabel(count == 1
             ? Text("\(category.name), 1 Transaktion")

@@ -4,7 +4,7 @@ import Foundation
 @Observable
 final class AccountsModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
+    typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService
 
     let dependencies: Dependencies
     /// Single Source für Consent/SCA-Einstufung (T-10d, RTS Art. 10),
@@ -183,6 +183,7 @@ final class AccountsModel {
                 try await self.dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
                 self.dependencies.changeTracker.markChanged()
             }
+            dependencies.undoService.removeAll()
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()
         } catch {

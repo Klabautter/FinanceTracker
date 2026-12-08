@@ -95,21 +95,16 @@ struct TransactionAttachmentSection: View {
             Task { await model.importFile(url) }
             return true
         }
-        .confirmationDialog(
+        .deletionDialog(
             "Beleg löschen?",
-            isPresented: Binding(
-                get: { attachmentPendingDeletion != nil },
-                set: { if !$0 { attachmentPendingDeletion = nil } }
-            ),
-            presenting: attachmentPendingDeletion
-        ) { attachment in
-            Button("Löschen", role: .destructive) {
+            pending: $attachmentPendingDeletion,
+            message: { attachment in
+                Text("„\(attachment.fileName)“ wird entfernt. Direkt danach lässt sich das noch rückgängig machen.")
+            },
+            onDelete: { attachment in
                 Task { await model.delete(attachment) }
             }
-            Button("Abbrechen", role: .cancel) {}
-        } message: { attachment in
-            Text("„\(attachment.fileName)“ wird entfernt. Direkt danach lässt sich das noch rückgängig machen.")
-        }
+        )
         .fileImporter(
             isPresented: $showsImporter,
             allowedContentTypes: [.pdf, .png, .jpeg, UTType(filenameExtension: "heic") ?? .image],

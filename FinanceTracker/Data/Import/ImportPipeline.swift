@@ -203,7 +203,6 @@ struct ImportPipeline: Sendable {
     private let merchantRepository: (any MerchantRepository)?
     private let categoryRepository: (any CategoryRepository)?
     private let accountRepository: (any AccountRepository)?
-    private let fallbackCurrency: CurrencyCode
 
     init(
         providers: [any ImportProvider],
@@ -212,8 +211,7 @@ struct ImportPipeline: Sendable {
         importBatchRepository: (any ImportBatchRepository)? = nil,
         merchantRepository: (any MerchantRepository)? = nil,
         categoryRepository: (any CategoryRepository)? = nil,
-        accountRepository: (any AccountRepository)? = nil,
-        fallbackCurrency: CurrencyCode
+        accountRepository: (any AccountRepository)? = nil
     ) {
         self.providers = providers
         self.transactionRepository = transactionRepository
@@ -222,7 +220,6 @@ struct ImportPipeline: Sendable {
         self.merchantRepository = merchantRepository
         self.categoryRepository = categoryRepository
         self.accountRepository = accountRepository
-        self.fallbackCurrency = fallbackCurrency
     }
 
     func run(

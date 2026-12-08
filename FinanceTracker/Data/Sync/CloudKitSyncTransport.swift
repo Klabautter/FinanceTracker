@@ -36,6 +36,10 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     // Kurzlebiger Puffer für den laufenden Fetch-Schritt.
     private var fetchedSaves: [EncryptedSyncRecord] = []
     private var fetchedDeletions: [SyncRecordID] = []
+    /// Datensätze dieses Fetch-Schritts, die sich nicht vollständig lesen
+    /// ließen (Beleg-Asset fehlt/unlesbar, kein Zeitstempel). Werden
+    /// gezählt und als Fehler gemeldet, nie still verworfen (Regel 18).
+    private var fetchedUnreadableRecordNames: [String] = []
     private var zoneCreated = false
 
     init(stateStore: SyncStateStore) {
@@ -84,15 +88,31 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         let engine = try await ensureEngine()
         fetchedSaves = []
         fetchedDeletions = []
+        fetchedUnreadableRecordNames = []
 
         try await engine.fetchChanges(CKSyncEngine.FetchChangesOptions(scope: .zoneIDs([zoneID])))
 
+        let unreadableCount = fetchedUnreadableRecordNames.count
+        if unreadableCount > 0 {
+            // Unlesbare Datensätze (z. B. Beleg ohne Datei) werden nicht
+            // eingespielt, blockieren aber den übrigen Abgleich nicht: Ein
+            // einzelner defekter Datensatz darf den Sync nicht dauerhaft
+            // stilllegen. Change-Token verwerfen, damit der nächste Lauf sie
+            // erneut lädt, statt sie dauerhaft zu überspringen. Der Token-Reset
+            // muss gelingen, sonst gingen sie still verloren (Regel 18).
+            try await stateStore.updateEngineState(nil)
+            self.engine = nil
+            Self.logger.error("CloudKit: \(unreadableCount, privacy: .public) Datensätze unlesbar, nicht übernommen.")
+        }
+
         let result = CloudSyncFetchResult(
             savedRecords: fetchedSaves,
-            deletedRecordIDs: fetchedDeletions
+            deletedRecordIDs: fetchedDeletions,
+            unreadableRecordCount: unreadableCount
         )
         fetchedSaves = []
         fetchedDeletions = []
+        fetchedUnreadableRecordNames = []
         return result
     }
 
@@ -269,8 +289,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                     case .serverRecordChanged:
                         if let serverRecord = ckError.serverRecord {
                             savedSystemFields[serverRecord.recordID.recordName] = Self.encodeSystemFields(of: serverRecord)
-                            if let parsed = Self.parseRecord(serverRecord) {
-                                serverConflicts.append(parsed)
+                            do {
+                                if let parsed = try Self.parseRecord(serverRecord) {
+                                    serverConflicts.append(parsed)
+                                }
+                            } catch {
+                                fatalError = fatalError ?? CloudKitSyncTransportError.unreadableRecords(count: 1)
                             }
                         } else {
                             // Server-Record nicht mitgeliefert: Change-Tag verwerfen.
@@ -432,8 +456,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             for modification in changes.modifications {
                 guard modification.record.recordID.zoneID == zoneID else { continue }
                 savedFields[modification.record.recordID.recordName] = Self.encodeSystemFields(of: modification.record)
-                if let parsed = Self.parseRecord(modification.record) {
-                    fetchedSaves.append(parsed)
+                do {
+                    if let parsed = try Self.parseRecord(modification.record) {
+                        fetchedSaves.append(parsed)
+                    }
+                } catch {
+                    fetchedUnreadableRecordNames.append(modification.record.recordID.recordName)
                 }
             }
             for deletion in changes.deletions {
@@ -497,6 +525,13 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     }
 
     static func userFacingErrorMessage(for error: Error) -> String {
+        if let transportError = error as? CloudKitSyncTransportError,
+           let message = transportError.errorDescription {
+            return message
+        }
+        if let applyError = error as? SyncApplyError, let message = applyError.errorDescription {
+            return message
+        }
         guard let ckError = error as? CKError else {
             return String(localized: "Synchronisation fehlgeschlagen. Bitte später erneut versuchen.")
         }
@@ -528,17 +563,30 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         return error
     }
 
-    private static func parseRecord(_ record: CKRecord) -> EncryptedSyncRecord? {
+    /// Liest einen CloudKit-Datensatz. `nil` = kein Datensatz dieser App
+    /// (fremder Name oder ohne Nutzlast). Wirft, wenn ein eigener Datensatz
+    /// unvollständig ist: Ein Beleg-Asset, das nicht lesbar ist, wird nicht
+    /// zu `nil` (sonst käme die Beleg-Metadaten ohne Datei an), und ein
+    /// fehlender Zeitstempel wird nicht zu 1970.
+    static func parseRecord(_ record: CKRecord) throws -> EncryptedSyncRecord? {
         guard let recordID = SyncRecordID(recordName: record.recordID.recordName),
               let encryptedPayload = record[Field.encryptedPayload] as? Data else {
             return nil
         }
         let formatVersion = (record[Field.formatVersion] as? Int64).map(Int.init) ?? SyncRecordEnvelope.currentFormatVersion
-        let modifiedAt = (record[Field.modifiedAt] as? Date) ?? record.modificationDate ?? Date(timeIntervalSince1970: 0)
+        guard let modifiedAt = (record[Field.modifiedAt] as? Date) ?? record.modificationDate else {
+            throw RecordParseError.missingModifiedAt
+        }
         var attachmentData: Data?
-        if let asset = record[Field.encryptedAsset] as? CKAsset,
-           let fileURL = asset.fileURL {
-            attachmentData = try? Data(contentsOf: fileURL)
+        if let assetValue = record[Field.encryptedAsset] {
+            guard let asset = assetValue as? CKAsset, let fileURL = asset.fileURL else {
+                throw RecordParseError.unreadableAsset
+            }
+            do {
+                attachmentData = try Data(contentsOf: fileURL)
+            } catch {
+                throw RecordParseError.unreadableAsset
+            }
         }
         return EncryptedSyncRecord(
             recordID: recordID,
@@ -547,6 +595,11 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             encryptedPayload: encryptedPayload,
             encryptedAttachmentData: attachmentData
         )
+    }
+
+    enum RecordParseError: Error, Equatable {
+        case unreadableAsset
+        case missingModifiedAt
     }
 
     /// Prüft, ob der aktuelle Prozess den CloudKit-Container-Entitlement trägt.
@@ -567,5 +620,18 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         return true
         #endif
         #endif
+    }
+}
+
+/// Fehler des CloudKit-Transports, die der Nutzer sehen muss.
+enum CloudKitSyncTransportError: LocalizedError, Equatable, Sendable {
+    /// Datensätze (z. B. Belege), deren Inhalt nicht geladen werden konnte.
+    case unreadableRecords(count: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableRecords(let count):
+            String(localized: "\(count) Datensätze aus iCloud waren unvollständig und wurden nicht übernommen. Der nächste Abgleich lädt sie erneut.")
+        }
     }
 }

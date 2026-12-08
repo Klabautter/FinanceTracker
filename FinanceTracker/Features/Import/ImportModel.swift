@@ -4,7 +4,7 @@ import Foundation
 @Observable
 final class ImportModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService & HasUserDefaults
 
     enum Phase: Equatable {
         case idle
@@ -80,8 +80,7 @@ final class ImportModel {
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
             categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: dependencies.baseCurrency
+            accountRepository: dependencies.accountRepository
         )
     }
 
@@ -351,8 +350,7 @@ final class ImportModel {
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
             categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: dependencies.baseCurrency
+            accountRepository: dependencies.accountRepository
         )
 
         phase = .running
@@ -491,6 +489,7 @@ final class ImportModel {
                 try await self.dependencies.importBatchRepository.rollbackImportBatch(id: batchID)
                 self.dependencies.changeTracker.markChanged()
             }
+            dependencies.undoService.removeAll()
             if lastCompletedBatchID == batchID {
                 dismissCommittedIssues()
                 lastCompletedBatchID = nil

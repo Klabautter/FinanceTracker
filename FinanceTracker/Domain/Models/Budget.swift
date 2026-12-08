@@ -12,8 +12,12 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
     var periodPolicy: BudgetPeriodPolicy
     /// Zugeordnete Kategorien (Leaf-only, Roadmap #43).
     var categoryIDs: Set<UUID>
-    /// Optional: Tag- und Konto-Scopes (V1 noch ohne Wirkung, Architektur vorbereitet).
+    /// Optionaler Tag-Scope: Nicht leer → das Budget zählt nur Buchungen,
+    /// deren effektive Tags (Annotation) mindestens einen davon tragen
+    /// (`BudgetContributionCalculator`, Forecast-Überlappung). Das Formular
+    /// setzt ihn noch nicht; er kommt über Backup/Sync und bleibt erhalten.
     var tagIDs: Set<UUID>
+    /// Optionaler Konto-Scope: Nicht leer → nur Buchungen dieser Konten.
     var accountIDs: Set<UUID>
 
     var rolloverPolicy: BudgetRolloverPolicy

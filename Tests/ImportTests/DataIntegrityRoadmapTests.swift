@@ -19,8 +19,7 @@ struct DataIntegrityRoadmapTests {
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
     }
 

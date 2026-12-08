@@ -45,8 +45,9 @@ struct CashflowPolicyTests {
             case .neutral: break
             }
         }
-        // Zum Vergleich: die ausgeblendeten Kombinationen wären widersprüchlich.
-        #expect(policy.contribution(for: txn(kind: .purchase, amount: 50)) == .spending(50))
+        // Zum Vergleich: die ausgeblendeten Kombinationen. Eine Gutschrift
+        // mit Typ Kauf ist eine Rückbuchung und mindert Ausgaben.
+        #expect(policy.contribution(for: txn(kind: .purchase, amount: 50)) == .spending(-50))
         #expect(policy.contribution(for: txn(kind: .income, amount: -50)) == .income(-50))
     }
 

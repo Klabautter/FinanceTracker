@@ -31,8 +31,7 @@ struct CardFiatCryptoExportTests {
     private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
         ImportPipeline(
             providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
     }
 

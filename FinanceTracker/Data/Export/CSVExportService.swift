@@ -1,29 +1,10 @@
 import Foundation
-import UniformTypeIdentifiers
-import SwiftUI
 
-/// FileDocument-Wrapper für den CSV-Export (Settings → Daten).
-struct TransactionsCSVDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.commaSeparatedText] }
-    static var writableContentTypes: [UTType] { [.commaSeparatedText] }
-
-    var csv: String
-
-    init(csv: String) {
-        self.csv = csv
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        if let data = configuration.file.regularFileContents {
-            csv = String(data: data, encoding: .utf8) ?? ""
-        } else {
-            csv = ""
-        }
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(csv.utf8))
-    }
+/// Fertiger CSV-Export (reiner Wert, ohne SwiftUI). Der `FileDocument`-
+/// Wrapper `TransactionsCSVDocument` liegt im Features-Layer
+/// (`Features/Settings/ExportFileDocuments.swift`).
+struct TransactionsCSVExport: Sendable, Equatable {
+    let csv: String
 }
 
 /// Baut den Export aus allen lokalen Daten (Roadmap #150).
@@ -48,7 +29,7 @@ enum CSVExportService {
     /// Batch-Größe für den Streaming-Export (DB-Paging).
     static let exportPageSize = 1000
 
-    static func makeDocument(dependencies: Dependencies) async throws -> TransactionsCSVDocument {
+    static func makeDocument(dependencies: Dependencies) async throws -> TransactionsCSVExport {
         async let accountsTask = dependencies.accountRepository.accounts()
         async let categoriesTask = dependencies.categoryRepository.categories()
         async let tagsTask = dependencies.tagRepository.tags()
@@ -64,7 +45,7 @@ enum CSVExportService {
         )
 
         let csv = try await buildCSVStreaming(dependencies: dependencies, input: input)
-        return TransactionsCSVDocument(csv: csv)
+        return TransactionsCSVExport(csv: csv)
     }
 
     /// Batched CSV-Aufbau: Pages sind global nach displayDate sortiert

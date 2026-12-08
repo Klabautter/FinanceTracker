@@ -80,8 +80,7 @@ struct AccountReportedBalanceTests {
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         _ = try await pipeline.run(ImportFile(fileName: "giro.csv", data: Data(csv.utf8)), into: account.id)
 
@@ -117,8 +116,7 @@ struct AccountReportedBalanceTests {
         let oldPipeline = ImportPipeline(
             providers: [provider],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
         _ = try await oldPipeline.run(file, into: account.id)
         #expect(try await dependencies.accountRepository.account(id: account.id)?.reportedBalance == nil)
@@ -128,8 +126,7 @@ struct AccountReportedBalanceTests {
             providers: [provider],
             transactionRepository: dependencies.transactionRepository,
             importBatchRepository: dependencies.importBatchRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         let prepared = try await pipeline.prepare(file, into: account.id)
         #expect(prepared.transactions.isEmpty)

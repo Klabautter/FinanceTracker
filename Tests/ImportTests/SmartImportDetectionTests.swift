@@ -121,8 +121,7 @@ struct SmartImportDetectionTests {
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
             importBatchRepository: dependencies.importBatchRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         let result = try await pipeline.run(ImportFile(fileName: "oct.csv", data: Data(csv.utf8)), into: account.id)
         #expect(result.importedCount == 2)

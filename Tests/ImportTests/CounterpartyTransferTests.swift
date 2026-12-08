@@ -267,8 +267,7 @@ struct CounterpartySyncTests {
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         _ = try await pipeline.commitParsedTransactions(
             [incoming], source: .genericCSV, providerIdentifier: "test", into: other.id
@@ -314,8 +313,7 @@ struct CounterpartySyncTests {
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
             merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            fallbackCurrency: .eur
+            categoryRepository: dependencies.categoryRepository
         )
         _ = try await pipeline.commitParsedTransactions(
             [incoming], source: .genericCSV, providerIdentifier: "test", into: broker.id

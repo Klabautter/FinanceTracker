@@ -252,6 +252,7 @@ extension PersistenceModelActor {
             // unlesbare Annotation), macht `rollback()` den gesamten Kontext
             // sauber rückgängig (§18/§23).
             try stageTagIDRemovalFromAnnotations(id)
+            try stageTagIDRemovalFromBudgets(id)
 
             let descriptor = FetchDescriptor<SDTagEntity>(
                 predicate: #Predicate { $0.id == id }
@@ -284,6 +285,24 @@ extension PersistenceModelActor {
         try stageTagIDRemovalFromAnnotations(tagID)
         if modelContext.hasChanges {
             try modelContext.save()
+        }
+    }
+
+    /// Entfernt die Tag-ID aus den Tag-Scopes der Budgets (ohne Speichern).
+    /// Ein Verweis ins Leere ließe jedes spätere Backup an der
+    /// Verweisprüfung der Wiederherstellung scheitern (wie bei Kategorien).
+    /// Unlesbare Tag-Listen werfen (Regel 23), statt übergangen zu werden.
+    private func stageTagIDRemovalFromBudgets(_ tagID: UUID) throws {
+        let now = Date()
+        for budget in try modelContext.fetch(FetchDescriptor<SDBudget2Entity>()) {
+            guard let json = budget.tagIDsJSON, !json.isEmpty else { continue }
+            guard var ids = JSONCoding.decodeUUIDs(json) else {
+                throw PersistenceDecodingError.invalidJSON(field: "Budget.tagIDs")
+            }
+            guard ids.contains(tagID) else { continue }
+            ids.removeAll { $0 == tagID }
+            budget.tagIDsJSON = ids.isEmpty ? nil : JSONCoding.encodeUUIDs(ids)
+            budget.updatedAt = now
         }
     }
 

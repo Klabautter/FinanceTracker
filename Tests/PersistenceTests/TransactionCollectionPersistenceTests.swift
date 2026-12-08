@@ -162,8 +162,7 @@ struct TransactionCollectionPersistenceTests {
 
         let pipeline = ImportPipeline(
             providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let result = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(

@@ -31,8 +31,7 @@ struct ImportDedupEdgeCasesTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: withBatchRepository ? dependencies.importBatchRepository : nil,
-            fallbackCurrency: .eur
+            importBatchRepository: withBatchRepository ? dependencies.importBatchRepository : nil
         )
     }
 
@@ -190,8 +189,7 @@ struct ImportDedupEdgeCasesTests {
         let dependencies = try makeDependencies()
         let pipe = ImportPipeline(
             providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
         let pendingAt = bookedDate("2026-08-23T09:10:38Z")
@@ -239,8 +237,7 @@ struct ImportDedupEdgeCasesTests {
         let dependencies = try makeDependencies()
         let pipe = ImportPipeline(
             providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            fallbackCurrency: .eur
+            transactionRepository: dependencies.transactionRepository
         )
         let accountID = UUID()
         let pendingAt = bookedDate("2026-08-10T09:00:00Z")
@@ -291,8 +288,7 @@ struct ImportDedupEdgeCasesTests {
         let csvPipe = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
         let accountID = UUID()
         let csv = Data("""
@@ -311,8 +307,7 @@ struct ImportDedupEdgeCasesTests {
         let syncPipe = ImportPipeline(
             providers: [],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
         let bankRow = ImportedTransaction(
             externalID: "bank-1",
@@ -377,8 +372,7 @@ struct ImportDedupEdgeCasesTests {
         let csvPipe = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
         let csv = Data("""
         Date,Memo,Merchant,Amount,Currency
@@ -446,8 +440,7 @@ struct ImportDedupEdgeCasesTests {
         let csvPipe = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
         let csv = Data("""
         timestamp,type,description,status,amount,currency

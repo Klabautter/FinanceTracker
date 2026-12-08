@@ -198,8 +198,7 @@ struct ImportModelTests {
         _ = try await ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         ).run(ImportFile(fileName: "giro.csv", data: Data(csv.utf8)), into: accountID)
 
         await model.prepareFile(at: try writeTempCSV("balance-again", csv))

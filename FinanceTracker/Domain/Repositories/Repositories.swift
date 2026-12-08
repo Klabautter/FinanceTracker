@@ -364,7 +364,8 @@ struct AccountMovementRow: Sendable {
     let amountValue: String
     let currencyRaw: String
     let statusRaw: String
-    /// Anzeigedatum (gebucht, sonst autorisiert, sonst angelegt), für den
+    /// Anzeigedatum wie `Transaction.displayDate` (gebucht, sonst autorisiert,
+    /// sonst Valuta, sonst angelegt), für den
     /// Kontostand ab Anfangsbestand-Stichtag.
     let date: Date
 }

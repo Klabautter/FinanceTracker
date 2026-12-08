@@ -22,8 +22,10 @@ struct MonthSummary: Sendable {
         )
     }
 
-    func formatted(_ value: Decimal) -> String {
-        value.formatted(.currency(code: currency.rawValue))
+    /// Derselbe Formatierer wie in der App: gleiches Vorzeichen und
+    /// typografisches Minus.
+    func formatted(_ value: Decimal, locale: Locale = .current) -> String {
+        MoneyFormatter.decimalString(value, currency: currency, locale: locale)
     }
 }
 

@@ -25,8 +25,7 @@ struct ImportBatchProvenanceTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
 
         let accountID = UUID()
@@ -54,8 +53,7 @@ struct ImportBatchProvenanceTests {
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            fallbackCurrency: .eur
+            importBatchRepository: dependencies.importBatchRepository
         )
 
         let accountID = UUID()

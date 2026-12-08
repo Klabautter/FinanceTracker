@@ -17,7 +17,7 @@ enum TagFilterMode: String, CaseIterable, Identifiable {
 @Observable
 final class TransactionsModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
+    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService
 
     let dependencies: Dependencies
     let effectiveTransactionResolver = EffectiveTransactionResolver()
@@ -767,45 +767,48 @@ final class TransactionsModel {
     /// Manuelle Typ-Overrides pro Transaktion (für Detail-UI „Zurücksetzen“).
     private(set) var manualKindOverrides: [Transaction.ID: TransactionKind] = [:]
 
-    /// Undo/Redo-Baseline (Roadmap #26): eigener, deterministischer Stack
-    /// (await-bar und unit-testbar; ⌘Z/⌘⇧Z werden über die View gebunden).
-    private struct UndoStep {
-        let name: String
-        let revert: @MainActor () async -> Void
-        let apply: @MainActor () async -> Void
-    }
+    /// Undo/Redo (Roadmap #26, AGENTS #31): Die Schritte liegen im
+    /// gemeinsamen `UndoService` der App, nicht in diesem Model. So bleiben
+    /// sie erhalten, wenn die Liste ausgehängt oder ein Detail-Sheet
+    /// geschlossen wird, und ⌘Z erreicht sie aus jedem Bereich.
+    var undoService: UndoService { dependencies.undoService }
 
-    private var undoStack: [UndoStep] = []
-    private var redoStack: [UndoStep] = []
-
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    var canUndo: Bool { undoService.canUndo }
+    var canRedo: Bool { undoService.canRedo }
 
     /// Namen für Menü-/A11y-Labels („Kategorie rückgängig machen“).
     /// Keine Business-Logik, nur Stack-Spitze.
-    var undoActionName: String? { undoStack.last?.name }
-    var redoActionName: String? { redoStack.last?.name }
+    var undoActionName: String? { undoService.undoActionName }
+    var redoActionName: String? { undoService.redoActionName }
 
     func undo() async {
-        guard let step = undoStack.popLast() else { return }
         merchantCategoryOffer = nil
-        await step.revert()
-        redoStack.append(step)
+        await undoService.undo()
     }
 
     func redo() async {
-        guard let step = redoStack.popLast() else { return }
-        await step.apply()
-        undoStack.append(step)
+        await undoService.redo()
     }
 
+    /// Legt einen Schritt im gemeinsamen Verlauf ab. Der Schritt hält dieses
+    /// Model fest, damit die `[weak self]`-Closures auch nach dem Schließen
+    /// der View noch schreiben.
     func pushUndo(
         name: String,
         revert: @escaping @MainActor () async -> Void,
         apply: @escaping @MainActor () async -> Void
     ) {
-        undoStack.append(UndoStep(name: name, revert: revert, apply: apply))
-        redoStack.removeAll()
+        undoService.register(name: name, owner: self, revert: revert, apply: apply)
+    }
+
+    /// Detail-Sheet: lädt die eine Buchung neu, wenn sich die Daten von
+    /// außen geändert haben (z. B. ⌘Z eines Schritts aus der Liste oder ein
+    /// Bankabruf). Eigene Änderungen sind schon im Speicher aktuell.
+    func reloadDetailIfNeeded(transactionID: Transaction.ID) async {
+        guard !hasLoadedData
+            || singleTransactionID != transactionID
+            || dataRevision != lastLocalRevision else { return }
+        await load(transactionID: transactionID)
     }
 
     /// Schreibt eine GESPEICHERTE Buchungszeile und zieht die Liste nach.

@@ -28,6 +28,16 @@ protocol SyncKeyStoring: Sendable {
 struct CloudSyncFetchResult: Sendable {
     let savedRecords: [EncryptedSyncRecord]
     let deletedRecordIDs: [SyncRecordID]
+    /// Datensätze, die der Transport nicht vollständig lesen konnte (z. B.
+    /// Beleg ohne Datei). Sie fehlen in `savedRecords`, werden gezählt und
+    /// dem Nutzer gemeldet; der Rest des Abgleichs läuft weiter.
+    let unreadableRecordCount: Int
+
+    init(savedRecords: [EncryptedSyncRecord], deletedRecordIDs: [SyncRecordID], unreadableRecordCount: Int = 0) {
+        self.savedRecords = savedRecords
+        self.deletedRecordIDs = deletedRecordIDs
+        self.unreadableRecordCount = unreadableRecordCount
+    }
 }
 
 /// Ergebnis eines Push-Schritts an den Cloud-Transport.

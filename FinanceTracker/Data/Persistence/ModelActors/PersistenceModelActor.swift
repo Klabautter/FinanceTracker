@@ -410,6 +410,7 @@ actor PersistenceModelActor {
             \.statusRaw,
             \.bookedAt,
             \.authorizedAt,
+            \.valueDate,
             \.createdAt
         ]
         return try modelContext.fetch(descriptor).map { row in
@@ -424,7 +425,11 @@ actor PersistenceModelActor {
                 amountValue: row.amountValue,
                 currencyRaw: row.amountCurrencyRaw,
                 statusRaw: row.statusRaw,
-                date: row.bookedAt ?? row.authorizedAt ?? row.createdAt
+                // Eine Regel für Listen und Kontostand: dieselbe Kette wie
+                // `Transaction.displayDate` (gebucht → autorisiert → Valuta →
+                // angelegt). Was die Liste vor dem Eröffnungssaldo zeigt,
+                // zählt auch im Saldo als davor.
+                date: row.bookedAt ?? row.authorizedAt ?? row.valueDate ?? row.createdAt
             )
         }
     }
@@ -787,6 +792,19 @@ actor PersistenceModelActor {
             existing.amountValue = NSDecimalNumber(decimal: entry.amount).stringValue
         } else {
             modelContext.insert(SDBudgetAmountHistoryEntity(from: entry))
+        }
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+    }
+
+    /// Entfernt einen Historieneintrag (Sync: entfernte Löschung).
+    func deleteBudgetAmountHistory(id: UUID) throws {
+        let descriptor = FetchDescriptor<SDBudgetAmountHistoryEntity>(
+            predicate: #Predicate { $0.id == id }
+        )
+        for row in try modelContext.fetch(descriptor) {
+            modelContext.delete(row)
         }
         if modelContext.hasChanges {
             try modelContext.save()

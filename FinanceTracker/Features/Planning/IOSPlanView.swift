@@ -95,28 +95,18 @@ struct IOSPlanView: View {
                     AddBudgetSheet(dependencies: dependencies, editing: budget) { Task { await budgets.load() } }
                 }
             }
-            .confirmationDialog(
+            .deletionDialog(
                 "Budget löschen?",
-                isPresented: Binding(
-                    get: { budgetPendingDeletion != nil },
-                    set: { if !$0 { budgetPendingDeletion = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button("Löschen", role: .destructive) {
-                    if let budget = budgetPendingDeletion {
-                        Task { await budgets.delete(budget) }
-                    }
-                    budgetPendingDeletion = nil
+                pending: $budgetPendingDeletion,
+                message: { budget in
+                    budget.isSalaryCycle
+                        ? Text("Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt.")
+                        : Text("Das monatliche Limit für diese Kategorie wird entfernt.")
+                },
+                onDelete: { budget in
+                    Task { await budgets.delete(budget) }
                 }
-                Button("Abbrechen", role: .cancel) { budgetPendingDeletion = nil }
-            } message: {
-                if budgetPendingDeletion?.isSalaryCycle == true {
-                    Text("Das Limit pro Gehaltszyklus für diese Kategorie wird entfernt.")
-                } else {
-                    Text("Das monatliche Limit für diese Kategorie wird entfernt.")
-                }
-            }
+            )
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .budget(let id):

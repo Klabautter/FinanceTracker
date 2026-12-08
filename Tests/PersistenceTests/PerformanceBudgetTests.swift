@@ -102,8 +102,7 @@ struct PerformanceBudgetTests {
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
-            accountRepository: dependencies.accountRepository,
-            fallbackCurrency: .eur
+            accountRepository: dependencies.accountRepository
         )
         var imported = 0
         var prepared: PreparedImport?
