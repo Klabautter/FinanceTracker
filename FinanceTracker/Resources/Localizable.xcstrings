@@ -3970,6 +3970,16 @@
         }
       }
     },
+    "Altes Girokonto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Old Checking Account"
+          }
+        }
+      }
+    },
     "Analyse" : {
       "comment" : "Sidebar-Titel: Analyse-Sektion",
       "localizations" : {
@@ -23693,6 +23703,16 @@
         }
       }
     },
+    "Tagesgeld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instant Savings"
+          }
+        }
+      }
+    },
     "Tagessumme %@" : {
       "localizations" : {
         "en" : {
@@ -27555,6 +27575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Destination account for the settlement transaction"
+          }
+        }
+      }
+    },
+    "Zinsen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interest"
           }
         }
       }

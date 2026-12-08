@@ -51,6 +51,13 @@ enum PreviewDependencies {
         for commitment in data.commitments {
             context.insert(SDRecurringCommitmentEntity(from: commitment))
         }
+        // Import-Verlauf mit fehlgeschlagenen Zeilen (validiert wie jeder
+        // Schreibpfad, damit Rückgängig-Daten nie still verloren gehen).
+        for batch in data.importBatches {
+            if let entity = try? SDImportBatchEntity(validating: batch) {
+                context.insert(entity)
+            }
+        }
         try? context.save()
     }
 }

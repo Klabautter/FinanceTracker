@@ -8,6 +8,7 @@ struct DemoDataSet: Sendable {
     var commitments: [RecurringCommitment] = []
     var budgets: [Budget] = []
     var transactionCollections: [TransactionCollection] = []
+    var importBatches: [ImportBatch] = []
 }
 
 struct SeededRandom: Sendable {
@@ -114,7 +115,33 @@ enum DemoDataFactory {
                 source: .bank
             )
         )
-        let accounts = [giroAccount, visaCard, mastercard, wallet, travelSavings]
+        // Per Datei-Import angelegt: lässt sich wie ein manuelles Konto
+        // löschen („Konto und Transaktionen löschen?") und trägt den
+        // Import-Verlauf mit fehlgeschlagenen Zeilen.
+        let importedSavings = Account(
+            id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!,
+            name: String(localized: "Tagesgeld"),
+            type: .savings,
+            currency: .eur,
+            maskedIdentifier: "•••• 7702",
+            source: .csvImport,
+            openingBalance: 2000,
+            openingBalanceDate: calendar.date(byAdding: .day, value: -60, to: calendar.startOfDay(for: now))
+        )
+        // Nach „Verbindung trennen" deaktiviert: erscheint unter „Getrennte
+        // Konten" mit eigenem Löschen-Button. Bewusst ohne aktive
+        // Verbindung: Jede Verbindung läuft über Enable Banking, ein
+        // Aktualisieren in der Demo würde echte Zugangsdaten lesen.
+        let formerAccount = Account(
+            id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!,
+            name: String(localized: "Altes Girokonto"),
+            type: .checking,
+            currency: .eur,
+            maskedIdentifier: "•••• 3390",
+            source: .openBanking,
+            isActive: false
+        )
+        let accounts = [giroAccount, visaCard, mastercard, wallet, travelSavings, importedSavings, formerAccount]
 
         func merchant(_ name: String, aliases: [String] = []) -> Merchant {
             Merchant(displayName: name, aliases: aliases)
@@ -159,7 +186,8 @@ enum DemoDataFactory {
             cryptoAsset: String? = nil,
             cryptoAmount: Decimal? = nil,
             cashbackAmount: Decimal? = nil,
-            status: TransactionStatus = .booked
+            status: TransactionStatus = .booked,
+            source: TransactionSource = .demo
         ) {
             externalCounter += 1
             var bookingDate: Date?
@@ -171,10 +199,10 @@ enum DemoDataFactory {
             }
             let txn = Transaction(
                 accountID: account.id,
-                source: .demo,
+                source: source,
                 externalID: "demo-\(externalCounter)",
                 sourceFingerprint: TransactionFingerprinter.fingerprint(
-                    source: .demo,
+                    source: source,
                     accountID: account.id,
                     bookingDate: bookingDate ?? authorizedDate,
                     amount: Money(amount: amount, currency: currency),
@@ -424,6 +452,129 @@ enum DemoDataFactory {
             currency: .usd
         )
 
+        // Ab hier nur am Ende anhängen: Die Rohtexte ziehen Zufallszahlen,
+        // davor eingefügte Buchungen würden alle späteren verschieben.
+        func daysAgo(_ days: Int) -> Date {
+            calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now))!
+        }
+
+        // Erstattung und USD-Kauf beim selben Top-Händler: Kategorie- und
+        // Händler-Drilldown zeigen beide Fälle (Erstattung positiv, Kauf
+        // negativ, Fremdwährung mit Originalbetrag).
+        append(
+            account: visaCard,
+            rawMerchant: "AMAZON.DE RUECKERSTATTUNG",
+            displayName: "Amazon",
+            categoryID: Category.shopping.id,
+            amount: Decimal(string: "35.15")!,
+            day: daysAgo(4),
+            paymentMethod: .cardOnline,
+            kind: .refund
+        )
+        append(
+            account: visaCard,
+            rawMerchant: "AMAZON.COM US",
+            displayName: "Amazon",
+            categoryID: Category.shopping.id,
+            amount: -Decimal(string: "24.99")!,
+            day: daysAgo(6),
+            paymentMethod: .cardOnline,
+            currency: .usd
+        )
+
+        // Ohne Kategorie, aber mit Händlern aus dem Verlauf: Die Prüfliste
+        // schlägt die Kategorie der früheren Käufe vor („Vorschlag
+        // übernehmen", „Alle Vorschläge übernehmen"). Nur Händler, die keine
+        // System- oder Branchenwort-Regel trifft: Sonst kategorisiert die
+        // App sie beim Laden selbst. „Unbekannter Händler" bleibt ohne.
+        for (days, amount) in [(45, "24.00"), (17, "31.50")] {
+            append(
+                account: visaCard,
+                rawMerchant: "STUDIO LINDNER",
+                displayName: "Studio Lindner",
+                categoryID: Category.leisure.id,
+                amount: -Decimal(string: amount)!,
+                day: daysAgo(days),
+                paymentMethod: .cardPresent
+            )
+        }
+        append(
+            account: visaCard,
+            rawMerchant: "STUDIO LINDNER",
+            displayName: "Studio Lindner",
+            categoryID: nil,
+            amount: -Decimal(string: "27.00")!,
+            day: daysAgo(1),
+            paymentMethod: .cardPresent
+        )
+        append(
+            account: giroAccount,
+            rawMerchant: "KIOSK AM PLATZ",
+            displayName: String(localized: "Kiosk am Platz"),
+            categoryID: nil,
+            amount: -Decimal(string: "5.60")!,
+            day: daysAgo(4),
+            paymentMethod: .cardPresent
+        )
+
+        // Per Datei importierte Zinsen aufs Tagesgeld (Import-Verlauf unten).
+        let demoImportBatchID = UUID(uuidString: "80000000-0000-0000-0000-000000000001")!
+        var importedIDs: [UUID] = []
+        for (days, amount) in [(31, "3.12"), (1, "2.87")] {
+            append(
+                account: importedSavings,
+                rawMerchant: "ZINSGUTSCHRIFT",
+                displayName: String(localized: "Zinsen"),
+                categoryID: Category.income.id,
+                amount: Decimal(string: amount)!,
+                day: daysAgo(days),
+                paymentMethod: .bankTransfer,
+                kind: .income,
+                source: .genericCSV
+            )
+            transactions[transactions.count - 1].importBatchID = demoImportBatchID
+            importedIDs.append(transactions[transactions.count - 1].id)
+        }
+
+        // Ältere Buchungen des getrennten Kontos.
+        for (days, amount) in [(82, "27.45"), (75, "19.80")] {
+            append(
+                account: formerAccount,
+                rawMerchant: "BILLA \(rng.int(in: 1000...9999)) FILIALE",
+                displayName: "BILLA",
+                categoryID: Category.groceries.id,
+                amount: -Decimal(string: amount)!,
+                day: daysAgo(days),
+                paymentMethod: .cardPresent,
+                source: .openBanking
+            )
+        }
+
+        // Datei-Import mit Duplikat und zwei fehlgeschlagenen Zeilen:
+        // „Letzte Imports" und „Fehlgeschlagene Zeilen anzeigen".
+        let importCompletedAt = now.addingTimeInterval(-26 * 3600)
+        let demoImportBatches = [
+            ImportBatch(
+                id: demoImportBatchID,
+                providerIdentifier: "generic_csv",
+                sourceRaw: TransactionSource.genericCSV.rawValue,
+                fileName: "tagesgeld-umsaetze.csv",
+                fileHashSHA256: ImportBatch.fileHash(of: Data("demo-tagesgeld".utf8)),
+                startedAt: importCompletedAt.addingTimeInterval(-4),
+                completedAt: importCompletedAt,
+                totalRows: 5,
+                importedCount: importedIDs.count,
+                updatedCount: 0,
+                duplicateCount: 1,
+                failedCount: 2,
+                mutations: importedIDs.map { ImportMutation(transactionID: $0, kind: .inserted, previousSnapshot: nil) },
+                rowIssues: [
+                    ImportBatchRowIssue(rowIndex: 3, reason: String(localized: "Betrag konnte nicht erkannt werden")),
+                    ImportBatchRowIssue(rowIndex: 5, reason: String(localized: "Datum konnte nicht erkannt werden"))
+                ]
+            )
+        ]
+
         // Demo-Fixkosten: Miete + Gehalt (Income), zeigt Fixkosten &
         // Abos und aktiviert den Forecast-Hero (Roadmap #112/#117/#126).
         // WP7: Die geplanten Termine (nextExpectedDate) machen die
@@ -536,7 +687,8 @@ enum DemoDataFactory {
             transactions: transactions,
             commitments: demoCommitments,
             budgets: demoBudgets,
-            transactionCollections: demoPockets
+            transactionCollections: demoPockets,
+            importBatches: demoImportBatches
         )
     }
 }
