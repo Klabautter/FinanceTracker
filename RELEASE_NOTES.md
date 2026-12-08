@@ -1,8 +1,12 @@
-A calmer iPhone app in one design language, plus clearer ways out of empty filter results on the Mac.
+Spending is now net of refunds everywhere, undo works in every section, and iCloud sync keeps two devices in step.
 
-- **iPhone redesign:** Every screen now follows one calm design: bold titles, no cards, pastel initial letters for merchants and the same colour for a category everywhere. Income is green, expenses are red. The overview shows what happened this month, the new Plan tab shows what is coming.
-- **Detected recurring payments on iPhone:** Plan lists recurring payments the app detected on its own. You can add or ignore them there, and nothing becomes a payment plan without your confirmation.
-- **No more dead ends on iPhone:** Active filters stay visible and removable even when nothing matches, for example "Pending" with no pending transactions. Deleting a collection or a recurring entry from its detail page now asks for confirmation on that page.
-- **Filters on the Mac:** When filters leave no transactions, the list and Analytics offer "Reset Filters" directly, also while a search is active. A search inside a month from Analytics says that it searched only that month.
-- **Recurring on the Mac:** The Suggestions tab shows how many detected payments are waiting for you.
-- **Smaller fixes:** Removing a tag filter reloads the list, jumping to a tag from the command palette starts from a clean list, and amounts copied from the app with a typographic minus sign are read correctly.
+- **Same numbers everywhere:** Analytics, the overview and budgets now all count spending after refunds and cashback. Category and merchant breakdowns list refunds as their own rows, so the sum matches the card. Foreign-currency rows show the converted amount and the original amount.
+- **Undo everywhere on the Mac:** Cmd+Z and Shift+Cmd+Z reach one shared history from every section, from the transaction detail and from the review list, also while the review list is still open. The Edit menu names the step it will undo.
+- **Review list:** Accepting suggestions updates the review count in the sidebar and the transactions header right away. Cmd+R reloads every section.
+- **Confirmations stay put:** While a confirmation such as "Delete Account and Transactions?" is open, Cmd+1 to Cmd+8, the command palette and "Open Review List" no longer switch away from it.
+- **iCloud sync:** Two devices now end in the same state after deleting merchants or editing budget amounts, and records that cannot be read are reported and skipped instead of blocking the rest of the sync.
+- **Import history:** Each import keeps the reasons for rows that failed, shown under "Show failed rows" in the import history.
+- **Clearer wording:** The German interface consistently says "Transaktion". The add button is called "Add Data" everywhere, and the merchant detail shows the average per purchase, without counting refunds as purchases.
+- **Layout and accessibility:** Collections with several currencies no longer cut off the second currency, account rows keep their balance note readable at half width, and sheet content no longer scrolls under the sheet title. Settings switches, editor fields and the buttons for recurring suggestions now have names for VoiceOver.
+- **iPhone:** Pull to refresh, analytics drilldowns and the overview follow the same numbers as the Mac. Larger text sizes scale properly, and colours have more contrast.
+- **Reliability:** Corrupt stored values and failed imports are reported instead of being replaced silently, and deleting tags, attachments or bank connections either completes or leaves everything as it was.
