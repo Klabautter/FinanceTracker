@@ -17,8 +17,8 @@ extension TransactionsModel {
         var message: String {
             switch otherCount {
             case 0: String(localized: "„\(merchantName)“ künftig immer als \(categoryName) zuordnen?")
-            case 1: String(localized: "Auch die andere „\(merchantName)“-Buchung auf \(categoryName) ändern und künftig so zuordnen?")
-            default: String(localized: "Auch die \(otherCount) anderen „\(merchantName)“-Buchungen auf \(categoryName) ändern und künftig so zuordnen?")
+            case 1: String(localized: "Auch die andere „\(merchantName)“-Transaktion auf \(categoryName) ändern und künftig so zuordnen?")
+            default: String(localized: "Auch die \(otherCount) anderen „\(merchantName)“-Transaktionen auf \(categoryName) ändern und künftig so zuordnen?")
             }
         }
     }

@@ -484,7 +484,11 @@ private struct PocketMacDetail: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                ScrollView(.horizontal) {
+                // Nebeneinander, solange alle Währungen passen, sonst
+                // untereinander. Vorher lag die Zeile in einem horizontalen
+                // ScrollView ohne Rollbalken: Ab etwa 1280 pt war der
+                // USD-Block abgeschnitten, ohne dass man es sah.
+                ViewThatFits(in: .horizontal) {
                     HStack(spacing: AppSpacing.xl) {
                         ForEach(summaries) { summary in
                             currencySummary(summary)
@@ -493,8 +497,15 @@ private struct PocketMacDetail: View {
                             }
                         }
                     }
+                    VStack(alignment: .leading, spacing: AppSpacing.m) {
+                        ForEach(summaries) { summary in
+                            currencySummary(summary)
+                            if summary.id != summaries.last?.id {
+                                Divider()
+                            }
+                        }
+                    }
                 }
-                .scrollIndicators(.hidden)
             }
             if summaries.contains(where: { $0.income > 0 }) {
                 // Eine Sammlung über Zeitraum und Konten nimmt auch Gehalt

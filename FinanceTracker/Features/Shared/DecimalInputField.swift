@@ -55,6 +55,9 @@ struct DecimalInputField: View {
     /// langen Titel („Monatliches Limit (z. B. 500)“) sonst wiederholt.
     private func field(prompt: Text?) -> some View {
         TextField(title, text: $text, prompt: prompt)
+            // Auf dem Mac steht der Titel im Formular als eigene Zeile; ohne
+            // Label lasen Bedienungshilfen das Feld namenlos vor.
+            .accessibilityLabel(rowLabel ?? title)
             #if os(iOS)
             .keyboardType(.decimalPad)
             #endif

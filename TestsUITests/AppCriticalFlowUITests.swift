@@ -176,7 +176,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         assertExists(emptyTitle, "Empty State der Konten bei leerer Datenbank")
 
         let addSourceButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'Datenquelle'")
+            NSPredicate(format: "label == 'Daten hinzufügen'")
         ).firstMatch
         assertExists(addSourceButton, "Datenquelle-hinzufügen-Aktion im Empty State")
     }
@@ -418,9 +418,9 @@ final class AppCriticalFlowUITests: XCTestCase {
     @MainActor
     private func openAddDataSourceSheet(_ app: XCUIApplication) {
         let addButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'Datenquelle'")
+            NSPredicate(format: "label == 'Daten hinzufügen'")
         ).firstMatch
-        assertExists(addButton, "Datenquelle hinzufügen Button")
+        assertExists(addButton, "Daten hinzufügen Button")
         addButton.tap()
         assertExists(
             app.buttons["Bankkonto verbinden"],

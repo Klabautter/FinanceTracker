@@ -481,6 +481,7 @@ struct SettingsView: View {
                 Label("iCloud-Sync (Ende-zu-Ende-verschlüsselt)", systemImage: "lock.icloud")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .accessibilityLabel("iCloud-Sync (Ende-zu-Ende-verschlüsselt)")
             .accessibilityIdentifier("settings-icloud-sync-toggle")
 
             Text(Self.showsLongExplanations ? String(localized: "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Transaktionen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.") : String(localized: "Hält Mac und iPhone verschlüsselt synchron."))
@@ -497,6 +498,7 @@ struct SettingsView: View {
                     Label("Enable-Banking-Schlüssel über iCloud-Schlüsselbund teilen", systemImage: "key.icloud")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .accessibilityLabel("Enable-Banking-Schlüssel über iCloud-Schlüsselbund teilen")
                 .accessibilityIdentifier("settings-icloud-bank-credentials-toggle")
 
                 iCloudSyncStatusRow(status: coordinator.status)

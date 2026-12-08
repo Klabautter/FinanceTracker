@@ -108,4 +108,46 @@ struct MerchantDetailModelTests {
         #expect(detail.excludedCurrencies.isEmpty)
         #expect(detail.currency == .eur)
     }
+
+    @Test("Durchschnitt zählt nur Käufe, Erstattungen mindern nur die Summe")
+    func averageIgnoresRefundsInCount() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            fxRateProvider: ECBFXRateProvider(transport: FailingTransport(), cacheURL: nil)
+        )
+        let account = Account(name: "Karte", type: .creditCard, currency: .eur, source: .demo)
+        try await dependencies.accountRepository.upsert([account])
+        func row(_ amount: Decimal, kind: TransactionKind) -> Transaction {
+            Transaction(
+                accountID: account.id,
+                source: .demo,
+                externalID: UUID().uuidString,
+                status: .booked,
+                kind: kind,
+                amount: Money(amount: amount, currency: .eur),
+                bookedAt: Date(),
+                rawMerchantName: "Versand",
+                merchantDisplayName: "Versand",
+                categoryID: Category.shopping.id
+            )
+        }
+        try await dependencies.transactionRepository.upsert([
+            row(-50, kind: .purchase),
+            row(-30, kind: .purchase),
+            row(20, kind: .refund)
+        ])
+
+        let analytics = AnalyticsModel(dependencies: dependencies)
+        await analytics.load()
+        let scope = try #require(analytics.scope)
+        let detail = MerchantDetailModel(merchantName: "Versand", scope: scope, dependencies: dependencies)
+        await detail.load()
+
+        #expect(detail.total == 60)
+        #expect(detail.transactionCount == 3)
+        #expect(detail.purchaseCount == 2)
+        #expect(detail.average == 30)
+    }
 }

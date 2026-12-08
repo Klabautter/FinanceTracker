@@ -165,7 +165,7 @@ struct GroupExpenseSectionView: View {
                     let ok = await model.bookSettlement(transfer)
                     if ok {
                         let amount = MoneyFormatter.decimalString(transfer.amount, currency: transfer.currency)
-                        bookingNotice = String(localized: "\(transfer.from) → \(transfer.to): \(amount) als manuelle Transfer-Buchung angelegt.")
+                        bookingNotice = String(localized: "\(transfer.from) → \(transfer.to): \(amount) als manuelle Umbuchung angelegt.")
                     }
                 }
             }

@@ -848,11 +848,13 @@ struct FixkostenView: View {
             }
             .secondaryActionStyle()
             .controlSize(.small)
+            .accessibilityLabel("Vorschlag \(series.displayName) bestätigen")
             Button("Nicht anzeigen") {
                 Task { await model.dismissSuggestion(series) }
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
+            .accessibilityLabel("Vorschlag \(series.displayName) ausblenden")
         }
         .padding(.horizontal, AppSpacing.m)
         .padding(.vertical, AppSpacing.s)
@@ -882,11 +884,13 @@ struct FixkostenView: View {
                 }
                 .secondaryActionStyle()
                 .controlSize(.small)
+                .accessibilityLabel("Vorschlag \(series.displayName) bestätigen")
                 Button("Nicht anzeigen") {
                     Task { await model.dismissSuggestion(series) }
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.small)
+                .accessibilityLabel("Vorschlag \(series.displayName) ausblenden")
             }
             .padding(.leading, 30 + AppSpacing.s)
         }

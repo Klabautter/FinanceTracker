@@ -136,7 +136,11 @@ struct AccountDetailSheet: View {
             #endif
             Section("Konto") {
                 LabeledContent("Typ", value: model.account.type.displayName)
-                LabeledContent("Kennung", value: model.account.presentationIdentifier)
+                // Ohne echte Kennung (z. B. Bargeld) keine interne Referenz
+                // zeigen, wie in der Kontoliste.
+                if model.account.hasExternalIdentifier {
+                    LabeledContent("Kennung", value: model.account.presentationIdentifier)
+                }
                 LabeledContent("Währung", value: model.account.currency.rawValue)
                 if let connectionName {
                     LabeledContent("Quelle", value: connectionName)

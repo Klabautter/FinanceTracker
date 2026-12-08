@@ -24,7 +24,7 @@ struct ReviewChipLabelTests {
 
         #expect(DashboardView.reviewQueueLabel(for: ReviewSummary(
             uncategorizedCount: 0, unknownMerchantCount: 0, transferCandidateCount: 0, foreignCurrencyCount: 1
-        )) == "1 Fremdwährungs-Buchung")
+        )) == "1 Fremdwährungs-Transaktion")
     }
 
     @Test("Singular- und Leer-Formen")

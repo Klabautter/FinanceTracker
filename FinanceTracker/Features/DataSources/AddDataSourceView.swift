@@ -67,7 +67,7 @@ struct AddDataSourceView: View {
             // macOS zeigt den Stack-Titel als zweite Überschrift direkt über
             // dem Seitenkopf „Daten hinzufügen": dort bleibt er leer.
             #if os(iOS)
-            .navigationTitle("Datenquelle hinzufügen")
+            .navigationTitle("Daten hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             #else
             .navigationTitle("")

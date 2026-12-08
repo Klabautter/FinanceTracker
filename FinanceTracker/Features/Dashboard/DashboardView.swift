@@ -388,8 +388,8 @@ struct DashboardView: View {
         if summary.foreignCurrencyCount > 0 {
             return pluralized(
                 summary.foreignCurrencyCount,
-                singular: String(localized: "1 Fremdwährungs-Buchung"),
-                plural: String(localized: "\(summary.foreignCurrencyCount) Fremdwährungs-Buchungen")
+                singular: String(localized: "1 Fremdwährungs-Transaktion"),
+                plural: String(localized: "\(summary.foreignCurrencyCount) Fremdwährungs-Transaktionen")
             )
         }
         return String(localized: "Nichts zu prüfen")

@@ -27,6 +27,7 @@ struct PocketEditorSheet: View {
             Form {
                 Section("Sammlung") {
                     TextField("Name", text: $input.name, prompt: Text("z. B. Urlaub in Italien"))
+                        .accessibilityLabel("Name")
                         .accessibilityIdentifier("pocket-name-field")
                     // Der Picker zeigt das gewählte Symbol selbst.
                     FinanceIconPicker(selection: $input.systemIconName)
@@ -66,6 +67,8 @@ struct PocketEditorSheet: View {
                                     Image(systemName: account.type.systemImage)
                                 }
                             }
+                            // Der Schalter selbst trug keinen Namen.
+                            .accessibilityLabel(account.name)
                         }
                     }
                 }

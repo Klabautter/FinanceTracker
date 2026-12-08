@@ -77,7 +77,7 @@ struct MerchantCategoryOfferTests {
         let offer = try #require(model.merchantCategoryOffer)
         #expect(offer.otherCount == 2)
         #expect(offer.categoryID == Catalog.health.id)
-        #expect(offer.message == "Auch die 2 anderen „Müller“-Buchungen auf Gesundheit ändern und künftig so zuordnen?")
+        #expect(offer.message == "Auch die 2 anderen „Müller“-Transaktionen auf Gesundheit ändern und künftig so zuordnen?")
 
         // Bis zur Bestätigung ist nur die eine Buchung geändert.
         let stored = try await storedCategories(fixture)
@@ -185,7 +185,7 @@ struct MerchantCategoryOfferTests {
         let offer = try #require(model.merchantCategoryOffer)
         #expect(offer.transactionID == first.id)
         #expect(offer.otherCount == 1)
-        #expect(offer.message == "Auch die andere „Müller“-Buchung auf Gesundheit ändern und künftig so zuordnen?")
+        #expect(offer.message == "Auch die andere „Müller“-Transaktion auf Gesundheit ändern und künftig so zuordnen?")
 
         await model.applyMerchantCategoryOffer()
         #expect(try await storedCategories(fixture)[fixture.drugstore[1].id] == Catalog.health.id)

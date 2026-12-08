@@ -363,7 +363,7 @@ private struct MacTransactionsContent: View {
                 systemImage: "list.bullet.rectangle.fill"
             ) {
                 ActionRow(spacing: AppSpacing.s) {
-                    Button("Datenquelle hinzufügen") {
+                    Button("Daten hinzufügen") {
                         activeSheet = .addDataSource
                     }
                     .primaryActionStyle()
@@ -1344,7 +1344,7 @@ private struct MobileTransactionsContent: View {
                 message: String(localized: "Verbinde eine Datenquelle oder erfasse die erste Transaktion."),
                 systemImage: "list.bullet.rectangle"
             ) {
-                Button("Datenquelle hinzufügen") { activeSheet = .addDataSource }
+                Button("Daten hinzufügen") { activeSheet = .addDataSource }
                     .primaryActionStyle()
                 Button("Transaktion erfassen") { activeSheet = .addTransaction }
                     .secondaryActionStyle()

@@ -30,7 +30,7 @@ enum BankErrorPresentation {
     static func message(for error: BankProviderError) -> String {
         switch error {
         case .missingCredentials:
-            return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Datenquelle hinzufügen erneut.")
+            return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Daten hinzufügen erneut.")
         case .invalidResponse:
             return String(localized: "Die Bank hat eine unlesbare Antwort geschickt. Bitte später erneut versuchen.")
         case .requestFailed(_, let status, _):

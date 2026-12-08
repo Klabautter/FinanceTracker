@@ -39,9 +39,17 @@ final class MerchantDetailModel {
 
     var transactionCount: Int { transactions.count }
 
+    /// Käufe ohne Erstattungen und Gutschriften: Sie mindern die Summe,
+    /// sind aber selbst kein Kauf.
+    var purchaseCount: Int {
+        transactions.filter { (displayAmounts[$0.id]?.baseAmount.amount ?? 0) < 0 }.count
+    }
+
+    /// Netto-Ausgaben je Kauf. Vorher wurde auch durch Erstattungen geteilt,
+    /// eine Erstattung drückte den Durchschnitt also doppelt.
     var average: Decimal? {
-        guard transactionCount > 0, let total else { return nil }
-        return total / Decimal(transactionCount)
+        guard purchaseCount > 0, let total else { return nil }
+        return total / Decimal(purchaseCount)
     }
 
     func load() async {
@@ -205,7 +213,7 @@ struct MerchantDetailSheet: View {
                 PlainFactStrip(facts: [
                     PlainFact(label: String(localized: "Transaktionen"), value: "\(model.transactionCount)"),
                     PlainFact(
-                        label: String(localized: "Durchschnitt pro Transaktion"),
+                        label: String(localized: "Durchschnitt pro Kauf"),
                         value: model.average.map { amountText($0) } ?? "–"
                     )
                 ])
@@ -234,7 +242,7 @@ struct MerchantDetailSheet: View {
                 )
                 if let average = model.average {
                     LabeledMetric(
-                        label: String(localized: "Durchschnitt pro Transaktion"),
+                        label: String(localized: "Durchschnitt pro Kauf"),
                         value: amountText(average)
                     )
                 }

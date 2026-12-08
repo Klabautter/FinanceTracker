@@ -778,12 +778,12 @@
         }
       }
     },
-    "%@ → %@: %@ als manuelle Transfer-Buchung angelegt." : {
+    "%@ → %@: %@ als manuelle Umbuchung angelegt." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ → %@: %@ als manuelle Transfer-Buchung angelegt."
+            "value" : "%@ → %@: %@ als manuelle Umbuchung angelegt."
           }
         },
         "en" : {
@@ -1279,9 +1279,21 @@
     "%lld Duplikate" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Duplikate"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Duplikat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Duplikate"
+                }
+              }
+            }
           }
         },
         "en" : {
@@ -1332,12 +1344,12 @@
         }
       }
     },
-    "%lld Fremdwährungs-Buchungen" : {
+    "%lld Fremdwährungs-Transaktionen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld Fremdwährungs-Buchungen"
+            "value" : "%lld Fremdwährungs-Transaktionen"
           }
         },
         "en" : {
@@ -2494,12 +2506,12 @@
         }
       }
     },
-    "1 Fremdwährungs-Buchung" : {
+    "1 Fremdwährungs-Transaktion" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 Fremdwährungs-Buchung"
+            "value" : "1 Fremdwährungs-Transaktion"
           }
         },
         "en" : {
@@ -4773,12 +4785,12 @@
         }
       }
     },
-    "Auch die %lld anderen „%@“-Buchungen auf %@ ändern und künftig so zuordnen?" : {
+    "Auch die %lld anderen „%@“-Transaktionen auf %@ ändern und künftig so zuordnen?" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auch die %lld anderen „%@“-Buchungen auf %@ ändern und künftig so zuordnen?"
+            "value" : "Auch die %lld anderen „%@“-Transaktionen auf %@ ändern und künftig so zuordnen?"
           }
         },
         "en" : {
@@ -4789,12 +4801,12 @@
         }
       }
     },
-    "Auch die andere „%@“-Buchung auf %@ ändern und künftig so zuordnen?" : {
+    "Auch die andere „%@“-Transaktion auf %@ ändern und künftig so zuordnen?" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auch die andere „%@“-Buchung auf %@ ändern und künftig so zuordnen?"
+            "value" : "Auch die andere „%@“-Transaktion auf %@ ändern und künftig so zuordnen?"
           }
         },
         "en" : {
@@ -8771,22 +8783,6 @@
         }
       }
     },
-    "Datenquelle hinzufügen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenquelle hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Data Source"
-          }
-        }
-      }
-    },
     "Datenquelle verbinden oder importieren" : {
       "localizations" : {
         "de" : {
@@ -9387,12 +9383,12 @@
         }
       }
     },
-    "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Datenquelle hinzufügen erneut." : {
+    "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Daten hinzufügen erneut." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The key of your Enable Banking application is missing on this Mac. Load the .pem file again under Accounts → Add Data Source."
+            "value" : "The key of your Enable Banking application is missing on this Mac. Load the .pem file again under Accounts → Add Data."
           }
         }
       }
@@ -10417,7 +10413,7 @@
         }
       }
     },
-    "Die Split-Positionen ersetzen die Original-Buchung in Budgets und Analysen." : {
+    "Die Split-Positionen ersetzen die ursprüngliche Transaktion in Budgets und Analysen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11125,18 +11121,12 @@
         }
       }
     },
-    "Durchschnitt pro Transaktion" : {
+    "Durchschnitt pro Kauf" : {
       "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durchschnitt pro Transaktion"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Average per transaction"
+            "value" : "Average per purchase"
           }
         }
       }
@@ -18785,22 +18775,6 @@
         }
       }
     },
-    "Neue Datenquelle hinzufügen oder Datei importieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Datenquelle hinzufügen oder Datei importieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a new data source or import a file"
-          }
-        }
-      }
-    },
     "Neue Kategorie" : {
       "localizations" : {
         "de" : {
@@ -25957,6 +25931,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preview couldn’t be loaded."
+          }
+        }
+      }
+    },
+    "Vorschlag %@ ausblenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide suggestion %@"
+          }
+        }
+      }
+    },
+    "Vorschlag %@ bestätigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm suggestion %@"
           }
         }
       }

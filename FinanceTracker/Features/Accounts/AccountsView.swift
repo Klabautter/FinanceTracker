@@ -61,9 +61,8 @@ struct AccountsView: View {
         Button {
             activeSheet = .addDataSource
         } label: {
-            Label("Datenquelle hinzufügen", systemImage: "plus")
+            Label("Daten hinzufügen", systemImage: "plus")
         }
-        .accessibilityLabel("Neue Datenquelle hinzufügen oder Datei importieren")
         .accessibilityIdentifier("account-add-source-button")
     }
 
@@ -658,6 +657,10 @@ struct AccountsView: View {
                 }
                 #endif
             }
+            // Betrag und Herkunft bleiben ganz lesbar; umbrechen darf links
+            // die Beschreibung. Vorher wurde bei 840 pt „Summe der
+            // Transaktionen“ abgeschnitten.
+            .fixedSize(horizontal: true, vertical: false)
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)

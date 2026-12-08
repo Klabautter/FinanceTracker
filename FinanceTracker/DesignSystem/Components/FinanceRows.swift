@@ -122,6 +122,9 @@ struct AdaptiveSheet<Content: View>: View {
                 .padding(.bottom, AppSpacing.xs)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // Gescrollte Zeilen liefen sonst unter dem Titel durch
+                // (Rollkante seit macOS 26), etwa im Händler-Drilldown.
+                .clipped()
         }
         .background(AppPalette.canvas)
         #else

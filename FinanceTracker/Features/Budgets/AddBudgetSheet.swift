@@ -41,6 +41,7 @@ struct AddBudgetSheet: View {
             Form {
                 Section("Budget") {
                     TextField("Name (z. B. Lebensmittel)", text: $model.name)
+                        .accessibilityLabel("Name")
 
                     // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe;
                     // er zeigt das gewählte Symbol selbst.

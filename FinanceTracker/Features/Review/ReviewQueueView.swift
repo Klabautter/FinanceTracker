@@ -430,8 +430,11 @@ struct ReviewQueueView: View {
                     Label("Ohne weitere Änderung abschließen", systemImage: "checkmark.circle")
                 }
             } label: {
+                // Label auch am Symbol: Nach dem Nachladen der Liste las
+                // macOS sonst nur „Weitere“ statt des Händlernamens.
                 Image(systemName: "ellipsis")
                     .frame(minWidth: 20)
+                    .accessibilityLabel("Weitere Aktionen für \(entry.transaction.effectiveMerchantName)")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
