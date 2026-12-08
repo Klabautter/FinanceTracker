@@ -85,9 +85,9 @@ struct TransactionDetailSheet: View {
         case .empty:
             EmptyStateView(
                 title: model.wasDeleted(transactionID)
-                    ? String(localized: "Buchung wurde gelöscht")
+                    ? String(localized: "Transaktion wurde gelöscht")
                     : String(localized: "Transaktion nicht gefunden"),
-                message: String(localized: "Diese Buchung gibt es nicht mehr."),
+                message: String(localized: "Diese Transaktion gibt es nicht mehr."),
                 systemImage: "trash"
             ) {
                 Button("Fertig") { dismiss() }

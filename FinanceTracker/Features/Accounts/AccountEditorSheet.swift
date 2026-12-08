@@ -57,7 +57,7 @@ struct AccountEditorSheet: View {
                     .disabled(!model.draft.canChangeCurrency)
                     .accessibilityLabel("Kontowährung")
                     if !model.draft.canChangeCurrency {
-                        Text("Die Währung ist festgelegt, weil bereits Buchungen vorhanden sind oder die Bank sie vorgibt.")
+                        Text("Die Währung ist festgelegt, weil bereits Transaktionen vorhanden sind oder die Bank sie vorgibt.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -74,7 +74,7 @@ struct AccountEditorSheet: View {
                 } header: {
                     Text("Kontostand")
                 } footer: {
-                    Text("Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Buchungen ab diesem Tag verändern den aktuellen Stand.")
+                    Text("Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Transaktionen ab diesem Tag verändern den aktuellen Stand.")
                 }
 
                 Section {
@@ -90,7 +90,7 @@ struct AccountEditorSheet: View {
                         .accessibilityLabel("Konto in der Kontenliste ausblenden")
                         .accessibilityIdentifier("account-editor-hide-in-list")
                 } footer: {
-                    Text("Für Konten, die du nicht mehr nutzt. Buchungen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste.")
+                    Text("Für Konten, die du nicht mehr nutzt. Transaktionen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste.")
                 }
 
                 if let actionError = model.actionError {

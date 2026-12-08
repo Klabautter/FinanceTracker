@@ -476,7 +476,7 @@ struct AnalyticsView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(categoryAccessibilityLabel(item, rank: index + 1, total: total))
-                        .accessibilityHint("Öffnet die Buchungen dieser Kategorie")
+                        .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
                     }
                 }
                 Text("Netto nach Erstattungen und Cashback")
@@ -626,7 +626,7 @@ struct AnalyticsView: View {
             EmptyStateView(
                 title: String(localized: "Keine Transaktionen im Zeitraum"),
                 message: model.activeFilterCount > 0
-                    ? String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
+                    ? String(localized: "Zu diesen Filtern gibt es keine Transaktionen.")
                     : String(localized: "Wähle einen anderen Zeitraum oder füge Daten hinzu."),
                 systemImage: "chart.pie.fill"
             ) {
@@ -644,7 +644,7 @@ struct AnalyticsView: View {
         EmptyStateView(
             title: String(localized: "Keine Transaktionen im Zeitraum"),
             message: model.activeFilterCount > 0
-                ? String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
+                ? String(localized: "Zu diesen Filtern gibt es keine Transaktionen.")
                 : String(localized: "Passe „Zeitraum & Filter“ an oder importiere Daten."),
             systemImage: "chart.pie.fill"
         ) {
@@ -812,7 +812,7 @@ struct AnalyticsView: View {
                 // Kein `.accessibilityElement(children: .ignore)`: Das ersetzt
                 // den Button durch ein rollenloses Element ohne Auslöse-Aktion.
                 .accessibilityLabel(categoryAccessibilityLabel(item, rank: index + 1, total: total))
-                .accessibilityHint("Öffnet die Buchungen dieser Kategorie")
+                .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
             }
         }
         .accessibilityElement(children: .contain)

@@ -31,7 +31,7 @@ struct PocketTransactionPicker: View {
                     EmptyStateView(
                         title: isFiltered ? String(localized: "Keine Treffer") : String(localized: "Keine Transaktionen verfügbar"),
                         message: isFiltered
-                            ? String(localized: "Ändere die Suche oder das Konto. Buchungen, die schon in der Sammlung sind, stehen hier nicht.")
+                            ? String(localized: "Ändere die Suche oder das Konto. Transaktionen, die schon in der Sammlung sind, stehen hier nicht.")
                             : String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
                         systemImage: isFiltered ? "magnifyingglass" : "checkmark.circle"
                     )

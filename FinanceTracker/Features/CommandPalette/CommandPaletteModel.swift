@@ -186,9 +186,9 @@ final class CommandPaletteModel {
             var line = subject.isEmpty
                 ? String(localized: "\(question.periodLabel): \(amount) \(verb)")
                 : String(localized: "\(subject) · \(question.periodLabel): \(amount) \(verb)")
-            line += " " + String(localized: "(\(result.transactionIDs.count) Buchungen)")
+            line += " " + String(localized: "(\(result.transactionIDs.count) Transaktionen)")
             if result.excludedCount > 0 {
-                line += " " + String(localized: "ohne \(result.excludedCount) Buchungen ohne Kurs")
+                line += " " + String(localized: "ohne \(result.excludedCount) Transaktionen ohne Kurs")
             }
 
             let counted = Set(result.transactionIDs)

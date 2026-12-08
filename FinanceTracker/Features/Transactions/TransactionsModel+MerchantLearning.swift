@@ -149,7 +149,7 @@ extension TransactionsModel {
                 }
             )
         } catch {
-            actionError = String(localized: "Die Kategorie konnte nicht für alle Buchungen des Händlers übernommen werden.")
+            actionError = String(localized: "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden.")
         }
     }
 

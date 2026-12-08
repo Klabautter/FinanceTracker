@@ -25,7 +25,7 @@ struct ManualTransactionPresenter: ViewModifier {
                 })
             }
             .alert(
-                "Buchung löschen?",
+                "Transaktion löschen?",
                 isPresented: Binding(
                     get: { model.transactionPendingDeletion != nil },
                     set: { if !$0 { model.transactionPendingDeletion = nil } }
@@ -45,7 +45,7 @@ struct ManualTransactionPresenter: ViewModifier {
                     : Text("„\(transaction.effectiveMerchantName)“ wird entfernt. Angehängte Belege werden mitgelöscht.")
             }
             .alert(
-                "Ausgewählte Buchungen löschen?",
+                "Ausgewählte Transaktionen löschen?",
                 isPresented: Binding(
                     get: { model.selectionPendingDeletion != nil },
                     set: { if !$0 { model.selectionPendingDeletion = nil } }

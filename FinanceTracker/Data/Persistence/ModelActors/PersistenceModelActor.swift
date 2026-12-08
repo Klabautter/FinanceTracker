@@ -1516,7 +1516,14 @@ actor PersistenceModelActor {
     /// Trennt eine Bankverbindung atomar: Konten lösen (inaktiv, ohne
     /// Verbindung) und Verbindung löschen in EINEM Save. Ein Fehler lässt
     /// weder halb gelöste Konten noch eine Verbindung ohne Konten zurück.
-    func disconnectConnection(id: UUID) throws {
+    ///
+    /// - Parameter beforeDeletingConnection: Test-Naht, läuft zwischen den
+    ///   beiden Schritten (Konten gelöst, Verbindung noch da). Wirft sie,
+    ///   muss alles beim alten Stand bleiben. Produktion übergibt nichts.
+    func disconnectConnection(
+        id: UUID,
+        beforeDeletingConnection: (@Sendable () throws -> Void)? = nil
+    ) throws {
         let connectionID: UUID? = id
         let accountDescriptor = FetchDescriptor<SDAccountEntity>(
             predicate: #Predicate { $0.connectionID == connectionID }
@@ -1529,6 +1536,7 @@ actor PersistenceModelActor {
                 account.isActive = false
                 account.connectionID = nil
             }
+            try beforeDeletingConnection?()
             for entity in try modelContext.fetch(connectionDescriptor) {
                 modelContext.delete(entity)
             }

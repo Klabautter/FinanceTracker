@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Listen-Vorzeichen für beide Drilldowns; nur Basisbeträge fließen in Summen ein.
+struct DrilldownRowAmounts: Equatable, Sendable {
+    let baseAmount: Money
+    let originalAmount: Money?
+}
+
 /// WP12 (§88-95): Kategorie-Drilldown: ID-basiert (Namen sind kein
 /// stabiler Identifier), rekursive Descendants, scoped Query mit
 /// Pagination statt Full-History-Load und sichtbarem Fehler-State.
@@ -124,8 +130,15 @@ struct CategoryDrilldownSheet: View {
                 } label: {
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         TransactionRowView(transaction: model.displayTransaction(for: txn), category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+                        if let original = model.rowAmounts(for: txn)?.originalAmount {
+                            Text(PrivacyAwareMoney.signed(original, privacy: privacyState))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .trailing)
+                                .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(original, privacy: privacyState, signed: true))
+                        }
                         if model.hasSplitPortion(txn.id) {
-                            Text("Kategorieanteil der aufgeteilten Buchung")
+                            Text("Kategorieanteil der aufgeteilten Transaktion")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -179,14 +192,18 @@ final class CategoryDrilldownModel {
 
     private(set) var transactions: [Transaction] = []
     private var splitPortions: [UUID: Money] = [:]
-    private var displayAmounts: [UUID: Money] = [:]
+    private var displayAmounts: [UUID: DrilldownRowAmounts] = [:]
+
+    func rowAmounts(for transaction: Transaction) -> DrilldownRowAmounts? {
+        displayAmounts[transaction.id]
+    }
 
     func hasSplitPortion(_ id: UUID) -> Bool { splitPortions[id] != nil }
 
     func displayTransaction(for transaction: Transaction) -> Transaction {
         guard let portion = displayAmounts[transaction.id] else { return transaction }
         var displayed = transaction
-        displayed.amount = portion
+        displayed.amount = portion.baseAmount
         return displayed
     }
 
@@ -308,6 +325,17 @@ final class CategoryDrilldownModel {
             let rows = calculator?.spendingRowsContributing(
                 to: selectedCategoryIDs, transactions: effective, splitLines: splits
             ) ?? []
+            // Dieselbe Kategorie-/Split-/Netto-Semantik ohne FX ergibt die
+            // Originalanteile. Je Währung getrennt, nie durch Rückrechnung.
+            var originals: [UUID: Money] = [:]
+            for (originalCurrency, group) in Dictionary(grouping: effective, by: { $0.amount.currency })
+                where originalCurrency != currency {
+                let originalRows = AnalyticsCalculator(baseCurrency: originalCurrency)
+                    .spendingRowsContributing(to: selectedCategoryIDs, transactions: group, splitLines: splits)
+                for row in originalRows {
+                    originals[row.id] = Money(amount: -row.amount.amount, currency: originalCurrency)
+                }
+            }
             let visibleIDs = Set(rows.map(\.id))
             let visible = effective.filter { visibleIDs.contains($0.id) }
             let splitIDs = Set(splits.map(\.parentTransactionID))
@@ -316,7 +344,7 @@ final class CategoryDrilldownModel {
                 // negativ, Erstattung positiv); der Betrag der Summe entspricht
                 // dem Netto-Wert der Kategoriekarte.
                 let displayed = Money(amount: -row.amount.amount, currency: row.amount.currency)
-                displayAmounts[row.id] = displayed
+                displayAmounts[row.id] = DrilldownRowAmounts(baseAmount: displayed, originalAmount: originals[row.id])
                 if splitIDs.contains(row.id) { splitPortions[row.id] = displayed }
             }
             transactions.append(contentsOf: visible)

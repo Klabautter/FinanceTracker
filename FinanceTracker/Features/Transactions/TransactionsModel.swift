@@ -1065,7 +1065,7 @@ final class TransactionsModel {
             case .alreadyMirrored:
                 actionError = String(localized: "Diese Abhebung ist bereits im Bargeldkonto gutgeschrieben.")
             case .currencyMismatch:
-                actionError = String(localized: "Bargeldkonto und Buchung haben unterschiedliche Währungen.")
+                actionError = String(localized: "Bargeldkonto und Transaktion haben unterschiedliche Währungen.")
             case .notEligible:
                 actionError = String(localized: "Nur Ausgaben von einem anderen Konto lassen sich als Abhebung gutschreiben.")
             }

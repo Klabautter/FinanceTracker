@@ -19,7 +19,7 @@ struct CommandPaletteQuestionTests {
         let answer = try #require(await model.answer(question: "Wie viel habe ich diesen Monat für Lebensmittel ausgegeben?"))
         #expect(answer.text.contains("Lebensmittel"))
         #expect(answer.text.contains("ausgegeben"))
-        #expect(answer.text.contains("Buchungen"))
+        #expect(answer.text.contains("Transaktionen"))
         // Die Buchungen hinter der Summe stehen dabei, höchstens acht.
         #expect(!answer.entries.isEmpty)
         #expect(answer.entries.count <= CommandPaletteModel.QuestionAnswer.shownLimit)

@@ -890,12 +890,12 @@
         }
       }
     },
-    "%@, %@, %lld Prozent, Buchungen anzeigen" : {
+    "%@, %@, %lld Prozent, Transaktionen anzeigen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, %@, %lld Prozent, Buchungen anzeigen"
+            "value" : "%@, %@, %lld Prozent, Transaktionen anzeigen"
           }
         },
         "en" : {
@@ -1215,148 +1215,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld receipts"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld Buchung" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchung"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld transaction"
-          }
-        }
-      }
-    },
-    "%lld Buchung wurde" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchung wurde"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld transaction was"
-          }
-        }
-      }
-    },
-    "%lld Buchungen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchungen"
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transaction"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transactions"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld Buchungen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchungen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld transactions are already in this account from another source and will be skipped"
-          }
-        }
-      }
-    },
-    "%lld Buchungen prüfen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review %lld transactions"
-          }
-        }
-      }
-    },
-    "%lld Buchungen wurden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchungen wurden"
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transaction was"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transactions were"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld Buchungen übernommen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Buchungen übernommen"
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transaction applied"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transactions applied"
                 }
               }
             }
@@ -1748,6 +1606,38 @@
         }
       }
     },
+    "%lld Transaktion" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Transaktion"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld transaction"
+          }
+        }
+      }
+    },
+    "%lld Transaktion wurde" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Transaktion wurde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld transaction was"
+          }
+        }
+      }
+    },
     "%lld Transaktionen" : {
       "localizations" : {
         "de" : {
@@ -1920,6 +1810,22 @@
         }
       }
     },
+    "%lld Transaktionen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Transaktionen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld transactions are already in this account from another source and will be skipped"
+          }
+        }
+      }
+    },
     "%lld Transaktionen ohne Kategorie" : {
       "localizations" : {
         "de" : {
@@ -1948,6 +1854,16 @@
         }
       }
     },
+    "%lld Transaktionen prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review %lld transactions"
+          }
+        }
+      }
+    },
     "%lld Transaktionen verwenden diese Kategorie. Sie werden „Ohne Kategorie“ zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -1969,6 +1885,62 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld transactions use this category. They will be moved to “Uncategorized”."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld Transaktionen wurden" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Transaktionen wurden"
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transaction was"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transactions were"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld Transaktionen übernommen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Transaktionen übernommen"
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transaction applied"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transactions applied"
                 }
               }
             }
@@ -2046,13 +2018,12 @@
         }
       }
     },
-    "%lld angezeigt · weitere Buchungen verfügbar" : {
-      "extractionState" : "stale",
+    "%lld angezeigt · weitere Transaktionen verfügbar" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld angezeigt · weitere Buchungen verfügbar"
+            "value" : "%lld angezeigt · weitere Transaktionen verfügbar"
           }
         },
         "en" : {
@@ -2095,7 +2066,7 @@
         }
       }
     },
-    "%lld manuell erfasste Buchungen werden entfernt. Angehängte Belege werden mitgelöscht." : {
+    "%lld manuell erfasste Transaktionen werden entfernt. Angehängte Belege werden mitgelöscht." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2177,12 +2148,12 @@
         }
       }
     },
-    "%lld offene Buchungen" : {
+    "%lld offene Transaktionen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld offene Buchungen"
+            "value" : "%lld offene Transaktionen"
           }
         },
         "en" : {
@@ -2391,7 +2362,7 @@
         }
       }
     },
-    "(%lld Buchungen)" : {
+    "(%lld Transaktionen)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2487,64 +2458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 receipt"
-          }
-        }
-      }
-    },
-    "1 Buchung" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 Buchung"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 transaction"
-          }
-        }
-      }
-    },
-    "1 Buchung liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 Buchung liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 transaction is already in this account from another source and will be skipped"
-          }
-        }
-      }
-    },
-    "1 Buchung prüfen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review 1 transaction"
-          }
-        }
-      }
-    },
-    "1 Buchung übernommen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 Buchung übernommen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1 transaction applied"
           }
         }
       }
@@ -2735,6 +2648,22 @@
         }
       }
     },
+    "1 Transaktion liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Transaktion liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 transaction is already in this account from another source and will be skipped"
+          }
+        }
+      }
+    },
     "1 Transaktion ohne Kategorie" : {
       "localizations" : {
         "de" : {
@@ -2751,6 +2680,16 @@
         }
       }
     },
+    "1 Transaktion prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review 1 transaction"
+          }
+        }
+      }
+    },
     "1 Transaktion verwendet diese Kategorie. Sie wird „Ohne Kategorie“ zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -2763,6 +2702,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 transaction uses this category. It will be moved to “Uncategorized”."
+          }
+        }
+      }
+    },
+    "1 Transaktion übernommen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Transaktion übernommen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 transaction applied"
           }
         }
       }
@@ -2809,12 +2764,12 @@
         }
       }
     },
-    "1 offene Buchung" : {
+    "1 offene Transaktion" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 offene Buchung"
+            "value" : "1 offene Transaktion"
           }
         },
         "en" : {
@@ -3317,7 +3272,7 @@
         }
       }
     },
-    "Aktuell, %lld neue Buchungen" : {
+    "Aktuell, %lld neue Transaktionen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3327,7 +3282,7 @@
         }
       }
     },
-    "Aktuell, 1 neue Buchung" : {
+    "Aktuell, 1 neue Transaktion" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3337,7 +3292,7 @@
         }
       }
     },
-    "Aktuell, keine neuen Buchungen" : {
+    "Aktuell, keine neuen Transaktionen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5290,7 +5245,7 @@
         }
       }
     },
-    "Ausgewählte Buchungen löschen?" : {
+    "Ausgewählte Transaktionen löschen?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6107,7 +6062,7 @@
         }
       }
     },
-    "Bargeld oder ein Konto ohne Bankanbindung. Buchungen trägst du selbst ein" : {
+    "Bargeld oder ein Konto ohne Bankanbindung. Transaktionen trägst du selbst ein" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6149,12 +6104,12 @@
         }
       }
     },
-    "Bargeldkonto und Buchung haben unterschiedliche Währungen." : {
+    "Bargeldkonto und Transaktion haben unterschiedliche Währungen." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bargeldkonto und Buchung haben unterschiedliche Währungen."
+            "value" : "Bargeldkonto und Transaktion haben unterschiedliche Währungen."
           }
         },
         "en" : {
@@ -6419,12 +6374,12 @@
         }
       }
     },
-    "Beleg ohne Buchung." : {
+    "Beleg ohne Transaktion." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beleg ohne Buchung."
+            "value" : "Beleg ohne Transaktion."
           }
         },
         "en" : {
@@ -6647,12 +6602,12 @@
         }
       }
     },
-    "Bereiche, Konten, Kategorien, Buchungen suchen" : {
+    "Bereiche, Konten, Kategorien, Transaktionen suchen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bereiche, Konten, Kategorien, Buchungen suchen"
+            "value" : "Bereiche, Konten, Kategorien, Transaktionen suchen"
           }
         },
         "en" : {
@@ -7577,142 +7532,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gross spending before refunds and cashback"
-          }
-        }
-      }
-    },
-    "Buchung löschen?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchung löschen?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete Transaction?"
-          }
-        }
-      }
-    },
-    "Buchung verweist auf ein fehlendes Konto." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchung verweist auf ein fehlendes Konto."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaction refers to a missing account."
-          }
-        }
-      }
-    },
-    "Buchung verweist auf eine fehlende Kategorie." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchung verweist auf eine fehlende Kategorie."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaction refers to a missing category."
-          }
-        }
-      }
-    },
-    "Buchung verweist auf fehlende Tags." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchung verweist auf fehlende Tags."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaction refers to missing tags."
-          }
-        }
-      }
-    },
-    "Buchung wurde gelöscht" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaction deleted"
-          }
-        }
-      }
-    },
-    "Buchungen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions"
-          }
-        }
-      }
-    },
-    "Buchungen dieses Tages sind enthalten, spätere verändern den Stand." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions on this day are included; later ones change the balance."
-          }
-        }
-      }
-    },
-    "Buchungen in %@ fehlen im Verbrauch (kein Referenzkurs)." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buchungen in %@ fehlen im Verbrauch (kein Referenzkurs)."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions in %@ are missing from spending (no reference rate)."
-          }
-        }
-      }
-    },
-    "Buchungen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags, Kontostände zum aktuellen Kurs." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Foreign-currency transactions count at the ECB rate of their booking day, balances at the current rate."
-          }
-        }
-      }
-    },
-    "Buchungen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transactions already in the account are not imported twice, even if they came from another file or from bank sync."
           }
         }
       }
@@ -9324,7 +9143,7 @@
         }
       }
     },
-    "Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Buchungen ab diesem Tag verändern den aktuellen Stand." : {
+    "Der Anfangsbestand ist der Stand zu Beginn des gewählten Tages. Transaktionen ab diesem Tag verändern den aktuellen Stand." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9548,7 +9367,7 @@
         }
       }
     },
-    "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten." : {
+    "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. %@, bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9908,12 +9727,12 @@
         }
       }
     },
-    "Die Anteile dürfen zusammen nicht mehr als den Betrag der Buchung ergeben." : {
+    "Die Anteile dürfen zusammen nicht mehr als den Betrag der Transaktion ergeben." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Anteile dürfen zusammen nicht mehr als den Betrag der Buchung ergeben."
+            "value" : "Die Anteile dürfen zusammen nicht mehr als den Betrag der Transaktion ergeben."
           }
         },
         "en" : {
@@ -10060,7 +9879,7 @@
         }
       }
     },
-    "Die Bank lieferte eine unlesbare Buchung." : {
+    "Die Bank lieferte eine unlesbare Transaktion." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10166,54 +9985,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bank connections couldn't be loaded."
-          }
-        }
-      }
-    },
-    "Die Buchung konnte nicht gelöscht werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Buchung konnte nicht gelöscht werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The transaction couldn't be deleted."
-          }
-        }
-      }
-    },
-    "Die Buchungen dieser Datei sind in %@, das Konto „%@“ führt %@. Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Buchungen dieser Datei sind in %@, das Konto „%@“ führt %@. Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The transactions in this file are in %1$@, the account “%2$@” uses %3$@. They don’t count toward its balance; totals convert them at the daily rate. Does the file belong to another account?"
-          }
-        }
-      }
-    },
-    "Die Buchungen dieser Datei sind in %@, das Konto „%@“ führt %@. Stell das Konto vor dem Import auf %@ um, sonst zählen sie nicht in seinem Stand." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Buchungen dieser Datei sind in %@, das Konto „%@“ führt %@. Stell das Konto vor dem Import auf %@ um, sonst zählen sie nicht in seinem Stand."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The transactions in this file are in %1$@, the account “%2$@” uses %3$@. Switch the account to %4$@ before importing, otherwise they don’t count toward its balance."
           }
         }
       }
@@ -10392,12 +10163,12 @@
         }
       }
     },
-    "Die Kategorie konnte nicht für alle Buchungen des Händlers übernommen werden." : {
+    "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Kategorie konnte nicht für alle Buchungen des Händlers übernommen werden."
+            "value" : "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden."
           }
         },
         "en" : {
@@ -10658,6 +10429,22 @@
         }
       }
     },
+    "Die Transaktion konnte nicht gelöscht werden." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Transaktion konnte nicht gelöscht werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transaction couldn't be deleted."
+          }
+        }
+      }
+    },
     "Die Transaktion wurde nicht gefunden." : {
       "localizations" : {
         "de" : {
@@ -10670,6 +10457,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The transaction wasn't found."
+          }
+        }
+      }
+    },
+    "Die Transaktionen dieser Datei sind in %@, das Konto „%@“ führt %@. Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Transaktionen dieser Datei sind in %@, das Konto „%@“ führt %@. Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transactions in this file are in %1$@, the account “%2$@” uses %3$@. They don’t count toward its balance; totals convert them at the daily rate. Does the file belong to another account?"
+          }
+        }
+      }
+    },
+    "Die Transaktionen dieser Datei sind in %@, das Konto „%@“ führt %@. Stell das Konto vor dem Import auf %@ um, sonst zählen sie nicht in seinem Stand." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Transaktionen dieser Datei sind in %@, das Konto „%@“ führt %@. Stell das Konto vor dem Import auf %@ um, sonst zählen sie nicht in seinem Stand."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transactions in this file are in %1$@, the account “%2$@” uses %3$@. Switch the account to %4$@ before importing, otherwise they don’t count toward its balance."
           }
         }
       }
@@ -10764,12 +10583,12 @@
         }
       }
     },
-    "Die Währung ist festgelegt, weil bereits Buchungen vorhanden sind oder die Bank sie vorgibt." : {
+    "Die Währung ist festgelegt, weil bereits Transaktionen vorhanden sind oder die Bank sie vorgibt." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Währung ist festgelegt, weil bereits Buchungen vorhanden sind oder die Bank sie vorgibt."
+            "value" : "Die Währung ist festgelegt, weil bereits Transaktionen vorhanden sind oder die Bank sie vorgibt."
           }
         },
         "en" : {
@@ -10932,16 +10751,6 @@
         }
       }
     },
-    "Diese Buchung gibt es nicht mehr." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This transaction no longer exists."
-          }
-        }
-      }
-    },
     "Diese Datei enthält keinen lesbaren privaten Schlüssel. Wähle die .pem-Datei, die beim Anlegen der Anwendung heruntergeladen wurde." : {
       "localizations" : {
         "de" : {
@@ -11030,6 +10839,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This rule matches 1 transaction."
+          }
+        }
+      }
+    },
+    "Diese Transaktion gibt es nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This transaction no longer exists."
           }
         }
       }
@@ -11510,7 +11329,7 @@
         }
       }
     },
-    "Eine Sammlung bündelt die Buchungen einer Reise oder eines Projekts und zeigt, was es gekostet hat." : {
+    "Eine Sammlung bündelt die Transaktionen einer Reise oder eines Projekts und zeigt, was es gekostet hat." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11969,12 +11788,12 @@
         }
       }
     },
-    "Enthält Einnahmen aus dem Zeitraum. Nicht passende Buchungen über das Menü der Zeile ausschließen." : {
+    "Enthält Einnahmen aus dem Zeitraum. Nicht passende Transaktionen über das Menü der Zeile ausschließen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Includes income from this period. Exclude bookings that don’t belong via the row menu."
+            "value" : "Includes income from this period. Exclude transactions that don’t belong via the row menu."
           }
         }
       }
@@ -13137,7 +12956,7 @@
         }
       }
     },
-    "Für Konten, die du nicht mehr nutzt. Buchungen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste." : {
+    "Für Konten, die du nicht mehr nutzt. Transaktionen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13253,7 +13072,7 @@
         }
       }
     },
-    "Für diesen Monat gibt es noch keine Buchungen." : {
+    "Für diesen Monat gibt es noch keine Transaktionen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13613,7 +13432,7 @@
         }
       }
     },
-    "Gerade ist keine Buchung vorgemerkt." : {
+    "Gerade ist keine Transaktion vorgemerkt." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13807,12 +13626,12 @@
         }
       }
     },
-    "Getrenntes Konto %@ mit %lld Buchungen löschen" : {
+    "Getrenntes Konto %@ mit %lld Transaktionen löschen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Getrenntes Konto %@ mit %lld Buchungen löschen"
+            "value" : "Getrenntes Konto %@ mit %lld Transaktionen löschen"
           }
         },
         "en" : {
@@ -13913,12 +13732,12 @@
         }
       }
     },
-    "Gruppenanteil ohne Buchung." : {
+    "Gruppenanteil ohne Transaktion." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gruppenanteil ohne Buchung."
+            "value" : "Gruppenanteil ohne Transaktion."
           }
         },
         "en" : {
@@ -14265,7 +14084,7 @@
         }
       }
     },
-    "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund." : {
+    "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Transaktionen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14715,7 +14534,7 @@
         }
       }
     },
-    "Im gewählten Zeitraum gibt es keine Buchung zu „%@“." : {
+    "Im gewählten Zeitraum gibt es keine Transaktion zu „%@“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14821,12 +14640,12 @@
         }
       }
     },
-    "Importiert auch die Buchungen, die schon aus einer anderen Quelle vorhanden sind" : {
+    "Importiert auch die Transaktionen, die schon aus einer anderen Quelle vorhanden sind" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importiert auch die Buchungen, die schon aus einer anderen Quelle vorhanden sind"
+            "value" : "Importiert auch die Transaktionen, die schon aus einer anderen Quelle vorhanden sind"
           }
         },
         "en" : {
@@ -14853,7 +14672,7 @@
         }
       }
     },
-    "Importierte Buchungen lassen sich danach erneut importieren." : {
+    "Importierte Transaktionen lassen sich danach erneut importieren." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14999,7 +14818,7 @@
         }
       }
     },
-    "In diesem Monat gibt es keine Buchungen." : {
+    "In diesem Monat gibt es keine Transaktionen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15083,12 +14902,12 @@
         }
       }
     },
-    "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Buchungen künftig automatisch kategorisiert werden." : {
+    "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Transaktionen künftig automatisch kategorisiert werden." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Buchungen künftig automatisch kategorisiert werden."
+            "value" : "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Transaktionen künftig automatisch kategorisiert werden."
           }
         },
         "en" : {
@@ -15511,7 +15330,7 @@
         }
       }
     },
-    "Kategorieanteil der aufgeteilten Buchung" : {
+    "Kategorieanteil der aufgeteilten Transaktion" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16433,16 +16252,6 @@
         }
       }
     },
-    "Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accounts and transactions are kept but no longer refreshed."
-          }
-        }
-      }
-    },
     "Konten und Karten" : {
       "localizations" : {
         "de" : {
@@ -16455,6 +16264,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Accounts and Cards"
+          }
+        }
+      }
+    },
+    "Konten und Transaktionen bleiben erhalten, werden aber nicht mehr abgerufen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts and transactions are kept but no longer refreshed."
           }
         }
       }
@@ -16511,7 +16330,7 @@
         }
       }
     },
-    "Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund." : {
+    "Konten, Transaktionen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16521,7 +16340,7 @@
         }
       }
     },
-    "Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Mac entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund." : {
+    "Konten, Transaktionen, Kategorien, Budgets und Belege werden von diesem Mac entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16579,12 +16398,12 @@
         }
       }
     },
-    "Konto %@ mit allen Buchungen löschen" : {
+    "Konto %@ mit allen Transaktionen löschen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konto %@ mit allen Buchungen löschen"
+            "value" : "Konto %@ mit allen Transaktionen löschen"
           }
         },
         "en" : {
@@ -16595,12 +16414,12 @@
         }
       }
     },
-    "Konto %@, %@, Netto der erfassten Buchungen, kein aktueller Kontostand: %@, %lld Transaktionen, Detail öffnen" : {
+    "Konto %@, %@, Netto der erfassten Transaktionen, kein aktueller Kontostand: %@, %lld Transaktionen, Detail öffnen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konto %@, %@, Netto der erfassten Buchungen, kein aktueller Kontostand: %@, %lld Transaktionen, Detail öffnen"
+            "value" : "Konto %@, %@, Netto der erfassten Transaktionen, kein aktueller Kontostand: %@, %lld Transaktionen, Detail öffnen"
           }
         },
         "en" : {
@@ -16823,12 +16642,12 @@
         }
       }
     },
-    "Konto und Buchungen löschen?" : {
+    "Konto und Transaktionen löschen?" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konto und Buchungen löschen?"
+            "value" : "Konto und Transaktionen löschen?"
           }
         },
         "en" : {
@@ -17507,16 +17326,6 @@
         }
       }
     },
-    "Letzte Buchungen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recent transactions"
-          }
-        }
-      }
-    },
     "Letzte Imports" : {
       "localizations" : {
         "de" : {
@@ -17943,12 +17752,12 @@
         }
       }
     },
-    "Manuelle Buchung bearbeiten" : {
+    "Manuelle Transaktion bearbeiten" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manuelle Buchung bearbeiten"
+            "value" : "Manuelle Transaktion bearbeiten"
           }
         },
         "en" : {
@@ -17959,12 +17768,12 @@
         }
       }
     },
-    "Manuelle Buchung löschen" : {
+    "Manuelle Transaktion löschen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manuelle Buchung löschen"
+            "value" : "Manuelle Transaktion löschen"
           }
         },
         "en" : {
@@ -17975,7 +17784,7 @@
         }
       }
     },
-    "Manuelle Buchungen löschen …" : {
+    "Manuelle Transaktionen löschen …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18005,12 +17814,12 @@
         }
       }
     },
-    "Mehrere Anmerkungen für dieselbe Buchung." : {
+    "Mehrere Anmerkungen für dieselbe Transaktion." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mehrere Anmerkungen für dieselbe Buchung."
+            "value" : "Mehrere Anmerkungen für dieselbe Transaktion."
           }
         },
         "en" : {
@@ -18147,7 +17956,7 @@
         }
       }
     },
-    "Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt eine Buchung mit gleichem Betrag als bezahlt." : {
+    "Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt eine Transaktion mit gleichem Betrag als bezahlt." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18173,7 +17982,7 @@
         }
       }
     },
-    "Mit diesen Filtern gibt es keine Buchung zu „%@“." : {
+    "Mit diesen Filtern gibt es keine Transaktion zu „%@“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18798,12 +18607,12 @@
         }
       }
     },
-    "Neu importierte Transaktionen werden gelöscht und durch diesen Import aktualisierte Buchungen auf ihren vorherigen Stand zurückgesetzt." : {
+    "Neu importierte Transaktionen werden gelöscht, durch diesen Import aktualisierte auf ihren vorherigen Stand zurückgesetzt." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neu importierte Transaktionen werden gelöscht und durch diesen Import aktualisierte Buchungen auf ihren vorherigen Stand zurückgesetzt."
+            "value" : "Neu importierte Transaktionen werden gelöscht, durch diesen Import aktualisierte auf ihren vorherigen Stand zurückgesetzt."
           }
         },
         "en" : {
@@ -18836,16 +18645,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New bank? Link it in Enable Banking first"
-          }
-        }
-      }
-    },
-    "Neue Buchungen ohne Kategorie oder mit Auffälligkeiten erscheinen hier." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New transactions without a category or with anything unusual appear here."
           }
         }
       }
@@ -19118,6 +18917,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New Transactions"
+          }
+        }
+      }
+    },
+    "Neue Transaktionen ohne Kategorie oder mit Auffälligkeiten erscheinen hier." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New transactions without a category or with anything unusual appear here."
           }
         }
       }
@@ -19990,22 +19799,6 @@
         }
       }
     },
-    "Nur diese Buchung ändern" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur diese Buchung ändern"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Change Only This Transaction"
-          }
-        }
-      }
-    },
     "Nur diese Transaktion" : {
       "localizations" : {
         "de" : {
@@ -20018,6 +19811,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only This Transaction"
+          }
+        }
+      }
+    },
+    "Nur diese Transaktion ändern" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur diese Transaktion ändern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Only This Transaction"
           }
         }
       }
@@ -20190,7 +19999,7 @@
         }
       }
     },
-    "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Buchungen und Kontokennungen; mit Passwort ist es verschlüsselt." : {
+    "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Transaktionen und Kontokennungen; mit Passwort ist es verschlüsselt." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20312,12 +20121,12 @@
         }
       }
     },
-    "Ohne Verbindung: Ihre Buchungen zählen weiter in Übersicht, Analyse und Budgets mit" : {
+    "Ohne Verbindung: Ihre Transaktionen zählen weiter in Übersicht, Analyse und Budgets mit" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ohne Verbindung: Ihre Buchungen zählen weiter in Übersicht, Analyse und Budgets mit"
+            "value" : "Ohne Verbindung: Ihre Transaktionen zählen weiter in Übersicht, Analyse und Budgets mit"
           }
         },
         "en" : {
@@ -21864,22 +21673,6 @@
         }
       }
     },
-    "Sammlungszuordnung ohne zugehörige Buchung." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sammlungszuordnung ohne zugehörige Buchung."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Collection assignment without a matching transaction."
-          }
-        }
-      }
-    },
     "Sammlungszuordnung ohne zugehörige Sammlung." : {
       "localizations" : {
         "de" : {
@@ -21892,6 +21685,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Collection assignment without a matching collection."
+          }
+        }
+      }
+    },
+    "Sammlungszuordnung ohne zugehörige Transaktion." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sammlungszuordnung ohne zugehörige Transaktion."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collection assignment without a matching transaction."
           }
         }
       }
@@ -22182,12 +21991,12 @@
         }
       }
     },
-    "So hast du %lld ähnliche Buchungen eingeordnet." : {
+    "So hast du %lld ähnliche Transaktionen eingeordnet." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "So hast du %lld ähnliche Buchungen eingeordnet."
+            "value" : "So hast du %lld ähnliche Transaktionen eingeordnet."
           }
         },
         "en" : {
@@ -22210,12 +22019,12 @@
         }
       }
     },
-    "So hast du eine ähnliche Buchung eingeordnet." : {
+    "So hast du eine ähnliche Transaktion eingeordnet." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "So hast du eine ähnliche Buchung eingeordnet."
+            "value" : "So hast du eine ähnliche Transaktion eingeordnet."
           }
         },
         "en" : {
@@ -22242,7 +22051,7 @@
         }
       }
     },
-    "Sobald Buchungen da sind, findest du sie hier." : {
+    "Sobald Transaktionen da sind, findest du sie hier." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22840,7 +22649,7 @@
         }
       }
     },
-    "Stand = Anfangsbestand plus Buchungen ab dem Stichtag." : {
+    "Stand = Anfangsbestand plus Transaktionen ab dem Stichtag." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -22850,7 +22659,7 @@
         }
       }
     },
-    "Stand = gemeldeter Stand plus spätere Buchungen." : {
+    "Stand = gemeldeter Stand plus spätere Transaktionen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23466,12 +23275,12 @@
         }
       }
     },
-    "Tabelle mit Buchungen" : {
+    "Tabelle mit Transaktionen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tabelle mit Buchungen"
+            "value" : "Tabelle mit Transaktionen"
           }
         },
         "en" : {
@@ -24130,6 +23939,22 @@
         }
       }
     },
+    "Transaktion löschen?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaktion löschen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Transaction?"
+          }
+        }
+      }
+    },
     "Transaktion manuell erfassen" : {
       "localizations" : {
         "de" : {
@@ -24194,6 +24019,64 @@
         }
       }
     },
+    "Transaktion verweist auf ein fehlendes Konto." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaktion verweist auf ein fehlendes Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction refers to a missing account."
+          }
+        }
+      }
+    },
+    "Transaktion verweist auf eine fehlende Kategorie." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaktion verweist auf eine fehlende Kategorie."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction refers to a missing category."
+          }
+        }
+      }
+    },
+    "Transaktion verweist auf fehlende Tags." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaktion verweist auf fehlende Tags."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction refers to missing tags."
+          }
+        }
+      }
+    },
+    "Transaktion wurde gelöscht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction deleted"
+          }
+        }
+      }
+    },
     "Transaktionen" : {
       "comment" : "Sidebar-Titel: Transaktionsliste",
       "localizations" : {
@@ -24227,6 +24110,16 @@
         }
       }
     },
+    "Transaktionen dieses Tages sind enthalten, spätere verändern den Stand." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions on this day are included; later ones change the balance."
+          }
+        }
+      }
+    },
     "Transaktionen durchsuchen" : {
       "localizations" : {
         "en" : {
@@ -24249,6 +24142,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Filter Transactions"
+          }
+        }
+      }
+    },
+    "Transaktionen in %@ fehlen im Verbrauch (kein Referenzkurs)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaktionen in %@ fehlen im Verbrauch (kein Referenzkurs)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions in %@ are missing from spending (no reference rate)."
+          }
+        }
+      }
+    },
+    "Transaktionen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags, Kontostände zum aktuellen Kurs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foreign-currency transactions count at the ECB rate of their booking day, balances at the current rate."
           }
         }
       }
@@ -24313,6 +24232,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transactions are assigned automatically by period and accounts."
+          }
+        }
+      }
+    },
+    "Transaktionen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions already in the account are not imported twice, even if they came from another file or from bank sync."
           }
         }
       }
@@ -25988,12 +25917,12 @@
         }
       }
     },
-    "Vorschlag übernehmen: %@, gestützt durch %lld Buchungen" : {
+    "Vorschlag übernehmen: %@, gestützt durch %lld Transaktionen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vorschlag übernehmen: %@, gestützt durch %lld Buchungen"
+            "value" : "Vorschlag übernehmen: %@, gestützt durch %lld Transaktionen"
           }
         },
         "en" : {
@@ -26253,22 +26182,6 @@
         }
       }
     },
-    "Weitere Buchungen für die aktuelle Filterung laden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weitere Buchungen für die aktuelle Filterung laden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Load more transactions for the current filter"
-          }
-        }
-      }
-    },
     "Weitere Hinweise" : {
       "localizations" : {
         "de" : {
@@ -26313,6 +26226,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "More Options"
+          }
+        }
+      }
+    },
+    "Weitere Transaktionen für die aktuelle Filterung laden" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Transaktionen für die aktuelle Filterung laden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load more transactions for the current filter"
           }
         }
       }
@@ -27506,7 +27435,7 @@
         }
       }
     },
-    "Zu diesen Filtern gibt es keine Buchungen." : {
+    "Zu diesen Filtern gibt es keine Transaktionen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28510,7 +28439,7 @@
         }
       }
     },
-    "ohne %lld Buchungen ohne Kurs" : {
+    "ohne %lld Transaktionen ohne Kurs" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28562,7 +28491,7 @@
         }
       }
     },
-    "und %lld weitere Buchungen" : {
+    "und %lld weitere Transaktionen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28778,12 +28707,12 @@
         }
       }
     },
-    "· %lld Buchungen" : {
+    "· %lld Transaktionen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "· %lld Buchungen"
+            "value" : "· %lld Transaktionen"
           }
         },
         "en" : {
@@ -28896,7 +28825,7 @@
         }
       }
     },
-    "Ändere die Suche oder das Konto. Buchungen, die schon in der Sammlung sind, stehen hier nicht." : {
+    "Ändere die Suche oder das Konto. Transaktionen, die schon in der Sammlung sind, stehen hier nicht." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29022,22 +28951,6 @@
         }
       }
     },
-    "Öffnet die Buchungen dieser Kategorie" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffnet die Buchungen dieser Kategorie"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the transactions in this category"
-          }
-        }
-      }
-    },
     "Öffnet die Konten." : {
       "localizations" : {
         "en" : {
@@ -29060,6 +28973,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens the review list for categorizing and confirming."
+          }
+        }
+      }
+    },
+    "Öffnet die Transaktionen dieser Kategorie" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet die Transaktionen dieser Kategorie"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the transactions in this category"
           }
         }
       }
@@ -29178,12 +29107,12 @@
         }
       }
     },
-    "Übernimmt den Kontostand aus der Datei, ohne ihre Buchungen zu importieren." : {
+    "Übernimmt den Kontostand aus der Datei, ohne ihre Transaktionen zu importieren." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Übernimmt den Kontostand aus der Datei, ohne ihre Buchungen zu importieren."
+            "value" : "Übernimmt den Kontostand aus der Datei, ohne ihre Transaktionen zu importieren."
           }
         },
         "en" : {
@@ -29210,12 +29139,12 @@
         }
       }
     },
-    "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Buchungen werden mitgeprüft." : {
+    "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Transaktionen werden mitgeprüft." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Buchungen werden mitgeprüft."
+            "value" : "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Transaktionen werden mitgeprüft."
           }
         },
         "en" : {
@@ -29259,12 +29188,12 @@
         }
       }
     },
-    "Übersprungene Buchungen anzeigen" : {
+    "Übersprungene Transaktionen anzeigen" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Übersprungene Buchungen anzeigen"
+            "value" : "Übersprungene Transaktionen anzeigen"
           }
         },
         "en" : {
@@ -29343,12 +29272,12 @@
         }
       }
     },
-    "„%@“ (%@) wird mit %lld Buchungen endgültig entfernt. Das lässt sich nicht rückgängig machen." : {
+    "„%@“ (%@) wird mit %lld Transaktionen endgültig entfernt. Das lässt sich nicht rückgängig machen." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ (%@) wird mit %lld Buchungen endgültig entfernt. Das lässt sich nicht rückgängig machen."
+            "value" : "„%@“ (%@) wird mit %lld Transaktionen endgültig entfernt. Das lässt sich nicht rückgängig machen."
           }
         },
         "en" : {
@@ -29633,12 +29562,12 @@
         }
       }
     },
-    "„%@“ wird mit %lld Buchungen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen." : {
+    "„%@“ wird mit %lld Transaktionen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ wird mit %lld Buchungen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen."
+            "value" : "„%@“ wird mit %lld Transaktionen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen."
           }
         },
         "en" : {

@@ -18,7 +18,7 @@ struct MerchantCategoryOfferView: View {
                         applyButton
                         Button("Nur diese", action: onDismiss)
                             .controlSize(.small)
-                            .accessibilityLabel("Nur diese Buchung ändern")
+                            .accessibilityLabel("Nur diese Transaktion ändern")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,8 +32,8 @@ struct MerchantCategoryOfferView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("Nur diese Buchung ändern")
-                    .accessibilityLabel("Nur diese Buchung ändern")
+                    .help("Nur diese Transaktion ändern")
+                    .accessibilityLabel("Nur diese Transaktion ändern")
                 }
             }
         }

@@ -406,7 +406,7 @@ struct SettingsView: View {
                     Label("Daten exportieren", systemImage: "square.and.arrow.up")
                 }
                 .disabled(model.isBusyWithData)
-                Text(Self.showsLongExplanations ? String(localized: "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Buchungen und Kontokennungen; mit Passwort ist es verschlüsselt.") : String(localized: "Nur Backups mit Passwort sind verschlüsselt."))
+                Text(Self.showsLongExplanations ? String(localized: "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Transaktionen und Kontokennungen; mit Passwort ist es verschlüsselt.") : String(localized: "Nur Backups mit Passwort sind verschlüsselt."))
                     .font(.footnote).foregroundStyle(.secondary)
                 Button("Backup wiederherstellen…", systemImage: "arrow.counterclockwise") {
                     showsBackupImporter = true
@@ -450,7 +450,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-delete-all")
                 .deletionDialog(
                     "Alle Daten löschen?",
-                    message: Text("Konten, Buchungen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund."),
+                    message: Text("Konten, Transaktionen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund."),
                     destructiveTitle: "Sicherheitskopie speichern und alles löschen",
                     isPresented: $confirmsDeleteAll
                 ) {
@@ -483,7 +483,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings-icloud-sync-toggle")
 
-            Text(Self.showsLongExplanations ? String(localized: "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Buchungen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.") : String(localized: "Hält Mac und iPhone verschlüsselt synchron."))
+            Text(Self.showsLongExplanations ? String(localized: "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Transaktionen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.") : String(localized: "Hält Mac und iPhone verschlüsselt synchron."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 

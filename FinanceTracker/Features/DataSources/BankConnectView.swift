@@ -159,7 +159,7 @@ struct BankConnectView: View {
             "Verbindung trennen?",
             pending: $connectionPendingDisconnect,
             destructiveTitle: { connection in "\(connection.displayName) trennen" },
-            message: { _ in Text("Konten und Buchungen bleiben erhalten, werden aber nicht mehr abgerufen.") }
+            message: { _ in Text("Konten und Transaktionen bleiben erhalten, werden aber nicht mehr abgerufen.") }
         ) { connection in
             Task { await model.disconnect(connection) }
         }
@@ -170,7 +170,7 @@ struct BankConnectView: View {
         let affected = banks.isEmpty
             ? String(localized: "Danach kann die App keine Umsätze mehr abrufen")
             : String(localized: "Danach kann die App bei keiner Bank mehr Umsätze abrufen (\(ListFormatter.localizedString(byJoining: banks)))")
-        return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Buchungen bleiben erhalten.")
+        return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
     }
 
     // MARK: - Consent-Health (P1, PSD2 read-only)

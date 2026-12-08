@@ -28,7 +28,7 @@ struct ReviewQueueView: View {
                 case .empty:
                     EmptyStateView(
                         title: String(localized: "Alles geprüft"),
-                        message: String(localized: "Neue Buchungen ohne Kategorie oder mit Auffälligkeiten erscheinen hier."),
+                        message: String(localized: "Neue Transaktionen ohne Kategorie oder mit Auffälligkeiten erscheinen hier."),
                         systemImage: "checkmark.seal.fill",
                         tint: AppPalette.positive
                     )
@@ -231,7 +231,7 @@ struct ReviewQueueView: View {
                                 "Alle \(suggested.count) Kategorie-Vorschläge übernehmen, inklusive Händler-Regeln"
                             )
                             .accessibilityHint(
-                                "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Buchungen künftig automatisch kategorisiert werden."
+                                "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Transaktionen künftig automatisch kategorisiert werden."
                             )
                         }
                     }
@@ -367,17 +367,17 @@ struct ReviewQueueView: View {
                 .disabled(model.isProcessing(entry))
                 .help(supportCount > 0
                     ? (supportCount == 1
-                        ? String(localized: "So hast du eine ähnliche Buchung eingeordnet.")
-                        : String(localized: "So hast du \(supportCount) ähnliche Buchungen eingeordnet."))
+                        ? String(localized: "So hast du eine ähnliche Transaktion eingeordnet.")
+                        : String(localized: "So hast du \(supportCount) ähnliche Transaktionen eingeordnet."))
                     : String(localized: "Aus dem Händlernamen erkannt."))
                 .accessibilityLabel(
                     supportCount > 0
-                        ? String(localized: "Vorschlag übernehmen: \(category.name), gestützt durch \(supportCount) Buchungen")
+                        ? String(localized: "Vorschlag übernehmen: \(category.name), gestützt durch \(supportCount) Transaktionen")
                         : String(localized: "Vorschlag übernehmen: \(category.name), aus dem Händlernamen gelesen")
                 )
                 .accessibilityHint(
                     model.canRememberMerchant(for: entry)
-                        ? String(localized: "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Buchungen werden mitgeprüft.")
+                        ? String(localized: "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Transaktionen werden mitgeprüft.")
                         : String(localized: "Übernimmt die Kategorie für diese Transaktion.")
                 )
                 categoryMenu(for: entry, label: "Andere…")

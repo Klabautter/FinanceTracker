@@ -434,7 +434,7 @@ struct BudgetsView: View {
         // sonst sieht das Budget grundlos gesund aus.
         if !model.unconvertibleCurrencies.isEmpty {
             let currencies = model.unconvertibleCurrencies.map(\.rawValue).joined(separator: ", ")
-            parts.append(String(localized: "Buchungen in \(currencies) fehlen im Verbrauch (kein Referenzkurs)."))
+            parts.append(String(localized: "Transaktionen in \(currencies) fehlen im Verbrauch (kein Referenzkurs)."))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }

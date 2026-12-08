@@ -363,7 +363,7 @@ struct GenericCSVProvider: ImportProvider {
     private let decimalSeparatorChoice: Character?
 
     let identifier: String = GenericCSVProvider.providerIdentifier
-    var displayName: String { String(localized: "Tabelle mit Buchungen") }
+    var displayName: String { String(localized: "Tabelle mit Transaktionen") }
     let transactionSource: TransactionSource = .genericCSV
     let fallbackCurrency: CurrencyCode
 

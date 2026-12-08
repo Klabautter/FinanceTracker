@@ -448,7 +448,7 @@ struct IOSPlanView: View {
             if pockets.items.isEmpty {
                 emptyHint(
                     pockets.loadState,
-                    text: String(localized: "Eine Sammlung bündelt die Buchungen einer Reise oder eines Projekts und zeigt, was es gekostet hat.")
+                    text: String(localized: "Eine Sammlung bündelt die Transaktionen einer Reise oder eines Projekts und zeigt, was es gekostet hat.")
                 ) {
                     NavigationLink(value: Route.pockets(nil)) {
                         PlainLinkLabel(title: String(localized: "Erste Sammlung anlegen"))

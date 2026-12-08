@@ -136,12 +136,12 @@ enum DashboardInsights {
 
     /// „1 Buchung", nicht „1 Buchungen".
     static func bookings(_ count: Int) -> String {
-        count == 1 ? String(localized: "\(count) Buchung") : String(localized: "\(count) Buchungen")
+        count == 1 ? String(localized: "\(count) Transaktion") : String(localized: "\(count) Transaktionen")
     }
 
     /// Zählangabe mit passender Verbform: „1 Buchung wurde", „2 Buchungen wurden".
     static func bookingsWere(_ count: Int) -> String {
-        count == 1 ? String(localized: "\(count) Buchung wurde") : String(localized: "\(count) Buchungen wurden")
+        count == 1 ? String(localized: "\(count) Transaktion wurde") : String(localized: "\(count) Transaktionen wurden")
     }
 
     // MARK: - Hilfen

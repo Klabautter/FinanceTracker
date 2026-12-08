@@ -24,8 +24,8 @@ struct TransactionDetailView: View {
                 content(txn)
             } else if model.wasDeleted(transactionID) {
                 EmptyStateView(
-                    title: String(localized: "Buchung wurde gelöscht"),
-                    message: String(localized: "Diese Buchung gibt es nicht mehr."),
+                    title: String(localized: "Transaktion wurde gelöscht"),
+                    message: String(localized: "Diese Transaktion gibt es nicht mehr."),
                     systemImage: "trash"
                 )
             } else {
@@ -187,11 +187,11 @@ struct TransactionDetailView: View {
             HStack(spacing: AppSpacing.m) {
                 if model.canEditManually(txn) {
                     Button("Bearbeiten …") { model.transactionPendingEdit = txn }
-                        .accessibilityLabel("Manuelle Buchung bearbeiten")
+                        .accessibilityLabel("Manuelle Transaktion bearbeiten")
                         .accessibilityIdentifier("transaction-edit-manual")
                 }
                 Button("Löschen …", role: .destructive) { model.transactionPendingDeletion = txn }
-                    .accessibilityLabel("Manuelle Buchung löschen")
+                    .accessibilityLabel("Manuelle Transaktion löschen")
                     .accessibilityIdentifier("transaction-delete-manual")
                 Spacer(minLength: 0)
             }

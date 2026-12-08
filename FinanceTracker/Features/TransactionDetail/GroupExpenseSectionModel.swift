@@ -138,7 +138,7 @@ final class GroupExpenseSectionModel {
                 .filter { $0.shareCurrency == currency }
                 .reduce(Decimal(0)) { $0 + $1.shareAmount }
             guard alreadyShared + amount <= abs(transaction.amount.amount) else {
-                actionError = String(localized: "Die Anteile dürfen zusammen nicht mehr als den Betrag der Buchung ergeben.")
+                actionError = String(localized: "Die Anteile dürfen zusammen nicht mehr als den Betrag der Transaktion ergeben.")
                 return false
             }
         }

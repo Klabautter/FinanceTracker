@@ -8,11 +8,11 @@ struct BackupRestoreSummaryTests {
     func pluralization() {
         #expect(
             PreparedBackupRestore.summary(accounts: 1, transactions: 1, budgets: 1, attachments: 1)
-                == "1 Konto · 1 Buchung · 1 Budget · 1 Beleg"
+                == "1 Konto · 1 Transaktion · 1 Budget · 1 Beleg"
         )
         #expect(
             PreparedBackupRestore.summary(accounts: 3, transactions: 185, budgets: 0, attachments: 2)
-                == "3 Konten · 185 Buchungen · 0 Budgets · 2 Belege"
+                == "3 Konten · 185 Transaktionen · 0 Budgets · 2 Belege"
         )
     }
 }

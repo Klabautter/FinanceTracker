@@ -82,7 +82,7 @@ struct ImportView: View {
                 rollbackBatchID = nil
             }
         } message: {
-            Text("Neu importierte Transaktionen werden gelöscht und durch diesen Import aktualisierte Buchungen auf ihren vorherigen Stand zurückgesetzt.")
+            Text("Neu importierte Transaktionen werden gelöscht, durch diesen Import aktualisierte auf ihren vorherigen Stand zurückgesetzt.")
         }
         .task {
             await model.loadAccounts()
@@ -218,8 +218,8 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                     InlineNotice(
                         message: prepared.targetAccountIsEmpty
-                            ? String(localized: "Die Buchungen dieser Datei sind in \(fileCurrency.rawValue), das Konto „\(account.name)“ führt \(account.currency.rawValue). Stell das Konto vor dem Import auf \(fileCurrency.rawValue) um, sonst zählen sie nicht in seinem Stand.")
-                            : String(localized: "Die Buchungen dieser Datei sind in \(fileCurrency.rawValue), das Konto „\(account.name)“ führt \(account.currency.rawValue). Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?"),
+                            ? String(localized: "Die Transaktionen dieser Datei sind in \(fileCurrency.rawValue), das Konto „\(account.name)“ führt \(account.currency.rawValue). Stell das Konto vor dem Import auf \(fileCurrency.rawValue) um, sonst zählen sie nicht in seinem Stand.")
+                            : String(localized: "Die Transaktionen dieser Datei sind in \(fileCurrency.rawValue), das Konto „\(account.name)“ führt \(account.currency.rawValue). Sie zählen nicht in seinem Stand; Summen rechnen sie zum Tageskurs um. Passt die Datei zu einem anderen Konto?"),
                         tone: .warning
                     )
                     if prepared.targetAccountIsEmpty {
@@ -288,7 +288,7 @@ struct ImportView: View {
                         Task { await model.confirmBalanceOnly() }
                     }
                     .secondaryActionStyle()
-                    .help(String(localized: "Übernimmt den Kontostand aus der Datei, ohne ihre Buchungen zu importieren."))
+                    .help(String(localized: "Übernimmt den Kontostand aus der Datei, ohne ihre Transaktionen zu importieren."))
                 }
 
                 Button("Andere Datei") {
@@ -303,13 +303,13 @@ struct ImportView: View {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                     Label(
                         prepared.crossSourceDuplicates.count == 1
-                            ? String(localized: "1 Buchung liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen")
-                            : String(localized: "\(prepared.crossSourceDuplicates.count) Buchungen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen"),
+                            ? String(localized: "1 Transaktion liegt schon aus einer anderen Quelle auf dem Konto und wird übersprungen")
+                            : String(localized: "\(prepared.crossSourceDuplicates.count) Transaktionen liegen schon aus einer anderen Quelle auf dem Konto und werden übersprungen"),
                         systemImage: "doc.on.doc"
                     )
                     .font(.subheadline.weight(.medium))
 
-                    DisclosureGroup("Übersprungene Buchungen anzeigen") {
+                    DisclosureGroup("Übersprungene Transaktionen anzeigen") {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(prepared.crossSourceDuplicates, id: \.self) { issue in
                                 Text(issue.displayMessage)
@@ -323,7 +323,7 @@ struct ImportView: View {
                     Button("Trotzdem importieren") {
                         Task { await model.includeCrossSourceDuplicates() }
                     }
-                    .accessibilityHint("Importiert auch die Buchungen, die schon aus einer anderen Quelle vorhanden sind")
+                    .accessibilityHint("Importiert auch die Transaktionen, die schon aus einer anderen Quelle vorhanden sind")
                 }
                 .padding(.vertical, 4)
             }
@@ -608,7 +608,7 @@ struct ImportView: View {
             Text("CSV- und Excel-Dateien sowie PDF-Kontoauszüge mit einer Datums- und einer Betragsspalte. Spalten und Buchungsarten werden auf Deutsch und Englisch erkannt.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text("Buchungen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen.")
+            Text("Transaktionen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

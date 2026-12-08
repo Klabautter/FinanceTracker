@@ -50,7 +50,7 @@ extension TransactionsModel {
     /// was bleibt.
     static func selectionDeletionMessage(_ request: SelectionDeletion) -> String {
         let count = request.targets.count
-        var message = String(localized: "\(count) manuell erfasste Buchungen werden entfernt. Angehängte Belege werden mitgelöscht.")
+        var message = String(localized: "\(count) manuell erfasste Transaktionen werden entfernt. Angehängte Belege werden mitgelöscht.")
         if request.selectedCount > count {
             message += " " + String(localized: "Bankbuchungen in der Auswahl bleiben erhalten.")
         }
@@ -123,12 +123,12 @@ extension TransactionsModel {
                         self.noteDeleted(ids)
                         self.markLocallyChanged()
                     } catch {
-                        self.actionError = String(localized: "Die Buchung konnte nicht gelöscht werden.")
+                        self.actionError = String(localized: "Die Transaktion konnte nicht gelöscht werden.")
                     }
                 }
             )
         } catch {
-            actionError = String(localized: "Die Buchung konnte nicht gelöscht werden.")
+            actionError = String(localized: "Die Transaktion konnte nicht gelöscht werden.")
         }
     }
 

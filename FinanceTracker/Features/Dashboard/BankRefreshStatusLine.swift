@@ -44,9 +44,9 @@ struct BankRefreshStatusLine: View {
     /// Ergebnis des Abrufs, gleich für Anzeige und Ansage.
     private static func finishedText(newCount: Int) -> LocalizedStringResource {
         switch newCount {
-        case 0: "Aktuell, keine neuen Buchungen"
-        case 1: "Aktuell, 1 neue Buchung"
-        default: "Aktuell, \(newCount) neue Buchungen"
+        case 0: "Aktuell, keine neuen Transaktionen"
+        case 1: "Aktuell, 1 neue Transaktion"
+        default: "Aktuell, \(newCount) neue Transaktionen"
         }
     }
 }

@@ -59,7 +59,7 @@ struct IOSHomeView: View {
                 }
                 noticeSection
                 if snapshot.transactionCount == 0 {
-                    Text("In diesem Monat gibt es keine Buchungen.")
+                    Text("In diesem Monat gibt es keine Transaktionen.")
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .padding(.top, AppSpacing.xl)
@@ -350,8 +350,8 @@ struct IOSHomeView: View {
     private func reviewLink(count: Int) -> some View {
         Button(action: onOpenReviewQueue) {
             PlainLinkLabel(title: count == 1
-                ? String(localized: "1 Buchung prüfen")
-                : String(localized: "\(count) Buchungen prüfen"))
+                ? String(localized: "1 Transaktion prüfen")
+                : String(localized: "\(count) Transaktionen prüfen"))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
@@ -482,7 +482,7 @@ struct IOSHomeView: View {
                             categoryRow(name: item.name, amount: item.amount, color: colors[index])
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Öffnet die Buchungen dieser Kategorie")
+                        .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
                     }
                     if share.rest > 0 {
                         categoryRow(name: String(localized: "Rest"), amount: share.rest, color: Self.restColor)
@@ -556,7 +556,7 @@ struct IOSHomeView: View {
         let recent = model.isShowingCurrentMonth ? Array(model.recentTransactions.prefix(Self.recentLimit)) : []
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                PlainSectionHeader(String(localized: "Letzte Buchungen"), actionTitle: String(localized: "Alle"), action: onShowAllTransactions)
+                PlainSectionHeader(String(localized: "Letzte Transaktionen"), actionTitle: String(localized: "Alle"), action: onShowAllTransactions)
                 ForEach(recent) { transaction in
                     Button {
                         onOpenTransaction(transaction.id)

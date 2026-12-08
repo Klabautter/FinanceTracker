@@ -422,8 +422,8 @@ struct BentoDashboardContent: View {
                 label: String(localized: "Vorgemerkt"),
                 value: amountString(snapshot.pendingAmount),
                 caption: snapshot.pendingCount == 1
-                    ? String(localized: "1 offene Buchung")
-                    : String(localized: "\(snapshot.pendingCount) offene Buchungen"),
+                    ? String(localized: "1 offene Transaktion")
+                    : String(localized: "\(snapshot.pendingCount) offene Transaktionen"),
                 tone: .warning
             ))
         }
@@ -826,7 +826,7 @@ struct BentoDashboardContent: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(category.name), \(amountString(category.amount)), \(SpendingShare.percent(category.amount, total: total)) Prozent, Buchungen anzeigen")
+                        .accessibilityLabel("\(category.name), \(amountString(category.amount)), \(SpendingShare.percent(category.amount, total: total)) Prozent, Transaktionen anzeigen")
                     }
                 }
             }

@@ -58,8 +58,8 @@ struct AccountDetailSheet: View {
             )
         }
         .deletionDialog(
-            "Konto und Buchungen löschen?",
-            message: Text("„\(model.account.name)“ wird mit \(model.transactionCount) Buchungen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen."),
+            "Konto und Transaktionen löschen?",
+            message: Text("„\(model.account.name)“ wird mit \(model.transactionCount) Transaktionen und deren Belegen endgültig entfernt. Das lässt sich nicht rückgängig machen."),
             destructiveTitle: "Konto löschen",
             isPresented: $showsDeleteConfirmation
         ) {
@@ -207,9 +207,9 @@ struct AccountDetailSheet: View {
                 case nil:
                     Text("Kein aktueller Kontostand. Lege über „Bearbeiten“ einen Anfangsbestand fest.")
                 case .reported:
-                    Text("Stand = gemeldeter Stand plus spätere Buchungen.")
+                    Text("Stand = gemeldeter Stand plus spätere Transaktionen.")
                 case .openingBalance:
-                    Text("Stand = Anfangsbestand plus Buchungen ab dem Stichtag.")
+                    Text("Stand = Anfangsbestand plus Transaktionen ab dem Stichtag.")
                 }
             }
 
@@ -218,10 +218,10 @@ struct AccountDetailSheet: View {
                     Button("Konto löschen …", role: .destructive) {
                         showsDeleteConfirmation = true
                     }
-                    .accessibilityLabel("Konto \(model.account.name) mit allen Buchungen löschen")
+                    .accessibilityLabel("Konto \(model.account.name) mit allen Transaktionen löschen")
                     .accessibilityIdentifier("account-delete-manual")
                 } footer: {
-                    Text("Importierte Buchungen lassen sich danach erneut importieren.")
+                    Text("Importierte Transaktionen lassen sich danach erneut importieren.")
                 }
             }
 

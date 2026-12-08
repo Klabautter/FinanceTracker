@@ -16,6 +16,11 @@ final class MerchantDetailModel {
 
     private(set) var total: Decimal?
     private(set) var transactions: [Transaction] = []
+    private var displayAmounts: [UUID: DrilldownRowAmounts] = [:]
+
+    func rowAmounts(for transaction: Transaction) -> DrilldownRowAmounts? {
+        displayAmounts[transaction.id]
+    }
     /// Währungen, die ohne Referenzkurs nicht in der Summe enthalten sind.
     private(set) var excludedCurrencies: Set<CurrencyCode> = []
     /// Währungen, die zum Referenzkurs in die Basiswährung umgerechnet sind.
@@ -75,7 +80,7 @@ final class MerchantDetailModel {
             // Produkt-Entscheid 29.08.2026: Fremdwährungen fließen zum
             // Kurs des FX-Snapshots (live → 24h-Cache → Referenzkurse) in
             // die Summe ein; ohne Kurs → transparent ausgeschlossen (#17).
-            // Die Zeilenliste zeigt weiterhin den Original-Betrag der Buchung.
+            // Die Zeilen zeigen den Basisbeitrag und bei Fremdwährung den Originalanteil.
             // Reine Basiswährung braucht kein FX-I/O.
             let converter: CurrencyConverter
             if matchingSpending.contains(where: { $0.amount.currency != baseCurrency }) {
@@ -89,6 +94,7 @@ final class MerchantDetailModel {
             var converted: Set<CurrencyCode> = []
             var excluded: Set<CurrencyCode> = []
             var included: [Transaction] = []
+            var amounts: [UUID: DrilldownRowAmounts] = [:]
             for transaction in matchingSpending {
                 guard let baseAmount = converter.convert(transaction, to: baseCurrency) else {
                     excluded.insert(transaction.amount.currency)
@@ -99,7 +105,15 @@ final class MerchantDetailModel {
                 }
                 var convertedTransaction = transaction
                 convertedTransaction.amount = baseAmount
-                convertedTotal += cashflowPolicy.netSpendingContribution(convertedTransaction) ?? 0
+                guard let contribution = cashflowPolicy.netSpendingContribution(convertedTransaction),
+                      let originalContribution = cashflowPolicy.netSpendingContribution(transaction) else { continue }
+                convertedTotal += contribution
+                amounts[transaction.id] = DrilldownRowAmounts(
+                    baseAmount: Money(amount: -contribution, currency: baseCurrency),
+                    originalAmount: transaction.amount.currency == baseCurrency ? nil : Money(
+                        amount: -originalContribution, currency: transaction.amount.currency
+                    )
+                )
                 included.append(transaction)
             }
 
@@ -107,22 +121,18 @@ final class MerchantDetailModel {
                 if $0.displayDate != $1.displayDate { return $0.displayDate > $1.displayDate }
                 return $0.id.uuidString < $1.id.uuidString
             }
+            displayAmounts = amounts
             total = convertedTotal
             convertedCurrencies = converted
             excludedCurrencies = excluded
         } catch {
             total = nil
             transactions = []
+            displayAmounts = [:]
             excludedCurrencies = []
             convertedCurrencies = []
             failure = String(localized: "Händler-Daten konnten nicht geladen werden.")
         }
-    }
-
-    /// Zeilenbetrag mit dem Vorzeichen der Transaktionsliste (Kauf negativ,
-    /// Erstattung/Cashback positiv); `total` bleibt der positive Netto-Wert.
-    func displayAmount(for transaction: Transaction) -> Money {
-        Money(amount: -(cashflowPolicy.netSpendingContribution(transaction) ?? 0), currency: transaction.amount.currency)
     }
 
     private func normalizedMerchantName(_ name: String) -> String {
@@ -256,7 +266,9 @@ struct MerchantDetailSheet: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(model.transactions) { transaction in
-                        transactionRow(transaction)
+                        if let amounts = model.rowAmounts(for: transaction) {
+                            transactionRow(transaction, amounts: amounts)
+                        }
                     }
                 }
             }
@@ -264,7 +276,7 @@ struct MerchantDetailSheet: View {
         .financeFormStyle()
     }
 
-    private func transactionRow(_ transaction: Transaction) -> some View {
+    private func transactionRow(_ transaction: Transaction, amounts: DrilldownRowAmounts) -> some View {
         HStack(spacing: AppSpacing.m) {
             #if os(iOS)
             // Der Händler steht im Titel der Seite; die Zeile nennt das
@@ -278,8 +290,11 @@ struct MerchantDetailSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.m)
-            Text(transactionAmountText(model.displayAmount(for: transaction)))
-                .amountStyle()
+            VStack(alignment: .trailing, spacing: AppSpacing.xs) {
+                Text(transactionAmountText(amounts.baseAmount))
+                    .amountStyle()
+                originalAmountCaption(amounts.originalAmount)
+            }
             #else
             VStack(alignment: .leading, spacing: 3) {
                 Text(transaction.effectiveMerchantName)
@@ -289,14 +304,29 @@ struct MerchantDetailSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.m)
-            Text(transactionAmountText(model.displayAmount(for: transaction)))
-                .font(.callout.monospacedDigit())
+            VStack(alignment: .trailing, spacing: AppSpacing.xs) {
+                Text(transactionAmountText(amounts.baseAmount))
+                    .font(.callout.monospacedDigit())
+                originalAmountCaption(amounts.originalAmount)
+            }
             #endif
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(transaction.effectiveMerchantName), \(AppDateFormatter.day(transaction.displayDate)), \(PrivacyAwareMoney.accessibilityLabel(model.displayAmount(for: transaction), privacy: privacyState, signed: true))"
-        )
+        .accessibilityLabel([
+            transaction.effectiveMerchantName,
+            AppDateFormatter.day(transaction.displayDate),
+            PrivacyAwareMoney.accessibilityLabel(amounts.baseAmount, privacy: privacyState, signed: true),
+            amounts.originalAmount.map { PrivacyAwareMoney.accessibilityLabel($0, privacy: privacyState, signed: true) }
+        ].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder
+    private func originalAmountCaption(_ amount: Money?) -> some View {
+        if let amount {
+            Text(transactionAmountText(amount))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
     }
 
     private func amountText(_ amount: Decimal) -> String {

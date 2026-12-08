@@ -55,7 +55,7 @@ struct AddDataSourceView: View {
                                 showsAccountEditor = true
                             }
                         } label: {
-                            sourceRow(title: "Konto manuell anlegen", subtitle: "Bargeld oder ein Konto ohne Bankanbindung. Buchungen trägst du selbst ein", systemImage: "wallet.pass")
+                            sourceRow(title: "Konto manuell anlegen", subtitle: "Bargeld oder ein Konto ohne Bankanbindung. Transaktionen trägst du selbst ein", systemImage: "wallet.pass")
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)

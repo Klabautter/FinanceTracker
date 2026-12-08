@@ -139,21 +139,7 @@ struct BudgetsWidgetContent: View {
                 .foregroundStyle(.secondary)
             if let snapshot, !snapshot.budgets.isEmpty {
                 ForEach(snapshot.budgets) { line in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Label(line.name, systemImage: line.systemIconName)
-                                .font(.caption)
-                                .lineLimit(1)
-                            Spacer()
-                            Text("\(WidgetFormatting.amount(line.spent, currency: line.currency, hidden: snapshot.hidesAmounts)) / \(WidgetFormatting.amount(line.limit, currency: line.currency, hidden: snapshot.hidesAmounts))")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        WidgetProgressBar(fraction: line.fraction)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(line.name)
-                    .accessibilityValue(WidgetFormatting.budgetAccessibilityValue(line, hidden: snapshot.hidesAmounts))
+                    WidgetBudgetRow(line: line, hidesAmounts: snapshot.hidesAmounts)
                 }
                 Spacer(minLength: 0)
             } else if snapshot != nil {
@@ -169,6 +155,32 @@ struct BudgetsWidgetContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Eine Budgetzeile des Widgets: Name, Beträge, Balken und EIN
+/// VoiceOver-Element, dessen Wert eine Überschreitung als Text nennt.
+/// Eigene Ansicht, damit Tests ihren Body prüfen können.
+struct WidgetBudgetRow: View {
+    let line: WidgetSnapshot.BudgetLine
+    let hidesAmounts: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Label(line.name, systemImage: line.systemIconName)
+                    .font(.caption)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(WidgetFormatting.amount(line.spent, currency: line.currency, hidden: hidesAmounts)) / \(WidgetFormatting.amount(line.limit, currency: line.currency, hidden: hidesAmounts))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            WidgetProgressBar(fraction: line.fraction)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.name)
+        .accessibilityValue(WidgetFormatting.budgetAccessibilityValue(line, hidden: hidesAmounts))
     }
 }
 

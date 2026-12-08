@@ -168,7 +168,7 @@ enum BackupError: Error, Equatable, LocalizedError {
         case .attachmentFileMissing(let path): String(localized: "Belegdatei fehlt: \(path).")
         case .attachmentBudgetExceeded(let bytes, let limit): String(localized: "Belege sind zu groß (\(bytes / 1024 / 1024) MB; Grenze \(limit / 1024 / 1024) MB).")
         case .orphanedCollectionOverride: String(localized: "Sammlungszuordnung ohne zugehörige Sammlung.")
-        case .orphanedTransactionOverride: String(localized: "Sammlungszuordnung ohne zugehörige Buchung.")
+        case .orphanedTransactionOverride: String(localized: "Sammlungszuordnung ohne zugehörige Transaktion.")
         }
     }
 

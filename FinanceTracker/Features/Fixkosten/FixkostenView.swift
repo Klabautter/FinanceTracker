@@ -1148,7 +1148,7 @@ struct FixkostenCreateSheet: View {
                     }
                     .accessibilityIdentifier("fixkosten-create-merchant")
                 } footer: {
-                    Text("Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt eine Buchung mit gleichem Betrag als bezahlt.")
+                    Text("Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt eine Transaktion mit gleichem Betrag als bezahlt.")
                 }
 
                 if let errorMessage = model.actionError {

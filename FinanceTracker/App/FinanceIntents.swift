@@ -34,7 +34,7 @@ enum FinanceIntentError: Error, CustomLocalizedStringResourceConvertible {
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .noData: "Für diesen Monat gibt es noch keine Buchungen."
+        case .noData: "Für diesen Monat gibt es noch keine Transaktionen."
         }
     }
 }

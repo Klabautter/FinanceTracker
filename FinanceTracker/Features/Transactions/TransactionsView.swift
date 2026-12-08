@@ -44,6 +44,15 @@ struct TransactionsView: View {
             false
         }
     }
+
+    /// Nimmt eine ausstehende Route nur, wenn diese Ansicht sie besitzt, und
+    /// leert dann die Bindung. Eine fremde Route bleibt für ihr Ziel liegen
+    /// (`nil` zurück). Beide Plattform-Varianten nutzen genau diese Entscheidung.
+    static func takeOwnedRoute(from pendingRoute: Binding<PaletteRoute?>) -> PaletteRoute? {
+        guard let route = pendingRoute.wrappedValue, ownsRoute(route) else { return nil }
+        pendingRoute.wrappedValue = nil
+        return route
+    }
 }
 
 #if os(macOS)
@@ -336,9 +345,9 @@ private struct MacTransactionsContent: View {
             EmptyStateView(
                 title: String(localized: "Keine Treffer für diese Filter"),
                 message: !query.isEmpty
-                    ? String(localized: "Mit diesen Filtern gibt es keine Buchung zu „\(query)“.")
+                    ? String(localized: "Mit diesen Filtern gibt es keine Transaktion zu „\(query)“.")
                     : (model.activeFilters == [.status(.pending)]
-                        ? String(localized: "Gerade ist keine Buchung vorgemerkt.")
+                        ? String(localized: "Gerade ist keine Transaktion vorgemerkt.")
                         : ""),
                 systemImage: "line.3.horizontal.decrease.circle"
             ) {
@@ -369,7 +378,7 @@ private struct MacTransactionsContent: View {
             // Monats- oder Analysefilter: Entfernen steht im Banner darüber.
             EmptyStateView(
                 title: String(localized: "Keine Treffer"),
-                message: String(localized: "Im gewählten Zeitraum gibt es keine Buchung zu „\(model.searchText.trimmingCharacters(in: .whitespaces))“."),
+                message: String(localized: "Im gewählten Zeitraum gibt es keine Transaktion zu „\(model.searchText.trimmingCharacters(in: .whitespaces))“."),
                 systemImage: "magnifyingglass"
             )
         } else {
@@ -381,8 +390,7 @@ private struct MacTransactionsContent: View {
     private func consumePendingRoute() {
         // Fremde Routen bleiben liegen: MacRootView hält mehrere Bereiche
         // gemountet, das Ziel (Analyse, Konten …) konsumiert sie selbst.
-        guard let route = pendingRoute.wrappedValue, TransactionsView.ownsRoute(route) else { return }
-        pendingRoute.wrappedValue = nil
+        guard let route = TransactionsView.takeOwnedRoute(from: pendingRoute) else { return }
         switch route {
         case .transaction(let id):
             selection = [id]
@@ -768,7 +776,7 @@ private struct MacTransactionsTable: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 (model.canLoadMore
-                    ? Text("\(model.visibleTransactions.count) angezeigt · weitere Buchungen verfügbar")
+                    ? Text("\(model.visibleTransactions.count) angezeigt · weitere Transaktionen verfügbar")
                     : Text("\(model.visibleTransactions.count) angezeigt"))
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -778,7 +786,7 @@ private struct MacTransactionsTable: View {
                         Task { await model.loadMoreIfNeeded(for: last) }
                     }
                     .disabled(model.isLoadingPage)
-                    .accessibilityLabel("Weitere Buchungen für die aktuelle Filterung laden")
+                    .accessibilityLabel("Weitere Transaktionen für die aktuelle Filterung laden")
                 }
             }
             .padding(AppSpacing.s)
@@ -1012,7 +1020,7 @@ private struct MacTransactionsTable: View {
 
     @ViewBuilder
     private func selectionMenuItems(_ ids: Set<Transaction.ID>) -> some View {
-        Text("\(ids.count) Buchungen")
+        Text("\(ids.count) Transaktionen")
         Menu("Kategorie") {
             Button("Ohne Kategorie") { Task { await model.bulkChangeCategory(nil, for: ids) } }
             Button("Neue Kategorie …") { model.categoryCreationTarget = .selection(ids) }
@@ -1050,7 +1058,7 @@ private struct MacTransactionsTable: View {
         Button("In Analyse einschließen") { Task { await model.bulkExclude(false, for: ids) } }
         if !model.manuallyDeletable(in: ids).isEmpty {
             Divider()
-            Button("Manuelle Buchungen löschen …", role: .destructive) { model.requestDeletion(ofSelection: ids) }
+            Button("Manuelle Transaktionen löschen …", role: .destructive) { model.requestDeletion(ofSelection: ids) }
         }
     }
 }
@@ -1270,7 +1278,7 @@ private struct MobileTransactionsContent: View {
             if showsSearchPrompt, model.hasNoTransactionsAtAll {
                 EmptyStateView(
                     title: String(localized: "Noch nichts zu durchsuchen"),
-                    message: String(localized: "Sobald Buchungen da sind, findest du sie hier."),
+                    message: String(localized: "Sobald Transaktionen da sind, findest du sie hier."),
                     systemImage: "magnifyingglass"
                 )
             } else if showsSearchPrompt {
@@ -1347,13 +1355,13 @@ private struct MobileTransactionsContent: View {
     private func noResultsMessage(query: String) -> String {
         if !query.isEmpty {
             return model.activeFilterCount > 0
-                ? String(localized: "Mit diesen Filtern gibt es keine Buchung zu „\(query)“.")
+                ? String(localized: "Mit diesen Filtern gibt es keine Transaktion zu „\(query)“.")
                 : String(localized: "Keine Treffer für „\(query)“.")
         }
         if model.activeFilters == [.status(.pending)] {
-            return String(localized: "Gerade ist keine Buchung vorgemerkt.")
+            return String(localized: "Gerade ist keine Transaktion vorgemerkt.")
         }
-        return String(localized: "Zu diesen Filtern gibt es keine Buchungen.")
+        return String(localized: "Zu diesen Filtern gibt es keine Transaktionen.")
     }
 
     private var mobileToolbar: some ToolbarContent {
@@ -1437,8 +1445,7 @@ private struct MobileTransactionsContent: View {
     }
 
     private func consumePendingRoute() {
-        guard let route = pendingRoute.wrappedValue, TransactionsView.ownsRoute(route) else { return }
-        pendingRoute.wrappedValue = nil
+        guard let route = TransactionsView.takeOwnedRoute(from: pendingRoute) else { return }
         switch route {
         case .transaction(let id):
             activeSheet = .transaction(id)
@@ -1550,8 +1557,8 @@ private struct MobileTransactionsContent: View {
                     if !model.canLoadMore, !results.isEmpty {
                         HStack(alignment: .firstTextBaseline) {
                             Text(results.count == 1
-                                 ? String(localized: "1 Buchung")
-                                 : String(localized: "\(results.count) Buchungen"))
+                                 ? String(localized: "1 Transaktion")
+                                 : String(localized: "\(results.count) Transaktionen"))
                                 .font(AppTypography.rowTitle)
                             Spacer(minLength: AppSpacing.s)
                             Text(totalsText(TransactionDaySection.totals(of: results)))

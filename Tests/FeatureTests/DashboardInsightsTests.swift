@@ -180,15 +180,15 @@ struct DashboardInsightsTests {
 struct DashboardLanguageTests {
     @Test("Zählangaben unterscheiden Einzahl und Mehrzahl")
     func bookings() {
-        #expect(DashboardInsights.bookings(0) == "0 Buchungen")
-        #expect(DashboardInsights.bookings(1) == "1 Buchung")
-        #expect(DashboardInsights.bookings(2) == "2 Buchungen")
+        #expect(DashboardInsights.bookings(0) == "0 Transaktionen")
+        #expect(DashboardInsights.bookings(1) == "1 Transaktion")
+        #expect(DashboardInsights.bookings(2) == "2 Transaktionen")
     }
 
     @Test("Verbform folgt der Zählangabe")
     func verbAgreement() {
-        #expect(DashboardInsights.bookingsWere(1) == "1 Buchung wurde")
-        #expect(DashboardInsights.bookingsWere(3) == "3 Buchungen wurden")
-        #expect(DashboardInsights.bookingsWere(0) == "0 Buchungen wurden")
+        #expect(DashboardInsights.bookingsWere(1) == "1 Transaktion wurde")
+        #expect(DashboardInsights.bookingsWere(3) == "3 Transaktionen wurden")
+        #expect(DashboardInsights.bookingsWere(0) == "0 Transaktionen wurden")
     }
 }

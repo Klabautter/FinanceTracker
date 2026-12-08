@@ -203,11 +203,11 @@ struct AccountsView: View {
             }
         )
         .deletionDialog(
-            "Konto und Buchungen löschen?",
+            "Konto und Transaktionen löschen?",
             pending: $accountPendingDeletion,
             destructiveTitle: { _ in "Konto löschen" },
             message: { summary in
-                Text("„\(summary.account.name.trimmingCharacters(in: .whitespaces))“ (\(summary.account.presentationIdentifier)) wird mit \(summary.transactionCount) Buchungen endgültig entfernt. Das lässt sich nicht rückgängig machen.")
+                Text("„\(summary.account.name.trimmingCharacters(in: .whitespaces))“ (\(summary.account.presentationIdentifier)) wird mit \(summary.transactionCount) Transaktionen endgültig entfernt. Das lässt sich nicht rückgängig machen.")
             },
             onDelete: { summary in
                 Task { await model.deleteDisconnectedAccount(summary.account) }
@@ -300,7 +300,7 @@ struct AccountsView: View {
                     .accessibilityIdentifier("accounts-hidden-group")
                 }
                 if !model.disconnectedAccounts.isEmpty {
-                    PageSection(String(localized: "Getrennte Konten"), subtitle: String(localized: "Ohne Verbindung: Ihre Buchungen zählen weiter in Übersicht, Analyse und Budgets mit")) {
+                    PageSection(String(localized: "Getrennte Konten"), subtitle: String(localized: "Ohne Verbindung: Ihre Transaktionen zählen weiter in Übersicht, Analyse und Budgets mit")) {
                         VStack(spacing: 0) {
                             ForEach(model.disconnectedAccounts) { summary in
                                 disconnectedRow(for: summary)
@@ -475,7 +475,7 @@ struct AccountsView: View {
                 accountPendingDeletion = summary
             }
             .controlSize(.small)
-            .accessibilityLabel("Getrenntes Konto \(summary.account.name) mit \(summary.transactionCount) Buchungen löschen")
+            .accessibilityLabel("Getrenntes Konto \(summary.account.name) mit \(summary.transactionCount) Transaktionen löschen")
             .accessibilityIdentifier("account-delete-disconnected-" + summary.account.id.uuidString)
         }
         .padding(.vertical, AppSpacing.s)
@@ -517,7 +517,7 @@ struct AccountsView: View {
         .accessibilityLabel(
             summary.balance.map { balance in
                 String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), aktueller Stand: \(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
-            } ?? String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), Netto der erfassten Buchungen, kein aktueller Kontostand: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
+            } ?? String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), Netto der erfassten Transaktionen, kein aktueller Kontostand: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
         )
     }
 
@@ -721,7 +721,7 @@ private struct AccountBalanceSheet: View {
                     DatePicker("Stand am Ende von", selection: $date, in: ...Date(), displayedComponents: .date)
                         .accessibilityLabel("Tag des Kontostands")
                 } footer: {
-                    Text("Buchungen dieses Tages sind enthalten, spätere verändern den Stand.")
+                    Text("Transaktionen dieses Tages sind enthalten, spätere verändern den Stand.")
                 }
             }
             .financeFormStyle()

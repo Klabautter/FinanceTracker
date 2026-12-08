@@ -23,7 +23,7 @@ struct PreparedBackupRestore: Sendable {
     static func summary(accounts: Int, transactions: Int, budgets: Int, attachments: Int) -> String {
         return [
             accounts == 1 ? String(localized: "1 Konto") : String(localized: "\(accounts) Konten"),
-            transactions == 1 ? String(localized: "1 Buchung") : String(localized: "\(transactions) Buchungen"),
+            transactions == 1 ? String(localized: "1 Transaktion") : String(localized: "\(transactions) Transaktionen"),
             budgets == 1 ? String(localized: "1 Budget") : String(localized: "\(budgets) Budgets"),
             attachments == 1 ? String(localized: "1 Beleg") : String(localized: "\(attachments) Belege")
         ].joined(separator: " · ")
@@ -144,7 +144,7 @@ actor BackupRestoreService {
             guard valid else { throw BackupError.invalidRestore(message) }
         }
         let accounts = try ids(backup.accounts, String(localized: "Konten"))
-        let transactions = try ids(backup.transactions, String(localized: "Buchungen"))
+        let transactions = try ids(backup.transactions, String(localized: "Transaktionen"))
         let categories = try ids(backup.categories, String(localized: "Kategorien"))
         let merchants = try ids(backup.merchants, String(localized: "Händler"))
         let tags = try ids(backup.tags, String(localized: "Tags"))
@@ -161,16 +161,16 @@ actor BackupRestoreService {
         _ = try ids(backup.rules, String(localized: "Regeln"))
         _ = try ids(backup.attachments, String(localized: "Belege"))
         _ = try ids(backup.transactionCollectionOverrides, String(localized: "Sammlungszuordnungen"))
-        try require(Set(backup.annotations.map(\.transactionID)).count == backup.annotations.count, String(localized: "Mehrere Anmerkungen für dieselbe Buchung."))
+        try require(Set(backup.annotations.map(\.transactionID)).count == backup.annotations.count, String(localized: "Mehrere Anmerkungen für dieselbe Transaktion."))
         try require(Set(backup.attachments.map(\.localRelativePath)).count == backup.attachments.count, String(localized: "Mehrere Belege mit demselben Dateipfad."))
         for account in backup.accounts {
             try require(account.connectionID.map(connections.contains) ?? true, String(localized: "Konto verweist auf eine fehlende Verbindung."))
         }
         for transaction in backup.transactions {
-            try require(accounts.contains(transaction.accountID), String(localized: "Buchung verweist auf ein fehlendes Konto."))
-            try require(transaction.categoryID.map(categories.contains) ?? true, String(localized: "Buchung verweist auf eine fehlende Kategorie."))
+            try require(accounts.contains(transaction.accountID), String(localized: "Transaktion verweist auf ein fehlendes Konto."))
+            try require(transaction.categoryID.map(categories.contains) ?? true, String(localized: "Transaktion verweist auf eine fehlende Kategorie."))
             try require(transaction.merchantID.map(merchants.contains) ?? true, String(localized: "Händler fehlt. Dieses ältere Backup kann nicht vollständig wiederhergestellt werden."))
-            try require(Set(transaction.tagIDs ?? []).isSubset(of: tags), String(localized: "Buchung verweist auf fehlende Tags."))
+            try require(Set(transaction.tagIDs ?? []).isSubset(of: tags), String(localized: "Transaktion verweist auf fehlende Tags."))
             try require(transaction.importBatchID.map(batches.contains) ?? true, String(localized: "Importnachweis fehlt."))
         }
         let parents = Dictionary(uniqueKeysWithValues: backup.categories.map { ($0.id, $0.parentID) })
@@ -207,8 +207,8 @@ actor BackupRestoreService {
         for occurrence in backup.recurringOccurrences { try require(commitments.contains(occurrence.commitmentID) && transactions.contains(occurrence.transactionID), String(localized: "Ungültige Zahlungszuordnung.")) }
         for collection in backup.transactionCollections { try require(collection.accountIDs.isSubset(of: accounts), String(localized: "Sammlung verweist auf fehlende Konten.")) }
         for override in backup.transactionCollectionOverrides { try require(collections.contains(override.collectionID) && transactions.contains(override.transactionID), String(localized: "Ungültige Sammlungszuordnung.")) }
-        for attachment in backup.attachments { try require(transactions.contains(attachment.transactionID), String(localized: "Beleg ohne Buchung.")); try validatePath(attachment.localRelativePath) }
-        for share in backup.sharedExpenseShares { try require(transactions.contains(share.transactionID), String(localized: "Gruppenanteil ohne Buchung.")) }
+        for attachment in backup.attachments { try require(transactions.contains(attachment.transactionID), String(localized: "Beleg ohne Transaktion.")); try validatePath(attachment.localRelativePath) }
+        for share in backup.sharedExpenseShares { try require(transactions.contains(share.transactionID), String(localized: "Gruppenanteil ohne Transaktion.")) }
     }
 
     func replace(with prepared: PreparedBackupRestore, attachmentsDirectory: URL) async throws {

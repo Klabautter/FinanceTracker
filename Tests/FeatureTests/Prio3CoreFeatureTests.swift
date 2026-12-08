@@ -81,8 +81,10 @@ struct Prio3CoreFeatureTests {
         #expect(merchantDetail.total == merchantTotal.amount)
         #expect(merchantDetail.total == categoryTotal.amount)
         #expect(merchantDetail.total == 25)
-        #expect(merchantDetail.transactions.reduce(Decimal.zero) {
-            $0 + merchantDetail.displayAmount(for: $1).amount
-        } == -merchantTotal.amount)
+        let amounts = try merchantDetail.transactions.map {
+            try #require(merchantDetail.rowAmounts(for: $0)).baseAmount
+        }
+        #expect(amounts.allSatisfy { $0.currency == .eur })
+        #expect(amounts.reduce(Decimal.zero) { $0 + $1.amount } == -merchantTotal.amount)
     }
 }

@@ -278,7 +278,7 @@ struct PocketsView: View {
                 HStack(spacing: 4) {
                     netSummaryText(item)
                         .monospacedDigit()
-                    Text("· \(item.snapshot.transactions.count) Buchungen")
+                    Text("· \(item.snapshot.transactions.count) Transaktionen")
                 }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -495,7 +495,7 @@ private struct PocketMacDetail: View {
             if summaries.contains(where: { $0.income > 0 }) {
                 // Eine Sammlung über Zeitraum und Konten nimmt auch Gehalt
                 // und Erstattungen mit; das soll niemand für Reisekosten halten.
-                Label("Enthält Einnahmen aus dem Zeitraum. Nicht passende Buchungen über das Menü der Zeile ausschließen.", systemImage: "info.circle")
+                Label("Enthält Einnahmen aus dem Zeitraum. Nicht passende Transaktionen über das Menü der Zeile ausschließen.", systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -702,8 +702,8 @@ private struct PocketMobileDetail: View {
                             amount: main.map { PrivacyAwareMoney.decimalString($0.spending, currency: $0.currency, privacy: privacyState) }
                                 ?? PrivacyAwareMoney.decimalString(0, currency: emptyCurrency(item.collection), privacy: privacyState),
                             status: item.snapshot.transactions.count == 1
-                                ? String(localized: "1 Buchung")
-                                : String(localized: "\(item.snapshot.transactions.count) Buchungen")
+                                ? String(localized: "1 Transaktion")
+                                : String(localized: "\(item.snapshot.transactions.count) Transaktionen")
                         )
                         ForEach(summaries.filter { $0.currency != main?.currency && $0.spending != 0 }) { summary in
                             LabeledContent("Ausgegeben in \(summary.currency.rawValue)") {

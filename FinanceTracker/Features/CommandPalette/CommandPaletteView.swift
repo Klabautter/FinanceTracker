@@ -98,7 +98,7 @@ struct CommandPaletteView: View {
                             row(entry)
                         }
                         if questionAnswer.hiddenCount > 0 {
-                            Text("und \(questionAnswer.hiddenCount) weitere Buchungen")
+                            Text("und \(questionAnswer.hiddenCount) weitere Transaktionen")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

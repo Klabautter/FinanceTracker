@@ -55,7 +55,7 @@ struct ReviewChipLabelTests {
         )
 
         let label = DashboardView.importStatusText(for: batch)
-        #expect(label.contains("3 Buchungen übernommen"))
+        #expect(label.contains("3 Transaktionen übernommen"))
         #expect(label.hasSuffix("1 Fehler"))
     }
 

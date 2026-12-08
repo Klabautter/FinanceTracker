@@ -191,7 +191,7 @@ enum FXRateStatusPresentation {
     static let warningAge: TimeInterval = 30 * 24 * 60 * 60
 
     static var explanation: String {
-        String(localized: "Buchungen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags, Kontostände zum aktuellen Kurs.")
+        String(localized: "Transaktionen in Fremdwährung zählen zum EZB-Kurs ihres Buchungstags, Kontostände zum aktuellen Kurs.")
     }
 
     static func quoteDate(for snapshot: FXRateSnapshot) -> Date? {

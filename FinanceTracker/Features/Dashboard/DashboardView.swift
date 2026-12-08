@@ -408,8 +408,8 @@ struct DashboardView: View {
     static func importStatusText(for batch: ImportBatch) -> String {
         let processed = batch.importedCount + batch.updatedCount
         let result = processed == 1
-            ? String(localized: "1 Buchung übernommen")
-            : String(localized: "\(processed) Buchungen übernommen")
+            ? String(localized: "1 Transaktion übernommen")
+            : String(localized: "\(processed) Transaktionen übernommen")
         let errors = batch.failedCount > 0 ? String(localized: " · \(batch.failedCount) Fehler") : ""
         return String(localized: "Datenstand \(AppDateFormatter.day(batch.completedAt)) · \(result)\(errors)")
     }
