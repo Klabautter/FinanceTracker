@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.8.5</title>
-      <pubDate>Tue, 08 Dec 2026 19:03:30 +0000</pubDate>
-      <sparkle:version>27</sparkle:version>
-      <sparkle:shortVersionString>0.8.5</sparkle:shortVersionString>
+      <title>Version 0.8.6</title>
+      <pubDate>Tue, 08 Dec 2026 20:37:22 +0000</pubDate>
+      <sparkle:version>28</sparkle:version>
+      <sparkle:shortVersionString>0.8.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Spending is now net of refunds everywhere, undo works in every section, and iCloud sync keeps two devices in step.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.5/FinanceTracker-0.8.5.zip"
-                 sparkle:edSignature="uxiA4JP8Kvz//rmK/mUMmAQXhKGMuCxOjA2rbVh3itjMBEyFCq8Vl95LH0TTVptKypp9EpjM1omVJqAPpyMWBA==" length="10740140" type="application/octet-stream"/>
+      <description><![CDATA[Faster bank refresh, and iCloud sync no longer repeats itself after every refresh.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.6/FinanceTracker-0.8.6.zip"
+                 sparkle:edSignature="tXzDCehdkbq0JbnXGdffLfiVLIukX+tFyA7dYAhuwWvrpU+6YhrImyXLQPWnXByHzA7+9cOOyvJLbQPPND5dAA==" length="10757118" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
