@@ -120,7 +120,7 @@ struct MerchantPipelineIntegrationTests {
 
         var firstPurchase = Transaction(
             accountID: UUID(),
-            source: .legacyCardExportCSV,
+            source: .genericCSV,
             status: .booked,
             amount: Money(amount: -18.3, currency: .eur),
             rawMerchantName: "MCDONALDS 155",
@@ -143,7 +143,7 @@ struct MerchantPipelineIntegrationTests {
 
         var secondPurchase = Transaction(
             accountID: UUID(),
-            source: .legacyCardExportCSV,
+            source: .genericCSV,
             amount: Money(amount: -6.9, currency: .eur),
             rawMerchantName: "MCDONALDS 999",
             merchantID: merchantID,

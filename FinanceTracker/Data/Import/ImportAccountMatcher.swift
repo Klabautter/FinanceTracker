@@ -25,7 +25,7 @@ enum ImportAccountMatcher {
         }
 
         // 2. Eindeutiger Treffer über markante Namensteile des Kontos
-        //    (z. B. „ether.fi Karte" ↔ „etherfi-card-statement.pdf").
+        //    (z. B. „Krypto-Karte" ↔ „kryptokarte-statement.pdf").
         let compactCorpus = compactAlphanumeric(searchCorpus)
         let nameMatches = active.filter { account in
             let tokens = distinctiveNameTokens(for: account.name)

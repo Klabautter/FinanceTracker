@@ -67,7 +67,7 @@ struct AnalyticsFilterControls: View {
                 model.filtersChanged()
             }
             Divider()
-            ForEach(TransactionSource.allCases, id: \.self) { source in
+            ForEach(TransactionSource.filterableCases, id: \.self) { source in
                 Button {
                     model.filterSource = source
                     model.filtersChanged()

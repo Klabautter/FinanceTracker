@@ -88,14 +88,14 @@ struct SmartImportDetectionTests {
 
     @Test("ImportAccountMatcher erkennt das Zielkonto eindeutig über Name oder Karten-Endziffern")
     func matchesTargetAccountByFilenameOrLast4() {
-        let etherfi = Account(name: "ether.fi Karte", type: .cryptoCard, currency: .eur, maskedIdentifier: "•••• 0716", source: .csvImport)
+        let cryptoCard = Account(name: "Krypto-Karte", type: .cryptoCard, currency: .eur, maskedIdentifier: "•••• 0716", source: .csvImport)
         let dkb = Account(name: "DKB Giro", type: .checking, currency: .eur, ibanLast4: "4821", source: .csvImport)
         let revolutEUR = Account(name: "Revolut EUR", type: .checking, currency: .eur, source: .csvImport)
         let revolutUSD = Account(name: "Revolut USD", type: .checking, currency: .usd, source: .csvImport)
-        let accounts = [etherfi, dkb, revolutEUR, revolutUSD]
+        let accounts = [cryptoCard, dkb, revolutEUR, revolutUSD]
 
-        let byName = ImportFile(fileName: "etherfi-card-statement_2026-10-01.pdf", data: Data("plain".utf8))
-        #expect(ImportAccountMatcher.matchAccountID(for: byName, accounts: accounts) == etherfi.id)
+        let byName = ImportFile(fileName: "kryptokarte-statement_2026-10-01.pdf", data: Data("plain".utf8))
+        #expect(ImportAccountMatcher.matchAccountID(for: byName, accounts: accounts) == cryptoCard.id)
 
         let byLast4 = ImportFile(fileName: "umsaetze_4821_oktober.csv", data: Data("plain".utf8))
         #expect(ImportAccountMatcher.matchAccountID(for: byLast4, accounts: accounts) == dkb.id)

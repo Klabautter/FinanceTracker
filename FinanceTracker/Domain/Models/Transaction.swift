@@ -5,12 +5,29 @@ enum TransactionSource: String, Codable, Sendable, CaseIterable {
     case manual
     case genericCSV
     /// Frühere eigene Importe für zwei Kartenexporte; heute liest der
-    /// allgemeine Datei-Import diese Formate. Der gespeicherte Wert bleibt,
-    /// damit vorhandene Buchungen lesbar bleiben.
+    /// allgemeine Datei-Import diese Formate. Die Rohwerte bleiben unverändert,
+    /// damit Altbestände, Fingerprints, Backups und iCloud-Sync verlustfrei
+    /// weiterlaufen.
     case legacyCardExportCSV = "etherFiCashCSV"
     case legacyCardStatementCSV = "metamaskCardCSV"
     case openBanking
     case blockchain
+
+    /// Sichtbare Filter-Auswahl ohne doppelte „Datei-Import"-Altwerte.
+    static var filterableCases: [TransactionSource] {
+        [.demo, .manual, .genericCSV, .openBanking, .blockchain]
+    }
+
+    /// Alle Quellen, die ein Filter für diese Auswahl einschließt (beim
+    /// Datei-Import auch die beiden früheren Karten-CSV-Quellen).
+    var filterQuerySources: Set<TransactionSource> {
+        switch self {
+        case .genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV:
+            [.genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV]
+        default:
+            [self]
+        }
+    }
 
     var displayName: String {
         switch self {

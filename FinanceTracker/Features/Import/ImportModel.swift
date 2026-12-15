@@ -556,9 +556,9 @@ final class ImportModel {
 enum ImportBatchDisplayNames {
     static func fallback(for identifier: String) -> String {
         switch identifier {
-        // Die ersten beiden sind frühere Kartenimporte (ältere Import-Historie).
         case "etherfi_cash_csv", "metamask_card_csv", "generic_csv": String(localized: "Datei-Import")
         case "enablebanking": String(localized: "Bankabruf (Enable Banking)")
+        case WalletPaymentOrigin.providerIdentifier: String(localized: "Apple Pay (Kurzbefehl)")
         default: identifier
         }
     }

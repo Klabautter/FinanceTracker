@@ -68,14 +68,14 @@ struct TransactionFingerprinterTests {
     @Test("Unterschiedliche Quelle erzeugt anderen Fingerprint")
     func differentSource() {
         let a = TransactionFingerprinter.fingerprint(
-            source: .legacyCardExportCSV,
+            source: .genericCSV,
             accountID: accountID,
             bookingDate: bookingDate,
             amount: Money(amount: -10, currency: .eur),
             merchantOrDescription: "X"
         )
         let b = TransactionFingerprinter.fingerprint(
-            source: .legacyCardStatementCSV,
+            source: .openBanking,
             accountID: accountID,
             bookingDate: bookingDate,
             amount: Money(amount: -10, currency: .eur),

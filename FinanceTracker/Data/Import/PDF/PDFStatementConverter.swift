@@ -161,7 +161,7 @@ enum PDFStatementConverter {
 
         // Dokumentweite Ausrichtung bestimmen (eine Umsatztabelle wechselt nicht
         // zwischen Seiten von kopf-ausgerichtet auf zentriert):
-        // Kopf-ausgerichtete Tabellen (z. B. Kartenauszüge wie ether.fi) haben
+        // Kopf-ausgerichtete Tabellen (z. B. Krypto-Kartenauszüge) haben
         // auf keiner Seite Textzeilen über dem ersten Anker (mit enger
         // Zeilentoleranz) UND tragen das Datum direkt auf derselben Zeile wie
         // den Betrag. Zentrierte Tabellen (z. B. Trade Republic mit zweizeiligem

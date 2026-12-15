@@ -64,6 +64,8 @@ struct AppDependencies: Sendable {
     let bankSyncCoordinator: BankSyncCoordinator
     /// Ende-zu-Ende-verschlüsselter iCloud-Sync zwischen Mac und iPhone.
     let cloudSyncCoordinator: CloudSyncCoordinator
+    /// Serialisiert gleichzeitige Wallet-Kurzbefehl-Aufrufe je Konto.
+    let walletPaymentGate: WalletPaymentGate
 
     init(
         transactionRepository: any TransactionRepository,
@@ -97,7 +99,8 @@ struct AppDependencies: Sendable {
         enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore(),
         bankInstitutionCache: BankInstitutionCache = BankInstitutionCache(),
         bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(),
-        cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator()
+        cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator(),
+        walletPaymentGate: WalletPaymentGate = WalletPaymentGate()
     ) {
         self.transactionRepository = transactionRepository
         self.transactionAnnotationRepository = transactionAnnotationRepository
@@ -131,6 +134,7 @@ struct AppDependencies: Sendable {
         self.bankInstitutionCache = bankInstitutionCache
         self.bankSyncCoordinator = bankSyncCoordinator
         self.cloudSyncCoordinator = cloudSyncCoordinator
+        self.walletPaymentGate = walletPaymentGate
     }
 
     /// Basiswährung für Summen und Prognosen (Einstellungen → Allgemein).

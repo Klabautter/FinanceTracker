@@ -39,13 +39,24 @@ final class AppBootstrapper {
     }
 
     /// Wartet, bis die Datenbank offen ist (für Kurzbefehle, die vor dem
-    /// Fenster ankommen). Wirft, wenn das Öffnen fehlschlug.
+    /// Fenster ankommen). Versucht bei einem früheren Hintergrundfehler
+    /// (z. B. vor dem ersten Entsperren) genau einmal erneut zu öffnen,
+    /// statt dauerhaft auf `.failed` stehen zu bleiben.
     func readyDependencies() async throws -> AppDependencies {
+        var didRetry = false
         while true {
             switch state {
-            case .ready(let dependencies): return dependencies
-            case .failed: throw AppBootstrapError.storageUnavailable
-            case .loading: try await Task.sleep(for: .milliseconds(50))
+            case .ready(let dependencies):
+                return dependencies
+            case .failed:
+                guard !didRetry else {
+                    throw AppBootstrapError.storageUnavailable
+                }
+                didRetry = true
+                start()
+                try await Task.sleep(for: .milliseconds(50))
+            case .loading:
+                try await Task.sleep(for: .milliseconds(50))
             }
         }
     }

@@ -55,14 +55,14 @@ struct CardFiatCryptoExportTests {
             try #require(result.transactions.first { $0.externalID == reference })
         }
 
-        #expect(try row("mm-1001").kind == .purchase)
-        #expect(try row("mm-1001").amount.amount == Decimal(string: "-18.30")!)
-        #expect(try row("mm-1003").kind == .refund)
-        #expect(try row("mm-1003").amount.amount == Decimal(string: "16.49")!)
-        #expect(try row("mm-1006").kind == .fee)
-        #expect(try row("mm-1006").amount.amount == Decimal(string: "-1.00")!)
-        #expect(try row("mm-1007").kind == .cashback)
-        #expect(try row("mm-1007").amount.amount == Decimal(string: "2.50")!)
+        #expect(try row("card-1001").kind == .purchase)
+        #expect(try row("card-1001").amount.amount == Decimal(string: "-18.30")!)
+        #expect(try row("card-1003").kind == .refund)
+        #expect(try row("card-1003").amount.amount == Decimal(string: "16.49")!)
+        #expect(try row("card-1006").kind == .fee)
+        #expect(try row("card-1006").amount.amount == Decimal(string: "-1.00")!)
+        #expect(try row("card-1007").kind == .cashback)
+        #expect(try row("card-1007").amount.amount == Decimal(string: "2.50")!)
     }
 
     @Test("Fixture-Parse: Status, Uhrzeit, Krypto-Angaben, Zeilenfehler, unbekannte Arten")
@@ -74,7 +74,7 @@ struct CardFiatCryptoExportTests {
         #expect(result.transactions.count == 8)
         #expect(result.issues.map(\.rowIndex) == [8])
 
-        let mcdonalds = try #require(result.transactions.first { $0.externalID == "mm-1001" })
+        let mcdonalds = try #require(result.transactions.first { $0.externalID == "card-1001" })
         #expect(mcdonalds.amount.currency == .eur)
         #expect(mcdonalds.cryptoAsset == "USDC")
         #expect(mcdonalds.cryptoAmount == Decimal(string: "18.31")!)
@@ -84,12 +84,12 @@ struct CardFiatCryptoExportTests {
         let parts = utc.dateComponents([.hour, .minute], from: try #require(mcdonalds.bookedAt))
         #expect(parts.hour == 9 && parts.minute == 10)
 
-        let pending = try #require(result.transactions.first { $0.externalID == "mm-1004" })
+        let pending = try #require(result.transactions.first { $0.externalID == "card-1004" })
         #expect(pending.status == .pending)
         #expect(pending.bookedAt == nil)
         #expect(pending.authorizedAt != nil)
 
-        let declined = try #require(result.transactions.first { $0.externalID == "mm-1005" })
+        let declined = try #require(result.transactions.first { $0.externalID == "card-1005" })
         #expect(declined.status == .cancelled)
 
         // „PENDING“ und „DECLINED“ stehen in der Art-Spalte: unbekannt, die

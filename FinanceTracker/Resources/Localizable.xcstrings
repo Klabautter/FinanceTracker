@@ -162,6 +162,16 @@
         }
       }
     },
+    "%@ auf %@ vorgemerkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorded %@ as pending on %@."
+          }
+        }
+      }
+    },
     "%@ ausgegeben" : {
       "localizations" : {
         "en" : {
@@ -178,6 +188,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit %@"
+          }
+        }
+      }
+    },
+    "%@ bei %@ auf %@ vorgemerkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorded %@ at %@ as pending on %@."
           }
         }
       }
@@ -2236,6 +2256,16 @@
         }
       }
     },
+    "%lld unbestätigte Vormerkungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unconfirmed pending transactions"
+          }
+        }
+      }
+    },
     "%lld von %lld" : {
       "localizations" : {
         "en" : {
@@ -2814,6 +2844,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 unknown merchant"
+          }
+        }
+      }
+    },
+    "1 unbestätigte Vormerkung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 unconfirmed pending transaction"
           }
         }
       }
@@ -4737,6 +4777,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Display"
+          }
+        }
+      }
+    },
+    "Apple Pay (Kurzbefehl)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Pay (Shortcut)"
           }
         }
       }
@@ -6882,6 +6932,16 @@
         }
       }
     },
+    "Betrag als Text aus der Wallet-Automation, zum Beispiel 12,50 €." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount as text from the Wallet automation, e.g. €12.50."
+          }
+        }
+      }
+    },
     "Betrag der Split-Position" : {
       "localizations" : {
         "de" : {
@@ -8535,6 +8595,26 @@
         }
       }
     },
+    "Das gewählte Konto existiert nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected account no longer exists."
+          }
+        }
+      }
+    },
+    "Das gewählte Konto ist deaktiviert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected account is inactive."
+          }
+        }
+      }
+    },
     "Das monatliche Limit für diese Kategorie wird entfernt." : {
       "localizations" : {
         "de" : {
@@ -9225,6 +9305,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The receipt could not be restored."
+          }
+        }
+      }
+    },
+    "Der Betrag der Zahlung konnte nicht eindeutig gelesen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The payment amount could not be parsed unambiguously."
           }
         }
       }
@@ -10209,6 +10299,16 @@
         }
       }
     },
+    "Die Karte konnte keinem Konto eindeutig zugeordnet werden. Wähle das Konto direkt im Kurzbefehl aus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The card could not be matched unambiguously to an account. Select the account directly in the shortcut."
+          }
+        }
+      }
+    },
     "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden." : {
       "localizations" : {
         "de" : {
@@ -10629,6 +10729,16 @@
         }
       }
     },
+    "Die Vormerkung konnte nicht gelöscht werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pending transaction could not be deleted."
+          }
+        }
+      }
+    },
     "Die Währung ist festgelegt, weil bereits Transaktionen vorhanden sind oder die Bank sie vorgibt." : {
       "localizations" : {
         "de" : {
@@ -10941,6 +11051,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This Week"
+          }
+        }
+      }
+    },
+    "Diese Zahlung auf %@ wurde bereits erfasst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This payment on %@ was already recorded."
+          }
+        }
+      }
+    },
+    "Diese Zahlung liegt auf %@ bereits vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This payment already exists on %@."
           }
         }
       }
@@ -11890,6 +12020,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Includes amounts converted from %@"
+          }
+        }
+      }
+    },
+    "Erfasse Zahlung auf ${account}" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record payment on ${account}"
           }
         }
       }
@@ -14496,6 +14636,16 @@
         }
       }
     },
+    "Händlername aus der Wallet-Automation oder Titel der Push-Mitteilung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merchant name from the Wallet automation or push notification title."
+          }
+        }
+      }
+    },
     "Häufige Händler" : {
       "localizations" : {
         "en" : {
@@ -15160,6 +15310,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Card (Physical)"
+          }
+        }
+      }
+    },
+    "Karte oder Pass" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card or Pass"
+          }
+        }
+      }
+    },
+    "Kartenzahlung erfassen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Card Payment"
           }
         }
       }
@@ -18054,6 +18224,16 @@
         }
       }
     },
+    "Merkt eine Kartenzahlung aus einer Kurzbefehle-Automation (Wallet-Transaktion oder Push-Mitteilung) vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Records a card payment from a Shortcuts automation (Wallet transaction or push notification) as pending."
+          }
+        }
+      }
+    },
     "Miete" : {
       "localizations" : {
         "de" : {
@@ -18142,6 +18322,16 @@
         }
       }
     },
+    "Mitteilung enthält keinen Karteneinkauf und wurde ignoriert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification does not represent a card purchase and was ignored."
+          }
+        }
+      }
+    },
     "Mitteilungen" : {
       "comment" : "Settings-Sektion: Mitteilungen",
       "localizations" : {
@@ -18203,6 +18393,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications aren’t allowed by the system. Please allow them in System Settings."
+          }
+        }
+      }
+    },
+    "Mitteilungstext" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification Text"
           }
         }
       }
@@ -19251,6 +19451,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Selected"
+          }
+        }
+      }
+    },
+    "Nicht bestätigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unconfirmed"
           }
         }
       }
@@ -23939,6 +24149,16 @@
         }
       }
     },
+    "Text einer Push-Mitteilung (iOS-27-Mitteilungs-Automation), zum Beispiel „Du hast 12,50 € bei REWE bezahlt“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push notification body text (iOS 27 Notification automation), e.g. \"You spent €12.50 at REWE\"."
+          }
+        }
+      }
+    },
     "Top-Händler" : {
       "localizations" : {
         "de" : {
@@ -25096,6 +25316,16 @@
         }
       }
     },
+    "Unbestätigte Vormerkung löschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete unconfirmed pending transaction"
+          }
+        }
+      }
+    },
     "Ungewöhnlich hoher Betrag bei %@" : {
       "localizations" : {
         "en" : {
@@ -25887,6 +26117,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Previous Month"
+          }
+        }
+      }
+    },
+    "Vormerkung löschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Pending"
           }
         }
       }
@@ -27609,6 +27849,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Destination account for the settlement transaction"
+          }
+        }
+      }
+    },
+    "Zielkonto in FinanceTracker. Leer lassen, um automatisch über „Karte oder Pass“ zuzuordnen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target account in FinanceTracker. Leave empty to match automatically via Card or Pass."
           }
         }
       }

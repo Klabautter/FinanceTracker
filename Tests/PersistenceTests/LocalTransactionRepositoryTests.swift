@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -508,8 +509,8 @@ struct LocalTransactionRepositoryTests {
         let categoryID = UUID()
         let txn = Transaction(
             accountID: UUID(),
-            source: .legacyCardStatementCSV,
-            externalID: "mm-42",
+            source: .genericCSV,
+            externalID: "card-42",
             sourceFingerprint: "abc123",
             status: .pending,
             amount: Money(amount: Decimal(string: "-5.40")!, currency: .eur),
@@ -750,5 +751,35 @@ struct LocalTransactionRepositoryTests {
         #expect(loaded.excludedFromAnalytics)
         #expect(loaded.manualKindOverride == .transfer)
         #expect(loaded.tagIDs == [tagID])
+    }
+
+    @Test("Filterbare Quellen enthalten keinen doppelten Datei-Import und Review-Projektion behält sourceFingerprint")
+    func filterableSourcesAndReviewProjectionPreserveFingerprint() async throws {
+        let (_, dependencies) = try makeStore()
+        let fileImportCases = TransactionSource.filterableCases.filter {
+            $0.displayName == TransactionSource.genericCSV.displayName
+        }
+        #expect(fileImportCases == [.genericCSV])
+
+        let txnID = UUID()
+        let txn = Transaction(
+            id: txnID,
+            accountID: UUID(),
+            source: .manual,
+            sourceFingerprint: "\(WalletPaymentOrigin.fingerprintPrefix)\(txnID.uuidString)",
+            status: .pending,
+            kind: .purchase,
+            amount: Money(amount: -12, currency: .eur),
+            authorizedAt: Date(),
+            rawDescription: "Bäckerei",
+            rawMerchantName: "Bäckerei",
+            merchantDisplayName: "Bäckerei"
+        )
+        try await dependencies.transactionRepository.upsert([txn])
+
+        let reviewCandidates = try await dependencies.transactionRepository.reviewCandidateTransactions()
+        let loaded = try #require(reviewCandidates.first { $0.id == txnID })
+        #expect(loaded.sourceFingerprint == txn.sourceFingerprint)
+        #expect(loaded.isWalletShortcutPending)
     }
 }

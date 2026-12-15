@@ -420,6 +420,16 @@ struct ReviewQueueView: View {
             }
             .rowActionStyle()
             .accessibilityLabel("Prüfung abschließen und aus der Liste entfernen")
+            if entry.reasons.contains(.unconfirmedPending), entry.transaction.isWalletShortcutPending {
+                Button(role: .destructive) {
+                    Task { await model.deleteUnconfirmedPending(entry) }
+                } label: {
+                    Label("Vormerkung löschen", systemImage: "trash")
+                }
+                .rowActionStyle()
+                .disabled(model.isProcessing(entry))
+                .accessibilityLabel("Unbestätigte Vormerkung löschen")
+            }
         }
 
         if entry.primaryAction != .complete {
@@ -428,6 +438,13 @@ struct ReviewQueueView: View {
                     Task { await model.markReviewed(entry.item()) }
                 } label: {
                     Label("Ohne weitere Änderung abschließen", systemImage: "checkmark.circle")
+                }
+                if entry.reasons.contains(.unconfirmedPending), entry.transaction.isWalletShortcutPending {
+                    Button(role: .destructive) {
+                        Task { await model.deleteUnconfirmedPending(entry) }
+                    } label: {
+                        Label("Vormerkung löschen", systemImage: "trash")
+                    }
                 }
             } label: {
                 // Label auch am Symbol: Nach dem Nachladen der Liste las
@@ -526,6 +543,7 @@ struct ReviewQueueView: View {
         case .unknownMerchant: "Händler unbekannt"
         case .possibleTransfer: "Möglicher Transfer"
         case .foreignCurrency: "Fremdwährung"
+        case .unconfirmedPending: "Nicht bestätigt"
         }
     }
 
@@ -535,6 +553,7 @@ struct ReviewQueueView: View {
         case .unknownMerchant: "questionmark.circle"
         case .possibleTransfer: "arrow.left.arrow.right"
         case .foreignCurrency: "dollarsign.circle"
+        case .unconfirmedPending: "clock.badge.questionmark"
         }
     }
 }

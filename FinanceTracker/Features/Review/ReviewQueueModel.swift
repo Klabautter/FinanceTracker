@@ -650,6 +650,22 @@ final class ReviewQueueModel {
         }
     }
 
+    /// Entfernt eine nicht bestätigte Wallet-Vormerkung (z. B. nach abgelehnter
+    /// Kartenzahlung) dauerhaft aus dem Konto.
+    func deleteUnconfirmedPending(_ entry: ReviewQueueEntry) async {
+        guard entry.transaction.isWalletShortcutPending else { return }
+        guard processingTransactionIDs.insert(entry.id).inserted else { return }
+        defer { processingTransactionIDs.remove(entry.id) }
+        do {
+            try await dependencies.transactionRepository.deleteTransactions(ids: [entry.id])
+            items.removeAll { $0.transaction.id == entry.id }
+            actionError = nil
+            markLocallyChanged()
+        } catch {
+            actionError = String(localized: "Die Vormerkung konnte nicht gelöscht werden.")
+        }
+    }
+
     /// MacUX-Audit („sollte das nicht automatisch funktionieren?"): Merkregel
     /// aus der Queue heraus, nach dem Zuweisen kann der Händler gemerkt
     /// werden, damit künftige Importe automatisch kategorisieren und das

@@ -6,6 +6,7 @@ struct ReviewItem: Identifiable, Hashable, Sendable {
         case unknownMerchant = "Händler unbekannt"
         case possibleTransfer = "Möglicher Transfer"
         case foreignCurrency = "Fremdwährung"
+        case unconfirmedPending = "Nicht bestätigt"
     }
 
     let transaction: Transaction
@@ -30,9 +31,24 @@ struct ReviewSummary: Sendable, Equatable {
     let unknownMerchantCount: Int
     let transferCandidateCount: Int
     let foreignCurrencyCount: Int
+    let unconfirmedPendingCount: Int
+
+    init(
+        uncategorizedCount: Int,
+        unknownMerchantCount: Int,
+        transferCandidateCount: Int,
+        foreignCurrencyCount: Int,
+        unconfirmedPendingCount: Int = 0
+    ) {
+        self.uncategorizedCount = uncategorizedCount
+        self.unknownMerchantCount = unknownMerchantCount
+        self.transferCandidateCount = transferCandidateCount
+        self.foreignCurrencyCount = foreignCurrencyCount
+        self.unconfirmedPendingCount = unconfirmedPendingCount
+    }
 
     var totalCount: Int {
-        uncategorizedCount + unknownMerchantCount + transferCandidateCount + foreignCurrencyCount
+        uncategorizedCount + unknownMerchantCount + transferCandidateCount + foreignCurrencyCount + unconfirmedPendingCount
     }
 }
 
@@ -59,14 +75,53 @@ struct ReviewQueueBuilder: Sendable {
         return false
     }
 
+    /// Eine per Apple-Wallet-Kurzbefehl vorgemerkte Kartenzahlung, die nach
+    /// zehn Tagen noch nicht bestätigt wurde – aber NUR, wenn auf demselben
+    /// Konto bereits neuere Bank- oder Auszugsbuchungen mindestens drei Tage
+    /// über diesen Tag hinaus vorliegen (kein Fehlalarm auf reinen Manuell-
+    /// Konten oder vor einem monatlichen PDF-Import).
+    static func isStaleWalletPending(
+        _ transaction: Transaction,
+        latestAuthoritativeDateByAccount: [UUID: Date],
+        now: Date
+    ) -> Bool {
+        guard transaction.isWalletShortcutPending else { return false }
+        guard now.timeIntervalSince(transaction.displayDate) >= WalletPaymentOrigin.unconfirmedPendingReviewAge else {
+            return false
+        }
+        guard let latestAuthoritative = latestAuthoritativeDateByAccount[transaction.accountID] else {
+            return false
+        }
+        return latestAuthoritative.timeIntervalSince(transaction.displayDate) >= WalletPaymentOrigin.authoritativeCoverageMargin
+    }
+
+    static func isAuthoritativeSource(_ source: TransactionSource) -> Bool {
+        switch source {
+        case .openBanking, .genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV:
+            true
+        case .demo, .manual, .blockchain:
+            false
+        }
+    }
+
     func buildItems(
         transactions: [Transaction],
         baseCurrency: CurrencyCode,
         accountCurrencies: [UUID: CurrencyCode] = [:],
         converter: CurrencyConverter? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        now: Date = Date()
     ) -> [ReviewItem] {
         let policy = CashflowPolicy.shared
+        var latestAuthoritativeByAccount: [UUID: Date] = [:]
+        for txn in transactions where txn.status.isEffective && Self.isAuthoritativeSource(txn.source) {
+            let date = txn.displayDate
+            if let existing = latestAuthoritativeByAccount[txn.accountID] {
+                if date > existing { latestAuthoritativeByAccount[txn.accountID] = date }
+            } else {
+                latestAuthoritativeByAccount[txn.accountID] = date
+            }
+        }
         var items: [ReviewItem] = []
 
         for txn in transactions where txn.status.isEffective {
@@ -82,6 +137,10 @@ struct ReviewQueueBuilder: Sendable {
 
             if Self.isUnusualCurrency(txn, baseCurrency: baseCurrency, accountCurrencies: accountCurrencies, converter: converter) {
                 items.append(ReviewItem(transaction: txn, reason: .foreignCurrency))
+            }
+
+            if Self.isStaleWalletPending(txn, latestAuthoritativeDateByAccount: latestAuthoritativeByAccount, now: now) {
+                items.append(ReviewItem(transaction: txn, reason: .unconfirmedPending))
             }
         }
 
@@ -114,12 +173,14 @@ struct ReviewQueueBuilder: Sendable {
         baseCurrency: CurrencyCode,
         accountCurrencies: [UUID: CurrencyCode] = [:],
         converter: CurrencyConverter? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        now: Date = Date()
     ) -> ReviewSummary {
         var accumulator = ReviewSummaryAccumulator(
             baseCurrency: baseCurrency,
             accountCurrencies: accountCurrencies,
-            converter: converter
+            converter: converter,
+            now: now
         )
         for transaction in transactions { accumulator.add(transaction) }
         return accumulator.summary(calendar: calendar)
@@ -133,21 +194,38 @@ struct ReviewSummaryAccumulator: Sendable {
     private let baseCurrency: CurrencyCode
     private let accountCurrencies: [UUID: CurrencyCode]
     private let converter: CurrencyConverter?
+    private let now: Date
     private var uncategorizedCount = 0
     private var unknownMerchantCount = 0
     private var foreignCurrencyCount = 0
+    private var latestAuthoritativeByAccount: [UUID: Date] = [:]
+    private var staleWalletPendingCandidates: [(accountID: UUID, displayDate: Date)] = []
     private var unreviewedIDs = Set<UUID>()
     private var transfers: TransferDetector.Collector
 
-    init(baseCurrency: CurrencyCode, accountCurrencies: [UUID: CurrencyCode] = [:], converter: CurrencyConverter? = nil) {
+    init(
+        baseCurrency: CurrencyCode,
+        accountCurrencies: [UUID: CurrencyCode] = [:],
+        converter: CurrencyConverter? = nil,
+        now: Date = Date()
+    ) {
         self.baseCurrency = baseCurrency
         self.accountCurrencies = accountCurrencies
         self.converter = converter
+        self.now = now
         transfers = TransferDetector.Collector(baseCurrency: baseCurrency)
     }
 
     mutating func add(_ transaction: Transaction) {
         transfers.add(transaction)
+        if transaction.status.isEffective && ReviewQueueBuilder.isAuthoritativeSource(transaction.source) {
+            let date = transaction.displayDate
+            if let existing = latestAuthoritativeByAccount[transaction.accountID] {
+                if date > existing { latestAuthoritativeByAccount[transaction.accountID] = date }
+            } else {
+                latestAuthoritativeByAccount[transaction.accountID] = date
+            }
+        }
         guard !transaction.reviewed else { return }
         unreviewedIDs.insert(transaction.id)
         guard transaction.status.isEffective else { return }
@@ -161,6 +239,10 @@ struct ReviewSummaryAccumulator: Sendable {
         if ReviewQueueBuilder.isUnusualCurrency(transaction, baseCurrency: baseCurrency, accountCurrencies: accountCurrencies, converter: converter) {
             foreignCurrencyCount += 1
         }
+        if transaction.isWalletShortcutPending,
+           now.timeIntervalSince(transaction.displayDate) >= WalletPaymentOrigin.unconfirmedPendingReviewAge {
+            staleWalletPendingCandidates.append((transaction.accountID, transaction.displayDate))
+        }
     }
 
     func summary(calendar: Calendar = .current) -> ReviewSummary {
@@ -169,11 +251,19 @@ struct ReviewSummaryAccumulator: Sendable {
                 if unreviewedIDs.contains(candidate.debitTransactionID) { count += 1 }
                 if unreviewedIDs.contains(candidate.creditTransactionID) { count += 1 }
             }
+        let unconfirmedPendingCount = staleWalletPendingCandidates.reduce(into: 0) { count, candidate in
+            guard let latest = latestAuthoritativeByAccount[candidate.accountID],
+                  latest.timeIntervalSince(candidate.displayDate) >= WalletPaymentOrigin.authoritativeCoverageMargin else {
+                return
+            }
+            count += 1
+        }
         return ReviewSummary(
             uncategorizedCount: uncategorizedCount,
             unknownMerchantCount: unknownMerchantCount,
             transferCandidateCount: transferCandidateCount,
-            foreignCurrencyCount: foreignCurrencyCount
+            foreignCurrencyCount: foreignCurrencyCount,
+            unconfirmedPendingCount: unconfirmedPendingCount
         )
     }
 }

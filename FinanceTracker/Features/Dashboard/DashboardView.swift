@@ -386,10 +386,20 @@ struct DashboardView: View {
             )
         }
         if summary.foreignCurrencyCount > 0 {
+            return withRemainder(
+                pluralized(
+                    summary.foreignCurrencyCount,
+                    singular: String(localized: "1 Fremdwährungs-Transaktion"),
+                    plural: String(localized: "\(summary.foreignCurrencyCount) Fremdwährungs-Transaktionen")
+                ),
+                shown: summary.foreignCurrencyCount
+            )
+        }
+        if summary.unconfirmedPendingCount > 0 {
             return pluralized(
-                summary.foreignCurrencyCount,
-                singular: String(localized: "1 Fremdwährungs-Transaktion"),
-                plural: String(localized: "\(summary.foreignCurrencyCount) Fremdwährungs-Transaktionen")
+                summary.unconfirmedPendingCount,
+                singular: String(localized: "1 unbestätigte Vormerkung"),
+                plural: String(localized: "\(summary.unconfirmedPendingCount) unbestätigte Vormerkungen")
             )
         }
         return String(localized: "Nichts zu prüfen")

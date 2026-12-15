@@ -11,7 +11,7 @@ struct PendingBookedReconcilerTests {
     private func pending(date: Date, amount: Decimal = -18.3) -> Transaction {
         Transaction(
             accountID: accountID,
-            source: .legacyCardExportCSV,
+            source: .genericCSV,
             status: .pending,
             kind: .purchase,
             amount: Money(amount: amount, currency: .eur),
@@ -24,7 +24,7 @@ struct PendingBookedReconcilerTests {
     private func booked(date: Date, amount: Decimal = -18.3, merchant: String = "MCDONALDS 155", externalID: String? = nil) -> Transaction {
         Transaction(
             accountID: accountID,
-            source: .legacyCardExportCSV,
+            source: .genericCSV,
             externalID: externalID,
             status: .booked,
             kind: .purchase,

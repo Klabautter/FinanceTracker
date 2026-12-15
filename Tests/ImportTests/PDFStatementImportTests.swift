@@ -312,7 +312,7 @@ struct PDFStatementImportTests {
         )
     }
 
-    /// Synthetischer Krypto-Kartenauszug im Stil von ether.fi:
+    /// Synthetischer Krypto-Kartenauszug:
     /// Spalten `Date | Description | Amount (USD) | Reference`, darunter je
     /// Buchung eine Krypto-Nebenangabe (`10.887 liquidEUR`) direkt unter dem
     /// USD-Betrag sowie `Location:`- und `Original: EUR …`-Zeilen unter dem
@@ -371,12 +371,12 @@ struct PDFStatementImportTests {
         return makePDF(pages: [pageOne, pageTwo])
     }
 
-    @Test("Krypto-Kartenauszug (ether.fi-Format) wird ohne manuelle Spaltenzuordnung erkannt")
+    @Test("Krypto-Kartenauszug wird ohne manuelle Spaltenzuordnung erkannt")
     @MainActor
     func autoDetectsCryptoCardStatementPDF() async throws {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let account = Account(name: "ether.fi", type: .cryptoCard, currency: .usd, source: .csvImport)
+        let account = Account(name: "Krypto-Karte", type: .cryptoCard, currency: .usd, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
 
         let pipeline = ImportPipeline(

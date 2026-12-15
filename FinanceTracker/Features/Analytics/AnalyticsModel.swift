@@ -511,7 +511,7 @@ final class AnalyticsModel {
         )
         query.accountIDs = filterAccountIDs
         if let filterSource {
-            query.sources = [filterSource]
+            query.sources = filterSource.filterQuerySources
         }
 
         let selectedAccountNames = accounts

@@ -31,10 +31,152 @@ struct MonthSummary: Sendable {
 
 enum FinanceIntentError: Error, CustomLocalizedStringResourceConvertible {
     case noData
+    case accountNotFound
+    case accountInactive
+    case accountAmbiguous
+    case invalidAmount
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .noData: "Für diesen Monat gibt es noch keine Transaktionen."
+        case .accountNotFound: "Das gewählte Konto existiert nicht mehr."
+        case .accountInactive: "Das gewählte Konto ist deaktiviert."
+        case .accountAmbiguous: "Die Karte konnte keinem Konto eindeutig zugeordnet werden. Wähle das Konto direkt im Kurzbefehl aus."
+        case .invalidAmount: "Der Betrag der Zahlung konnte nicht eindeutig gelesen werden."
+        }
+    }
+}
+
+struct AccountEntity: AppEntity, Sendable {
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Konto"
+    static let defaultQuery = AccountEntityQuery()
+
+    let id: UUID
+    let name: String
+    let currencyCode: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(
+            title: LocalizedStringResource(stringLiteral: name),
+            subtitle: LocalizedStringResource(stringLiteral: currencyCode)
+        )
+    }
+}
+
+struct AccountEntityQuery: EntityQuery {
+    @Dependency private var dependencies: AppDependencies
+
+    func entities(for identifiers: [UUID]) async throws -> [AccountEntity] {
+        let idSet = Set(identifiers)
+        return try await dependencies.accountRepository.accounts()
+            .filter { idSet.contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { AccountEntity(id: $0.id, name: $0.name, currencyCode: $0.currency.rawValue) }
+    }
+
+    func suggestedEntities() async throws -> [AccountEntity] {
+        try await dependencies.accountRepository.accounts()
+            .filter(\.isActive)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { AccountEntity(id: $0.id, name: $0.name, currencyCode: $0.currency.rawValue) }
+    }
+}
+
+/// Nimmt eine Kartenzahlung aus einer iOS-Kurzbefehle-Automation entgegen –
+/// sowohl vom Apple-Wallet-Auslöser „Transaktion“ (NFC im Laden) als auch vom
+/// iOS-27-Mitteilungs-Auslöser (Push-Benachrichtigungen von Wallet, Bank- oder
+/// Karten-Apps inkl. Online-/QR-Code-Zahlungen) – und merkt sie im Hintergrund
+/// als `.pending` vor.
+struct RecordWalletPaymentIntent: AppIntent {
+    static let title: LocalizedStringResource = "Kartenzahlung erfassen"
+    static let description = IntentDescription(
+        "Merkt eine Kartenzahlung aus einer Kurzbefehle-Automation (Wallet-Transaktion oder Push-Mitteilung) vor."
+    )
+    static let openAppWhenRun: Bool = false
+
+    @Parameter(
+        title: "Konto",
+        description: "Zielkonto in FinanceTracker. Leer lassen, um automatisch über „Karte oder Pass“ zuzuordnen."
+    )
+    var account: AccountEntity?
+
+    @Parameter(
+        title: "Betrag",
+        description: "Betrag als Text aus der Wallet-Automation, zum Beispiel 12,50 €."
+    )
+    var amountText: String?
+
+    @Parameter(
+        title: "Mitteilungstext",
+        description: "Text einer Push-Mitteilung (iOS-27-Mitteilungs-Automation), zum Beispiel „Du hast 12,50 € bei REWE bezahlt“."
+    )
+    var notificationText: String?
+
+    @Parameter(
+        title: "Händler",
+        description: "Händlername aus der Wallet-Automation oder Titel der Push-Mitteilung."
+    )
+    var merchant: String?
+
+    @Parameter(title: "Karte oder Pass")
+    var cardName: String?
+
+    @Dependency private var dependencies: AppDependencies
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Erfasse Zahlung auf \(\.$account)") {
+            \.$amountText
+            \.$notificationText
+            \.$merchant
+            \.$cardName
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let useCase = RecordWalletPayment(
+            accountRepository: dependencies.accountRepository,
+            transactionRepository: dependencies.transactionRepository,
+            categoryRepository: dependencies.categoryRepository,
+            ruleRepository: dependencies.ruleRepository,
+            merchantRepository: dependencies.merchantRepository,
+            importBatchRepository: dependencies.importBatchRepository,
+            gate: dependencies.walletPaymentGate
+        )
+        let input = RecordWalletPayment.Input(
+            accountID: account?.id,
+            amountText: amountText,
+            notificationText: notificationText,
+            merchant: merchant,
+            cardName: cardName
+        )
+
+        let outcome: RecordWalletPaymentOutcome
+        do {
+            outcome = try await useCase.execute(input)
+        } catch let error as RecordWalletPaymentError {
+            switch error {
+            case .accountNotFound: throw FinanceIntentError.accountNotFound
+            case .accountInactive: throw FinanceIntentError.accountInactive
+            case .accountAmbiguous: throw FinanceIntentError.accountAmbiguous
+            case .invalidAmount: throw FinanceIntentError.invalidAmount
+            }
+        }
+
+        switch outcome {
+        case .recorded(let transaction, let accountName):
+            dependencies.changeTracker.markChanged()
+            let formatted = MoneyFormatter.decimalString(abs(transaction.amount.amount), currency: transaction.amount.currency)
+            if let merchantName = transaction.merchantDisplayName ?? transaction.rawMerchantName {
+                return .result(dialog: "\(formatted) bei \(merchantName) auf \(accountName) vorgemerkt.")
+            }
+            return .result(dialog: "\(formatted) auf \(accountName) vorgemerkt.")
+        case .duplicateTrigger(_, let accountName):
+            return .result(dialog: "Diese Zahlung auf \(accountName) wurde bereits erfasst.")
+        case .alreadyConfirmed(_, let accountName):
+            return .result(dialog: "Diese Zahlung liegt auf \(accountName) bereits vor.")
+        case .ignoredNotification:
+            return .result(dialog: "Mitteilung enthält keinen Karteneinkauf und wurde ignoriert.")
         }
     }
 }

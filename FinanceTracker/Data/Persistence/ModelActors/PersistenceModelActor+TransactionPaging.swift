@@ -432,7 +432,7 @@ extension PersistenceModelActor {
     private func loadReviewCandidateTransactions(predicate: Predicate<SDTransactionEntity>?) throws -> [Transaction] {
         var descriptor = FetchDescriptor<SDTransactionEntity>(predicate: predicate)
         descriptor.propertiesToFetch = [
-            \.id, \.accountID, \.sourceRaw, \.externalID, \.statusRaw, \.kindRaw,
+            \.id, \.accountID, \.sourceRaw, \.externalID, \.sourceFingerprint, \.statusRaw, \.kindRaw,
             \.amountValue, \.amountCurrencyRaw,
             \.bookedAt, \.authorizedAt, \.effectiveDateValue,
             \.rawDescription, \.rawMerchantName, \.merchantID, \.merchantDisplayName,
@@ -460,6 +460,7 @@ extension PersistenceModelActor {
                 accountID: row.accountID,
                 source: source,
                 externalID: row.externalID,
+                sourceFingerprint: row.sourceFingerprint,
                 status: status,
                 kind: kind,
                 amount: Money(amount: amountValue, currency: currency),

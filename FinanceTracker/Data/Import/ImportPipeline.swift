@@ -337,6 +337,7 @@ struct ImportPipeline: Sendable {
         // vorhandenen: Bankdaten kommen dazu, Kategorie, Notiz, Tags und
         // Belege bleiben (gleiche ID). Danach greift die Bank-Kennung.
         let crossSourceMatcher = CrossSourceDuplicateMatcher()
+        let walletMatcher = WalletPaymentMatcher()
         var crossSourceCandidates = accountWideExisting.filter { $0.source != source }
 
         let rules: [CategoryRule]
@@ -498,6 +499,17 @@ struct ImportPipeline: Sendable {
                 ))
                 updates.append(Self.merged(target: target, with: draft))
                 availableCandidates.removeAll { $0.id == target.id }
+                continue
+            }
+
+            if let walletPending = walletMatcher.matchWalletPending(for: draft, among: crossSourceCandidates) {
+                crossSourceCandidates.removeAll { $0.id == walletPending.id }
+                mutations.append(ImportMutation(
+                    transactionID: walletPending.id,
+                    kind: .updated,
+                    previousSnapshot: TransactionSnapshot(transaction: walletPending)
+                ))
+                updates.append(Self.adoptedByBank(target: walletPending, with: draft))
                 continue
             }
 
@@ -674,6 +686,7 @@ struct ImportPipeline: Sendable {
         accountQuery.accountIDs = [accountID]
         let accountWideExisting = try await transactionRepository.transactions(matching: accountQuery)
         let crossSourceMatcher = CrossSourceDuplicateMatcher()
+        let walletMatcher = WalletPaymentMatcher()
         let currentFormat = ImportFileFormat(file)
         var formatByBatch: [UUID: ImportFileFormat] = [:]
         for batch in try await importBatchRepository?.batches() ?? [] {
@@ -786,6 +799,17 @@ struct ImportPipeline: Sendable {
                 ))
                 updates.append(Self.merged(target: target, with: draft))
                 availablePendingCandidates.removeAll { $0.id == target.id }
+                continue
+            }
+
+            if let walletPending = walletMatcher.matchWalletPending(for: draft, among: crossSourceCandidates) {
+                crossSourceCandidates.removeAll { $0.id == walletPending.id }
+                mutations.append(ImportMutation(
+                    transactionID: walletPending.id,
+                    kind: .updated,
+                    previousSnapshot: TransactionSnapshot(transaction: walletPending)
+                ))
+                updates.append(Self.adoptedByBank(target: walletPending, with: draft))
                 continue
             }
 
@@ -918,12 +942,21 @@ struct ImportPipeline: Sendable {
         return updated
     }
 
-    /// Eine aus einer Datei importierte Buchung wird zur Bankbuchung: Quelle,
-    /// Bank-Kennung und Bankdaten kommen dazu, ID und Nutzerdaten bleiben.
+    /// Eine aus einer Datei oder einem Wallet-Kurzbefehl stammende Buchung wird
+    /// von Bankabruf oder Kontoauszug übernommen: Quelle, externe Kennung und
+    /// führende Buchungsdaten kommen dazu, ID und Nutzerdaten bleiben.
     private static func adoptedByBank(target: Transaction, with draft: Transaction) -> Transaction {
         var adopted = merged(target: target, with: draft)
         adopted.source = draft.source
         adopted.externalID = draft.externalID
+        if target.isWalletShortcutPending {
+            adopted.amount = draft.amount
+            adopted.originalAmount = draft.originalAmount ?? adopted.originalAmount
+            adopted.originalCurrency = draft.originalCurrency ?? adopted.originalCurrency
+            // Echten Tap-Zeitpunkt erhalten, damit Folgekauf am selben/nächsten Tag
+            // nicht fälschlich an dieser Buchung hängen bleibt.
+            adopted.authorizedAt = target.authorizedAt ?? draft.authorizedAt
+        }
         if draft.rawMerchantName != nil { adopted.rawMerchantName = draft.rawMerchantName }
         if draft.valueDate != nil { adopted.valueDate = draft.valueDate }
         if draft.paymentMethod != nil { adopted.paymentMethod = draft.paymentMethod }
