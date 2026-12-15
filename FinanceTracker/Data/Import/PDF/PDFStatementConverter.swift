@@ -138,18 +138,41 @@ enum PDFStatementConverter {
         var table: Header?
         var rows: [[String]] = []
         var anchorGaps: [Double] = []
-        var pending: [(words: [Word], anchors: [Double], header: Header)] = []
+        var pending: [(words: [Word], anchors: [Double], header: Header, hasExplicitHeader: Bool)] = []
 
         for pageWords in pages {
             let pageLines = lines(of: pageWords)
-            guard let header = header(in: pageLines, matching: table) else { continue }
-            if table == nil { table = header }
+            let resolvedHeader: Header
+            let body: [Word]
+            let hasExplicitHeader: Bool
+            if let explicitHeader = header(in: pageLines, matching: table) {
+                if table == nil { table = explicitHeader }
+                resolvedHeader = explicitHeader
+                hasExplicitHeader = true
+                let end = tableEnd(in: pageLines, below: explicitHeader)
+                body = pageWords.filter { $0.midY > explicitHeader.y + lineTolerance(pageWords) && $0.midY < end }
+            } else if let existingTable = table, header(in: pageLines, matching: nil) == nil {
+                // Folgeseite ohne wiederholte Tabellenüberschrift: nur übernehmen,
+                // wenn keine andersartige Tabelle auf der Seite beginnt und mindestens
+                // eine Betragszeile in denselben Spalten ein lesbares Datum trägt.
+                let continuation = Header(columns: existingTable.columns, y: -Double.infinity, mapping: existingTable.mapping)
+                let end = tableEnd(in: pageLines, below: continuation)
+                let candidateBody = pageWords.filter { $0.midY < end }
+                let candidateAnchors = anchorLines(in: candidateBody, header: continuation)
+                guard !candidateAnchors.isEmpty,
+                      hasDateInDateColumn(candidateBody, header: continuation) else {
+                    continue
+                }
+                resolvedHeader = continuation
+                hasExplicitHeader = false
+                body = candidateBody
+            } else {
+                continue
+            }
 
-            let end = tableEnd(in: pageLines, below: header)
-            let body = pageWords.filter { $0.midY > header.y + lineTolerance(pageWords) && $0.midY < end }
-            let anchors = anchorLines(in: body, header: header)
+            let anchors = anchorLines(in: body, header: resolvedHeader)
             anchorGaps.append(contentsOf: zip(anchors.dropFirst(), anchors).map { $0 - $1 })
-            pending.append((body, anchors, header))
+            pending.append((body, anchors, resolvedHeader, hasExplicitHeader))
         }
 
         guard let table else { throw PDFStatementError.noTable }
@@ -173,11 +196,13 @@ enum PDFStatementConverter {
             for page in pending where !page.anchors.isEmpty {
                 let sameLineTol = lineTolerance(page.words)
                 let firstAnchor = page.anchors[0]
-                let hasTextAboveFirstAnchor = page.words.contains { word in
-                    guard columnIndex(for: word, in: page.header.columns) != nil else { return false }
-                    return word.midY < firstAnchor - sameLineTol
+                if page.hasExplicitHeader {
+                    let hasTextAboveFirstAnchor = page.words.contains { word in
+                        guard columnIndex(for: word, in: page.header.columns) != nil else { return false }
+                        return word.midY < firstAnchor - sameLineTol
+                    }
+                    if hasTextAboveFirstAnchor { return false }
                 }
-                if hasTextAboveFirstAnchor { return false }
 
                 if let dateIndex {
                     let dateWords = page.words.filter { columnIndex(for: $0, in: page.header.columns) == dateIndex }
@@ -374,13 +399,37 @@ enum PDFStatementConverter {
             }
     }
 
-    /// Ein Geldbetrag mit zwei Nachkommastellen („1.234,56", „-12.50", „8,04€").
+    private static func hasDateInDateColumn(_ body: [Word], header: Header) -> Bool {
+        guard let dateColumnIndex = header.names.firstIndex(of: header.mapping.dateColumn) else {
+            return false
+        }
+        let dateEntries: [(y: Double, text: String)] = lines(of: body).compactMap { line in
+            let dateWords = line.filter { columnIndex(for: $0, in: header.columns) == dateColumnIndex }
+            guard let first = dateWords.first else { return nil }
+            let text = dateWords.map(\.text).joined(separator: " ")
+            return (first.midY, text)
+        }
+        if dateEntries.contains(where: { CSVDateParser.parse($0.text) != nil }) {
+            return true
+        }
+        // Zweizeilige Datumsangaben („10 Okt." / „2026") auf Folgeseiten zulassen.
+        let maxPairGap = 3.0 * medianHeight(body)
+        for pair in zip(dateEntries, dateEntries.dropFirst()) {
+            guard pair.1.y - pair.0.y <= maxPairGap else { continue }
+            if CSVDateParser.parse("\(pair.0.text) \(pair.1.text)") != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Ein Geldbetrag mit zwei Nachkommastellen („1.234,56", „-12.50", „8,04€", „(120.50)").
     /// Seitenzahlen, Registernummern und Stückzahlen in der Fußzeile sind
     /// keine Buchungen.
     static func looksLikeAmount(_ text: String) -> Bool {
-        let digitsAndMarks = text.filter { $0.isNumber || ".,'".contains($0) }
+        let digitsAndMarks = text.filter { $0.isNumber || ".,'’".contains($0) }
         guard digitsAndMarks.count >= 4,
-              text.allSatisfy({ $0.isNumber || ".,'+-−€$£".contains($0) }) else { return false }
+              text.allSatisfy({ $0.isNumber || ".,'’+-−€$£()".contains($0) }) else { return false }
         let decimals = digitsAndMarks.suffix(3)
         return (decimals.first == "," || decimals.first == ".") && decimals.dropFirst().allSatisfy(\.isNumber)
     }

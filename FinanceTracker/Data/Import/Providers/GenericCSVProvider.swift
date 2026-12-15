@@ -89,15 +89,30 @@ struct GenericCSVMapping: Sendable, Equatable {
         }
 
         // Mehrdeutige Wörter gelten nur als ganze Überschrift („Wert" steckt
-        // sonst auch in „Wertstellung").
-        let amount = find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag"], excluding: notTheAmount)
+        // sonst auch in „Wertstellung"). Bei Kartenexporten mit zwei Beträgen
+        // hat der Abrechnungsbetrag („Transaction currency amount") Vorrang vor
+        // dem Fremdwährungs-/Kartenbetrag („Card currency amount").
+        let amount = find([
+            "transaction currency amount", "billing currency amount", "billing amount",
+            "settlement currency amount", "settlement amount", "account currency amount"
+        ], .exact)
+            ?? find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag"], excluding: notTheAmount)
             ?? find(["value", "wert", "summe", "total", "net", "net amount", "movement"], .exact)
+        let currency = find([
+            "transaction currency", "billing currency", "settlement currency", "account currency"
+        ], .exact)
+            ?? find(["wahrung", "waehrung", "currency", "ccy", "cur"], excluding: notTheCurrency)
+                .flatMap { $0 == amount ? nil : $0 }
         let debit = find(
-            ["soll", "debit", "belastung", "ausgang", "zahlungsausgang", "ausgaben", "soll eur", "debit amount", "betrag soll", "money out", "paid out"],
+            ["soll", "debit", "belastung", "ausgang", "abgang", "zahlungsausgang", "ausgaben", "auszahlung",
+             "soll eur", "soll betrag", "debit amount", "betrag soll", "money out", "money out eur",
+             "paid out", "outflow", "withdrawal"],
             .exact
         )
         let credit = find(
-            ["haben", "credit", "gutschrift", "eingang", "zahlungseingang", "einnahmen", "haben eur", "credit amount", "betrag haben", "money in", "paid in"],
+            ["haben", "credit", "gutschrift", "eingang", "zugang", "zahlungseingang", "einnahmen", "einzahlung",
+             "haben eur", "haben betrag", "credit amount", "betrag haben", "money in", "money in eur",
+             "paid in", "inflow", "deposit"],
             .exact
         )
         let hasSplitAmounts = debit != nil && credit != nil
@@ -107,18 +122,21 @@ struct GenericCSVMapping: Sendable, Equatable {
             dateColumn: date,
             amountColumn: amount ?? "",
             descriptionColumn: find([
-                "verwendungszweck", "buchungstext", "beschreibung", "description", "memo", "purpose",
-                "details", "payment reference", "text", "notiz", "note"
+                "verwendungszweck", "buchungstext", "buchungsinformation", "umsatztext", "beschreibung",
+                "description", "memo", "purpose", "details", "payment reference", "zahlungsreferenz",
+                "vorgang", "text", "notiz", "note", "comment", "remark", "title", "titel", "narration"
             ]),
             merchantColumn: find(
                 [
                     "empfanger", "empfaenger", "begunstigter", "beguenstigter", "zahlungsempfanger",
                     "auftraggeber", "name zahlungsbeteiligter", "counterparty name", "counterparty",
-                    "merchant", "payee", "partner name", "partnername", "name"
+                    "merchant", "handler", "haendler", "handelspartner", "geschaftspartner",
+                    "geschaeftspartner", "payee", "recipient", "partner name", "partnername",
+                    "vendor", "shop", "store", "gegenkonto", "gegenseite", "name"
                 ],
                 excluding: ["account", "konto", "bank", "user", "holder", "inhaber", "iban", "bic"]
             ),
-            currencyColumn: find(["wahrung", "waehrung", "currency", "ccy", "cur"], excluding: notTheCurrency),
+            currencyColumn: currency,
             // Nur eindeutige Überschriften: Eine falsch erkannte ID-Spalte
             // (z. B. Gläubiger-ID) ließe verschiedene Buchungen als Duplikate
             // zusammenfallen.
@@ -128,9 +146,10 @@ struct GenericCSVMapping: Sendable, Equatable {
             ], .exact),
             debitColumn: amount == nil ? debit : nil,
             creditColumn: amount == nil ? credit : nil,
-            statusColumn: find(["status", "state", "buchungsstatus"], .exact),
+            statusColumn: find(["status", "state", "buchungsstatus", "transaction status", "payment status", "settlement status"], .exact),
             typeColumn: find(
-                ["type", "typ", "transaction type", "transaktionstyp", "umsatzart", "buchungsart", "art"],
+                ["type", "typ", "transaction type", "transaktionstyp", "umsatzart", "buchungsart", "art",
+                 "merchant type", "payment type", "zahlungsart"],
                 .exact
             ),
             balanceColumn: find(["saldo", "kontostand", "balance", "saldo nach buchung"]),
@@ -150,12 +169,13 @@ struct GenericCSVMapping: Sendable, Equatable {
             feeCurrencyColumn: find(["fee currency", "gebuhr wahrung", "gebuhrenwahrung"], .exact),
             originalAmountColumn: find([
                 "original amount", "originalbetrag", "betrag original", "amount local", "local amount",
-                "foreign amount", "fremdwahrungsbetrag", "betrag in fremdwahrung", "fiat amount local"
-            ], .exact),
+                "foreign amount", "fremdwahrungsbetrag", "betrag in fremdwahrung", "fiat amount local",
+                "card currency amount"
+            ], .exact).flatMap { $0 == amount ? nil : $0 },
             originalCurrencyColumn: find([
                 "original currency", "originalwahrung", "amount local currency", "local currency",
-                "foreign currency", "fremdwahrung"
-            ], .exact),
+                "foreign currency", "fremdwahrung", "card currency"
+            ], .exact).flatMap { $0 == currency ? nil : $0 },
             cashbackColumn: find(["cashback earned", "cashback", "cashback amount", "cashback betrag"], .exact),
             cashbackCurrencyColumn: find(["cashback currency", "cashback wahrung"], .exact),
             merchantCategoryColumn: find(["category", "merchant category", "mcc", "branche", "kategorie"], .exact),

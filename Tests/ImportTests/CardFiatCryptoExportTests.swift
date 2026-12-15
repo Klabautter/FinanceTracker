@@ -125,4 +125,35 @@ struct CardFiatCryptoExportTests {
         let snapshot = AnalyticsCalculator(baseCurrency: .eur).snapshot(transactions: all, categories: [], calendar: .current)
         #expect(snapshot.totalSpending > 0)
     }
+
+    @Test("Kartenexport mit Transaction/Card currency amount und Merchant Type (InWalletPOS/Online/OutOfWalletPOS)")
+    func parsesTransactionCurrencyAmountAndMerchantType() async throws {
+        let csv = Data("""
+        Timestamp,Merchant,Merchant Type,Transaction Currency,Transaction currency amount,Card currency,Card currency amount,Funding Tokens,Funding Addresses
+        2026-12-15,SUPERMARKT MUSTER,InWalletPOS,EUR,7.28,EUR,7.28,7.65 token,0x0000
+        2026-12-14,ONLINE SHOP GMBH,Online,EUR,68.00,EUR,68.00,71.60 token,0x0000
+        2026-07-22,NORDIC STORE,OutOfWalletPOS,EUR,126.80,SEK,1399.00,130.55 token,0x0000
+        """.utf8)
+        let file = ImportFile(fileName: "card_transactions.csv", data: csv)
+
+        let canHandle = try await provider.canHandle(file)
+        #expect(canHandle)
+
+        let result = try await provider.parse(file)
+        #expect(result.issues.isEmpty)
+        #expect(result.unknownTypes.isEmpty)
+        #expect(result.transactions.count == 3)
+
+        #expect(result.transactions[0].kind == .purchase)
+        #expect(result.transactions[0].amount == Money(amount: Decimal(string: "-7.28")!, currency: .eur))
+        #expect(result.transactions[0].rawMerchantName == "SUPERMARKT MUSTER")
+
+        #expect(result.transactions[1].kind == .purchase)
+        #expect(result.transactions[1].amount == Money(amount: Decimal(string: "-68.00")!, currency: .eur))
+
+        #expect(result.transactions[2].kind == .purchase)
+        #expect(result.transactions[2].amount == Money(amount: Decimal(string: "-126.80")!, currency: .eur))
+        #expect(result.transactions[2].originalAmount == Decimal(string: "1399.00")!)
+        #expect(result.transactions[2].originalCurrency == CurrencyCode("SEK"))
+    }
 }

@@ -259,6 +259,8 @@ struct PDFStatementImportTests {
     @Test("Nur Geldbeträge verankern eine Buchungszeile")
     func amountShape() {
         #expect(PDFStatementConverter.looksLikeAmount("1.234,56"))
+        #expect(PDFStatementConverter.looksLikeAmount("1\u{2019}234.56"))
+        #expect(PDFStatementConverter.looksLikeAmount("(120.50)"))
         #expect(PDFStatementConverter.looksLikeAmount("8,04€"))
         #expect(PDFStatementConverter.looksLikeAmount("-12.50"))
         #expect(!PDFStatementConverter.looksLikeAmount("244347"))
@@ -467,6 +469,34 @@ struct PDFStatementImportTests {
         #expect(result.transactions.count == 3)
         #expect(result.transactions.map(\.amount.amount) == [
             Decimal(string: "8.98")!, Decimal(string: "-4.21")!, Decimal(string: "-16.82")!
+        ])
+    }
+
+    @Test("Mehrseitiges PDF ohne wiederholte Kopfzeile auf Seite 2 liest Folgeseite, ignoriert Anhangsseite")
+    func readsContinuationPageWithoutRepeatedHeaderAndSkipsAppendix() async throws {
+        let pageOne: [Text] =
+            [Text(string: "Kontoauszug", x: 74, top: 80)]
+            + Self.header(top: 150)
+            + Self.row(top: 190, day: "01 Okt.", year: "2026", type: "Kartentransaktion", description: ["BAECKEREI NORD"], outgoing: "4,50 €", balance: "995,50 €")
+            + Self.row(top: 230, day: "02 Okt.", year: "2026", type: "Kartentransaktion", description: ["SUPERMARKT SUED"], outgoing: "25,00 €", balance: "970,50 €")
+        let pageTwoWithoutHeader: [Text] =
+            [Text(string: "Kontoauszug Fortsetzung", x: 74, top: 60)]
+            + Self.row(top: 120, day: "03 Okt.", year: "2026", type: "Kartentransaktion", description: ["CAFE MUSTER"], outgoing: "(6,20)", balance: "964,30 €")
+        let pageThreeAppendix: [Text] = [
+            Text(string: "Wichtige Hinweise", x: 74, top: 100),
+            Text(string: "Einlagensicherung bis", x: 190, top: 140),
+            Text(string: "100.000,00 €", x: Self.columns.outgoing, top: 140)
+        ]
+
+        let pdf = Self.makePDF(pages: [pageOne, pageTwoWithoutHeader, pageThreeAppendix])
+        let normalized = try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "fortsetzung.pdf", data: pdf))
+        let result = try await GenericCSVProvider(fallbackCurrency: .eur).parse(normalized)
+        #expect(result.issues.isEmpty)
+        #expect(result.totalRows == 3)
+        #expect(result.transactions.count == 3)
+        #expect(result.transactions.map(\.rawDescription) == ["BAECKEREI NORD", "SUPERMARKT SUED", "CAFE MUSTER"])
+        #expect(result.transactions.map(\.amount.amount) == [
+            Decimal(string: "-4.50")!, Decimal(string: "-25.00")!, Decimal(string: "-6.20")!
         ])
     }
 }

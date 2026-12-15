@@ -15,6 +15,9 @@ struct CSVParsersTests {
         #expect(CSVMoneyParser.parse("43,27 €") == Decimal(string: "43.27"))
         #expect(CSVMoneyParser.parse("+5") == 5)
         #expect(CSVMoneyParser.parse("\u{2212}12,00") == -12)
+        #expect(CSVMoneyParser.parse("1'234.56") == Decimal(string: "1234.56"))
+        #expect(CSVMoneyParser.parse("1\u{2019}234.56") == Decimal(string: "1234.56"))
+        #expect(CSVMoneyParser.parse("(120.50)") == Decimal(string: "-120.50"))
         #expect(CSVMoneyParser.parse("abc") == nil)
         #expect(CSVMoneyParser.parse("") == nil)
         #expect(CSVMoneyParser.parse(nil) == nil)
@@ -50,6 +53,11 @@ struct CSVParsersTests {
         let withTime = CSVDateParser.parse("2026-08-05 14:30")
         #expect(withTime != nil)
         #expect(day(withTime)?.day == 5)
+
+        let isoFractional = CSVDateParser.parse("2026-12-15T14:30:00.123Z")
+        #expect(day(isoFractional) == DateComponents(year: 2026, month: 12, day: 15))
+        #expect(day(CSVDateParser.parse("Oct 15, 2026")) == DateComponents(year: 2026, month: 10, day: 15))
+        #expect(day(CSVDateParser.parse("December 1, 2026")) == DateComponents(year: 2026, month: 12, day: 1))
 
         #expect(CSVDateParser.parse("\"01.08.2026\"") != nil)
         #expect(CSVDateParser.parse("kein datum") == nil)

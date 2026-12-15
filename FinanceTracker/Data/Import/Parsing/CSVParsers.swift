@@ -25,7 +25,8 @@ enum CSVDateParser {
                 return date
             }
         }
-        if let date = formatterBox.iso8601.date(from: value) {
+        if let date = formatterBox.iso8601.date(from: value)
+            ?? formatterBox.iso8601Fractional.date(from: value) {
             return date
         }
         return parseWithMonthName(value)
@@ -56,17 +57,26 @@ enum CSVDateParser {
     ]
 
     /// Ausgeschriebene oder abgekürzte Monate, wie sie in Kontoauszügen
-    /// stehen: „01 Juli 2024", „12. Okt. 2026", „3 Sept 2026".
+    /// stehen: „01 Juli 2024", „12. Okt. 2026", „3 Sept 2026" sowie
+    /// englische Reihenfolge „Oct 15, 2026", „December 1, 2026".
     private static func parseWithMonthName(_ value: String) -> Date? {
         let parts = value
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-        guard parts.count == 3,
-              let day = Int(parts[0]), (1...31).contains(day),
-              let month = monthNumbers[parts[1]],
-              parts[2].count == 4, let year = Int(parts[2]) else {
+        guard parts.count == 3, parts[2].count == 4, let year = Int(parts[2]) else {
+            return nil
+        }
+        let day: Int
+        let month: Int
+        if let d = Int(parts[0]), (1...31).contains(d), let m = monthNumbers[parts[1]] {
+            day = d
+            month = m
+        } else if let m = monthNumbers[parts[0]], let d = Int(parts[1]), (1...31).contains(d) {
+            day = d
+            month = m
+        } else {
             return nil
         }
         var calendar = Calendar(identifier: .gregorian)
@@ -145,8 +155,8 @@ enum CSVMoneyParser {
         value = String(value.unicodeScalars.filter {
             !CharacterSet.letters.contains($0) && !currencySymbols.contains($0)
         }.map(Character.init))
-        // Leerzeichen und Hochkomma als Tausendertrenner („1 234,56", „1'234.56").
-        value = value.filter { !$0.isWhitespace && $0 != "'" && $0 != "\u{00A0}" && $0 != "\u{202F}" }
+        // Leerzeichen und Hochkommata als Tausendertrenner („1 234,56", „1'234.56", „1’234.56").
+        value = value.filter { !$0.isWhitespace && $0 != "'" && $0 != "’" && $0 != "\u{00A0}" && $0 != "\u{202F}" }
 
         if value.hasPrefix("("), value.hasSuffix(")") {
             negative = true
@@ -266,6 +276,7 @@ final class DateFormatterBox: @unchecked Sendable {
     let dateFormatters: [DateFormatter]
     let monthFirstFormatters: [DateFormatter]
     let iso8601: ISO8601DateFormatter
+    let iso8601Fractional: ISO8601DateFormatter
 
     init() {
         let formats = [
@@ -297,6 +308,8 @@ final class DateFormatterBox: @unchecked Sendable {
 
         iso8601 = ISO8601DateFormatter()
         iso8601.formatOptions = [.withInternetDateTime]
+        iso8601Fractional = ISO8601DateFormatter()
+        iso8601Fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     }
 
     private static func makeFormatters(_ formats: [String]) -> [DateFormatter] {
