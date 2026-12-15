@@ -1,8 +1,5 @@
-Bank refreshes now spare the banks' daily request limits, and request limits no longer show up as an error.
+Live Apple Wallet and notification Shortcuts capture, plus broader CSV and PDF statement imports.
 
-- **Fewer bank requests:** Automatic refresh runs about three times a day instead of four. A manual refresh or pulling down skips a bank that was fetched in the last two hours, also when your other device fetched it, and says so instead of asking the bank again.
-- **Mac and iPhone take turns:** Before asking the banks, the app waits for iCloud sync to finish, so it knows when the other device last fetched.
-- **One request less per account:** Account details such as owner and currency are fetched at most once a day instead of with every refresh.
-- **Request limits handled calmly:** Many banks allow only a few requests per day. When a bank reaches its limit and its data is less than a day old, the app shows a short note instead of "Bank refresh incomplete", and it waits before asking again.
-- **Calmer notices on iPhone:** Notices on the overview no longer sit on cards and all look the same; "Open Accounts" is a text link below the message.
-- **Budget bars:** The marker for the expected spending by today only appears while a budget is partly used, not on empty or exceeded budgets, and VoiceOver reads it out.
+- **Apple Wallet & notification Shortcuts:** Record card payments instantly via Apple Shortcuts (`Record Wallet Payment` App Intent) from Apple Pay NFC automations or iOS notification triggers, with automatic account matching and reconciliation once the booked bank or CSV/PDF entry arrives.
+- **Broader CSV & card exports:** Automatic detection now handles multi-currency card exports (`Transaction currency amount`, `Card currency`, `Merchant Type` such as `InWalletPOS`, `OutOfWalletPOS`, and `Online`), additional German/English column names, ISO-8601 fractional timestamps, English month-first dates, and Swiss thousands separators.
+- **Multi-page PDF statements:** Continuation pages without repeated table headers are now imported reliably while skipping unrelated summary or appendix pages, and accounting parentheses like `(120.50)` are recognized as negative amounts.
