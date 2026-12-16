@@ -393,4 +393,57 @@ struct CategoryRulePersistenceTests {
         #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Card Delivery Fee") == Category.other.id)
         #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Surf*boka.campingonlin") == Category.travel.id)
     }
+
+    @Test("Katalog v14 ordnet breite Marken und Broker-/Wallet-Eigenüberträge eindeutig zu")
+    func catalogV14KeywordCategorizationAndTransfers() {
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "DRMARTENS.COM") == Category.shopping.id)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Instant Gaming") == Category.shopping.id)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "PowerBar") == Category.groceries.id)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Weinschenke Muster") == Category.restaurants.id)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Buschenschank Muster") == Category.restaurants.id)
+
+        // Negativprüfungen: keine Fehlzuordnung bei allgemeinen Wörtern oder mehrdeutigen Händlern.
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Geschenke Laden") == nil)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "PayPal Europe S.a.r.l.") == nil)
+        #expect(MerchantKeywordCategorizer.categoryID(forMerchantName: "Autohof Muster") == nil)
+
+        // Eindeutige Broker-/Wallet-Eigenüberträge als Umbuchungen & Transfer-Signal.
+        let compiled = CategoryRuleEngine().compile(CategoryRule.defaultCatalog())
+        var deposit = Transaction(
+            accountID: UUID(),
+            source: .genericCSV,
+            kind: .income,
+            amount: Money(amount: 500, currency: .eur),
+            bookedAt: Date(),
+            rawDescription: "Einzahlung akzeptiert: DE00000000000000000001 auf DE00000000000000000002"
+        )
+        #expect(compiled.apply(to: &deposit))
+        #expect(deposit.categoryID == Category.transfers.id)
+        #expect(TransactionKindInference.hasStrongTransferSignal(rawDescription: deposit.rawDescription, merchantName: nil))
+
+        var payout = Transaction(
+            accountID: UUID(),
+            source: .genericCSV,
+            kind: .purchase,
+            amount: Money(amount: -20, currency: .eur),
+            bookedAt: Date(),
+            rawDescription: "PayOut to transit"
+        )
+        #expect(compiled.apply(to: &payout))
+        #expect(payout.categoryID == Category.transfers.id)
+        #expect(TransactionKindInference.hasStrongTransferSignal(rawDescription: payout.rawDescription, merchantName: nil))
+
+        var paypalTopUp = Transaction(
+            accountID: UUID(),
+            source: .genericCSV,
+            kind: .purchase,
+            amount: Money(amount: -5, currency: .eur),
+            bookedAt: Date(),
+            rawDescription: "1000000000001/ADD TO BALANCE",
+            rawMerchantName: "PayPal Europe S.a.r.l."
+        )
+        #expect(compiled.apply(to: &paypalTopUp))
+        #expect(paypalTopUp.categoryID == Category.transfers.id)
+        #expect(TransactionKindInference.hasStrongTransferSignal(rawDescription: paypalTopUp.rawDescription, merchantName: paypalTopUp.rawMerchantName))
+    }
 }

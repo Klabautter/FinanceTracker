@@ -364,6 +364,9 @@ extension CategoryRule {
         add(224, .descriptionContains("EIGENUEBERTRAG"), "Umbuchungen")
         add(231, .descriptionContains("EXCHANGED TO"), "Umbuchungen")
         add(232, .descriptionContains("EXCHANGED FROM"), "Umbuchungen")
+        add(233, .descriptionContains("PAYOUT TO TRANSIT"), "Umbuchungen")
+        add(234, .descriptionContains("EINZAHLUNG AKZEPTIERT"), "Umbuchungen")
+        add(235, .descriptionContains("ADD TO BALANCE"), "Umbuchungen")
 
         return rules
     }

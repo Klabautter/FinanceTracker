@@ -55,7 +55,10 @@ struct SystemCatalogSeeder: Sendable {
     /// v13 (29.11.2026): Neue Standardkategorien „Parken & Maut" (unter Mobilität)
     /// und „Freizeit" sowie erweiterte internationale/nordische Ketten, Software-
     /// Dienste und Branchenwörter im System-Katalog.
-    static let catalogVersion = 13
+    /// v14 (16.12.2026): Eindeutige Broker-/Wallet-Eigenüberträge
+    /// („Einzahlung akzeptiert", „PayOut to transit", PayPal „ADD TO BALANCE")
+    /// als Umbuchungen sowie einzelne breite Marken/Wirtshaus-Begriffe.
+    static let catalogVersion = 14
 
     let dependencies: Dependencies
     private let defaultsBox: DefaultsBox

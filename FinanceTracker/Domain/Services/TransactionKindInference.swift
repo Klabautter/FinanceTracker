@@ -49,7 +49,10 @@ enum TransactionKindInference: Sendable {
     ) -> Bool {
         let description = CategoryRuleEngine.normalizedKey(rawDescription ?? "")
         let merchant = CategoryRuleEngine.normalizedKey(merchantName ?? "")
-        let explicitTransfer = ["UMBUCHUNG", "EIGENUBERTRAG", "EIGENUEBERTRAG"].contains {
+        let explicitTransfer = [
+            "UMBUCHUNG", "EIGENUBERTRAG", "EIGENUEBERTRAG",
+            "PAYOUT TO TRANSIT", "EINZAHLUNG AKZEPTIERT", "ADD TO BALANCE"
+        ].contains {
             CategoryRuleEngine.containsTokenSequence(description, $0)
                 || CategoryRuleEngine.containsTokenSequence(merchant, $0)
         }
