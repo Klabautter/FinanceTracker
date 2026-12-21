@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.8.8</title>
-      <pubDate>Tue, 15 Dec 2026 23:25:48 +0000</pubDate>
-      <sparkle:version>31</sparkle:version>
-      <sparkle:shortVersionString>0.8.8</sparkle:shortVersionString>
+      <title>Version 0.9.0</title>
+      <pubDate>Mon, 21 Dec 2026 22:35:09 +0000</pubDate>
+      <sparkle:version>32</sparkle:version>
+      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Live Apple Wallet and notification Shortcuts capture, plus broader CSV and PDF statement imports.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.8.8/FinanceTracker-0.8.8.zip"
-                 sparkle:edSignature="2oXqT2bZzm8FSTtkXSBjiwQv2khnD880FHAhKp3l4yWhpYOZevmE0f3ERrl9UHPfRlnGYH4UsHbfaH6zpnRNCw==" length="10903095" type="application/octet-stream"/>
+      <description><![CDATA[Import statements from almost any bank with a preview, and plan the month with an amount you choose yourself.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.9.0/FinanceTracker-0.9.0.zip"
+                 sparkle:edSignature="hx6/ZrPK9vJuR3rd3xoEbBASoXzVIPtfMMyN/XIu5U+LhvDMosDOJQBpr5CpCFG/3El/Za+fsrG3o6VkSlnOBA==" length="11658678" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
