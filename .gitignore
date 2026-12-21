@@ -20,3 +20,9 @@ Docs/
 Design/
 Tools/
 AGENTS.md
+
+# Local import test set
+Tests/Fixtures/universal/
+Tests/ImportTests/BalanceStatementTextTests.swift
+Tests/ImportTests/StatementControlTests.swift
+Tests/ImportTests/UniversalStatementTests.swift

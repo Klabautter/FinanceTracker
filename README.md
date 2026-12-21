@@ -31,10 +31,11 @@ Screenshots show made-up demo data.
   merchants. Accounts keep their own currency; totals convert foreign
   transactions at the ECB rate of their booking day.
 - **Total balance** across all accounts with a per-account split, using the
-  balance reported by your bank or statement, and how long it lasts at your
-  usual spending. Accounts without a balance can be given one directly in
-  the list, single accounts can be left out of the total, and accounts you
-  no longer use can be hidden from the list.
+  balance reported by your bank or statement. Accounts without a balance can
+  be given one directly in the list, single accounts can be left out of the
+  total, and accounts you no longer use can be hidden from the list.
+- **Monthly plan**: choose how much you want to spend, or let a regular salary
+  set it, and see what is left after spending and open recurring payments.
 - **Budgets, recurring payments and collections** (trips, projects, shared
   expenses).
 - **Backups** as a single `.ftbackup` file, plus CSV export.
