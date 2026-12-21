@@ -30,11 +30,17 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var updatedAt: Date
     var currency: String
     var monthSpending: Decimal
-    /// Prognose bis Monatsende; `nil`, wenn Daten dafür fehlen.
+    /// Was vom Betrag im Plan noch frei ist (negativ: darüber); `nil` ohne
+    /// Betrag oder wenn Daten dafür fehlen. Der Name stammt aus Format 1.
     var availableUntilMonthEnd: Decimal?
     var budgets: [BudgetLine]
     /// Privatsphäre-Modus der App: Das Widget zeigt dann keine Beträge.
     var hidesAmounts: Bool
+    /// Später ergänzt und optional, damit ältere Stände lesbar bleiben:
+    /// Der freie Betrag gilt bis zum Gehalt statt bis Monatsende.
+    var availableUntilSalary: Bool?
+    /// Währungen, die im freien Betrag fehlen.
+    var excludedCurrencies: [String]?
 }
 
 /// Lesen und Schreiben des Snapshots im App-Group-Ordner.

@@ -8,7 +8,7 @@ import WidgetKit
 @MainActor
 enum WidgetSnapshotPublisher {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasPreferences & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     static func makeSnapshot(
         dependencies: Dependencies,
@@ -32,9 +32,11 @@ enum WidgetSnapshotPublisher {
             updatedAt: now,
             currency: dependencies.baseCurrency.rawValue,
             monthSpending: analytics.totalSpending,
-            availableUntilMonthEnd: model.forecast?.availableAmount,
+            availableUntilMonthEnd: model.plan?.free,
             budgets: Array(budgets),
-            hidesAmounts: hidesAmounts
+            hidesAmounts: hidesAmounts,
+            availableUntilSalary: model.plan.map { $0.period.kind != .calendarMonth },
+            excludedCurrencies: model.plan?.forecast.foreignCurrenciesExcluded.map(\.rawValue)
         )
     }
 

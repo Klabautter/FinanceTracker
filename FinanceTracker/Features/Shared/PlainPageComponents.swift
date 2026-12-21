@@ -5,6 +5,29 @@ import SwiftUI
 // ohne Cent. Formulare und Detailseiten zum Bearbeiten (Buchungsdetail,
 // Einstellungen, Konten) bleiben gruppierte Listen wie in iOS üblich.
 
+/// Bei wenig Platz wandert der zweite Teil unter den ersten. Ein langer
+/// Betrag oder eine große Schrift verdrängt so weder Titel noch Aktion.
+struct PlainAdaptiveRow<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                leading().fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: AppSpacing.s)
+                trailing().fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                leading()
+                trailing()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// Abschnittskopf: fetter Titel, rechts optional eine Textaktion.
 struct PlainSectionHeader<Accessory: View>: View {
     let title: String
@@ -16,11 +39,11 @@ struct PlainSectionHeader<Accessory: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        PlainAdaptiveRow {
             Text(title)
                 .font(AppTypography.groupTitle)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: AppSpacing.s)
+        } trailing: {
             accessory
                 .font(.body)
                 .foregroundStyle(AppPalette.brand)
@@ -35,13 +58,32 @@ extension PlainSectionHeader where Accessory == EmptyView {
     }
 }
 
-extension PlainSectionHeader where Accessory == Button<Text>? {
-    init(_ title: String, actionTitle: String?, action: (() -> Void)?) {
+extension PlainSectionHeader where Accessory == PlainSectionAction? {
+    /// `actionAccessibilityLabel`: was die Aktion für VoiceOver öffnet, wenn
+    /// der sichtbare Titel nur im Zusammenhang verständlich ist
+    /// („Alle“ → „Alle Konten“).
+    init(_ title: String, actionTitle: String?, actionAccessibilityLabel: String? = nil, action: (() -> Void)?) {
         self.init(title) {
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
+                PlainSectionAction(title: actionTitle, accessibilityLabel: actionAccessibilityLabel, action: action)
             }
         }
+    }
+}
+
+/// Textknopf rechts im Abschnittskopf, mit eigener Ansage.
+struct PlainSectionAction: View {
+    let title: String
+    var accessibilityLabel: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+            .accessibilityLabel(Text(accessibilityLabel ?? title))
     }
 }
 
@@ -92,17 +134,18 @@ struct PlainLinkLabel: View {
     }
 }
 
-/// Die große Zahl einer Seite: ganze Beträge, Währungszeichen kleiner und
-/// zurückgenommen.
+/// Die große Zahl einer Seite, bei Bedarf mit Nachkommastellen.
+/// Das Währungszeichen steht kleiner neben der Zahl.
 struct HeroAmountText: View {
     let value: Decimal
     let currency: CurrencyCode
     var tint: Color = .primary
+    var showsFraction = false
     @Environment(PrivacyPresentationState.self) private var privacyState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
-    @ScaledMetric(relativeTo: .largeTitle) private var displaySize: CGFloat = 60
-    @ScaledMetric(relativeTo: .title2) private var currencySize: CGFloat = 32
+    @ScaledMetric(relativeTo: .largeTitle) var displaySize: CGFloat = 60
+    @ScaledMetric(relativeTo: .title2) var currencySize: CGFloat = 32
     #endif
 
     private var metricFont: Font {
@@ -127,7 +170,7 @@ struct HeroAmountText: View {
                 Text(PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState))
                     .font(metricFont)
             } else {
-                let parts = MoneyFormatter.wholeParts(value, currency: currency)
+                let parts = MoneyFormatter.amountParts(value, currency: currency, showsFraction: showsFraction)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if !parts.leading.isEmpty {
                         Text(parts.leading).font(currencyFont).foregroundStyle(.secondary)
@@ -215,9 +258,9 @@ struct PlainFactStrip: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: AppSpacing.s) {
                 ForEach(facts) { fact in
-                    HStack(alignment: .firstTextBaseline) {
+                    PlainAdaptiveRow {
                         Text(fact.label).foregroundStyle(.secondary)
-                        Spacer(minLength: AppSpacing.s)
+                    } trailing: {
                         Text(fact.value).fontWeight(.semibold).monospacedDigit().foregroundStyle(fact.tint)
                     }
                     .accessibilityElement(children: .ignore)

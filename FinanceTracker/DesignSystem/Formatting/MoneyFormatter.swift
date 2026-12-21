@@ -31,31 +31,34 @@ enum MoneyFormatter {
         return value.formatted(style).replacingOccurrences(of: "-", with: minusSign)
     }
 
-    /// Großer Betrag ohne Nachkommastellen, zerlegt in Zahl und
+    /// Großer Betrag, zerlegt in Zahl und
     /// Währungszeichen, damit das Zeichen kleiner gesetzt werden kann
     /// („1.240“ + „€“, „$“ + „1,240“). Nur Darstellung: gerundet wird für die
     /// Anzeige, nie für Berechnungen.
-    struct WholeParts: Equatable, Sendable {
+    struct AmountParts: Equatable, Sendable {
         let leading: String
         let number: String
         let trailing: String
     }
 
-    static func wholeParts(
+    static func amountParts(
         _ value: Decimal,
         currency: CurrencyCode,
+        showsFraction: Bool,
         locale: Locale = .current
-    ) -> WholeParts {
-        let text = wholeString(value, currency: currency, locale: locale)
+    ) -> AmountParts {
+        let text = showsFraction
+            ? decimalString(value, currency: currency, locale: locale)
+            : wholeString(value, currency: currency, locale: locale)
         guard let first = text.firstIndex(where: { $0.isNumber }),
               let last = text.lastIndex(where: { $0.isNumber }) else {
-            return WholeParts(leading: "", number: text, trailing: "")
+            return AmountParts(leading: "", number: text, trailing: "")
         }
         // Das Minus gehört zur Zahl, auch wenn es vor dem Zeichen steht („−$1,241“).
         var prefix = String(text[..<first])
         let isNegative = prefix.contains(minusSign)
         prefix = prefix.replacingOccurrences(of: minusSign, with: "")
-        return WholeParts(
+        return AmountParts(
             leading: prefix.trimmingCharacters(in: .whitespaces),
             number: (isNegative ? minusSign : "") + String(text[first...last]),
             trailing: String(text[text.index(after: last)...]).trimmingCharacters(in: .whitespaces)

@@ -68,6 +68,15 @@ struct MonthlyCashflowPoint: Identifiable, Hashable, Sendable {
     var id: Date { monthStart }
 }
 
+struct DashboardBookings: Sendable {
+    var spending: [Transaction] = []
+    var other: [Transaction] = []
+    var converted: [UUID: Money] = [:]
+    var missingRate: Set<UUID> = []
+
+    var count: Int { spending.count + other.count }
+}
+
 struct AnalyticsCalculator: Sendable {
     static var uncategorizedBucketName: String { String(localized: "Ohne Kategorie") }
 
@@ -203,6 +212,51 @@ struct AnalyticsCalculator: Sendable {
             rows[transaction.id] = row
         }
         return rows.values.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    /// Buchungen hinter dem Analysesaldo, mit denselben Anteilen, Kursen und
+    /// Vorzeichen wie die Monatswerte. Umbuchungen verändern den Saldo nicht.
+    func cashflowRows(
+        transactions: [Transaction],
+        splitLines: [TransactionSplitLine],
+        categoryIDs: Set<UUID>
+    ) -> [Transaction] {
+        let scoped = TransactionCategoryScope.projectingAmounts(
+            transactions: transactions, splitLines: splitLines, categoryIDs: categoryIDs
+        )
+        return convertingToBase(relevantTransactions(scoped)).transactions.compactMap { transaction in
+            var row = transaction
+            switch policy.contribution(for: transaction) {
+            case .neutral: return nil
+            case .spending(let delta): row.amount = Money(amount: -delta, currency: baseCurrency)
+            case .income(let delta): row.amount = Money(amount: delta, currency: baseCurrency)
+            }
+            return row
+        }
+    }
+
+    /// Die Kurve zählt Nettoausgaben. Die übrigen Buchungen des Tages
+    /// bleiben erreichbar, erklären aber keine Veränderung der Kurve.
+    func bookingsByDay(_ transactions: [Transaction], calendar: Calendar) -> [Date: DashboardBookings] {
+        var days: [Date: DashboardBookings] = [:]
+        for transaction in transactions {
+            let day = calendar.startOfDay(for: transaction.displayDate)
+            guard transaction.status.isEffective, !policy.isExcluded(transaction),
+                  policy.netSpendingContribution(transaction) != nil else {
+                days[day, default: DashboardBookings()].other.append(transaction)
+                continue
+            }
+            if transaction.amount.currency != baseCurrency {
+                guard let converted = converter.convert(transaction, to: baseCurrency) else {
+                    days[day, default: DashboardBookings()].missingRate.insert(transaction.id)
+                    days[day, default: DashboardBookings()].other.append(transaction)
+                    continue
+                }
+                days[day, default: DashboardBookings()].converted[transaction.id] = converted
+            }
+            days[day, default: DashboardBookings()].spending.append(transaction)
+        }
+        return days
     }
 
     /// Kategorie mit dem höchsten Betrag; Gleichstand nach ID, damit die

@@ -92,7 +92,7 @@ struct Prio3DesignHygieneTests {
 
     @Test("Kurzbefehl formatiert Beträge wie die App (typografisches Minus)")
     func intentUsesMoneyFormatter() {
-        let summary = MonthSummary(spending: 0, available: nil, currency: .eur)
+        let summary = MonthSummary(spending: 0, plan: nil, currency: .eur)
         let locale = Locale(identifier: "de_DE")
         let negative = summary.formatted(Decimal(string: "-12.5")!, locale: locale)
         #expect(negative == MoneyFormatter.decimalString(Decimal(string: "-12.5")!, currency: .eur, locale: locale))

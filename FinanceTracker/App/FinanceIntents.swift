@@ -2,10 +2,11 @@ import AppIntents
 import Foundation
 
 /// Zahlen des laufenden Monats für Kurzbefehle und Siri, berechnet wie auf
-/// der Übersicht (dieselbe Cashflow-Regel, Umrechnung und Prognose).
+/// der Übersicht (dieselbe Cashflow-Regel, Umrechnung und derselbe Plan).
 struct MonthSummary: Sendable {
     let spending: Decimal
-    let available: Decimal?
+    /// Dieselbe Zahl wie im Plan; `nil` ohne Betrag oder ohne vollständige Daten.
+    let plan: SpendingPlan?
     let currency: CurrencyCode
 
     @MainActor
@@ -17,7 +18,7 @@ struct MonthSummary: Sendable {
         }
         return MonthSummary(
             spending: snapshot.totalSpending,
-            available: model.forecast?.availableAmount,
+            plan: model.plan,
             currency: dependencies.baseCurrency
         )
     }
@@ -26,6 +27,25 @@ struct MonthSummary: Sendable {
     /// typografisches Minus.
     func formatted(_ value: Decimal, locale: Locale = .current) -> String {
         MoneyFormatter.decimalString(value, currency: currency, locale: locale)
+    }
+
+    var available: Decimal? { plan?.free }
+
+    /// Antwort auf „Wie viel ist noch frei?".
+    @MainActor
+    var availableText: String {
+        guard let plan, let free = plan.free else {
+            return String(localized: "Im Plan ist kein Betrag verfügbar. Lege dort einen fest oder trage dein Gehalt ein.")
+        }
+        let amount = formatted(abs(free))
+        let answer = if free < 0 {
+            String(localized: "Du liegst \(amount) über deinem Betrag, offene Zahlungen eingerechnet.")
+        } else if plan.period.kind == .calendarMonth {
+            String(localized: "Diesen Monat sind noch etwa \(amount) frei.")
+        } else {
+            String(localized: "Bis zum Gehalt sind noch etwa \(amount) frei.")
+        }
+        return [answer, SpendingPlanPresentation.excluded(plan).map { $0 + "." }].compactMap(\.self).joined(separator: " ")
     }
 }
 
@@ -199,18 +219,15 @@ struct MonthSpendingIntent: AppIntent {
 }
 
 struct AvailableUntilMonthEndIntent: AppIntent {
-    static let title: LocalizedStringResource = "Verfügbar bis Monatsende"
-    static let description = IntentDescription("Sagt, wie viel laut Prognose bis zum Monatsende verfügbar ist.")
+    static let title: LocalizedStringResource = "Noch verfügbar"
+    static let description = IntentDescription("Sagt, wie viel von deinem Betrag im Plan noch frei ist.")
 
     @Dependency private var dependencies: AppDependencies
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let summary = try await MonthSummary.current(dependencies: dependencies)
-        guard let available = summary.available else {
-            return .result(dialog: "Für eine Prognose fehlen noch Daten, zum Beispiel ein Gehalt oder Budgets.")
-        }
-        return .result(dialog: "Bis zum Monatsende sind noch etwa \(summary.formatted(available)) verfügbar.")
+        return .result(dialog: IntentDialog(stringLiteral: summary.availableText))
     }
 }
 

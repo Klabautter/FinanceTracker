@@ -61,8 +61,14 @@ final class BudgetsModel {
         )
     }
 
+    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
+    @ObservationIgnored private var reloadRequested = false
+
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadRequested = true
+            return
+        }
         loadState = .loading
         fxIsLoading = true
         var failure: String?
@@ -72,7 +78,17 @@ final class BudgetsModel {
             loadState = failure.map { .failed($0) } ?? .loaded
             fxIsLoading = false
         }
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce() }.value
+        }
+    }
 
+    private func loadOnce() async -> String? {
         do {
             let result = try await progressLoader.execute(
                 now: now(),
@@ -86,8 +102,9 @@ final class BudgetsModel {
             }
             fxSnapshot = result.fxSnapshot
             salaryCycleFallbackBudgetIDs = result.salaryCycleFallbackBudgetIDs
+            return nil
         } catch {
-            failure = String(localized: "Budgets konnten nicht geladen werden.")
+            return String(localized: "Budgets konnten nicht geladen werden.")
         }
     }
 

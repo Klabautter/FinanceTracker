@@ -85,7 +85,7 @@ enum WidgetPalette {
     }
 }
 
-/// Klein: „Verfügbar bis Monatsende“ und die bisherigen Ausgaben.
+/// Klein: was vom Betrag im Plan noch frei ist und die bisherigen Ausgaben.
 struct AvailableWidgetContent: View {
     let snapshot: WidgetSnapshot?
 
@@ -96,16 +96,24 @@ struct AvailableWidgetContent: View {
                 .foregroundStyle(.secondary)
             if let snapshot {
                 if let available = snapshot.availableUntilMonthEnd {
-                    Text(WidgetFormatting.amount(available, currency: snapshot.currency, hidden: snapshot.hidesAmounts))
+                    Text(WidgetFormatting.amount(abs(available), currency: snapshot.currency, hidden: snapshot.hidesAmounts))
                         .font(.title2.weight(.semibold).monospacedDigit())
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                        .foregroundStyle(available < 0 ? WidgetPalette.critical : Color.primary)
-                    Text("bis Monatsende")
+                    // Wie im Plan: positive Zahl, der Text nennt die Richtung.
+                    (available < 0
+                        ? Text("über dem Betrag im Plan")
+                        : snapshot.availableUntilSalary == true ? Text("bis zum Gehalt") : Text("bis Monatsende"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                    if let excluded = snapshot.excludedCurrencies, !excluded.isEmpty {
+                        Text("Ohne \(excluded.joined(separator: ", "))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 } else {
-                    Text("Für eine Prognose fehlen noch Daten.")
+                    Text("Im Plan ist kein Betrag verfügbar.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

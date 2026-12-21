@@ -21,6 +21,9 @@ struct LoadDashboardRequest: Sendable {
 
 struct LoadDashboardResult: Sendable {
     let current: AnalyticsSnapshot
+    /// Derselbe annotierte Monat und Kursstand wie im Verlauf. Die Tagesliste
+    /// zeigt jede Buchung genau einmal, auch wenn sie aufgeteilt wurde.
+    let bookingsByDay: [Date: DashboardBookings]
     let previous: AnalyticsSnapshot?
     let monthlyPoints: [MonthlyCashflowPoint]
     let recentTransactions: [Transaction]
@@ -111,6 +114,7 @@ struct LoadDashboard: Sendable {
     }
 
     private func loadData(_ request: LoadDashboardRequest) async throws -> LoadedData {
+        try Task.checkCancellation()
         let intervalStart = min(
             min(
                 request.historyInterval.start,
@@ -134,23 +138,21 @@ struct LoadDashboard: Sendable {
         let resolvedCategories = try await categories
         let rawHistoryTransactions = try await historyTransactions
         let rawRecentTransactions = try await recentTransactions
-        let unique = Dictionary(
-            (rawHistoryTransactions + rawRecentTransactions).map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        try Task.checkCancellation()
+        // Für die beiden Abfragen genügen die IDs. Die oft umfangreiche
+        // Historie bleibt in ihrer ursprünglichen Reihenfolge im Array.
+        let historyIDs = Set(rawHistoryTransactions.lazy.map(\.id))
         let annotations = try await transactionAnnotationRepository.annotations(
-            transactionIDs: Set(unique.keys)
+            transactionIDs: historyIDs.union(rawRecentTransactions.lazy.map(\.id))
         )
-        let historyIDs = Set(rawHistoryTransactions.map(\.id))
         let splitLines = try await transactionSplitRepository.splitLines(parentTransactionIDs: historyIDs)
-        let effectiveByID = Dictionary(
-            uniqueKeysWithValues: effectiveTransactionResolver
-                .applying(annotations: annotations, to: Array(unique.values))
-                .map { ($0.id, $0) }
+        try Task.checkCancellation()
+        let byID = Dictionary(
+            annotations.map { ($0.transactionID, $0) }, uniquingKeysWith: { first, _ in first }
         )
         return LoadedData(
-            historyTransactions: rawHistoryTransactions.compactMap { effectiveByID[$0.id] },
-            recentTransactions: rawRecentTransactions.compactMap { effectiveByID[$0.id] },
+            historyTransactions: effectiveTransactionResolver.applying(annotationsByID: byID, to: rawHistoryTransactions),
+            recentTransactions: effectiveTransactionResolver.applying(annotationsByID: byID, to: rawRecentTransactions),
             categories: resolvedCategories,
             splitLines: splitLines
         )
@@ -200,6 +202,7 @@ struct LoadDashboard: Sendable {
 
         return LoadDashboardResult(
             current: currentSnapshot,
+            bookingsByDay: calculator.bookingsByDay(resolvedCurrentTransactions, calendar: calendar),
             previous: previousSnapshot,
             monthlyPoints: monthlyPoints,
             recentTransactions: data.recentTransactions,

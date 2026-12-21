@@ -160,15 +160,27 @@ struct DatePresentationTests {
 }
 
 struct WholeMoneyPartsTests {
+    @Test("Die Übersicht zeigt die Währungspräzision auch bei kleinen Beträgen")
+    func exactParts() {
+        let locale = Locale(identifier: "de_AT")
+        let euro = MoneyFormatter.amountParts(Decimal(3) / 100, currency: .eur, showsFraction: true, locale: locale)
+        #expect(euro.number == "0,03")
+        #expect(euro.leading == "€")
+        #expect(euro.trailing.isEmpty)
+        let yen = MoneyFormatter.amountParts(123, currency: CurrencyCode("JPY"), showsFraction: true, locale: locale)
+        #expect(yen.number == "123")
+    }
+
+
     @Test func euroSplitsNumberAndTrailingSymbol() {
-        let parts = MoneyFormatter.wholeParts(Decimal(string: "1240.49")!, currency: CurrencyCode("EUR"), locale: Locale(identifier: "de_DE"))
+        let parts = MoneyFormatter.amountParts(Decimal(string: "1240.49")!, currency: CurrencyCode("EUR"), showsFraction: false, locale: Locale(identifier: "de_DE"))
         #expect(parts.number == "1.240")
         #expect(parts.trailing == "€")
         #expect(parts.leading == "")
     }
 
     @Test func dollarKeepsLeadingSymbolAndMinusInNumber() {
-        let parts = MoneyFormatter.wholeParts(Decimal(string: "-1240.6")!, currency: CurrencyCode("USD"), locale: Locale(identifier: "en_US"))
+        let parts = MoneyFormatter.amountParts(Decimal(string: "-1240.6")!, currency: CurrencyCode("USD"), showsFraction: false, locale: Locale(identifier: "en_US"))
         #expect(parts.number == "\u{2212}1,241")
         #expect(parts.leading == "$")
     }

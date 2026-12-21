@@ -56,21 +56,29 @@ struct FailingTransactionRepository: TransactionRepository {
 @MainActor
 @Suite("ReviewQueueErrorHandling")
 struct ReviewQueueErrorHandlingTests {
-    private func makeDependencies(failUpsert: Bool) throws -> AppDependencies {
+    private struct FailingRuleRepository: CategoryRuleRepository {
+        struct Failure: Error {}
+        func rules() async throws -> [CategoryRule] { [] }
+        func rule(id: UUID) async throws -> CategoryRule? { nil }
+        func upsert(_ rules: [CategoryRule]) async throws { throw Failure() }
+        func delete(id: UUID) async throws {}
+    }
+
+    private func makeDependencies(failUpsert: Bool, failRules: Bool = false) throws -> AppDependencies {
         let store = try SwiftDataStore(inMemory: true)
         var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
 
-        if failUpsert {
+        if failUpsert || failRules {
             let failing = FailingTransactionRepository(base: dependencies.transactionRepository)
             dependencies = AppDependencies(
-                transactionRepository: failing,
+                transactionRepository: failUpsert ? failing : dependencies.transactionRepository,
                 transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
                 transactionCollectionRepository: dependencies.transactionCollectionRepository,
                 transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
                 accountRepository: dependencies.accountRepository,
                 categoryRepository: dependencies.categoryRepository,
                 merchantRepository: dependencies.merchantRepository,
-                ruleRepository: dependencies.ruleRepository,
+                ruleRepository: failRules ? FailingRuleRepository() : dependencies.ruleRepository,
                 importBatchRepository: dependencies.importBatchRepository,
                 connectionRepository: dependencies.connectionRepository,
                 budgetRepository: dependencies.budgetRepository,
@@ -141,6 +149,67 @@ struct ReviewQueueErrorHandlingTests {
 
         #expect(model.actionError != nil)
         #expect(model.items.contains { $0.id == item.id })
+    }
+
+    @Test("Fehlgeschlagene Sammelzuordnung lässt die Vorschläge offen und erzeugt kein Undo")
+    func bulkAssignmentFailureKeepsSuggestions() async throws {
+        let dependencies = try makeDependencies(failUpsert: true)
+        let repository = try #require(dependencies.transactionRepository as? FailingTransactionRepository)
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let food = Category(name: "Lebensmittel", systemIconName: "cart")
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.categoryRepository.upsert([food])
+        let transactions = (1...5).map { number in
+            Transaction(
+                accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+                amount: Money(amount: -12, currency: .eur), bookedAt: Date(),
+                rawMerchantName: "Testmarkt", merchantDisplayName: "Testmarkt",
+                categoryID: number <= 3 ? food.id : nil
+            )
+        }
+        try await repository.base.upsert(transactions)
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let layout = ReviewQueueLayout(model: model)
+        try #require(layout.bulkCount == 2)
+        #expect(layout.sections[.suggestions]?.count == 2)
+        await model.acceptAllSuggestions()
+        #expect(model.actionError != nil)
+        #expect(!model.isAcceptingAllSuggestions)
+        #expect(model.processingTransactionIDs.isEmpty)
+        #expect(!model.canUndoReview)
+        #expect(model.bulkAcceptableEntries.count == 2)
+        #expect(try await dependencies.ruleRepository.rules().isEmpty)
+    }
+
+    @Test("Regel nicht gespeichert: Die Zuordnung gilt trotzdem und der Fehler bleibt sichtbar")
+    func ruleFailureKeepsSavedCategory() async throws {
+        let dependencies = try makeDependencies(failUpsert: false, failRules: true)
+        // USD auf einem Euro-Konto: Der zweite Prüfgrund bleibt offen.
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let category = Category(name: "Einkauf", systemIconName: "cart")
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.categoryRepository.upsert([category])
+        var transaction = uncategorizedItem()
+        transaction.accountID = account.id
+        transaction.amount = Money(amount: -10, currency: .usd)
+        try await dependencies.transactionRepository.upsert([transaction])
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entry = try #require(model.entries.first)
+        #expect(entry.reasons == [.uncategorized, .foreignCurrency])
+
+        await model.assignCategory(entry.item(for: .uncategorized), categoryID: category.id, scope: .merchant)
+
+        #expect(try await dependencies.transactionRepository.transaction(id: transaction.id)?.categoryID == category.id)
+        let remaining = try #require(model.entries.first)
+        #expect(remaining.reasons == [.foreignCurrency])
+        #expect(remaining.transaction.categoryID == category.id)
+        #expect(model.actionError == "Die Regel konnte nicht gespeichert werden.")
+        #expect(model.loadedRevision == model.dataRevision)
+
+        await model.undoReview()
+        #expect(try await dependencies.transactionRepository.transaction(id: transaction.id)?.categoryID == nil)
     }
 
     @Test("Load-Fehler zeigt Fehler statt 'Alles geprüft'")
@@ -368,6 +437,11 @@ struct ReviewQueueErrorHandlingTests {
         #expect(model.entries.filter { $0.id == transaction.id }.count == 1)
         #expect(entry.reasons == [.uncategorized, .foreignCurrency])
         #expect(entry.primaryAction == .categorize)
+        let layout = ReviewQueueLayout(model: model)
+        let row = try #require(layout.rows.first { $0.id == transaction.id })
+        #expect(layout.rows.count == 1)
+        #expect(row.section == .categorize)
+        #expect(row.otherReasons == [.foreignCurrency])
     }
 
     @Test("Ähnliche Händler entsprechen exakt der später gespeicherten Regel")

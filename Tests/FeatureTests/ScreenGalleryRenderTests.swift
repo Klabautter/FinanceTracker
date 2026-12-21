@@ -20,6 +20,92 @@ struct ScreenGalleryRenderTests {
         return (env["TEST_RUNNER_SCREEN_GALLERY_DIR"] ?? env["SCREEN_GALLERY_DIR"]).map(URL.init(fileURLWithPath:))
     }
 
+    @Test("Monatsverlauf, Tagesbuchungen und Tabellen mit Testdaten")
+    func rendersDaySelection() async throws {
+        guard let outputDirectory else { return }
+        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let (dependencies, model, date) = try await selectedDayPreview()
+        let privacy = PrivacyPresentationState(defaults: scratchDefaults())
+        let overview = DashboardView(dependencies: dependencies, model: model)
+        let sheet = DayBookingsSheet(date: date, model: model, dependencies: dependencies)
+        let transaction = try #require(model.recentTransactions.first)
+        let full = CGSize(width: 1_080, height: 820)
+        try await render(DashboardView(dependencies: dependencies), size: full, scheme: .light, privacy: privacy, name: "overview")
+        try await render(TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: full, scheme: .light, privacy: privacy, name: "table")
+        try await render(TransactionDetailSheet(transactionID: transaction.id, dependencies: dependencies), size: CGSize(width: 520, height: 620), scheme: .light, privacy: privacy, name: "detail")
+        for hidden in [false, true] {
+            privacy.hidesAmounts = hidden
+            let scheme: ColorScheme = hidden ? .dark : .light
+            let suffix = hidden ? "-hidden" : ""
+            try await render(overview, size: full, scheme: scheme, privacy: privacy, name: "day\(suffix)")
+            try await render(sheet, size: CGSize(width: 520, height: 500), scheme: scheme, privacy: privacy, name: "bookings\(suffix)")
+        }
+    }
+
+    @Test("Übersicht, Konten und Analyse mit Beispieldaten")
+    func rendersMainScreens() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["MAIN_SCREENS_DIR"] else { return }
+        let output = URL(fileURLWithPath: directory)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let dependencies = PreviewDependencies.dependencies()
+        let privacy = PrivacyPresentationState(defaults: scratchDefaults())
+        let size = CGSize(width: 1_080, height: 1_000)
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "-dark" : ""
+            try await render(DashboardView(dependencies: dependencies), size: size, scheme: scheme, privacy: privacy, name: "overview\(suffix)", directory: output)
+            try await render(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: scheme, privacy: privacy, name: "accounts\(suffix)", directory: output)
+            try await render(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: scheme, privacy: privacy, name: "analytics\(suffix)", directory: output)
+        }
+        let narrow = CGSize(width: 620, height: 900)
+        try await render(DashboardView(dependencies: dependencies), size: narrow, scheme: .light, privacy: privacy, name: "overview-narrow", directory: output)
+        try await render(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: narrow, scheme: .light, privacy: privacy, name: "accounts-narrow", directory: output)
+        // Erstattungsmonat: Ausgaben unter der Nulllinie.
+        let calendar = Calendar.current
+        let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 7, day: 1)))
+        let spending: [Decimal] = [2_300, 1_900, -450, 2_100]
+        let points = spending.enumerated().map { index, value in
+            MonthlyCashflowPoint(monthStart: calendar.date(byAdding: .month, value: index, to: start)!, income: 2_850, spending: value)
+        }
+        try await render(MonthlyCashflowChart(points: points).padding(), size: CGSize(width: 700, height: 290), scheme: .light, privacy: privacy, name: "cashflow-refund", directory: output)
+        // iPhone-Kurve in Breite und Höhe der Übersicht.
+        let model = DashboardModel(dependencies: dependencies)
+        await model.load()
+        let pace = try #require(model.spendingPace)
+        // Auch ein 30-Tage-Monat ohne Vormonat darf die 29 nicht abschneiden.
+        let short = SpendingPace(current: pace.current, previous: [], daysInCurrentMonth: 30)
+        for (name, value) in [("pace-compact", pace), ("pace-compact-30", short)] {
+            try await render(SpendingPaceChart(model: model, pace: value, compact: true).frame(height: 130).padding(16),
+                             size: CGSize(width: 393, height: 170), scheme: .light, privacy: privacy, name: name, directory: output)
+        }
+        privacy.hidesAmounts = true
+        try await render(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: .light, privacy: privacy, name: "accounts-hidden", directory: output)
+        try await render(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: .light, privacy: privacy, name: "analytics-hidden", directory: output)
+    }
+
+    @Test("Prüfliste mit Beispieldaten in der tatsächlichen Dialoggröße")
+    func rendersReviewQueue() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["REVIEW_GALLERY_DIR"] else { return }
+        let output = URL(fileURLWithPath: directory)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let dependencies = PreviewDependencies.dependencies()
+        let privacy = PrivacyPresentationState(defaults: scratchDefaults())
+        let size = CGSize(width: 720, height: 540)
+        for scheme in [ColorScheme.light, .dark] {
+            privacy.hidesAmounts = scheme == .dark
+            try await render(
+                ReviewQueueView(dependencies: dependencies), size: size, scheme: scheme, privacy: privacy,
+                name: scheme == .light ? "review" : "review-hidden", directory: output
+            )
+        }
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entry = try #require(model.suggestedCategorizeEntries.first)
+        privacy.hidesAmounts = false
+        let picker = ReviewCategoryPicker(model: model, entry: entry, onChoose: { _, _ in }, onCreate: { _, _, _ in }, onClose: {})
+        try await render(picker, size: CGSize(width: 440, height: 510), scheme: .light,
+                         privacy: privacy, name: "review-picker", directory: output)
+    }
+
     @Test("Alle Bereiche und Dialoge rendern offscreen")
     func rendersGallery() async throws {
         guard outputDirectory != nil else { return }
@@ -98,7 +184,7 @@ struct ScreenGalleryRenderTests {
         }
     }
 
-    private func render<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, privacy: PrivacyPresentationState, name: String) async throws {
+    private func render<V: View>(_ view: V, size: CGSize, scheme: ColorScheme, privacy: PrivacyPresentationState, name: String, directory: URL? = nil) async throws {
         let root = view
             .environment(privacy)
             .environment(\.colorScheme, scheme)
@@ -123,7 +209,8 @@ struct ScreenGalleryRenderTests {
         let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         let png = try #require(rep.representation(using: .png, properties: [:]))
-        try png.write(to: outputDirectory!.appendingPathComponent("\(name).png"))
+        let target = try #require(directory ?? outputDirectory)
+        try png.write(to: target.appendingPathComponent("\(name).png"))
         window.contentView = nil
         window.close()
     }

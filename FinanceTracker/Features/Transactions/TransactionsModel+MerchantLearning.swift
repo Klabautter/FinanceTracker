@@ -73,8 +73,10 @@ extension TransactionsModel {
         guard let categoryID = transaction.categoryID,
               let category = categoriesByID[categoryID],
               CategoryHierarchy().isAssignable(categoryID, in: categories),
-              // Überweisungen an Personen sind jedes Mal etwas anderes.
-              !PersonNameDetector.isPersonName(transaction.effectiveMerchantName) else { return }
+              // Überweisungen an Personen sind jedes Mal etwas anderes. Nur
+              // wer sicher keine Person ist, bekommt eine Händler-Regel –
+              // ohne Sprachdaten unbestimmte Namen fragen nicht.
+              PersonNameDetector.classify(transaction.effectiveMerchantName) == .notPerson else { return }
         do {
             guard let (rule, existing) = try await merchantRule(for: transaction, categoryID: categoryID) else { return }
             let siblings = try await merchantSiblings(of: transaction, matching: rule, categoryID: categoryID)

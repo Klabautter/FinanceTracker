@@ -5,12 +5,10 @@ import Testing
 
 @Suite("ForecastWhatIf")
 struct ForecastWhatIfTests {
-    @Test("Ohne die offene Miete steigt der Planungsrest um genau die Miete")
+    @Test("Ohne die offene Miete steigt der freie Betrag um genau die Miete")
     func excludingRentRaisesAvailable() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!
-        let period = DateInterval(start: start, end: calendar.date(byAdding: .month, value: 1, to: start)!)
         let now = calendar.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: 12))!
         let rent = RecurringCommitment(
             name: "Miete", merchantKey: "VERMIETER", direction: .expense, cadence: .monthly,
@@ -23,20 +21,18 @@ struct ForecastWhatIfTests {
             bookedAt: calendar.date(from: DateComponents(year: 2026, month: 3, day: 1, hour: 9)),
             rawDescription: "ACME", rawMerchantName: "ACME", merchantDisplayName: "ACME"
         )
-        let inputs = ForecastInputs(
-            period: period, transactions: [salary], budgets: [], budgetProgresses: [],
-            commitments: [rent], explicitOccurrences: [], latestOccurrences: [:],
+        let inputs = SpendingPlanInputs(
+            transactions: [salary], commitments: [rent], explicitOccurrences: [], latestOccurrences: [:],
             baseCurrency: .eur, calendar: calendar, now: now, currencyConverter: CurrencyConverter()
         )
-        let base = inputs.forecast()
-        let withoutRent = inputs.forecast(excludingCommitments: [rent.id])
-        #expect(withoutRent.availableAmount - base.availableAmount == 900)
+        let base = inputs.plan(ownAmount: Money(amount: 1500, currency: .eur))
+        #expect(base.free == 600)
+        #expect(inputs.plan(base, applying: ForecastWhatIfScenario(paused: [rent.id])).free == 1500)
 
-        // Testweise günstigere Miete: der Planungsrest steigt um die Differenz.
-        let cheaperRent = inputs.forecast(amounts: [rent.id: 750])
-        #expect(cheaperRent.availableAmount - base.availableAmount == 150)
+        // Testweise günstigere Miete: der freie Betrag steigt um die Differenz.
+        #expect(inputs.plan(base, applying: ForecastWhatIfScenario(amounts: [rent.id: 750])).free == 750)
         // Ein ungültiger Betrag ändert nichts.
-        #expect(inputs.forecast(amounts: [rent.id: 0]).availableAmount == base.availableAmount)
+        #expect(inputs.plan(base, applying: ForecastWhatIfScenario(amounts: [rent.id: 0])).free == 600)
     }
 
     @Test("Reichweite im Was-wäre-wenn: weniger Monatsausgaben, turnusbereinigt")

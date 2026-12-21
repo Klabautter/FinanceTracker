@@ -353,16 +353,16 @@ final class VisualQAUITests: XCTestCase {
         settle()
         capture(app, name: "AddDataSource")
 
-        let importSource = app.buttons["CSV / Excel importieren"].firstMatch
+        let importSource = app.buttons["data-source-file"].firstMatch
         XCTAssertTrue(importSource.waitForExistence(timeout: 5), "Import-Aktion fehlt in der Datenquellen-Auswahl")
         guard importSource.exists else { return }
         importSource.tap()
-        let filePicker = app.buttons["CSV- oder Excel-Datei auswählen…"].firstMatch
+        let filePicker = app.buttons["import-choose-file"].firstMatch
         XCTAssertTrue(filePicker.waitForExistence(timeout: 10), "Import-Screen wurde nicht geöffnet")
         guard filePicker.exists else { return }
         settle()
         capture(app, name: "Import")
-        let importDone = app.buttons["Fertig"].firstMatch
+        let importDone = app.buttons["import-close"].firstMatch
         importDone.tap()
         XCTAssertTrue(filePicker.waitForNonExistence(timeout: 10), "Import-Screen wurde nicht geschlossen")
 

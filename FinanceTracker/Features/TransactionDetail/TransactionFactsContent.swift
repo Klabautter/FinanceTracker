@@ -55,21 +55,15 @@ struct TransactionFactsContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, AppSpacing.s)
                 }
-                cardDivider
-                factRow("Datum", AppDateFormatter.day(txn.displayDate))
                 if let accountName {
                     cardDivider
                     factRow("Konto", accountName)
                 }
                 cardDivider
                 factRow("Typ", txn.kind.displayName)
-                if let paymentMethod = txn.paymentMethod {
-                    cardDivider
-                    factRow("Zahlungsart", paymentMethod.displayName)
-                }
                 if let asset = txn.cryptoAsset, let cryptoAmount = txn.cryptoAmount {
                     cardDivider
-                    factRow("Krypto-Betrag", "\(cryptoAmount.description) \(asset)")
+                    factRow("Krypto-Betrag", privacyState.masked("\(cryptoAmount.description) \(asset)"))
                 }
                 if let originalAmount = txn.originalAmount,
                    let originalCurrency = txn.originalCurrency {
@@ -83,8 +77,8 @@ struct TransactionFactsContent: View {
                     cardDivider
                     factRow(
                         "Cashback",
-                        "+" + PrivacyAwareMoney.string(Money(amount: cashbackAmount, currency: cashbackCurrency), privacy: privacyState),
-                        valueColor: AppPalette.positive
+                        PrivacyAwareMoney.signed(Money(amount: cashbackAmount, currency: cashbackCurrency), privacy: privacyState),
+                        valueColor: privacyState.hidesAmounts ? .primary : AppPalette.positive
                     )
                 }
             }
@@ -153,6 +147,10 @@ struct TransactionFactsContent: View {
             if showsTechnicalDetails {
                 factsCard {
                     factRow("Quelle", txn.source.displayName)
+                    if let paymentMethod = txn.paymentMethod {
+                        cardDivider
+                        factRow("Zahlungsart", paymentMethod.displayName)
+                    }
                     if let externalID = txn.externalID {
                         cardDivider
                         factRow("Provider-ID", externalID)
@@ -200,7 +198,7 @@ struct TransactionFactsContent: View {
                 if txn.status == .pending {
                     PendingLabel()
                 } else if txn.status != .booked {
-                    statusBadge(for: txn.status)
+                    statusText(for: txn.status)
                 }
             }
             .font(.subheadline)
@@ -236,15 +234,10 @@ struct TransactionFactsContent: View {
                 Text(txn.effectiveMerchantName)
                     .font(.title3.weight(.semibold))
                     .lineLimit(2)
-                // Passt Datum und Kategorie nicht in eine Zeile, bleibt das
-                // Datum: die Kategorie steht direkt darunter in der Karte.
-                ViewThatFits(in: .horizontal) {
-                    Text("\(AppDateFormatter.day(txn.displayDate)) · \(category?.name ?? String(localized: "Ohne Kategorie"))")
-                    Text(AppDateFormatter.day(txn.displayDate))
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                Text(AppDateFormatter.day(txn.displayDate))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: AppSpacing.s)
             VStack(alignment: .trailing, spacing: 4) {
@@ -252,9 +245,9 @@ struct TransactionFactsContent: View {
                     .font(AppTypography.largeMetric)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .layoutPriority(1)
-                statusBadge(for: txn.status)
+                statusText(for: txn.status)
             }
+            .layoutPriority(1)
         }
         .padding(.bottom, AppSpacing.xs)
     }
@@ -447,22 +440,10 @@ struct TransactionFactsContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func statusBadge(for status: TransactionStatus) -> some View {
+    private func statusText(for status: TransactionStatus) -> some View {
         Text(status.displayName)
             .font(.caption.weight(.medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(AppFill.tinted(statusColor(for: status))))
-            .foregroundStyle(statusColor(for: status))
-    }
-
-    private func statusColor(for status: TransactionStatus) -> Color {
-        switch status {
-        case .pending: AppPalette.warning
-        case .booked: AppPalette.positive
-        case .reversed: .gray
-        case .cancelled: AppPalette.critical
-        }
+            .foregroundStyle(.secondary)
     }
 }
 

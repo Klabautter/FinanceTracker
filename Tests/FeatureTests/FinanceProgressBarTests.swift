@@ -4,6 +4,7 @@ import Testing
 
 /// Die Tempo-Markierung im Budgetbalken (erwarteter Stand heute) erscheint
 /// nur, wo sie etwas aussagt (Entscheid 08.12.2026).
+@MainActor
 @Suite("FinanceProgressBar: Tempo-Markierung")
 struct FinanceProgressBarTests {
     @Test("Sichtbar zwischen leerem und vollem Balken")

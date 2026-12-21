@@ -67,11 +67,13 @@ struct RecurringHeadline: View {
 }
 
 /// Zeile eines wiederkehrenden Eintrags (iPhone): Anfangsbuchstabe in der
-/// Kategoriefarbe, Name, ein Termin, ganzer Betrag.
+/// Kategoriefarbe, Name, optional Termin/Turnus, ganzer Betrag.
 struct RecurringPlanRow: View {
     let item: FixkostenPresentation.MobileItem
     let group: FixkostenPresentation.MobileGroup
     let category: Category?
+    /// `false`, wenn das Datum bereits über einer Tagesgruppe steht.
+    var showsDate: Bool = true
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     private var commitment: RecurringCommitment { item.row.commitment }
@@ -86,10 +88,12 @@ struct RecurringPlanRow: View {
                     .font(AppTypography.rowTitle)
                     .foregroundStyle(isSettled ? Color.secondary : Color.primary)
                     .lineLimit(1)
-                Text(meta)
-                    .font(AppTypography.rowMeta)
-                    .foregroundStyle(group == .overdue ? AppPalette.critical : Color.secondary)
-                    .lineLimit(1)
+                if let meta {
+                    Text(meta)
+                        .font(AppTypography.rowMeta)
+                        .foregroundStyle(group == .overdue ? AppPalette.critical : Color.secondary)
+                        .lineLimit(1)
+                }
             }
             .layoutPriority(1)
             Spacer(minLength: AppSpacing.s)
@@ -111,17 +115,19 @@ struct RecurringPlanRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// „−985 €“ / „+2.850 €“: geplante Beträge ohne Cent.
+    /// Kleine Beträge mit Cent anzeigen, damit aus einem Abo nicht „−0 €“ wird.
     private var amount: String {
         let value = commitment.expectedAmount
         let magnitude = value < 0 ? -value : value
-        let text = PrivacyAwareMoney.wholeString(magnitude, currency: commitment.currency, privacy: privacyState)
+        let text = magnitude > 0 && magnitude < 1
+            ? PrivacyAwareMoney.decimalString(magnitude, currency: commitment.currency, privacy: privacyState)
+            : PrivacyAwareMoney.wholeString(magnitude, currency: commitment.currency, privacy: privacyState)
         guard !privacyState.hidesAmounts, magnitude != 0 else { return text }
         return (isIncome ? "+" : MoneyFormatter.minusSign) + text
     }
 
     /// Nur, was vom Normalfall abweicht: Termin, seltener Turnus, Status.
-    private var meta: String {
+    private var meta: String? {
         let cadence = commitment.cadence == .monthly ? nil : commitment.cadence.displayName
         switch group {
         case .overdue:
@@ -131,6 +137,7 @@ struct RecurringPlanRow: View {
         case .paused:
             return String(localized: "pausiert")
         case .thisWeek, .later, .other:
+            guard showsDate else { return cadence }
             let date = item.date.map { AppDateFormatter.relativeShortDay($0) } ?? String(localized: "kein Termin")
             return [date, cadence].compactMap { $0 }.joined(separator: " · ")
         }

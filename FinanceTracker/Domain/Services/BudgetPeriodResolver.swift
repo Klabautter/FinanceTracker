@@ -171,22 +171,27 @@ struct BudgetPeriodResolver: Sendable {
     /// - Keine Zahlung ≤ referenceDate oder kein planbarer Folgetermin →
     ///   `insufficientSalaryHistory`.
     /// - Income-Commitment fehlt → `missingSalaryCommitment`.
-    private func salaryCycleInterval(
+    ///
+    /// - Parameter explicitOccurrences: Vom Nutzer zugeordnete Zahlungen; sie
+    ///   zählen auch bei abweichendem Händler oder Betrag als Gehalt.
+    func salaryCycleInterval(
         incomeID: UUID,
         containing date: Date,
         calendar: Calendar,
         recurringCommitments: [RecurringCommitment],
-        transactions: [Transaction]
+        transactions: [Transaction],
+        explicitOccurrences: [RecurringOccurrence] = []
     ) throws -> DateInterval {
         guard let incomeCommitment = recurringCommitments.first(where: { $0.id == incomeID }) else {
             throw BudgetPeriodResolverError.missingSalaryCommitment(incomeID: incomeID)
         }
 
-        let matches = RecurringPaymentMatcher.matchingTransactions(
+        let assignedIDs = Set(explicitOccurrences.lazy.filter { $0.commitmentID == incomeID }.map(\.transactionID))
+        let matches = (RecurringPaymentMatcher.matchingTransactions(
             for: incomeCommitment,
             in: transactions,
             calendar: calendar
-        )
+        ) + transactions.filter { assignedIDs.contains($0.id) })
         .compactMap { $0.bookedAt ?? $0.authorizedAt }
         .sorted()
 

@@ -114,11 +114,17 @@ final class ReviewQueueModel {
 
     var categoryCreationRequest: CategoryCreationRequest?
 
-
-    func requestCategoryCreation(for entry: ReviewQueueEntry, suggestedName: String? = nil, suggestedParentID: Category.ID? = nil) {
+    /// Die neue Kategorie gilt nur für diese Buchung, außer der Nutzer wählt
+    /// ausdrücklich `.merchant`.
+    func requestCategoryCreation(
+        for entry: ReviewQueueEntry,
+        suggestedName: String? = nil,
+        suggestedParentID: Category.ID? = nil,
+        scope: CategoryAssignmentScope = .transactionOnly
+    ) {
         categoryCreationRequest = CategoryCreationRequest(
             entry: entry,
-            scope: canRememberMerchant(for: entry) ? .merchant : .transactionOnly,
+            scope: safeScope(scope, for: entry),
             suggestedName: suggestedName,
             suggestedParentID: suggestedParentID
         )
@@ -172,10 +178,14 @@ final class ReviewQueueModel {
         loadState = .loading
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
-        repeat {
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
             reloadRequested = false
-            failure = await loadOnce()
-        } while reloadRequested && !Task.isCancelled
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce() }.value
+        }
     }
 
     private func loadOnce() async -> String? {
@@ -453,8 +463,8 @@ final class ReviewQueueModel {
     }
 
     /// Sammel-Übernahme nur für Vorschläge aus dem eigenen Verlauf. Was das
-    /// Sprachmodell aus dem Namen liest, kann danebenliegen und würde als
-    /// Händler-Regel dauerhaft wirken, das bestätigt der Nutzer einzeln.
+    /// Sprachmodell aus dem Namen liest, kann danebenliegen, das bestätigt
+    /// der Nutzer einzeln.
     var bulkAcceptableEntries: [ReviewQueueEntry] {
         suggestedCategorizeEntries.filter { suggestions[$0.id]?.origin == .history }
     }
@@ -467,50 +477,166 @@ final class ReviewQueueModel {
         return (category, suggestion.supportCount)
     }
 
-    /// 1-Klick: Vorschlag übernehmen, mit Händler-Regel (Scope `.merchant`),
-    /// sodass alle ähnlichen mitgeprüft werden und der Händler nie wieder
-    /// auftaucht. Ohne Merkregel-Möglichkeit gilt die Auswahl nur für diese
-    /// Transaktion.
     /// Schließt den Hinweis zur letzten fehlgeschlagenen Aktion.
     func dismissActionError() {
         actionError = nil
     }
 
-    func acceptSuggestion(_ entry: ReviewQueueEntry) async {
+    /// 1-Klick: Vorschlag übernehmen. Gilt ohne weitere Angabe nur für diese
+    /// Buchung; eine Händler-Regel entsteht ausschließlich mit dem
+    /// ausdrücklichen Scope `.merchant`.
+    func acceptSuggestion(_ entry: ReviewQueueEntry, scope: CategoryAssignmentScope = .transactionOnly) async {
         guard let suggestion = suggestions[entry.id] else { return }
         await assignCategory(
             entry.item(for: .uncategorized),
             categoryID: suggestion.categoryID,
-            scope: canRememberMerchant(for: entry) ? .merchant : .transactionOnly
+            scope: safeScope(scope, for: entry)
         )
     }
 
-    /// Bulk: alle Verlauf-Vorschläge übernehmen. Jeder Händler wird genau einmal
-    /// angefasst, nach der Händler-Zuweisung verlieren Geschwister ihren
-    /// `.uncategorized`-Grund und werden übersprungen.
-    /// Ein Undo-Schritt für alles, was dabei geschrieben wurde,
-    /// einschließlich der angelegten Händler-Regeln.
-    func acceptAllSuggestions() async {
-        bulkUndoChange = ReviewUndoChange()
-        defer {
-            if let change = bulkUndoChange {
-                bulkUndoChange = nil
-                registerUndo(change, name: String(localized: "Alle Vorschläge übernehmen"))
-            }
+    /// Ohne sichere Merkregel gilt die Auswahl nur für die einzelne Buchung.
+    private func safeScope(_ scope: CategoryAssignmentScope, for entry: ReviewQueueEntry) -> CategoryAssignmentScope {
+        scope == .merchant && canRememberMerchant(for: entry) ? .merchant : .transactionOnly
+    }
+
+    /// Läuft gerade „Alle Vorschläge übernehmen“?
+    private(set) var isAcceptingAllSuggestions = false
+
+    /// Bulk: alle Verlauf-Vorschläge übernehmen, als EIN Undo-Schritt.
+    /// Standardmäßig bekommt jede Buchung genau ihren eigenen Vorschlag, ohne
+    /// Händler-Regel. Mit `.merchant` entstehen zusätzlich die Regeln.
+    func acceptAllSuggestions(scope: CategoryAssignmentScope = .transactionOnly) async {
+        guard !isAcceptingAllSuggestions else { return }
+        isAcceptingAllSuggestions = true
+        defer { isAcceptingAllSuggestions = false }
+
+        // Vorschläge festhalten: Ein Nachladen während des Speicherns darf
+        // nicht ändern, was der Nutzer bestätigt hat.
+        let accepted = bulkAcceptableEntries.compactMap { entry in
+            suggestions[entry.id].map { (entry: entry, categoryID: $0.categoryID) }
         }
-        for entry in bulkAcceptableEntries {
+        let undoChange: ReviewUndoChange
+        switch scope {
+        case .transactionOnly:
+            undoChange = await assignSuggestedTransactions(
+                Dictionary(accepted.map { ($0.entry.id, $0.categoryID) }, uniquingKeysWith: { first, _ in first })
+            )
+        case .merchant:
+            undoChange = await assignSuggestedMerchants(accepted)
+        }
+        registerUndo(undoChange, name: String(localized: "Alle Vorschläge übernehmen"))
+    }
+
+    /// Schreibt alle Einzelzuordnungen in einem Vorgang (ganz oder gar nicht).
+    private func assignSuggestedTransactions(_ suggested: [Transaction.ID: Category.ID]) async -> ReviewUndoChange {
+        let targets = suggested.filter { !processingTransactionIDs.contains($0.key) }
+        guard !targets.isEmpty else { return ReviewUndoChange() }
+        let operationIDs = Set(targets.keys)
+        processingTransactionIDs.formUnion(operationIDs)
+        defer { processingTransactionIDs.subtract(operationIDs) }
+
+        let hierarchy = CategoryHierarchy()
+        let allowed = Set(hierarchy.assignableCategories(in: categories).map(\.id))
+        guard targets.values.allSatisfy(allowed.contains) else {
+            actionError = String(localized: "Diese Kategorie kann Transaktionen nicht direkt zugewiesen werden.")
+            return ReviewUndoChange()
+        }
+        do {
+            // Vollständige Buchungen laden (leichte Projection nie
+            // zurückschreiben). Inzwischen anders zugeordnete bleiben.
+            let now = Date()
+            let updates = try await dependencies.transactionRepository.transactions(ids: operationIDs)
+                .compactMap { stored -> Transaction? in
+                    guard stored.categoryID == nil, let categoryID = targets[stored.id] else { return nil }
+                    var updated = stored
+                    updated.categoryID = categoryID
+                    updated.updatedAt = now
+                    return updated
+                }
+            if !updates.isEmpty {
+                try await dependencies.transactionRepository.upsert(updates)
+                let updatedIDs = Set(updates.map(\.id))
+                applyAssignedCategories(targets.filter { updatedIDs.contains($0.key) })
+                markLocallyChanged()
+            }
+            actionError = nil
+            if updates.count < targets.count {
+                // Die Liste war veraltet: Bestand neu lesen.
+                await load()
+            }
+            return ReviewUndoChange(categories: updates.map {
+                .init(transactionID: $0.id, previous: nil, updated: $0.categoryID)
+            })
+        } catch {
+            actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
+            return ReviewUndoChange()
+        }
+    }
+
+    /// Jeder Händler wird genau einmal angefasst: Nach der Zuweisung verlieren
+    /// Geschwister ihren `.uncategorized`-Grund und werden übersprungen.
+    private func assignSuggestedMerchants(
+        _ accepted: [(entry: ReviewQueueEntry, categoryID: Category.ID)]
+    ) async -> ReviewUndoChange {
+        var undoChange = ReviewUndoChange()
+        var firstError: String?
+        for (entry, categoryID) in accepted {
             let stillOpen = items.contains {
                 $0.transaction.id == entry.id && $0.reason == .uncategorized
             }
             guard stillOpen else { continue }
-            await acceptSuggestion(entry)
+            actionError = nil
+            undoChange.append(await performAssignment(
+                entry.item(for: .uncategorized),
+                categoryID: categoryID,
+                scope: safeScope(.merchant, for: entry)
+            ))
+            firstError = firstError ?? actionError
+        }
+        // Ein späterer Erfolg verdeckt einen früheren Fehler nicht.
+        if let firstError { actionError = firstError }
+        return undoChange
+    }
+
+    /// Zieht gespeicherte Kategorien in der offenen Liste nach.
+    private func applyAssignedCategories(_ assigned: [Transaction.ID: Category.ID]) {
+        items = items.compactMap { existingItem in
+            guard let categoryID = assigned[existingItem.transaction.id] else { return existingItem }
+            guard existingItem.reason != .uncategorized else { return nil }
+            var transaction = existingItem.transaction
+            transaction.categoryID = categoryID
+            return ReviewItem(
+                transaction: transaction,
+                reason: existingItem.reason,
+                linkedTransactionID: existingItem.linkedTransactionID
+            )
         }
     }
 
     // MARK: - Undo (AGENTS #31)
 
-    /// Sammelt während „Alle Vorschläge übernehmen" die Einzeländerungen.
-    @ObservationIgnored private var bulkUndoChange: ReviewUndoChange?
+    /// Der Verlauf hält nur diese Kennung fest, nicht die ganze Prüfliste.
+    private final class ReviewSession {}
+    private let session = ReviewSession()
+    private var isUndoingReview = false
+
+    /// Nur wenn der oberste Schritt des gemeinsamen Verlaufs aus dieser
+    /// Prüflistensitzung stammt und gerade nichts gespeichert wird.
+    var canUndoReview: Bool {
+        !isUndoingReview && !isAcceptingAllSuggestions && processingTransactionIDs.isEmpty
+            && dependencies.undoService.canUndo(for: session)
+    }
+
+    /// Nimmt den letzten Schritt dieser Prüflistensitzung zurück, nie eine
+    /// fremde Aktion. Liste und Zähler sind danach aktuell.
+    func undoReview() async {
+        guard canUndoReview else { return }
+        isUndoingReview = true
+        defer { isUndoingReview = false }
+        actionError = nil
+        await dependencies.undoService.undo()
+        await reloadIfNeeded()
+    }
 
     /// Legt einen Schritt im gemeinsamen Verlauf der App ab. Der Schritt
     /// schreibt direkt über die Repositories und braucht dieses Model nicht:
@@ -518,13 +644,10 @@ final class ReviewQueueModel {
     /// offen, lädt sie über die neue Datenrevision nach.
     private func registerUndo(_ change: ReviewUndoChange, name: String) {
         guard !change.isEmpty else { return }
-        if bulkUndoChange != nil {
-            bulkUndoChange?.append(change)
-            return
-        }
         let dependencies = self.dependencies
         dependencies.undoService.register(
             name: name,
+            owner: session,
             revert: { [weak self] in
                 do {
                     try await change.revert(using: dependencies)
@@ -547,18 +670,30 @@ final class ReviewQueueModel {
         categoryID: UUID,
         scope: CategoryAssignmentScope = .transactionOnly
     ) async {
+        let undoChange = await performAssignment(item, categoryID: categoryID, scope: scope)
+        registerUndo(undoChange, name: String(localized: "Kategorie"))
+    }
+
+    /// Speichert die Zuordnung und liefert genau das, was geschrieben wurde,
+    /// auch wenn ein späterer Schritt fehlschlägt.
+    private func performAssignment(
+        _ item: ReviewItem,
+        categoryID: UUID,
+        scope: CategoryAssignmentScope
+    ) async -> ReviewUndoChange {
+        var undoChange = ReviewUndoChange()
         let operationIDs: Set<Transaction.ID>
         if scope == .merchant {
             operationIDs = matchingUncategorizedTransactionIDs(for: item.transaction)
         } else {
             operationIDs = [item.transaction.id]
         }
-        guard processingTransactionIDs.isDisjoint(with: operationIDs) else { return }
+        guard processingTransactionIDs.isDisjoint(with: operationIDs) else { return undoChange }
         processingTransactionIDs.formUnion(operationIDs)
         defer { processingTransactionIDs.subtract(operationIDs) }
         guard CategoryHierarchy().isAssignable(categoryID, in: categories) else {
             actionError = String(localized: "Diese Kategorie kann Transaktionen nicht direkt zugewiesen werden.")
-            return
+            return undoChange
         }
         do {
             // WP14: Das Item stammt aus der LEICHTEN Projection: vor einer
@@ -566,7 +701,7 @@ final class ReviewQueueModel {
             // Felder der Persistenz verloren gehen.
             guard var updated = try await dependencies.transactionRepository.transaction(id: item.transaction.id) else {
                 actionError = String(localized: "Die Transaktion konnte nicht geladen werden.")
-                return
+                return undoChange
             }
             let previousCategoryID = updated.categoryID
             updated.categoryID = categoryID
@@ -574,12 +709,9 @@ final class ReviewQueueModel {
 
             try await dependencies.transactionRepository.upsert([updated])
             var affectedIDs: Set<Transaction.ID> = [updated.id]
-            // Undo nimmt genau zurück, was hier gespeichert wird, auch wenn
-            // ein späterer Schritt fehlschlägt.
-            var undoChange = ReviewUndoChange(categories: [
+            undoChange.categories.append(
                 .init(transactionID: updated.id, previous: previousCategoryID, updated: categoryID)
-            ])
-            defer { registerUndo(undoChange, name: String(localized: "Kategorie")) }
+            )
 
             if scope == .merchant {
                 let existingRules = try await dependencies.ruleRepository.rules()
@@ -589,8 +721,9 @@ final class ReviewQueueModel {
                     existingRules: existingRules
                 ) else {
                     actionError = String(localized: "Für diesen Händler kann keine sichere Merkregel erstellt werden.")
+                    applyAssignedCategories([updated.id: categoryID])
                     markLocallyChanged()
-                    return
+                    return undoChange
                 }
                 let previousRule = existingRules.first(where: { $0.id == rule.id })
                 if previousRule != rule {
@@ -609,22 +742,20 @@ final class ReviewQueueModel {
                 createdRuleTransactionIDs.insert(updated.id)
             }
 
-            items = items.compactMap { existingItem in
-                guard affectedIDs.contains(existingItem.transaction.id) else { return existingItem }
-                guard existingItem.reason != .uncategorized else { return nil }
-                var transaction = existingItem.transaction
-                transaction.categoryID = categoryID
-                return ReviewItem(
-                    transaction: transaction,
-                    reason: existingItem.reason,
-                    linkedTransactionID: existingItem.linkedTransactionID
-                )
-            }
+            applyAssignedCategories(Dictionary(uniqueKeysWithValues: affectedIDs.map { ($0, categoryID) }))
             actionError = nil
             markLocallyChanged()
         } catch {
-            actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
+            if undoChange.categories.isEmpty {
+                actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
+            } else {
+                // Die Buchung ist zugeordnet, nur die Merkregel fehlt.
+                applyAssignedCategories([item.transaction.id: categoryID])
+                actionError = String(localized: "Die Regel konnte nicht gespeichert werden.")
+                markLocallyChanged()
+            }
         }
+        return undoChange
     }
 
     func markReviewed(_ item: ReviewItem) async {
@@ -658,6 +789,9 @@ final class ReviewQueueModel {
         defer { processingTransactionIDs.remove(entry.id) }
         do {
             try await dependencies.transactionRepository.deleteTransactions(ids: [entry.id])
+            // Endgültig und ohne eigenen Schritt: Rückgängig nähme sonst
+            // stattdessen eine ältere Aktion zurück.
+            dependencies.undoService.removeAll()
             items.removeAll { $0.transaction.id == entry.id }
             actionError = nil
             markLocallyChanged()

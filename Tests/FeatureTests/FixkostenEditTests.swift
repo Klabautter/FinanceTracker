@@ -27,6 +27,25 @@ struct FixkostenEditTests {
         )
     }
 
+    @Test("Kategorie eines Zahlungsplans bleibt erhalten, bis die Liste geladen ist")
+    func categorySurvivesLoadingAndMissingOptions() async throws {
+        let dependencies = try makeDependencies()
+        let catalog = FinanceTracker.Category.defaultCatalog()
+        let parents = Set(catalog.compactMap(\.parentID))
+        let leaf = try #require(catalog.first { !parents.contains($0.id) })
+        var plan = makeCommitment()
+        plan.categoryID = leaf.id
+        let model = FixkostenDetailModel(commitment: plan, dependencies: dependencies)
+        #expect(model.leafCategories.isEmpty)
+        #expect(model.categoryID == leaf.id)
+        await model.load()
+        #expect(model.categoryID == leaf.id)
+        try await dependencies.categoryRepository.upsert(catalog)
+        await model.load()
+        #expect(model.leafCategories.contains { $0.id == leaf.id })
+        #expect(model.categoryID == leaf.id)
+    }
+
     @Test("Persist mit gültiger Eingabe speichert und meldet Erfolg (§37)")
     func persistSuccess() async throws {
         let dependencies = try makeDependencies()

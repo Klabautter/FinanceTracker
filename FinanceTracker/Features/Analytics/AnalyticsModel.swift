@@ -24,6 +24,15 @@ struct AnalyticsScope: Hashable, Sendable {
         ].joined(separator: " · ")
     }
 
+    /// Im schmalen Kopf stehen nur tatsächlich gesetzte Filter.
+    var activeFilterTitle: String {
+        [
+            selectionSummary(accountNames, allTitle: "", countTitle: { String(localized: "\($0) Konten") }),
+            selectionSummary(categoryNames, allTitle: "", countTitle: { String(localized: "\($0) Kategorien") }),
+            source?.displayName ?? ""
+        ].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     func inMonth(_ interval: DateInterval) -> AnalyticsScope {
         var monthQuery = query
         monthQuery.dateInterval = interval
@@ -109,6 +118,10 @@ final class AnalyticsModel {
     private(set) var previousPeriodCovered = false
     private(set) var monthlyPoints: [MonthlyCashflowPoint] = []
     private(set) var scope: AnalyticsScope?
+    /// Im Diagramm gewählter Monat (Monatsstart); `nil` = ganzer Zeitraum.
+    private(set) var selectedMonth: Date?
+    /// Auswertung je Monat aus `monthlyPoints`, auch für leere Monate.
+    private var monthSnapshots: [Date: AnalyticsSnapshot] = [:]
     private(set) var availableAccounts: [Account] = []
     private(set) var availableCategories: [Category] = []
     /// Laden der Analyse (AGENTS #37); diese Ansicht hat keine Aktionen.
@@ -125,6 +138,7 @@ final class AnalyticsModel {
     private struct CacheKey: Hashable {
         let revision: Int
         let range: DateRange
+        let currentMonth: Date?
         let accounts: Set<UUID>
         let categories: Set<UUID>
         let source: TransactionSource?
@@ -140,6 +154,7 @@ final class AnalyticsModel {
         let previousSnapshot: AnalyticsSnapshot
         let previousPeriodCovered: Bool
         let monthlyPoints: [MonthlyCashflowPoint]
+        let monthSnapshots: [Date: AnalyticsSnapshot]
         let scope: AnalyticsScope
         let fxSnapshot: FXRateSnapshot?
     }
@@ -185,7 +200,11 @@ final class AnalyticsModel {
     private var cacheRevision: Int = -1
     private var activeFilterLoadTask: Task<Void, Never>?
 
-    var range: DateRange = .last12Months
+    var range: DateRange = .last12Months {
+        didSet {
+            if range != oldValue { selectedMonth = nil }
+        }
+    }
     var filterAccountIDs: Set<UUID> = []
     var filterCategoryIDs: Set<UUID> = []
     var filterSource: TransactionSource?
@@ -208,9 +227,34 @@ final class AnalyticsModel {
     /// Lücken innerhalb des tatsächlichen Datenbereichs bleiben sichtbar.
     var displayedMonthlyPoints: [MonthlyCashflowPoint] {
         guard let firstDataIndex = monthlyPoints.firstIndex(where: { point in
-            point.income != 0 || point.spending != 0
+            point.income != 0 || point.spending != 0 || point.monthStart == selectedMonth
         }) else { return [] }
         return Array(monthlyPoints[firstDataIndex...])
+    }
+
+    /// Auswertung des gewählten Monats, ohne Auswahl die des Zeitraums.
+    var displayedSnapshot: AnalyticsSnapshot? {
+        guard let selectedMonth else { return snapshot }
+        return monthSnapshots[selectedMonth]
+    }
+
+    /// Buchungsbereich passend zu `displayedSnapshot`.
+    var displayedScope: AnalyticsScope? {
+        guard let selectedMonth else { return scope }
+        guard let end = calendar.date(byAdding: .month, value: 1, to: selectedMonth) else { return nil }
+        return scope?.inMonth(DateInterval(start: selectedMonth, end: end))
+    }
+
+    /// Wählt einen Monat des geladenen Zeitraums. Derselbe Monat oder `nil`
+    /// hebt die Auswahl auf, Monate außerhalb des Zeitraums ändern nichts.
+    func selectMonth(_ month: Date?) {
+        guard let month, let start = Self.monthStart(of: month, calendar: calendar),
+              start != selectedMonth else {
+            selectedMonth = nil
+            return
+        }
+        guard monthSnapshots[start] != nil else { return }
+        selectedMonth = start
     }
 
     /// WP15: Load-Generation: verhindert, dass ein veralteter Load ein
@@ -234,6 +278,7 @@ final class AnalyticsModel {
         let key = CacheKey(
             revision: dataRevision,
             range: range,
+            currentMonth: Self.monthStart(of: Date(), calendar: calendar),
             accounts: filterAccountIDs,
             categories: filterCategoryIDs,
             source: filterSource,
@@ -264,11 +309,7 @@ final class AnalyticsModel {
             }
             if useCache {
                 cache.touch(key)
-                snapshot = entry.snapshot
-                previousSnapshot = entry.previousSnapshot
-                previousPeriodCovered = entry.previousPeriodCovered
-                monthlyPoints = entry.monthlyPoints
-                scope = entry.scope
+                show(entry)
                 loadState = .loaded
                 return
             }
@@ -326,7 +367,7 @@ final class AnalyticsModel {
                 converter: resolvedFX.map { $0.converter } ?? CurrencyConverter()
             )
             let calculationCalendar = calendar
-            let monthsBack = range.monthsBack
+            let monthsBack = key.range.monthsBack
             let calculations = await Task.detached(priority: .userInitiated) {
                 let snapshot = calculator.snapshot(
                     transactions: transactions,
@@ -349,38 +390,36 @@ final class AnalyticsModel {
                     splitLines: splitLines,
                     categoryIDs: currentScope.query.categoryIDs
                 )
-                return (snapshot, previous, monthly)
+                let months = Self.monthSnapshots(
+                    for: monthly.map(\.monthStart),
+                    transactions: transactions,
+                    categories: categories,
+                    splitLines: splitLines,
+                    categoryIDs: currentScope.query.categoryIDs,
+                    calculator: calculator,
+                    calendar: calculationCalendar
+                )
+                return (snapshot, previous, monthly, months)
             }.value
 
             // Auch während der CPU-Phase kann ein neuer Filterload starten.
             // Nur der aktuelle Lauf darf seine fertigen Aggregate committen.
             guard generation == loadGeneration, !Task.isCancelled else { return }
-            let calculatedSnapshot = calculations.0
-            let calculatedPrevious = calculations.1
-            let calculatedMonthly = calculations.2
-
-            let covered = Self.previousPeriodCovered(
-                current: transactions,
-                previous: previousTransactions,
-                previousInterval: prevInterval
-            )
-            snapshot = calculatedSnapshot
-            previousSnapshot = calculatedPrevious
-            previousPeriodCovered = covered
-            monthlyPoints = calculatedMonthly
-            scope = currentScope
-
-            cache.insert(
-                CacheEntry(
-                    snapshot: calculatedSnapshot,
-                    previousSnapshot: calculatedPrevious,
-                    previousPeriodCovered: covered,
-                    monthlyPoints: calculatedMonthly,
-                    scope: currentScope,
-                    fxSnapshot: resolvedFX
+            let entry = CacheEntry(
+                snapshot: calculations.0,
+                previousSnapshot: calculations.1,
+                previousPeriodCovered: Self.previousPeriodCovered(
+                    current: transactions,
+                    previous: previousTransactions,
+                    previousInterval: prevInterval
                 ),
-                for: key
+                monthlyPoints: calculations.2,
+                monthSnapshots: calculations.3,
+                scope: currentScope,
+                fxSnapshot: resolvedFX
             )
+            show(entry)
+            cache.insert(entry, for: key)
 
             if generation == loadGeneration {
                 loadState = .loaded
@@ -393,6 +432,60 @@ final class AnalyticsModel {
         }
     }
 
+    /// Übernimmt ein Ergebnis-Paket geschlossen, ob frisch oder aus dem Cache.
+    private func show(_ entry: CacheEntry) {
+        snapshot = entry.snapshot
+        previousSnapshot = entry.previousSnapshot
+        previousPeriodCovered = entry.previousPeriodCovered
+        monthlyPoints = entry.monthlyPoints
+        monthSnapshots = entry.monthSnapshots
+        scope = entry.scope
+        // Nach einem Monatswechsel kann der gewählte Monat herausfallen.
+        if let selectedMonth, monthSnapshots[selectedMonth] == nil {
+            self.selectedMonth = nil
+        }
+    }
+
+    /// Dieselbe Berechnung wie für den Zeitraum, je Monat auf die bereits
+    /// geladenen Buchungen angewendet. Monate ohne Buchungen sind enthalten.
+    nonisolated private static func monthSnapshots(
+        for months: [Date],
+        transactions: [Transaction],
+        categories: [Category],
+        splitLines: [TransactionSplitLine],
+        categoryIDs: Set<UUID>,
+        calculator: AnalyticsCalculator,
+        calendar: Calendar
+    ) -> [Date: AnalyticsSnapshot] {
+        var transactionsByMonth: [Date: [Transaction]] = [:]
+        var monthByTransaction: [UUID: Date] = [:]
+        for transaction in transactions {
+            guard let month = monthStart(of: transaction.displayDate, calendar: calendar) else { continue }
+            transactionsByMonth[month, default: []].append(transaction)
+            monthByTransaction[transaction.id] = month
+        }
+        var splitLinesByMonth: [Date: [TransactionSplitLine]] = [:]
+        for line in splitLines {
+            guard let month = monthByTransaction[line.parentTransactionID] else { continue }
+            splitLinesByMonth[month, default: []].append(line)
+        }
+        var snapshots: [Date: AnalyticsSnapshot] = [:]
+        for month in months {
+            snapshots[month] = calculator.snapshot(
+                transactions: transactionsByMonth[month] ?? [],
+                categories: categories,
+                calendar: calendar,
+                splitLines: splitLinesByMonth[month] ?? [],
+                categoryIDs: categoryIDs
+            )
+        }
+        return snapshots
+    }
+
+    nonisolated private static func monthStart(of date: Date, calendar: Calendar) -> Date? {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: date))
+    }
+
     func filtersChanged() {
         // Zwischen Filterauswahl und Task-Start dürfen die alten Aggregate
         // nicht unter dem neuen Filterzustand stehen bleiben.
@@ -401,6 +494,7 @@ final class AnalyticsModel {
         previousSnapshot = nil
         previousPeriodCovered = false
         monthlyPoints = []
+        monthSnapshots = [:]
         scope = nil
         loadState = .loading
         activeFilterLoadTask?.cancel()
@@ -411,6 +505,11 @@ final class AnalyticsModel {
 
     func resetFilters() {
         range = .last12Months
+        selectedMonth = nil
+        clearScopeFilters()
+    }
+
+    func clearScopeFilters() {
         filterAccountIDs = []
         filterCategoryIDs = []
         filterSource = nil
@@ -419,8 +518,10 @@ final class AnalyticsModel {
 
     /// Roadmap #92: Ausgaben-Vergleich zum gleichen Abschnitt der
     /// vorangehenden Periode (siehe `previousInterval(current:now:calendar:)`).
+    /// Er gilt dem ganzen Zeitraum und entfällt bei gewähltem Monat.
     var spendingTrendPercent: Double? {
-        guard let current = snapshot?.totalSpending,
+        guard selectedMonth == nil,
+              let current = snapshot?.totalSpending,
               let previous = previousSnapshot?.totalSpending,
               previous > 0,
               previousPeriodCovered else { return nil }
@@ -459,7 +560,7 @@ final class AnalyticsModel {
     }
 
     var categoryPieItems: [CategoryTotal] {
-        guard let all = snapshot?.spendingByCategory, !all.isEmpty else { return [] }
+        guard let all = displayedSnapshot?.spendingByCategory, !all.isEmpty else { return [] }
         if all.count <= 8 {
             return all
         }
@@ -476,7 +577,7 @@ final class AnalyticsModel {
     /// Reihenfolge der Rangliste. `nil` steht für „Ohne Kategorie“ und ist
     /// nur enthalten, wenn dieser Posten selbst unter den kleineren liegt.
     var remainderCategoryIDs: [UUID?] {
-        Self.remainderCategoryIDs(in: snapshot?.spendingByCategory ?? [])
+        Self.remainderCategoryIDs(in: displayedSnapshot?.spendingByCategory ?? [])
     }
 
     /// Welche Kategorien ein Eintrag der Kategorienliste öffnet: der
@@ -491,7 +592,7 @@ final class AnalyticsModel {
     }
 
     var topMerchants: [MerchantTotal] {
-        Array(snapshot?.spendingByMerchant.prefix(10) ?? [])
+        Array(displayedSnapshot?.spendingByMerchant.prefix(10) ?? [])
     }
 
     var parentCategoriesForFilter: [Category] {

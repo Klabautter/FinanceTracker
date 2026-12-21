@@ -288,7 +288,7 @@ struct CurrencyConversionNotice: View {
     /// Nur wenn etwas fehlt oder der Kurs veraltet ist, braucht es den
     /// auffälligen Kasten; eine gewöhnliche Umrechnung ist eine leise Zeile
     /// mit den Details als Tooltip.
-    private var needsAttention: Bool {
+    var needsAttention: Bool {
         snapshot.excludedForeignTransactionCount > 0
             || (fxSnapshot.map { FXRateStatusPresentation.isWarning($0) } ?? false)
     }

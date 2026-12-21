@@ -11,7 +11,7 @@ struct DrilldownRowAmounts: Equatable, Sendable {
 /// Pagination statt Full-History-Load und sichtbarem Fehler-State.
 struct CategoryDrilldownSheet: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     let categoryName: String
     let dateInterval: DateInterval
@@ -51,7 +51,9 @@ struct CategoryDrilldownSheet: View {
         dateInterval: DateInterval,
         currency: CurrencyCode,
         dependencies: Dependencies,
-        scope: AnalyticsScope? = nil
+        scope: AnalyticsScope? = nil,
+        kind: CategoryDrilldownModel.Kind = .categories,
+        converter: CurrencyConverter? = nil
     ) {
         self.dependencies = dependencies
         self.categoryName = categoryName
@@ -62,7 +64,7 @@ struct CategoryDrilldownSheet: View {
             dateInterval: dateInterval,
             currency: currency,
             dependencies: dependencies,
-            scope: scope
+            scope: scope, kind: kind, converter: converter
         ))
     }
 
@@ -79,7 +81,7 @@ struct CategoryDrilldownSheet: View {
                 case .empty:
                     EmptyStateView(
                         title: String(localized: "Keine Transaktionen"),
-                        message: String(localized: "Für „\(categoryName)“ wurden im ausgewählten Zeitraum keine Ausgaben gefunden."),
+                        message: model.kind == .cashflow ? String(localized: "Keine Buchungen, die zum Saldo beitragen.") : String(localized: "Für „\(categoryName)“ wurden im ausgewählten Zeitraum keine Ausgaben gefunden."),
                         systemImage: "tray"
                     )
                 case .content:
@@ -92,14 +94,15 @@ struct CategoryDrilldownSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                        .accessibilityIdentifier("drilldown-done")
                 }
             }
         }
         #if os(macOS)
         .frame(width: 520, height: 560)
         #endif
-        .task { await model.load() }
-        .sheet(item: $selectedTransaction, onDismiss: { Task { await model.load() } }) { transaction in
+        .task(id: model.dataRevision) { await model.reloadIfNeeded() }
+        .sheet(item: $selectedTransaction) { transaction in
             // Hosts pass the live composition through their capability existential.
             if let appDependencies = dependencies as? AppDependencies {
                 TransactionDetailSheet(transactionID: transaction.id, dependencies: appDependencies)
@@ -113,67 +116,129 @@ struct CategoryDrilldownSheet: View {
         }
     }
 
+    @ViewBuilder
     private var transactionList: some View {
+        #if os(iOS)
+        if let scope = model.scope {
+            List {
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    Text(scope.compactSummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("analytics-bookings-scope")
+                    ForEach(model.totals, id: \.currency) { total in
+                        PlainAdaptiveRow {
+                            Text(model.canLoadMore ? "Geladene Summe" : (model.kind == .cashflow ? "Saldo" : "Summe"))
+                        } trailing: {
+                            Text(PrivacyAwareMoney.signed(total, privacy: privacyState)).monospacedDigit()
+                        }
+                        .font(.headline)
+                    }
+                }
+                .padding(.bottom, AppSpacing.s)
+                .plainListRow()
+                transactionRows
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(AppPalette.plainCanvas)
+        } else {
+            transactionForm
+        }
+        #else
+        transactionForm
+        #endif
+    }
+
+    private var transactionForm: some View {
         Form {
             Section {
                 LabeledContent("Geladene Transaktionen", value: "\(model.transactions.count)")
                 ForEach(model.totals, id: \.currency) { total in
                     LabeledContent("Summe") {
-                        Text(PrivacyAwareMoney.string(total, privacy: privacyState))
-                            .monospacedDigit()
+                        Text(PrivacyAwareMoney.string(total, privacy: privacyState)).monospacedDigit()
                     }
                 }
             }
-            ForEach(model.transactions) { txn in
-                Button {
-                    selectedTransaction = txn
-                } label: {
-                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                        TransactionRowView(transaction: model.displayTransaction(for: txn), category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
-                        if let original = model.rowAmounts(for: txn)?.originalAmount {
-                            Text(PrivacyAwareMoney.signed(original, privacy: privacyState))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(original, privacy: privacyState, signed: true))
-                        }
-                        if model.hasSplitPortion(txn.id) {
-                            Text("Kategorieanteil der aufgeteilten Transaktion")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-            }
-            if model.canLoadMore {
-                Button {
-                    Task { await model.loadNextPage() }
-                } label: {
-                    if model.isLoadingPage {
-                        ProgressView()
-                    } else {
-                        Text("Weitere laden")
-                    }
-                }
-                .disabled(model.isLoadingPage)
-            }
-            if let actionError = model.actionError {
-                InlineNotice(message: actionError, tone: .warning)
-            }
+            transactionRows
         }
         .financeFormStyle()
     }
 
+    @ViewBuilder
+    private var transactionRows: some View {
+        ForEach(model.transactions) { txn in
+            Button {
+                selectedTransaction = txn
+            } label: {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    transactionLabel(txn)
+                    if let original = model.rowAmounts(for: txn)?.originalAmount {
+                        Text(PrivacyAwareMoney.signed(original, privacy: privacyState))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(original, privacy: privacyState, signed: true))
+                    }
+                    if model.hasSplitPortion(txn.id) {
+                        Text("Kategorieanteil der aufgeteilten Transaktion")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("drilldown-row-\(txn.id)")
+        }
+        if model.canLoadMore {
+            Button {
+                Task { await model.loadNextPage() }
+            } label: {
+                if model.isLoadingPage {
+                    ProgressView()
+                } else {
+                    Text("Weitere laden")
+                }
+            }
+            .disabled(model.isLoadingPage)
+        }
+        // Neuladen fehlgeschlagen: Die alten Zeilen bleiben stehen.
+        if let failure = model.loadState.failureMessage {
+            InlineNotice(message: failure, tone: .warning)
+            Button("Erneut versuchen") { Task { await model.load() } }
+        }
+        if let actionError = model.actionError {
+            InlineNotice(message: actionError, tone: .warning)
+        }
+    }
+
+    @ViewBuilder
+    private func transactionLabel(_ transaction: Transaction) -> some View {
+        let displayed = model.displayTransaction(for: transaction)
+        #if os(iOS)
+        if model.scope != nil {
+            let category = model.categoryForRow(transaction)
+            let date = AppDateFormatter.relativeShortDay(transaction.displayDate)
+            let detail = [date, model.kind == .cashflow ? category?.name : nil].compactMap { $0 }.joined(separator: " · ")
+            TransactionRowView(transaction: displayed, category: category, detail: .text(detail), showsDate: false)
+        } else {
+            TransactionRowView(transaction: displayed, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+        }
+        #else
+        TransactionRowView(transaction: displayed, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+        #endif
+    }
 }
 
 @MainActor
 @Observable
 final class CategoryDrilldownModel {
     /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     /// Gewählte Kategorien wie übergeben (`nil` = „Ohne Kategorie“).
     let requestedCategoryIDs: [UUID?]
@@ -183,25 +248,50 @@ final class CategoryDrilldownModel {
     private let effectiveTransactionResolver = EffectiveTransactionResolver()
     private var calculator: AnalyticsCalculator?
     private let pageSize: Int
-    private let scope: AnalyticsScope?
+    enum Kind { case categories, cashflow }
+    let kind: Kind
+    let scope: AnalyticsScope?
+    private let fixedConverter: CurrencyConverter?
     /// Aufgelöste Auswahl inklusive aller Unterkategorien.
     private(set) var selectedCategoryIDs: Set<UUID?> = []
     /// Die gezeigte Kategorie, für die Farbe der Zeilen.
     private(set) var category: Category?
-    private var rawOffset = 0
+    private var categoriesByID: [UUID: Category] = [:]
 
-    private(set) var transactions: [Transaction] = []
-    private var splitPortions: [UUID: Money] = [:]
-    private var displayAmounts: [UUID: DrilldownRowAmounts] = [:]
-
-    func rowAmounts(for transaction: Transaction) -> DrilldownRowAmounts? {
-        displayAmounts[transaction.id]
+    func categoryForRow(_ transaction: Transaction) -> Category? {
+        if kind == .categories { return category }
+        guard !hasSplitPortion(transaction.id), let id = transaction.categoryID else { return nil }
+        return categoriesByID[id]
     }
 
-    func hasSplitPortion(_ id: UUID) -> Bool { splitPortions[id] != nil }
+    /// Geladene Zeilen samt Beträgen; wird immer als Ganzes ersetzt, damit
+    /// beim Neuladen nie eine leere oder halbe Liste erscheint.
+    private struct LoadedRows {
+        var transactions: [Transaction] = []
+        var splitPortions: [UUID: Money] = [:]
+        var displayAmounts: [UUID: DrilldownRowAmounts] = [:]
+        var rawOffset = 0
+        var canLoadMore = false
+    }
+
+    private var rows = LoadedRows()
+    var transactions: [Transaction] { rows.transactions }
+    var canLoadMore: Bool { rows.canLoadMore }
+
+    /// Datenstand der gezeigten Zeilen (`nil` = noch nie geladen).
+    @ObservationIgnored private var loadedRevision: Int?
+    /// Nur der jüngste Ladevorgang darf schreiben.
+    @ObservationIgnored private var loadGeneration = 0
+    var dataRevision: Int { dependencies.changeTracker.revision }
+
+    func rowAmounts(for transaction: Transaction) -> DrilldownRowAmounts? {
+        rows.displayAmounts[transaction.id]
+    }
+
+    func hasSplitPortion(_ id: UUID) -> Bool { rows.splitPortions[id] != nil }
 
     func displayTransaction(for transaction: Transaction) -> Transaction {
-        guard let portion = displayAmounts[transaction.id] else { return transaction }
+        guard let portion = rows.displayAmounts[transaction.id] else { return transaction }
         var displayed = transaction
         displayed.amount = portion.baseAmount
         return displayed
@@ -217,7 +307,6 @@ final class CategoryDrilldownModel {
     /// Aktion und steht in `actionError`.
     private(set) var loadState: LoadState = .loading
     private(set) var actionError: String?
-    private(set) var canLoadMore = false
     private(set) var isLoadingPage = false
     var isLoading: Bool { loadState.isLoading }
 
@@ -245,8 +334,12 @@ final class CategoryDrilldownModel {
         currency: CurrencyCode,
         dependencies: Dependencies,
         pageSize: Int = 300,
-        scope: AnalyticsScope? = nil
+        scope: AnalyticsScope? = nil,
+        kind: Kind = .categories,
+        converter: CurrencyConverter? = nil
     ) {
+        self.kind = kind
+        self.fixedConverter = converter
         self.requestedCategoryIDs = categoryIDs
         self.dateInterval = dateInterval
         self.currency = currency
@@ -255,18 +348,33 @@ final class CategoryDrilldownModel {
         self.scope = scope
     }
 
+    /// Lädt beim ersten Anzeigen und nach einer Datenänderung; eine nur
+    /// angesehene Buchung lässt Liste und Position unverändert.
+    func reloadIfNeeded() async {
+        guard loadedRevision != dataRevision else { return }
+        await load()
+    }
+
+    /// Vorhandene Zeilen bleiben bis zum Austausch stehen (AGENTS #37).
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let revision = dataRevision
         loadState = .loading
         actionError = nil
-        transactions = []
-        splitPortions = [:]
-        displayAmounts = [:]
-        rawOffset = 0
         var failure: String?
-        defer { loadState = failure.map { .failed($0) } ?? .loaded }
+        defer {
+            if generation == loadGeneration {
+                loadState = failure.map { .failed($0) } ?? .loaded
+            }
+        }
 
         do {
             let categories = try await dependencies.categoryRepository.categories()
+            guard generation == loadGeneration else { return }
+            if kind == .cashflow {
+                categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+            }
             // Farbe nur bei genau einer echten Kategorie; ein Sammelposten
             // bleibt neutral.
             if requestedCategoryIDs.count == 1, let only = requestedCategoryIDs.first, let id = only {
@@ -275,28 +383,72 @@ final class CategoryDrilldownModel {
                 category = nil
             }
             selectedCategoryIDs = Self.resolvedCategoryIDs(requestedCategoryIDs, in: categories)
-            calculator = AnalyticsCalculator(baseCurrency: currency, converter: await dependencies.fxRateProvider.converter())
-            try await appendPagesUntilVisible()
+            let converter: CurrencyConverter
+            if let fixedConverter {
+                converter = fixedConverter
+            } else {
+                converter = await dependencies.fxRateProvider.converter()
+            }
+            let calculator = AnalyticsCalculator(baseCurrency: currency, converter: converter)
+            // Mindestens so weit laden wie zuvor, sonst ginge die Position
+            // nach „Weitere laden“ verloren.
+            let previousOffset = rows.rawOffset
+            var loaded = LoadedRows()
+            repeat {
+                loaded = try await appendingPagesUntilVisible(to: loaded, using: calculator)
+            } while loaded.canLoadMore && loaded.rawOffset < previousOffset
+            guard generation == loadGeneration else { return }
+            self.calculator = calculator
+            rows = loaded
+            loadedRevision = revision
         } catch {
             failure = String(localized: "Transaktionen konnten nicht geladen werden.")
-            transactions = []
-            canLoadMore = false
         }
     }
 
     func loadNextPage() async {
-        guard canLoadMore, !isLoadingPage else { return }
+        guard canLoadMore, !isLoadingPage, !isLoading, let calculator else { return }
         isLoadingPage = true
         defer { isLoadingPage = false }
+        let generation = loadGeneration
         do {
-            try await appendPagesUntilVisible()
+            let loaded = try await appendingPagesUntilVisible(to: rows, using: calculator)
+            // Inzwischen neu geladen: Diese Seite gehört zum alten Stand.
+            guard generation == loadGeneration else { return }
+            rows = loaded
         } catch {
+            guard generation == loadGeneration else { return }
             actionError = String(localized: "Weitere Transaktionen konnten nicht geladen werden.")
         }
     }
 
-    private func appendPagesUntilVisible() async throws {
-        let visibleCountBeforeLoad = transactions.count
+    /// Gleiche Listen-Vorzeichen für Kategorie und Saldo, auch in Originalwährung.
+    private func displayedAmounts(
+        using calculator: AnalyticsCalculator,
+        transactions: [Transaction],
+        splits: [TransactionSplitLine]
+    ) -> [UUID: Money] {
+        switch kind {
+        case .categories:
+            let rows = calculator.spendingRowsContributing(
+                to: selectedCategoryIDs, transactions: transactions, splitLines: splits
+            )
+            return Dictionary(uniqueKeysWithValues: rows.map {
+                ($0.id, Money(amount: -$0.amount.amount, currency: $0.amount.currency))
+            })
+        case .cashflow:
+            let rows = calculator.cashflowRows(
+                transactions: transactions, splitLines: splits, categoryIDs: scope?.query.categoryIDs ?? []
+            )
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.amount) })
+        }
+    }
+
+    private func appendingPagesUntilVisible(
+        to existing: LoadedRows,
+        using calculator: AnalyticsCalculator
+    ) async throws -> LoadedRows {
+        var loaded = existing
         repeat {
             var query = scope?.query ?? TransactionQuery()
             // Kategorie wird nach effektiven Fakten und Splits ausgewertet.
@@ -306,12 +458,9 @@ final class CategoryDrilldownModel {
             let page = try await dependencies.transactionRepository.transactionPage(
                 matching: query,
                 sort: .dateDescending,
-                offset: rawOffset,
+                offset: loaded.rawOffset,
                 limit: pageSize
             )
-            rawOffset += page.transactions.count
-            canLoadMore = page.hasMore
-
             let annotations = try await dependencies.transactionAnnotationRepository.annotations(
                 transactionIDs: Set(page.transactions.map(\.id))
             )
@@ -322,33 +471,27 @@ final class CategoryDrilldownModel {
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
             )
-            let rows = calculator?.spendingRowsContributing(
-                to: selectedCategoryIDs, transactions: effective, splitLines: splits
-            ) ?? []
-            // Dieselbe Kategorie-/Split-/Netto-Semantik ohne FX ergibt die
-            // Originalanteile. Je Währung getrennt, nie durch Rückrechnung.
+            let amounts = displayedAmounts(using: calculator, transactions: effective, splits: splits)
             var originals: [UUID: Money] = [:]
-            for (originalCurrency, group) in Dictionary(grouping: effective, by: { $0.amount.currency })
+            for (originalCurrency, group) in Dictionary(grouping: effective, by: \.amount.currency)
                 where originalCurrency != currency {
-                let originalRows = AnalyticsCalculator(baseCurrency: originalCurrency)
-                    .spendingRowsContributing(to: selectedCategoryIDs, transactions: group, splitLines: splits)
-                for row in originalRows {
-                    originals[row.id] = Money(amount: -row.amount.amount, currency: originalCurrency)
-                }
+                let originalAmounts = displayedAmounts(
+                    using: AnalyticsCalculator(baseCurrency: originalCurrency), transactions: group, splits: splits
+                )
+                originals.merge(originalAmounts) { existing, _ in existing }
             }
-            let visibleIDs = Set(rows.map(\.id))
-            let visible = effective.filter { visibleIDs.contains($0.id) }
+            let visible = effective.filter { amounts[$0.id] != nil }
+            let projectsSplits = kind == .categories || scope?.query.categoryIDs.isEmpty == false
             let splitIDs = Set(splits.map(\.parentTransactionID))
-            for row in rows {
-                // Zeilen behalten das Vorzeichen der Transaktionsliste (Kauf
-                // negativ, Erstattung positiv); der Betrag der Summe entspricht
-                // dem Netto-Wert der Kategoriekarte.
-                let displayed = Money(amount: -row.amount.amount, currency: row.amount.currency)
-                displayAmounts[row.id] = DrilldownRowAmounts(baseAmount: displayed, originalAmount: originals[row.id])
-                if splitIDs.contains(row.id) { splitPortions[row.id] = displayed }
+            for (id, amount) in amounts {
+                loaded.displayAmounts[id] = DrilldownRowAmounts(baseAmount: amount, originalAmount: originals[id])
+                if projectsSplits && splitIDs.contains(id) { loaded.splitPortions[id] = amount }
             }
-            transactions.append(contentsOf: visible)
-        } while transactions.count == visibleCountBeforeLoad && canLoadMore
+            loaded.rawOffset += page.transactions.count
+            loaded.canLoadMore = page.hasMore
+            loaded.transactions.append(contentsOf: visible)
+        } while loaded.transactions.count == existing.transactions.count && loaded.canLoadMore
+        return loaded
     }
 
     /// Jede echte Kategorie zählt mit all ihren Unterkategorien; `nil`

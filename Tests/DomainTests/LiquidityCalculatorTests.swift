@@ -114,6 +114,7 @@ struct LiquidityCalculatorTests {
             summary("Getrennt", balance: 10_000, isActive: false)
         ])
         #expect(overview.total == Money(amount: 3400, currency: .eur))
+        #expect(overview.positiveTotal == Money(amount: 3900, currency: .eur))
         #expect(overview.shares.map(\.summary.account.name) == ["Giro", "USD", "Karte"])
         #expect(overview.usesConversion)
         #expect(overview.withoutBalance.map(\.account.name) == ["Bargeld"])

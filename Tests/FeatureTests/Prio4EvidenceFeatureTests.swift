@@ -389,13 +389,13 @@ struct Prio4EvidenceFeatureTests {
         }
     }
 
-    @Test("G3: Ein negativer verfügbarer Betrag erscheint in der kritischen Widget-Farbe")
-    func negativeAvailableUsesCriticalPalette() throws {
+    @Test("G3: Über dem Betrag im Plan bleibt das Widget ruhig, ohne kritische Farbe")
+    func negativeAvailableStaysCalm() throws {
         let negative = try renderedPixels(
             of: AvailableWidgetContent(snapshot: widgetSnapshot(budgets: [], available: -250)),
             size: CGSize(width: 170, height: 170)
         )
-        #expect(negative.contains { isClose($0, WidgetPalette.criticalValues.light) })
+        #expect(!negative.contains { isClose($0, WidgetPalette.criticalValues.light) })
         let positive = try renderedPixels(
             of: AvailableWidgetContent(snapshot: widgetSnapshot(budgets: [], available: 250)),
             size: CGSize(width: 170, height: 170)

@@ -67,9 +67,28 @@ struct CategoryCreationWhileAssigningTests {
         }
     }
 
-    @Test("Prüfliste: neue Kategorie wird dem Händler zugeordnet")
+    @Test("Prüfliste: neue Kategorie wird mit Händler-Scope dem Händler zugeordnet")
     func createAndAssignInReviewQueue() async throws {
         let (dependencies, transactions) = try await setup(merchants: ["Techniker Krankenkasse", "Techniker Krankenkasse"])
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entry = try #require(model.entries(for: .categorize).first)
+        let insurance = Catalog(name: "Versicherungen", systemIconName: "shield", colorToken: .teal)
+        try await dependencies.categoryRepository.upsert([insurance])
+
+        model.requestCategoryCreation(for: entry, scope: .merchant)
+        let request = try #require(model.categoryCreationRequest)
+        await model.categoryCreated(insurance, for: request)
+
+        for transaction in transactions {
+            #expect(try await storedCategory(transaction.id, dependencies) == insurance.id)
+        }
+    }
+
+    @Test("Prüfliste: neue Kategorie gilt standardmäßig nur für die Buchung, ohne Regel")
+    func createAndAssignSingleInReviewQueue() async throws {
+        let (dependencies, transactions) = try await setup(merchants: ["Techniker Krankenkasse", "Techniker Krankenkasse"])
+        let rulesBefore = try await dependencies.ruleRepository.rules()
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
         let entry = try #require(model.entries(for: .categorize).first)
@@ -81,8 +100,9 @@ struct CategoryCreationWhileAssigningTests {
         await model.categoryCreated(insurance, for: request)
 
         for transaction in transactions {
-            #expect(try await storedCategory(transaction.id, dependencies) == insurance.id)
+            #expect(try await storedCategory(transaction.id, dependencies) == (transaction.id == entry.id ? insurance.id : nil))
         }
+        #expect(Set(try await dependencies.ruleRepository.rules()) == Set(rulesBefore))
     }
 
     @Test("Namensvergleich für Dubletten ignoriert Groß-/Kleinschreibung und Umlaut-Punkte")

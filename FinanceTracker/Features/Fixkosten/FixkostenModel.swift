@@ -68,16 +68,36 @@ final class FixkostenModel {
 
     private let dismissedDefaultsKey = "dismissedRecurringKeys"
 
-    init(dependencies: Dependencies) {
+    /// Uhr für alle Zeiträume dieses Models; Tests setzen einen festen Tag.
+    @ObservationIgnored private let currentDate: () -> Date
+
+    init(dependencies: Dependencies, currentDate: @escaping () -> Date = { Date() }) {
         self.dependencies = dependencies
+        self.currentDate = currentDate
     }
 
+    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
+    @ObservationIgnored private var reloadRequested = false
+
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadRequested = true
+            return
+        }
         loadState = .loading
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce() }.value
+        }
+    }
 
+    private func loadOnce() async -> String? {
         dismissedKeys = Set(
             dependencies.userDefaults.stringArray(forKey: dismissedDefaultsKey) ?? []
         )
@@ -193,8 +213,9 @@ final class FixkostenModel {
             }
             suggestions = open.filter { !dismissedKeys.contains(dismissKey(for: $0)) }
             hiddenSuggestions = open.filter { dismissedKeys.contains(dismissKey(for: $0)) }
+            return nil
         } catch {
-            failure = String(localized: "Zahlungspläne konnten nicht geladen werden.")
+            return String(localized: "Zahlungspläne konnten nicht geladen werden.")
         }
     }
 
@@ -382,7 +403,7 @@ final class FixkostenModel {
         occurrencesByCommitment: [UUID: [RecurringOccurrence]]
     ) {
         let calendar = Calendar.current
-        let now = Date()
+        let now = currentDate()
         guard let windowEnd = calendar.date(byAdding: .day, value: 30, to: now),
               let planningEnd = calendar.date(byAdding: .month, value: 13, to: now) else {
             upcomingWithin30Days = []
@@ -462,7 +483,7 @@ final class FixkostenModel {
 
     private func currentMonthInterval() -> DateInterval {
         let calendar = Calendar.current
-        let now = Date()
+        let now = currentDate()
         if let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)),
            let end = calendar.date(byAdding: .month, value: 1, to: start) {
             return DateInterval(start: start, end: end)
@@ -473,7 +494,7 @@ final class FixkostenModel {
     private func last12MonthsQuery() -> TransactionQuery {
         var query = TransactionQuery()
         let calendar = Calendar.current
-        let now = Date()
+        let now = currentDate()
         if let currentStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now)),
            let start = calendar.date(byAdding: .month, value: -11, to: currentStart),
            let end = calendar.date(byAdding: .month, value: 1, to: currentStart) {

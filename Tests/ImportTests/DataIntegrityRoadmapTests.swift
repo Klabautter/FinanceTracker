@@ -310,12 +310,12 @@ struct DataIntegrityRoadmapTests {
             rawDescription: "ACME GMBH", rawMerchantName: "ACME GMBH", merchantDisplayName: "ACME GMBH"
         )
         let snapshot = ForecastService().forecast(
-            period: period, transactions: [paid], budgets: [], budgetProgresses: [],
+            period: period, transactions: [paid],
             commitments: [salary], baseCurrency: .eur, calendar: calendar, now: now
         )
         #expect(snapshot.realizedIncome == 2850)
         #expect(snapshot.expectedIncome == 0)
-        #expect(snapshot.availableAmount == 2850)
+        #expect(snapshot.totalIncome == 2850)
     }
 
     @Test("Händlervorschläge: gleiche Richtung, ähnlicher Betrag, häufigste zuerst")

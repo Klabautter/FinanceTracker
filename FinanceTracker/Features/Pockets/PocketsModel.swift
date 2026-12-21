@@ -82,12 +82,28 @@ final class PocketsModel {
         items.filter { $0.status == status }
     }
 
+    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
+    @ObservationIgnored private var reloadRequested = false
+
     func load(now: Date = Date()) async {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadRequested = true
+            return
+        }
         loadState = .loading
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
+        reloadRequested = false
+        failure = await loadOnce(now: now)
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce(now: now) }.value
+        }
+    }
 
+    private func loadOnce(now: Date) async -> String? {
         do {
             async let collectionsTask = dependencies.transactionCollectionRepository.collections()
             async let accountsTask = dependencies.accountRepository.accounts()
@@ -122,8 +138,9 @@ final class PocketsModel {
             if selectedCollectionID == nil || !items.contains(where: { $0.id == selectedCollectionID }) {
                 selectedCollectionID = items.first?.id
             }
+            return nil
         } catch {
-            failure = String(localized: "Sammlungen konnten nicht geladen werden.")
+            return String(localized: "Sammlungen konnten nicht geladen werden.")
         }
     }
 

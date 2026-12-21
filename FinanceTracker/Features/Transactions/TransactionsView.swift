@@ -758,7 +758,7 @@ private struct MacTransactionsTable: View {
                 amountCell(txn)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .width(min: 108, ideal: 116, max: 170)
+            .width(min: 108, ideal: 156, max: 208)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
         .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -813,6 +813,8 @@ private struct MacTransactionsTable: View {
             HStack(spacing: 6) {
                 Text(txn.effectiveMerchantName)
                     .fontWeight(.medium)
+                    .lineLimit(1)
+                    .help(txn.effectiveMerchantName)
                     .strikethrough(isVoided(txn))
                     .opacity(isVoided(txn) ? 0.55 : 1)
                     .accessibilityIdentifier("transaction-row-\(txn.id.uuidString)")
@@ -860,6 +862,8 @@ private struct MacTransactionsTable: View {
             // Gleiche Zeilenhöhe mit und ohne Kategorie-Symbol.
             .frame(minHeight: 20)
             .font(.callout)
+            .lineLimit(1)
+            .help(category?.name ?? Category.uncategorizedDisplayName)
         )
     }
 
@@ -876,17 +880,22 @@ private struct MacTransactionsTable: View {
         return withTransactionContextMenu(
             txn,
             HStack(spacing: 6) {
-                // Vorgemerkt: kleine Uhr vor dem Betrag, wie in der Übersicht.
-                if pending {
-                    Image(systemName: "clock")
-                        .font(.caption)
-                        .foregroundStyle(AppPalette.warning)
-                        .help(String(localized: "Vorgemerkt"))
-                        .accessibilityHidden(true)
+                if pending || voided {
+                    ViewThatFits(in: .horizontal) {
+                        Text(txn.status.displayName)
+                            .fixedSize()
+                        Image(systemName: pending ? "clock" : "xmark")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 }
                 MoneyText(money: txn.amount, signed: true)
                     .strikethrough(voided)
                     .opacity(voided ? 0.55 : 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
             }
             .help(voided ? String(localized: "\(txn.status.displayName) (zählt nicht in Auswertungen)") : (pending ? String(localized: "Vorgemerkt") : ""))
             .accessibilityElement(children: .combine)
@@ -1478,7 +1487,7 @@ private struct MobileTransactionsContent: View {
                 searchResultHeader
             }
             if groupsByDay {
-                ForEach(TransactionDaySection.sections(model.visibleTransactions)) { section in
+                ForEach(TransactionDaySection.sections(model.visibleTransactions, hasMore: model.canLoadMore)) { section in
                     Section {
                         ForEach(section.transactions) { txn in
                             transactionLink(txn, showsDate: false)
@@ -1515,16 +1524,16 @@ private struct MobileTransactionsContent: View {
     }
 
     private func dayHeader(_ section: TransactionDaySection) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        PlainAdaptiveRow {
             Text(TransactionDaySection.title(for: section.day, compact: true))
                 .font(.subheadline.weight(.semibold))
                 // Feste Farben: `.secondary` wäre im Abschnittskopf doppelt gedämpft.
                 .foregroundStyle(Color(uiColor: .label))
-            Spacer(minLength: AppSpacing.s)
-            let totals = section.totals.filter { $0.amount != 0 }
+        } trailing: {
+            let totals = section.headerTotals
             if !totals.isEmpty {
                 // Je Währung eine Summe; nie ohne Umrechnung addiert.
-                Text(totalsText(totals))
+                Text("Summe \(totalsText(totals))")
                     .font(.subheadline)
                     .monospacedDigit()
                     .foregroundStyle(Color(uiColor: .secondaryLabel))

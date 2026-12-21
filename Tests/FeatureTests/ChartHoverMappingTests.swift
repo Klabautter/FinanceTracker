@@ -39,7 +39,7 @@ struct ChartHoverMappingTests {
 
     // MARK: - MonthlyCashflowChart.nearestPoint
 
-    @Test("Cashflow: nächstliegender Monat wird gewählt")
+    @Test("Cashflow: der Monat unter dem Zeiger wird gewählt, auch in der zweiten Monatshälfte (Ausgabenbalken)")
     func nearestPointIsChosen() {
         let calendar = Calendar(identifier: .gregorian)
         func day(_ month: Int, _ day: Int) -> Date {
@@ -50,10 +50,11 @@ struct ChartHoverMappingTests {
             MonthlyCashflowPoint(monthStart: day(2, 1), income: 200, spending: 20)
         ]
 
-        // 5. Jan liegt nahe am Januar-Punkt.
         #expect(MonthlyCashflowChart.nearestPoint(to: day(1, 5), in: points)?.income == 100)
-        // 25. Jan liegt näher am Februar-Punkt.
-        #expect(MonthlyCashflowChart.nearestPoint(to: day(1, 25), in: points)?.income == 200)
+        #expect(MonthlyCashflowChart.nearestPoint(to: day(1, 25), in: points)?.income == 100)
+        #expect(MonthlyCashflowChart.nearestPoint(to: day(2, 27), in: points)?.income == 200)
+        // Außerhalb der Daten: der nächste Monat.
+        #expect(MonthlyCashflowChart.nearestPoint(to: day(4, 10), in: points)?.income == 200)
         #expect(MonthlyCashflowChart.nearestPoint(to: day(1, 15), in: []) == nil)
     }
 }

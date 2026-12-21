@@ -12,6 +12,7 @@ struct TransactionDaySection: Identifiable {
     /// bei anderer Sortierung mehrfach vorkommt.
     let index: Int
     var transactions: [Transaction]
+    private(set) var isComplete = true
 
     var id: String { "\(index)-\(day.timeIntervalSinceReferenceDate)" }
 
@@ -19,6 +20,12 @@ struct TransactionDaySection: Identifiable {
     /// der Reihenfolge des ersten Auftretens. Währungen werden nie ohne
     /// Umrechnung addiert; gemischte Tage zeigen mehrere Summen.
     var totals: [Money] { Self.totals(of: transactions) }
+
+    /// Eine Einzelbuchung braucht keine zweite Betragszeile. Am Seitenende
+    /// könnte die nächste Buchung noch zum selben Tag gehören.
+    var headerTotals: [Money] {
+        isComplete && transactions.count > 1 ? totals : []
+    }
 
     /// Summen je Währung einer beliebigen Buchungsmenge (z. B. Suchtreffer).
     static func totals(of transactions: [Transaction]) -> [Money] {
@@ -32,7 +39,9 @@ struct TransactionDaySection: Identifiable {
         return order.map { Money(amount: sums[$0] ?? 0, currency: $0) }
     }
 
-    static func sections(_ transactions: [Transaction], calendar: Calendar = .current) -> [TransactionDaySection] {
+    static func sections(
+        _ transactions: [Transaction], calendar: Calendar = .current, hasMore: Bool = false
+    ) -> [TransactionDaySection] {
         var sections: [TransactionDaySection] = []
         for transaction in transactions {
             let day = calendar.startOfDay(for: transaction.displayDate)
@@ -42,6 +51,7 @@ struct TransactionDaySection: Identifiable {
                 sections.append(TransactionDaySection(day: day, index: sections.count, transactions: [transaction]))
             }
         }
+        if hasMore, let last = sections.indices.last { sections[last].isComplete = false }
         return sections
     }
 

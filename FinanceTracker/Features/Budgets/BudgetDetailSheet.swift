@@ -13,7 +13,9 @@ struct BudgetDetailSheet: View {
     @State private var model: BudgetDetailModel
     @Environment(PrivacyPresentationState.self) private var privacyState
 
-    init(progress: BudgetProgress, dependencies: Dependencies, onEdit: @escaping () -> Void) {
+    init(
+        progress: BudgetProgress, dependencies: Dependencies, onEdit: @escaping () -> Void
+    ) {
         self.progress = progress
         self.dependencies = dependencies
         self.onEdit = onEdit
@@ -48,7 +50,9 @@ struct BudgetDetailSheet: View {
                     .padding(.top, AppSpacing.s)
                     .padding(.bottom, AppSpacing.xs)
                     .accessibilityLabel("Budgetverbrauch")
-                    Text("\(PrivacyAwareMoney.decimalString(progress.spent, currency: progress.currency, privacy: privacyState)) von \(PrivacyAwareMoney.decimalString(progress.effectiveLimit, currency: progress.currency, privacy: privacyState)) ausgegeben")
+                    Text(BudgetOverviewPresentation.usageLabel(spent: progress.spent, limit: progress.effectiveLimit) {
+                        PrivacyAwareMoney.decimalString($0, currency: progress.currency, privacy: privacyState)
+                    })
                         .font(.body)
                         .foregroundStyle(.secondary)
                     if model.fxSnapshot != nil || model.fxIsLoading {
@@ -72,10 +76,12 @@ struct BudgetDetailSheet: View {
                             }
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(PrivacyAwareMoney.decimalString(progress.spent, currency: progress.currency, privacy: privacyState))
+                            Text(PrivacyAwareMoney.decimalString(abs(progress.spent), currency: progress.currency, privacy: privacyState))
                                 .font(AppTypography.largeMetric.monospacedDigit())
                                 .foregroundStyle(progress.isOverBudget ? AppPalette.critical : .primary)
-                            Text("von \(PrivacyAwareMoney.decimalString(progress.effectiveLimit, currency: progress.currency, privacy: privacyState))")
+                            (progress.spent < 0
+                                ? Text("Netto gutgeschrieben")
+                                : Text("von \(PrivacyAwareMoney.decimalString(progress.effectiveLimit, currency: progress.currency, privacy: privacyState))"))
                                 .font(.callout.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }

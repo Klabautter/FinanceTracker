@@ -4,7 +4,8 @@ import Testing
 @testable import FinanceTracker
 
 /// Verlauf-Vorschläge in der Prüfliste: Offene „REWE“-Buchungen bekommen
-/// „Lebensmittel“ per 1 Klick (plus Händler-Regel), Bulk räumt alles ab.
+/// „Lebensmittel“ per 1 Klick, Bulk räumt alles ab. Eine Händler-Regel
+/// entsteht nur mit ausdrücklichem Scope `.merchant`.
 @MainActor
 @Suite("ReviewSuggestions")
 struct ReviewSuggestionTests {
@@ -61,14 +62,14 @@ struct ReviewSuggestionTests {
         #expect(model.suggestedCategorizeEntries.count == 2)
     }
 
-    @Test("Alle Vorschläge übernehmen räumt ab und merkt die Regel")
+    @Test("Alle Vorschläge übernehmen mit Händler-Scope räumt ab und merkt die Regel")
     func acceptAllClearsAndRemembers() async throws {
         let (dependencies, food) = try await seed()
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
         #expect(model.suggestedCategorizeEntries.count == 2)
 
-        await model.acceptAllSuggestions()
+        await model.acceptAllSuggestions(scope: .merchant)
 
         #expect(model.entries(for: .categorize).isEmpty)
         let rules = try await dependencies.ruleRepository.rules()
@@ -79,6 +80,90 @@ struct ReviewSuggestionTests {
         let stored = try await dependencies.transactionRepository.transactions(matching: query)
         #expect(stored.count == 5)
         #expect(stored.allSatisfy { $0.categoryID == food.id })
+    }
+
+    @Test("Standard: Einzelner Vorschlag gilt nur für diese Buchung, ohne Regel")
+    func acceptSingleOnlyTouchesTransaction() async throws {
+        let (dependencies, food) = try await seed()
+        let rulesBefore = try await dependencies.ruleRepository.rules()
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entry = try #require(model.entries(for: .categorize).first)
+        let sibling = try #require(model.entries(for: .categorize).last)
+        #expect(entry.id != sibling.id)
+
+        await model.acceptSuggestion(entry)
+
+        #expect(try await dependencies.transactionRepository.transaction(id: entry.id)?.categoryID == food.id)
+        #expect(try await dependencies.transactionRepository.transaction(id: sibling.id)?.categoryID == nil)
+        #expect(model.entries(for: .categorize).map(\.id) == [sibling.id])
+        #expect(Set(try await dependencies.ruleRepository.rules()) == Set(rulesBefore))
+    }
+
+    @Test("Standard: Sammelaktion ordnet alle Buchungen desselben Händlers zu, vorhandene Regel bleibt")
+    func acceptAllKeepsRules() async throws {
+        let (dependencies, food) = try await seed()
+        let other = Category(name: "Haushalt", systemIconName: "house")
+        try await dependencies.categoryRepository.upsert([other])
+        let rule = CategoryRule(priority: 0, condition: .merchantContains("REWE"), categoryID: other.id, origin: .user)
+        try await dependencies.ruleRepository.upsert([rule])
+        let rulesBefore = try await dependencies.ruleRepository.rules()
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let ids = Set(model.bulkAcceptableEntries.map(\.id))
+        #expect(ids.count == 2)
+        let revisionBefore = dependencies.changeTracker.revision
+
+        await model.acceptAllSuggestions()
+
+        let stored = try await dependencies.transactionRepository.transactions(ids: ids)
+        #expect(stored.count == 2)
+        #expect(stored.allSatisfy { $0.categoryID == food.id })
+        #expect(model.entries(for: .categorize).isEmpty)
+        #expect(model.actionError == nil)
+        #expect(!model.isAcceptingAllSuggestions)
+        #expect(Set(try await dependencies.ruleRepository.rules()) == Set(rulesBefore))
+        #expect(dependencies.changeTracker.revision == revisionBefore + 1)
+    }
+
+    @Test("Gleichzeitig doppelt ausgelöste Sammelaktion ergibt einen Undo-Schritt")
+    func concurrentAcceptAllRunsOnce() async throws {
+        let (dependencies, _) = try await seed()
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+
+        async let first: Void = model.acceptAllSuggestions()
+        async let second: Void = model.acceptAllSuggestions()
+        _ = await (first, second)
+
+        #expect(model.entries(for: .categorize).isEmpty)
+        await model.undoReview()
+        #expect(model.entries(for: .categorize).count == 2)
+        #expect(!dependencies.undoService.canUndo)
+    }
+
+    @Test("Sammelaktion überschreibt keine inzwischen anders zugeordnete Buchung")
+    func acceptAllSkipsStaleEntries() async throws {
+        let (dependencies, food) = try await seed()
+        let other = Category(name: "Haushalt", systemIconName: "house")
+        try await dependencies.categoryRepository.upsert([other])
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        let entries = model.bulkAcceptableEntries
+        let changedID = try #require(entries.first?.id)
+        let openID = try #require(entries.last?.id)
+        var changed = try #require(await dependencies.transactionRepository.transaction(id: changedID))
+        changed.categoryID = other.id
+        try await dependencies.transactionRepository.upsert([changed])
+
+        await model.acceptAllSuggestions()
+
+        #expect(try await dependencies.transactionRepository.transaction(id: changedID)?.categoryID == other.id)
+        #expect(try await dependencies.transactionRepository.transaction(id: openID)?.categoryID == food.id)
+        #expect(model.entries(for: .categorize).isEmpty)
+        await model.undoReview()
+        #expect(try await dependencies.transactionRepository.transaction(id: changedID)?.categoryID == other.id)
+        #expect(try await dependencies.transactionRepository.transaction(id: openID)?.categoryID == nil)
     }
 
     @Test("Ohne Verlauf kein Vorschlag, Menü bleibt")

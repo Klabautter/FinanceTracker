@@ -92,7 +92,7 @@ struct AppDependencies: Sendable {
         notificationScheduler: NotificationScheduler,
         fxRateProvider: any FXRateProvider = ECBFXRateProvider(loadsHistory: false),
         backupRestoreService: BackupRestoreService? = nil,
-        preferences: any AppPreferences = UserDefaultsAppPreferences(),
+        preferences: (any AppPreferences)? = nil,
         userDefaultsSuiteName: String? = nil,
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
@@ -126,7 +126,7 @@ struct AppDependencies: Sendable {
         self.notificationScheduler = notificationScheduler
         self.fxRateProvider = fxRateProvider
         self.backupRestoreService = backupRestoreService
-        self.preferences = preferences
+        self.preferences = preferences ?? Self.defaultPreferences(suiteName: userDefaultsSuiteName)
         self.userDefaultsSuiteName = userDefaultsSuiteName
         self.categoryAdvisor = categoryAdvisor
         self.questionInterpreter = questionInterpreter
@@ -135,6 +135,16 @@ struct AppDependencies: Sendable {
         self.bankSyncCoordinator = bankSyncCoordinator
         self.cloudSyncCoordinator = cloudSyncCoordinator
         self.walletPaymentGate = walletPaymentGate
+    }
+
+    /// Einstellungen im selben Bereich wie `userDefaults`: Demo- und
+    /// Rauchtest-Läufe nutzen ihren eigenen. Unit-Tests lesen und schreiben
+    /// nie die Einstellungen der installierten App.
+    private static func defaultPreferences(suiteName: String?) -> any AppPreferences {
+        if let suiteName, let suite = UserDefaults(suiteName: suiteName) {
+            return UserDefaultsAppPreferences(defaults: suite)
+        }
+        return AppDataDirectory.unitTestRoot() == nil ? UserDefaultsAppPreferences() : InMemoryAppPreferences()
     }
 
     /// Basiswährung für Summen und Prognosen (Einstellungen → Allgemein).
@@ -239,7 +249,7 @@ struct AppDependencies: Sendable {
             // Tageskurs-Historie nur in der App (`live()`), nicht in Tests.
             fxRateProvider: fxRateProvider ?? ECBFXRateProvider(loadsHistory: false),
             backupRestoreService: BackupRestoreService(modelContainer: container),
-            preferences: preferences ?? UserDefaultsAppPreferences(),
+            preferences: preferences,
             userDefaultsSuiteName: userDefaultsSuiteName,
             categoryAdvisor: categoryAdvisor,
             questionInterpreter: questionInterpreter,

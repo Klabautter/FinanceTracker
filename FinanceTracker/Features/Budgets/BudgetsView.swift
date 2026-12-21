@@ -220,19 +220,32 @@ struct BudgetsView: View {
             }
             .width(min: 100, ideal: 120)
             TableColumn("Fortschritt", value: \.statusSortOrder) { row in
-                HStack(spacing: AppSpacing.s) {
-                    FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6)
-                    Text(BentoDashboardContent.percentText(spent: row.progress.spent, limit: row.progress.effectiveLimit))
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(row.status.tone.foregroundColor)
-                        .frame(width: 44, alignment: .trailing)
+                if row.spent < 0 {
+                    if tableWidth >= Self.projectionColumnMinTableWidth {
+                        Label("Gutschrift", systemImage: "arrow.uturn.backward")
+                            .font(.caption)
+                    } else {
+                        Text(BudgetOverviewPresentation.creditLabel(
+                            PrivacyAwareMoney.decimalString(-row.spent, currency: row.currency, privacy: privacyState)
+                        ))
+                        .font(.caption.monospacedDigit())
+                        .lineLimit(2)
+                    }
+                } else {
+                    HStack(spacing: AppSpacing.s) {
+                        FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6)
+                        Text(BentoDashboardContent.percentText(spent: row.spent, limit: row.progress.effectiveLimit))
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(row.status.tone.foregroundColor)
+                            .frame(width: 44, alignment: .trailing)
+                    }
                 }
             }
             .width(min: 110, ideal: 120)
             if tableWidth >= Self.projectionColumnMinTableWidth {
                 TableColumn("Verbrauch", value: \.spent) { row in
-                    amountCell(row.spent, currency: row.currency)
+                    amountCell(abs(row.spent), currency: row.currency)
                 }
                 .width(min: 88, ideal: 100, max: 150)
             }
@@ -366,8 +379,10 @@ struct BudgetsView: View {
     private var summaryBar: some View {
         VStack(alignment: .leading, spacing: AppSpacing.s) {
             PlanningSummaryHero(
-                title: String(localized: "Verbraucht in allen Budgets"),
-                value: money(model.totalSpent),
+                title: model.totalSpent < 0
+                    ? String(localized: "Netto gutgeschrieben")
+                    : String(localized: "Verbraucht in allen Budgets"),
+                value: money(abs(model.totalSpent)),
                 caption: model.totalCarriedOver > 0
                     ? String(localized: "von \(money(model.totalLimit)) Limit, davon \(money(model.totalCarriedOver)) Übertrag")
                     : String(localized: "von \(money(model.totalLimit)) geplantem Limit"),
@@ -424,7 +439,7 @@ struct BudgetsView: View {
     }
 
     private var budgetUsageProgress: Double? {
-        guard model.totalLimit > 0 else { return nil }
+        guard model.totalLimit > 0, model.totalSpent >= 0 else { return nil }
         return NSDecimalNumber(decimal: model.totalSpent / model.totalLimit).doubleValue
     }
 
@@ -507,14 +522,20 @@ struct BudgetProgressRow: View {
             }
             FinanceProgressBar(fraction: row.progress.fraction, tone: row.status.tone, height: 6, marker: row.paceMarker)
             HStack(spacing: 4) {
-                Text(PrivacyAwareMoney.decimalString(row.spent, currency: row.currency, privacy: privacyState))
-                Text("von")
-                    .foregroundStyle(.secondary)
-                Text(PrivacyAwareMoney.decimalString(row.progress.effectiveLimit, currency: row.currency, privacy: privacyState))
-                Spacer(minLength: AppSpacing.s)
-                Text(BentoDashboardContent.percentText(spent: row.progress.spent, limit: row.progress.effectiveLimit))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(row.status == .onTrack ? Color.secondary : row.status.color)
+                if row.spent < 0 {
+                    Text(BudgetOverviewPresentation.creditLabel(
+                        PrivacyAwareMoney.decimalString(-row.spent, currency: row.currency, privacy: privacyState)
+                    ))
+                } else {
+                    Text(PrivacyAwareMoney.decimalString(row.spent, currency: row.currency, privacy: privacyState))
+                    Text("von")
+                        .foregroundStyle(.secondary)
+                    Text(PrivacyAwareMoney.decimalString(row.progress.effectiveLimit, currency: row.currency, privacy: privacyState))
+                    Spacer(minLength: AppSpacing.s)
+                    Text(BentoDashboardContent.percentText(spent: row.spent, limit: row.progress.effectiveLimit))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(row.status == .onTrack ? Color.secondary : row.status.color)
+                }
             }
             .font(.caption.monospacedDigit())
             .lineLimit(1)
@@ -533,9 +554,15 @@ struct BudgetProgressRow: View {
         }
         .padding(.vertical, AppSpacing.xs)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(row.name), \(row.status.title), verbraucht \(PrivacyAwareMoney.accessibilityLabel(row.spent, currency: row.currency, privacy: privacyState))"
-        )
+        .accessibilityLabel(usageAccessibilityLabel)
+    }
+
+    private var usageAccessibilityLabel: String {
+        let value = PrivacyAwareMoney.accessibilityLabel(abs(row.spent), currency: row.currency, privacy: privacyState)
+        if row.spent < 0 {
+            return [row.name, row.status.title, BudgetOverviewPresentation.creditLabel(value)].joined(separator: ", ")
+        }
+        return String(localized: "\(row.name), \(row.status.title), verbraucht \(value)")
     }
 }
 
@@ -623,6 +650,17 @@ struct BudgetOverviewRow: Identifiable, Sendable {
 }
 
 enum BudgetOverviewPresentation {
+    /// Übersteigen Erstattungen und Cashback die Ausgaben, steigt der Rest.
+    /// Der zugrunde liegende Verbrauch bleibt für alle Berechnungen negativ.
+    static func creditLabel(_ amount: String) -> String {
+        String(localized: "\(amount) netto gutgeschrieben")
+    }
+
+    static func usageLabel(spent: Decimal, limit: Decimal, format: (Decimal) -> String) -> String {
+        if spent < 0 { return creditLabel(format(-spent)) }
+        return String(localized: "\(format(spent)) von \(format(limit)) ausgegeben")
+    }
+
     static func filtered(
         _ rows: [BudgetOverviewRow],
         filter: BudgetOverviewFilter,
@@ -757,7 +795,7 @@ struct BudgetsHeadline: View {
                 .padding(.bottom, AppSpacing.xs)
                 .accessibilityHidden(true)
             }
-            Text("\(money(spent)) von \(money(limit)) ausgegeben")
+            Text(BudgetOverviewPresentation.usageLabel(spent: spent, limit: limit, format: money))
                 .font(.body)
                 .foregroundStyle(.secondary)
             if let days {
@@ -790,12 +828,24 @@ struct BudgetsHeadline: View {
 /// was übrig ist, darunter der Balken in der Pastellfarbe der Kategorie
 /// mit „heute“-Markierung. Rot sind Betrag und Balken eines
 /// überschrittenen Budgets, Ocker die Hochrechnung über dem Limit.
+/// Mit `compact: true` (Plan-Tab) erscheinen Name/Rest und Balken/Verbrauch
+/// in zwei kompakten Zeilen.
 struct BudgetPlanRow: View {
     let row: BudgetOverviewRow
     var category: Category?
+    var compact = false
     @Environment(PrivacyPresentationState.self) private var privacyState
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        if compact {
+            compactBody
+        } else {
+            standardBody
+        }
+    }
+
+    private var standardBody: some View {
         VStack(alignment: .leading, spacing: AppSpacing.s) {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -820,15 +870,7 @@ struct BudgetPlanRow: View {
                 .lineLimit(1)
                 .fixedSize()
             }
-            // Der Balken trägt die Farbe der Kategorie; überschritten wird er
-            // rot, damit man es ohne Lesen erkennt.
-            FinanceProgressBar(
-                fraction: row.progress.fraction,
-                tone: .neutral,
-                height: 6,
-                marker: (row.paceMarker ?? 0) < 0.97 ? row.paceMarker : nil,
-                fillColor: remaining < 0 ? AppPalette.critical : (category?.colorToken.pastel ?? AppPalette.brand)
-            )
+            progressBar
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -837,17 +879,115 @@ struct BudgetPlanRow: View {
         .accessibilityLabel(accessibilityText)
     }
 
+    private var compactBody: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            compactHeader
+            CompactBarRowLayout(barRatio: 0.6, spacing: AppSpacing.m, stackedSpacing: 6) {
+                progressBar
+                Text(compactMeta)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(isAtRisk ? AppPalette.warning : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(compactAccessibilityText)
+    }
+
+    @ViewBuilder
+    private var compactHeader: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                compactStatusAmount
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                Text(row.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: AppSpacing.s)
+                compactStatusAmount
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var compactStatusAmount: some View {
+        let isOver = remaining < 0
+        let amountText = Text(compactMoney(abs(remaining)))
+            .font(.callout.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(isOver ? AppPalette.critical : Color.primary)
+        if isOver {
+            Text("\(amountText) drüber")
+                .font(.callout)
+                .foregroundStyle(AppPalette.critical)
+        } else {
+            Text("\(amountText) übrig")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // Der Balken trägt die Farbe der Kategorie; überschritten wird er
+    // rot, damit man es ohne Lesen erkennt.
+    private var progressBar: some View {
+        FinanceProgressBar(
+            fraction: row.progress.fraction,
+            tone: .neutral,
+            height: 6,
+            marker: (row.paceMarker ?? 0) < 0.97 ? row.paceMarker : nil,
+            fillColor: remaining < 0 ? AppPalette.critical : (category?.colorToken.pastel ?? AppPalette.brand)
+        )
+    }
+
     private var remaining: Decimal { row.progress.effectiveLimit - row.progress.spent }
+
+    private var projectedOverrun: Decimal? {
+        guard !row.progress.isOverBudget,
+              let projection = row.projection,
+              projection > row.progress.effectiveLimit else { return nil }
+        return projection - row.progress.effectiveLimit
+    }
+
+    private var isAtRisk: Bool {
+        row.spent >= 0 && projectedOverrun != nil
+    }
 
     /// „651 € von 500 €“; läuft die Hochrechnung über das Limit, steht
     /// stattdessen die Warnung da.
     private var meta: String {
+        if row.spent < 0 { return BudgetOverviewPresentation.creditLabel(money(-row.spent)) }
         let usage = String(localized: "\(money(row.progress.spent)) von \(money(row.progress.effectiveLimit))")
         if row.progress.isOverBudget { return usage }
-        if let projection = row.projection, projection > row.progress.effectiveLimit {
-            return String(localized: "bei diesem Tempo ≈ \(money(projection - row.progress.effectiveLimit)) drüber")
+        if let overrun = projectedOverrun {
+            return String(localized: "bei diesem Tempo ≈ \(money(overrun)) drüber")
         }
         return usage
+    }
+
+    private var compactMeta: String {
+        if row.spent < 0 {
+            return BudgetOverviewPresentation.creditLabel(compactMoney(-row.spent))
+        }
+        // Gleiche Bezugsgröße in jeder Zeile. Die Hochrechnung steht im Detail.
+        let limit = row.progress.effectiveLimit
+        let nearBoundary = remaining != 0 && abs(remaining) < 1
+        let spentNeedsFraction = (row.spent != 0 && abs(row.spent) < 1) || nearBoundary
+        let limitNeedsFraction = (limit != 0 && abs(limit) < 1) || (nearBoundary && Self.hasFraction(limit))
+        let spentText = compactNumber(row.progress.spent, showsFraction: spentNeedsFraction)
+        let limitText = compactMoney(limit, forceDecimals: limitNeedsFraction)
+        return String(localized: "\(spentText) von \(limitText)")
     }
 
     private var accessibilityText: String {
@@ -856,8 +996,105 @@ struct BudgetPlanRow: View {
         return "\(row.name), \(state), \(meta)"
     }
 
+    private var compactAccessibilityText: String {
+        let amount = PrivacyAwareMoney.accessibilityLabel(abs(remaining), currency: row.currency, privacy: privacyState)
+        let state = remaining < 0 ? String(localized: "\(amount) drüber") : String(localized: "\(amount) übrig")
+        let detail: String
+        if row.spent < 0 {
+            let credit = PrivacyAwareMoney.accessibilityLabel(-row.spent, currency: row.currency, privacy: privacyState)
+            detail = BudgetOverviewPresentation.creditLabel(credit)
+        } else {
+            let spent = PrivacyAwareMoney.accessibilityLabel(row.progress.spent, currency: row.currency, privacy: privacyState)
+            let limit = PrivacyAwareMoney.accessibilityLabel(row.progress.effectiveLimit, currency: row.currency, privacy: privacyState)
+            detail = String(localized: "\(spent) von \(limit)")
+        }
+        return "\(row.name), \(state), \(detail)"
+    }
+
     private func money(_ value: Decimal) -> String {
         PrivacyAwareMoney.wholeString(value, currency: row.currency, privacy: privacyState)
+    }
+
+    /// Vermeidet irreführende Rundung auf „0 €“ bei wenigen Cent.
+    private func compactMoney(_ value: Decimal, forceDecimals: Bool = false) -> String {
+        if forceDecimals || (value != 0 && abs(value) < 1) {
+            return PrivacyAwareMoney.decimalString(value, currency: row.currency, privacy: privacyState)
+        }
+        return PrivacyAwareMoney.wholeString(value, currency: row.currency, privacy: privacyState)
+    }
+
+    private func compactNumber(_ value: Decimal, showsFraction: Bool) -> String {
+        guard !privacyState.hidesAmounts else { return privacyState.masked("") }
+        return MoneyFormatter.amountParts(value, currency: row.currency, showsFraction: showsFraction).number
+    }
+
+    private static func hasFraction(_ value: Decimal) -> Bool {
+        var input = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &input, 0, .plain)
+        return rounded != value
+    }
+
+    /// Balken auf einheitlicher Breite (ca. 60 %) mit rechtsbündigem Text;
+    /// reicht der Platz neben dem Balken nicht (z. B. Prognosewarnung,
+    /// Gutschrift oder große Schrift), bricht der Text sauber darunter um.
+    private struct CompactBarRowLayout: Layout {
+        let barRatio: CGFloat
+        let spacing: CGFloat
+        let stackedSpacing: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard subviews.count == 2 else { return .zero }
+            let totalWidth = proposal.width ?? 320
+            let barWidth = totalWidth * barRatio
+            let trailingBudget = max(0, totalWidth - barWidth - spacing)
+            let trailingIdeal = subviews[1].sizeThatFits(.unspecified)
+
+            if trailingIdeal.width <= trailingBudget {
+                let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: barWidth, height: nil))
+                return CGSize(width: totalWidth, height: max(barSize.height, trailingIdeal.height))
+            } else {
+                let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: totalWidth, height: nil))
+                let trailingWrapped = subviews[1].sizeThatFits(ProposedViewSize(width: totalWidth, height: nil))
+                return CGSize(width: totalWidth, height: barSize.height + stackedSpacing + trailingWrapped.height)
+            }
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard subviews.count == 2 else { return }
+            let totalWidth = bounds.width
+            let barWidth = totalWidth * barRatio
+            let trailingBudget = max(0, totalWidth - barWidth - spacing)
+            let trailingIdeal = subviews[1].sizeThatFits(.unspecified)
+
+            if trailingIdeal.width <= trailingBudget {
+                let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: barWidth, height: nil))
+                let rowHeight = max(barSize.height, trailingIdeal.height)
+                subviews[0].place(
+                    at: CGPoint(x: bounds.minX, y: bounds.minY + (rowHeight - barSize.height) / 2),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: barWidth, height: barSize.height)
+                )
+                subviews[1].place(
+                    at: CGPoint(x: bounds.maxX, y: bounds.minY + (rowHeight - trailingIdeal.height) / 2),
+                    anchor: .topTrailing,
+                    proposal: ProposedViewSize(width: trailingIdeal.width, height: trailingIdeal.height)
+                )
+            } else {
+                let barSize = subviews[0].sizeThatFits(ProposedViewSize(width: totalWidth, height: nil))
+                let trailingWrapped = subviews[1].sizeThatFits(ProposedViewSize(width: totalWidth, height: nil))
+                subviews[0].place(
+                    at: CGPoint(x: bounds.minX, y: bounds.minY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: totalWidth, height: barSize.height)
+                )
+                subviews[1].place(
+                    at: CGPoint(x: bounds.minX, y: bounds.minY + barSize.height + stackedSpacing),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: totalWidth, height: trailingWrapped.height)
+                )
+            }
+        }
     }
 }
 #endif

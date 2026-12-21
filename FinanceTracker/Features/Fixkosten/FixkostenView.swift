@@ -506,19 +506,23 @@ struct FixkostenView: View {
             }
             ForEach(FixkostenPresentation.mobileGroups(rows: rows, upcoming: model.upcomingWithin30Days), id: \.group) { group, items in
                 Section {
-                    ForEach(items) { item in
-                        Button {
-                            pushedCommitmentID = item.row.id
-                        } label: {
-                            RecurringPlanRow(item: item, group: group, category: model.category(for: item.row.commitment))
-                        }
-                        .buttonStyle(.plain)
-                        .plainListRow()
-                        .accessibilityIdentifier("commitment-row-\(item.row.name)")
-                        .swipeActions(edge: .trailing) {
-                            Button("Löschen", role: .destructive) {
-                                commitmentPendingDeletion = item.row.commitment
+                    if group == .thisWeek || group == .later {
+                        let sections = FixkostenPresentation.daySections(for: items)
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                            Text(section.title())
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, index == 0 ? AppSpacing.xs : AppSpacing.m)
+                                .padding(.bottom, 2)
+                                .accessibilityAddTraits(.isHeader)
+                                .plainListRow()
+                            ForEach(section.items) { item in
+                                mobileCommitmentRowButton(item, group: group, showsDate: false)
                             }
+                        }
+                    } else {
+                        ForEach(items) { item in
+                            mobileCommitmentRowButton(item, group: group, showsDate: true)
                         }
                     }
                 } header: {
@@ -556,6 +560,31 @@ struct FixkostenView: View {
                         pending: $commitmentPendingDeletion,
                         onDelete: delete
                     )
+            }
+        }
+    }
+
+    private func mobileCommitmentRowButton(
+        _ item: FixkostenPresentation.MobileItem,
+        group: FixkostenPresentation.MobileGroup,
+        showsDate: Bool
+    ) -> some View {
+        Button {
+            pushedCommitmentID = item.row.id
+        } label: {
+            RecurringPlanRow(
+                item: item,
+                group: group,
+                category: model.category(for: item.row.commitment),
+                showsDate: showsDate
+            )
+        }
+        .buttonStyle(.plain)
+        .plainListRow()
+        .accessibilityIdentifier("commitment-row-\(item.row.name)")
+        .swipeActions(edge: .trailing) {
+            Button("Löschen", role: .destructive) {
+                commitmentPendingDeletion = item.row.commitment
             }
         }
     }
@@ -1304,6 +1333,89 @@ enum FixkostenPresentation {
         /// damit „bezahlt“ nie neben dem nächsten Termin steht).
         let date: Date?
         var id: UUID { row.id }
+    }
+
+    /// Tagesgruppe für kommende Termine: verhindert doppelte Datumszeilen bei
+    /// mehreren Zahlungen am selben Tag und trennt den aktuellen Monatsstand
+    /// von Terminen im Folgemonat.
+    struct UpcomingSection: Identifiable, Sendable {
+        enum Kind: Hashable, Sendable {
+            case overdue
+            case day(Date)
+            case undated
+        }
+
+        let kind: Kind
+        let items: [MobileItem]
+
+        var id: Kind { kind }
+        var isOverdue: Bool { kind == .overdue }
+
+        func title(
+            now: Date = Date(),
+            calendar: Calendar = .current,
+            locale: Locale = .current
+        ) -> String {
+            switch kind {
+            case .overdue:
+                return String(localized: "Überfällig")
+            case .day(let date):
+                return AppDateFormatter.relativeShortDay(date, now: now, calendar: calendar, locale: locale)
+            case .undated:
+                return String(localized: "Ohne Termin")
+            }
+        }
+    }
+
+    /// Kommende Termine für den Plan-Tab: überfällig zuerst, danach nach Tag
+    /// gebündelt, begrenzt auf `limit` Einträge insgesamt.
+    static func planUpcomingSections(
+        rows: [FixkostenOverviewRow],
+        upcoming: [FixkostenModel.UpcomingEntry],
+        limit: Int,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [UpcomingSection] {
+        let limited = mobileGroups(rows: rows, upcoming: upcoming, now: now, calendar: calendar)
+            .filter { [.overdue, .thisWeek, .later].contains($0.group) }
+            .flatMap { group in group.items.map { (group: group.group, item: $0) } }
+            .prefix(limit)
+
+        var sections: [UpcomingSection] = []
+        var overdueItems: [MobileItem] = []
+        var scheduledItems: [MobileItem] = []
+
+        for entry in limited {
+            if entry.group == .overdue {
+                overdueItems.append(entry.item)
+            } else {
+                scheduledItems.append(entry.item)
+            }
+        }
+        if !overdueItems.isEmpty {
+            sections.append(UpcomingSection(kind: .overdue, items: overdueItems))
+        }
+        sections.append(contentsOf: daySections(for: scheduledItems, calendar: calendar))
+        return sections
+    }
+
+    /// Gruppiert bereits sortierte Einträge nach Kalendertag.
+    static func daySections(
+        for items: [MobileItem],
+        calendar: Calendar = .current
+    ) -> [UpcomingSection] {
+        var order: [UpcomingSection.Kind] = []
+        var grouped: [UpcomingSection.Kind: [MobileItem]] = [:]
+        for item in items {
+            let kind: UpcomingSection.Kind = item.date.map { .day(calendar.startOfDay(for: $0)) } ?? .undated
+            if grouped[kind] == nil {
+                order.append(kind)
+            }
+            grouped[kind, default: []].append(item)
+        }
+        return order.compactMap { kind in
+            grouped[kind].map { UpcomingSection(kind: kind, items: $0) }
+        }
     }
 
     /// Ordnet jeden Eintrag genau einer Gruppe zu. Offene Einträge nach ihrem

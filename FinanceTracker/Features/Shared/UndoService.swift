@@ -45,6 +45,11 @@ final class UndoService {
     var undoActionName: String? { undoStack.last?.name }
     var redoActionName: String? { redoStack.last?.name }
 
+    /// Prüft den obersten Schritt, ohne ihn zu entnehmen oder den Verlauf zu kopieren.
+    func canUndo(for owner: AnyObject) -> Bool {
+        undoStack.last?.owner === owner
+    }
+
     func register(
         name: String,
         owner: AnyObject? = nil,

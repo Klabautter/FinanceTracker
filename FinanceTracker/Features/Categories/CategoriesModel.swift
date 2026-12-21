@@ -59,12 +59,28 @@ final class CategoriesModel {
         self.dependencies = dependencies
     }
 
+    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
+    @ObservationIgnored private var reloadRequested = false
+
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadRequested = true
+            return
+        }
         loadState = .loading
         var failure: String?
         defer { loadState = failure.map { .failed($0) } ?? .loaded }
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce() }.value
+        }
+    }
 
+    private func loadOnce() async -> String? {
         do {
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let rulesTask = dependencies.ruleRepository.rules()
@@ -82,8 +98,9 @@ final class CategoriesModel {
             buildGroups(categories: categories, countsByID: countsByID)
             categoryNamesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
             rules = CategoryRuleEngine().orderedRules(fetchedRules)
+            return nil
         } catch {
-            failure = String(localized: "Die Kategorien konnten nicht geladen werden.")
+            return String(localized: "Die Kategorien konnten nicht geladen werden.")
         }
     }
 

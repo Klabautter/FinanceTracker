@@ -5,6 +5,7 @@ struct AnalyticsFilterControls: View {
     @Bindable var model: AnalyticsModel
 
     var body: some View {
+        #if os(macOS)
         Picker("Zeitraum", selection: $model.range) {
             ForEach(AnalyticsModel.DateRange.allCases) { range in
                 Text(range.title).tag(range)
@@ -14,6 +15,7 @@ struct AnalyticsFilterControls: View {
         .onChange(of: model.range) { _, _ in
             model.filtersChanged()
         }
+        #endif
 
         Menu {
             ForEach(model.availableAccounts) { account in
@@ -26,6 +28,7 @@ struct AnalyticsFilterControls: View {
                         systemImage: model.filterAccountIDs.contains(account.id) ? "checkmark" : "circle"
                     )
                 }
+                .accessibilityIdentifier("analytics-account-\(account.id)")
             }
         } label: {
             Label(
@@ -34,7 +37,12 @@ struct AnalyticsFilterControls: View {
                     : String(localized: "Konten (\(model.filterAccountIDs.count))"),
                 systemImage: "building.columns"
             )
+            #if os(iOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            #endif
         }
+        .accessibilityIdentifier("analytics-account-filter")
         .accessibilityLabel("Kontenfilter")
         .accessibilityValue(model.filterAccountIDs.isEmpty ? Text("Alle Konten") : Text("\(model.filterAccountIDs.count) ausgewählt"))
 
@@ -57,6 +65,10 @@ struct AnalyticsFilterControls: View {
                     : String(localized: "Kategorien (\(model.filterCategoryIDs.count))"),
                 systemImage: "square.grid.2x2"
             )
+            #if os(iOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            #endif
         }
         .accessibilityLabel("Kategorienfilter")
         .accessibilityValue(model.filterCategoryIDs.isEmpty ? Text("Alle Kategorien") : Text("\(model.filterCategoryIDs.count) ausgewählt"))
@@ -77,13 +89,26 @@ struct AnalyticsFilterControls: View {
             }
         } label: {
             Label(model.filterSource?.displayName ?? String(localized: "Quelle"), systemImage: "tray.and.arrow.down")
+            #if os(iOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            #endif
         }
         .accessibilityLabel("Quellenfilter")
         .accessibilityValue(model.filterSource?.displayName ?? String(localized: "Alle Quellen"))
 
-        if model.activeFilterCount > 0 || model.range != .last12Months {
+        #if os(macOS)
+        let canReset = model.activeFilterCount > 0 || model.range != .last12Months
+        #else
+        let canReset = model.activeFilterCount > 0
+        #endif
+        if canReset {
             Button {
+                #if os(macOS)
                 model.resetFilters()
+                #else
+                model.clearScopeFilters()
+                #endif
             } label: {
                 Label("Zurücksetzen", systemImage: "xmark.circle")
             }
@@ -167,6 +192,7 @@ struct AnalyticsView: View {
             }
             #else
             content
+                .navigationBarTitleDisplayMode(.inline)
                 .workspaceToolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -175,6 +201,7 @@ struct AnalyticsView: View {
                             // Den Zeitraum zeigt die Leiste auf der Seite schon selbst.
                             Label("Filter", systemImage: model.activeFilterCount > 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                         }
+                        .accessibilityIdentifier("analytics-filter")
                     }
                 }
             #endif
@@ -207,6 +234,19 @@ struct AnalyticsView: View {
         switch sheet {
         case .filters:
             filterSheet
+        #if os(iOS)
+        case .balance(let snapshot, let scope):
+            AnalyticsBalanceSheet(snapshot: snapshot, scope: scope) {
+                openBookings(scope)
+            }
+        case .bookings(let scope, let interval):
+            CategoryDrilldownSheet(
+                categoryIDs: [], categoryName: String(localized: "Buchungen"),
+                dateInterval: interval, currency: model.currency, dependencies: dependencies,
+                scope: scope, kind: .cashflow, converter: model.fxSnapshot?.converter
+            )
+            .presentationDetents([.medium, .large])
+        #endif
         case .categoryDetail(let detail):
             CategoryDrilldownSheet(
                 categoryIDs: detail.categoryIDs,
@@ -214,7 +254,7 @@ struct AnalyticsView: View {
                 dateInterval: detail.interval,
                 currency: detail.currency,
                 dependencies: dependencies,
-                scope: detail.scope
+                scope: detail.scope, converter: model.fxSnapshot?.converter
             )
         case .merchantDetail(let name, let scope):
             MerchantDetailSheet(
@@ -230,7 +270,7 @@ struct AnalyticsView: View {
 
     /// Öffnet die Buchungen einer Kategorie im aktuellen Analysebereich.
     private func openCategoryDetail(_ item: CategoryTotal) {
-        guard let scope = model.scope else { return }
+        guard let scope = model.displayedScope else { return }
         activeSheet = AnalyticsSheet.makeCategoryDetail(
             for: item,
             categoryIDs: model.drilldownCategoryIDs(for: item),
@@ -241,17 +281,14 @@ struct AnalyticsView: View {
 
     /// Öffnet das Händler-Detail im aktuellen Analysebereich.
     private func openMerchantDetail(_ name: String) {
-        guard let scope = model.scope else { return }
+        guard let scope = model.displayedScope else { return }
         activeSheet = .merchantDetail(name: name, scope: scope)
     }
 
     private var filterSheet: some View {
         AdaptiveSheet(title: String(localized: "Analyse filtern")) {
             Form {
-                Section("Filter") {
-                    @Bindable var model = model
-                    AnalyticsFilterControls(model: model)
-                }
+                AnalyticsFilterControls(model: model)
             }
             .financeFormStyle()
             #if os(iOS)
@@ -283,7 +320,7 @@ struct AnalyticsView: View {
     @ViewBuilder
     private func content(for snapshot: AnalyticsSnapshot) -> some View {
         #if os(iOS)
-        plainContent(for: snapshot)
+        plainContent
         #else
         cardContent(for: snapshot)
         #endif
@@ -292,9 +329,6 @@ struct AnalyticsView: View {
     private func cardContent(for snapshot: AnalyticsSnapshot) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
-                #if !os(macOS)
-                mobileDateRangeBar
-                #endif
                 CurrencyConversionNotice(
                     snapshot: snapshot,
                     baseCurrency: model.currency,
@@ -311,7 +345,7 @@ struct AnalyticsView: View {
                             points: model.displayedMonthlyPoints,
                             currency: model.currency,
                             onMonthTap: { interval in
-                                guard let scope = model.scope else { return }
+                                guard let scope = model.displayedScope else { return }
                                 onShowTransactionsInMonth?(scope.inMonth(interval))
                             },
                             showsHeading: false
@@ -336,125 +370,83 @@ struct AnalyticsView: View {
     #if os(iOS)
     // MARK: - iPhone: ruhige Seite wie die Übersicht
 
-    private func plainContent(for snapshot: AnalyticsSnapshot) -> some View {
+    private func openBookings(_ scope: AnalyticsScope) {
+        guard let interval = scope.query.dateInterval else { return }
+        activeSheet = .bookings(scope, interval)
+    }
+
+    private var plainContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                mobileDateRangeBar
-                CurrencyConversionNotice(
-                    snapshot: snapshot,
-                    baseCurrency: model.currency,
-                    fxSnapshot: model.fxSnapshot,
-                    fxIsLoading: model.fxIsLoading
-                )
-                .padding(.top, AppSpacing.m)
-                plainHero(for: snapshot)
-                    .padding(.top, AppSpacing.xl)
-                if !model.displayedMonthlyPoints.isEmpty {
-                    VStack(alignment: .leading, spacing: AppSpacing.m) {
-                        PlainSectionHeader(String(localized: "Cashflow"))
-                        MonthlyCashflowChart(
-                            points: model.displayedMonthlyPoints,
-                            currency: model.currency,
-                            // Ohne Ziel kein Antippen versprechen.
-                            onMonthTap: onShowTransactionsInMonth.map { show in
-                                { interval in
-                                    guard let scope = model.scope else { return }
-                                    show(scope.inMonth(interval))
-                                }
-                            },
-                            showsHeading: false
+                if let snapshot = model.displayedSnapshot, let scope = model.displayedScope {
+                    AnalyticsMobileSummary(
+                        model: model, snapshot: snapshot, scope: scope,
+                        onDetails: { activeSheet = .balance(snapshot, scope) },
+                        onBookings: { openBookings(scope) }
+                    )
+                    let points = model.displayedMonthlyPoints
+                    if !points.isEmpty {
+                        AnalyticsMonthChart(
+                            points: points, currency: model.currency,
+                            selectedMonth: model.selectedMonth, onSelect: model.selectMonth
                         )
+                        .padding(.top, AppSpacing.m)
+                    } else if model.selectedMonth != nil {
+                        Button("Alle Monate") { model.selectMonth(nil) }
+                            .accessibilityIdentifier("analytics-month-clear")
                     }
-                    .padding(.top, AppSpacing.xxl)
+                    if snapshot.transactionCount > 0 {
+                        plainCategorySection.padding(.top, AppSpacing.l)
+                        if !model.topMerchants.isEmpty {
+                            plainMerchantSection.padding(.top, AppSpacing.xxl)
+                        }
+                    }
                 }
-                plainCategorySection
-                    .padding(.top, AppSpacing.xxl)
-                plainMerchantSection
-                    .padding(.top, AppSpacing.xxl)
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
-            .padding(.top, AppSpacing.s)
             .padding(.bottom, AppSpacing.xl)
         }
         .background(AppPalette.plainCanvas)
         .syncRefreshable { await model.load() }
     }
 
-    /// Eine Zahl (ausgegeben im Zeitraum), darunter Einnahmen und Saldo als Satz.
-    private func plainHero(for snapshot: AnalyticsSnapshot) -> some View {
-        let spending = snapshot.totalSpending < 0 ? -snapshot.totalSpending : snapshot.totalSpending
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Ausgegeben")
-                .font(.body)
-                .foregroundStyle(.secondary)
-            HeroAmountText(value: spending, currency: model.currency)
-                .accessibilityIdentifier("analytics-spending-total")
-            if let delta = model.spendingDeltaText {
-                Text(delta)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-            }
-            PlainFactStrip(facts: heroFacts(for: snapshot))
-                .padding(.top, AppSpacing.m)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Einnahmen grün, Saldo je nach Vorzeichen; Cashback nur, wenn es welchen gibt.
-    private func heroFacts(for snapshot: AnalyticsSnapshot) -> [PlainFact] {
-        let hidden = privacyState.hidesAmounts
-        var facts = [
-            PlainFact(
-                label: String(localized: "Einnahmen"),
-                value: signedWhole(snapshot.totalIncome),
-                tint: hidden || snapshot.totalIncome == 0 ? .primary : AppPalette.positive,
-                accessibilityValue: accessibleAmount(snapshot.totalIncome)
-            ),
-            PlainFact(
-                label: String(localized: "Saldo"),
-                value: signedWhole(snapshot.netCashflow),
-                tint: hidden || snapshot.netCashflow == 0 ? .primary : (snapshot.netCashflow < 0 ? AppPalette.critical : AppPalette.positive),
-                accessibilityValue: accessibleAmount(snapshot.netCashflow)
-            )
-        ]
-        if !snapshot.cashbackTotals.isEmpty {
-            let cashback = snapshot.cashbackTotals
-                .map { PrivacyAwareMoney.wholeString($0.amount, currency: $0.currency, privacy: privacyState) }
-                .joined(separator: " · ")
-            facts.append(PlainFact(label: String(localized: "Cashback"), value: cashback))
-        }
-        return facts
-    }
-
-    private func signedWhole(_ value: Decimal) -> String {
-        let magnitude = value < 0 ? -value : value
-        let text = PrivacyAwareMoney.wholeString(magnitude, currency: model.currency, privacy: privacyState)
-        guard !privacyState.hidesAmounts, magnitude != 0 else { return text }
-        return (value < 0 ? MoneyFormatter.minusSign : "+") + text
+    private func togglePercentages() {
+        showsPercentages.toggle()
     }
 
     private var plainCategorySection: some View {
         let items = model.categoryPieItems
         let colors = pastelColors(for: items)
         let total = categoryTotal
-        return VStack(alignment: .leading, spacing: AppSpacing.m) {
-            PlainSectionHeader(String(localized: "Ausgaben nach Kategorie")) {
-                if !items.isEmpty {
-                    Button(showsPercentages ? model.currency.rawValue : "%") {
-                        withAnimation(.snappy) { showsPercentages.toggle() }
+        let shareMode = showsPercentages && !privacyState.hidesAmounts
+        return VStack(alignment: .leading, spacing: AppSpacing.s) {
+            PlainSectionHeader(String(localized: "Kategorien")) {
+                if !items.isEmpty && !privacyState.hidesAmounts {
+                    Button(action: togglePercentages) {
+                        Text(shareMode ? model.currency.rawValue : "%")
+                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Kategorie-Werte anzeigen")
-                    .accessibilityValue(showsPercentages ? Text("Anteil in Prozent") : Text("Betrag in \(model.currency.rawValue)"))
+                    .accessibilityValue(shareMode ? Text("Anteil in Prozent") : Text("Betrag in \(model.currency.rawValue)"))
+                    .accessibilityIdentifier("analytics-percent")
                 }
             }
             if items.isEmpty {
-                Text("Keine Ausgaben")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
+                Text("Keine Ausgaben").font(.body).foregroundStyle(.secondary)
             } else {
-                CategoryShareBar(slices: items.enumerated().map { index, item in
-                    CategoryPieSlice(id: item.id, name: item.name, amount: item.amount, color: colors[index])
-                })
+                if !privacyState.hidesAmounts {
+                    Button(action: togglePercentages) {
+                        CategoryShareBar(slices: items.enumerated().map { index, item in
+                            CategoryPieSlice(id: item.id, name: item.name, amount: item.amount, color: colors[index])
+                        })
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -7)
+                    .accessibilityHidden(true)
+                }
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button {
@@ -462,27 +454,27 @@ struct AnalyticsView: View {
                         } label: {
                             HStack(spacing: AppSpacing.s) {
                                 Circle().fill(colors[index]).frame(width: 10, height: 10)
-                                Text(item.name)
-                                    .font(AppTypography.rowTitle)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: AppSpacing.s)
-                                Text(showsPercentages ? percentText(item.amount, total: total) : wholeAmount(item.amount))
-                                    .amountStyle()
-                                    .foregroundStyle(.primary)
-                                    .contentTransition(.numericText())
+                                PlainAdaptiveRow {
+                                    Text(item.name).font(AppTypography.rowTitle)
+                                } trailing: {
+                                    Text(shareMode ? percentText(item.amount, total: total) : amountText(item.amount))
+                                        .amountStyle(.body.weight(.semibold))
+                                        .contentTransition(.numericText())
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
-                            .padding(.vertical, 8)
+                            .foregroundStyle(.primary)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("analytics-category-\(index)")
                         .accessibilityLabel(categoryAccessibilityLabel(item, rank: index + 1, total: total))
                         .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
                     }
                 }
-                Text("Netto nach Erstattungen und Cashback")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text("Netto nach Erstattungen und Cashback").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -518,7 +510,7 @@ struct AnalyticsView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Spacer(minLength: AppSpacing.s)
-                            Text(wholeAmount(merchant.amount))
+                            Text(amountText(merchant.amount))
                                 .amountStyle()
                         }
                         .padding(.vertical, 10)
@@ -531,9 +523,6 @@ struct AnalyticsView: View {
         }
     }
 
-    private func wholeAmount(_ amount: Decimal) -> String {
-        PrivacyAwareMoney.wholeString(amount, currency: model.currency, privacy: privacyState)
-    }
     #endif
 
     private static var cashflowSubtitle: String {
@@ -543,37 +532,6 @@ struct AnalyticsView: View {
         String(localized: "Monat antippen für Details")
         #endif
     }
-
-    #if !os(macOS)
-    /// Vier Zeiträume passen als Segmente vollständig in die Breite; eine
-    /// scrollende Chip-Reihe schnitt die äußeren Einträge ab.
-    private var mobileDateRangeBar: some View {
-        Picker("Zeitraum", selection: Binding(
-            get: { model.range },
-            set: { range in
-                model.range = range
-                model.filtersChanged()
-            }
-        )) {
-            ForEach(AnalyticsModel.DateRange.allCases) { range in
-                Text(Self.shortTitle(range))
-                    .accessibilityLabel(range.title)
-                    .tag(range)
-            }
-        }
-        .pickerStyle(.segmented)
-        .accessibilityLabel("Zeitraum für die Analyse")
-    }
-
-    private static func shortTitle(_ range: AnalyticsModel.DateRange) -> String {
-        switch range {
-        case .last3Months: String(localized: "3 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 3 Monate")
-        case .last6Months: String(localized: "6 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 6 Monate")
-        case .last12Months: String(localized: "12 Mon.", comment: "Analyse-Zeitraum, kurz: letzte 12 Monate")
-        case .thisYear: String(localized: "Dieses Jahr", comment: "Analyse-Zeitraum, kurz: laufendes Jahr")
-        }
-    }
-    #endif
 
     private var content: some View {
         Group {
@@ -593,7 +551,7 @@ struct AnalyticsView: View {
                 )
                 .accessibilityIdentifier("screen-ready-analytics")
             case .content:
-                if let snapshot = model.snapshot, snapshot.transactionCount > 0 {
+                if let snapshot = model.snapshot, snapshot.transactionCount > 0 || snapshot.excludedForeignTransactionCount > 0 || model.selectedMonth != nil {
                     content(for: snapshot)
                         .accessibilityIdentifier("screen-ready-analytics")
                 } else {
@@ -621,7 +579,7 @@ struct AnalyticsView: View {
     /// iPhone: Der Zeitraum bleibt auch ohne Treffer umschaltbar.
     private var noTransactionsInScope: some View {
         VStack(alignment: .leading, spacing: 0) {
-            mobileDateRangeBar
+            AnalyticsPeriodMenu(model: model)
                 .padding(.horizontal, AppLayout.pageHorizontalPadding)
                 .padding(.top, AppSpacing.s)
             EmptyStateView(
@@ -632,7 +590,7 @@ struct AnalyticsView: View {
                 systemImage: "chart.pie.fill"
             ) {
                 if model.activeFilterCount > 0 {
-                    Button { model.resetFilters() } label: {
+                    Button { model.clearScopeFilters() } label: {
                         PlainLinkLabel(title: String(localized: "Filter zurücksetzen"))
                     }
                     .buttonStyle(.plain)
@@ -852,14 +810,18 @@ struct AnalyticsView: View {
     }
 
     private func categoryAccessibilityLabel(_ item: CategoryTotal, rank: Int, total: Decimal) -> String {
-        let value = showsPercentages
+        let value = showsPercentages && !privacyState.hidesAmounts
             ? percentText(item.amount, total: total)
             : PrivacyAwareMoney.accessibilityLabel(item.amount, currency: model.currency, privacy: privacyState)
         return String(localized: "Rang \(rank), \(item.name), \(value)")
     }
 
     private func percentText(_ amount: Decimal, total: Decimal) -> String {
+        #if os(iOS)
+        SpendingShare.fraction(amount, total: total).formatted(.percent.precision(.fractionLength(0...1)))
+        #else
         "\(SpendingShare.percent(amount, total: total)) %"
+        #endif
     }
 
     /// Roadmap #90: Merchant-Klick öffnet das Merchant-Detail.
@@ -930,12 +892,20 @@ struct AnalyticsView: View {
 /// Händler); der Sheet-Inhalt braucht kein `if let` und ist nie leer.
 enum AnalyticsSheet: Identifiable, Hashable {
     case filters
+    #if os(iOS)
+    case balance(AnalyticsSnapshot, AnalyticsScope)
+    case bookings(AnalyticsScope, DateInterval)
+    #endif
     case categoryDetail(AnalyticsCategoryDetail)
     case merchantDetail(name: String, scope: AnalyticsScope)
 
     var id: String {
         switch self {
         case .filters: "filters"
+        #if os(iOS)
+        case .balance: "balance"
+        case .bookings: "bookings"
+        #endif
         case .categoryDetail(let detail): "category-\(detail.itemID)"
         case .merchantDetail(let name, _): "merchant-\(name)"
         }

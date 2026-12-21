@@ -19,6 +19,8 @@ struct LiquidityOverview: Sendable, Hashable {
     }
 
     let total: Money
+    /// Bezugsgröße der Anteile, ohne negative Kontostände.
+    let positiveTotal: Money
     /// Konten mit Stand, größter Betrag zuerst.
     let shares: [Share]
     /// Aktive Konten ohne bekannten Stand.
@@ -96,6 +98,7 @@ struct LiquidityCalculator: Sendable {
 
         return LiquidityOverview(
             total: Money(amount: total, currency: baseCurrency),
+            positiveTotal: Money(amount: positive, currency: baseCurrency),
             shares: shares,
             withoutBalance: withoutBalance,
             unconvertible: unconvertible,

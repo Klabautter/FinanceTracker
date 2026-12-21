@@ -19,6 +19,28 @@ protocol AppPreferences: Sendable {
     /// eigenen Geräten teilen (wirkt nur bei aktivem iCloud-Sync). Standard: an.
     var iCloudBankCredentialsSyncEnabled: Bool { get }
     func setICloudBankCredentialsSyncEnabled(_ enabled: Bool)
+    /// Betrag, den der Nutzer je Zeitraum im Plan ausgeben möchte; gilt, bis
+    /// er ihn ändert. Mit Währung gespeichert: Wechselt die Basiswährung,
+    /// gilt der Betrag als nicht gesetzt. `nil` = kein eigener Betrag.
+    /// Wird bei aktivem iCloud-Sync verschlüsselt mit übertragen.
+    var plannedSpending: Money? { get }
+    /// Letzte Änderung des Betrags samt Zeitpunkt, auch wenn er entfernt
+    /// wurde. `nil` = auf diesem Gerät noch nie festgelegt.
+    var plannedSpendingChange: PlannedSpendingChange? { get }
+    func setPlannedSpendingChange(_ change: PlannedSpendingChange)
+}
+
+extension AppPreferences {
+    func setPlannedSpending(_ amount: Money?) {
+        setPlannedSpendingChange(PlannedSpendingChange(amount: amount, changedAt: Date()))
+    }
+}
+
+/// Festgelegter oder entfernter (`amount == nil`) Planbetrag. Der Zeitpunkt
+/// entscheidet beim iCloud-Sync, welches Gerät den neueren Stand hat.
+struct PlannedSpendingChange: Equatable, Sendable {
+    let amount: Money?
+    let changedAt: Date
 }
 
 /// Flüchtige Variante für Tests und Previews.
@@ -28,17 +50,20 @@ final class InMemoryAppPreferences: AppPreferences, @unchecked Sendable {
     private var automaticBankSync: Bool
     private var iCloudSync: Bool
     private var iCloudBankCredentialsSync: Bool
+    private var spendingChange: PlannedSpendingChange?
 
     init(
         cashWithdrawalTargetAccountID: UUID? = nil,
         automaticBankSyncEnabled: Bool = true,
         iCloudSyncEnabled: Bool = false,
-        iCloudBankCredentialsSyncEnabled: Bool = true
+        iCloudBankCredentialsSyncEnabled: Bool = true,
+        plannedSpending: Money? = nil
     ) {
         cashTarget = cashWithdrawalTargetAccountID
         automaticBankSync = automaticBankSyncEnabled
         iCloudSync = iCloudSyncEnabled
         iCloudBankCredentialsSync = iCloudBankCredentialsSyncEnabled
+        spendingChange = plannedSpending.map { PlannedSpendingChange(amount: $0, changedAt: Date()) }
     }
 
     var cashWithdrawalTargetAccountID: UUID? {
@@ -79,5 +104,20 @@ final class InMemoryAppPreferences: AppPreferences, @unchecked Sendable {
     func setICloudBankCredentialsSyncEnabled(_ enabled: Bool) {
         lock.lock(); defer { lock.unlock() }
         iCloudBankCredentialsSync = enabled
+    }
+
+    var plannedSpending: Money? {
+        lock.lock(); defer { lock.unlock() }
+        return spendingChange?.amount
+    }
+
+    var plannedSpendingChange: PlannedSpendingChange? {
+        lock.lock(); defer { lock.unlock() }
+        return spendingChange
+    }
+
+    func setPlannedSpendingChange(_ change: PlannedSpendingChange) {
+        lock.lock(); defer { lock.unlock() }
+        spendingChange = change
     }
 }

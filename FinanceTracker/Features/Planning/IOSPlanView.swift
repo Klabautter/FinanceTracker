@@ -1,57 +1,66 @@
 #if os(iOS)
 import SwiftUI
 
-/// Plan-Tab (iPhone): was kommt. Oben, was diesen Monat noch verfügbar ist
-/// (Einnahmen minus Verbrauch, offene Fixkosten und Budgetrest; ein Tipp
-/// zeigt den Rechenweg), darunter jedes Budget, die wiederkehrenden
-/// Zahlungen mit ihren nächsten Terminen und die laufenden Sammlungen.
-/// Ohne belastbare Prognose steht oben, was in den Budgets übrig ist.
-/// Jeder Abschnitt zeigt seinen eigenen Lade-, Leer- und Fehlerzustand.
+/// Plan des laufenden Zeitraums. Die Zahl oben teilt ihre Daten mit der
+/// Übersicht. Lassen sie sich nicht laden, bleibt die Budgetsumme als eigener,
+/// klar benannter Wert.
 struct IOSPlanView: View {
     let dependencies: AppDependencies
-    /// Geteilt mit der Übersicht; liefert die Prognose des laufenden Monats.
-    let dashboard: DashboardModel
+    // Beim Rückblick in der Übersicht benötigt der Plan weiterhin den laufenden Monat.
+    private let overview: DashboardModel
+    @State private var currentMonth: DashboardModel?
+    @Environment(\.isWorkspaceActive) private var isActive
+    private var dashboard: DashboardModel {
+        overview.isShowingCurrentMonth ? overview : currentMonth ?? overview
+    }
 
     @State private var budgets: BudgetsModel
     @State private var recurring: FixkostenModel
     @State private var pockets: PocketsModel
     @State private var activeSheet: PlanSheet?
+    @State private var today = Calendar.current.startOfDay(for: Date())
     @State private var budgetPendingDeletion: Budget?
     @Environment(PrivacyPresentationState.self) private var privacyState
 
-    /// So viele Termine und Sammlungen zeigt der Tab, der Rest steht unter „Alle“.
-    private static let upcomingLimit = 6
     private static let pocketLimit = 4
-    private static let suggestionLimit = 3
 
     private enum PlanSheet: Identifiable {
-        case addBudget, addRecurring, forecast
-        /// Vorschläge prüfen; mit ID steht dieser zuerst.
-        case suggestions(RecurringSeries.ID?)
+        case addBudget, addRecurring, calculation, amount, settled
+        case payment(FixkostenPresentation.MobileItem)
+        case suggestions
         case editBudget(Budget)
 
         var id: String {
             switch self {
-            case .forecast: "forecast"
+            case .calculation: "calculation"
+            case .amount: "amount"
+            case .settled: "settled"
+            case .payment(let item): "payment-\(item.id)"
             case .addBudget: "add-budget"
             case .addRecurring: "add-recurring"
-            case .suggestions(let startID): "suggestions-\(startID ?? "")"
+            case .suggestions: "suggestions"
             case .editBudget(let budget): "edit-\(budget.id.uuidString)"
             }
         }
     }
 
+    /// Anlässe, bei denen die Zahl oben veraltet sein kann.
+    private struct PlanRefresh: Equatable {
+        let isActive: Bool
+        let showsCurrentMonth: Bool
+        let day: Date
+    }
+
     private enum Route: Hashable {
         case budget(UUID)
-        /// Alle Wiederkehrenden; mit ID öffnet sich gleich dieser Eintrag.
-        case recurring(UUID?)
+        case recurring
         /// Alle Sammlungen; mit ID öffnet sich gleich diese.
         case pockets(UUID?)
     }
 
     init(dependencies: AppDependencies, dashboard: DashboardModel) {
         self.dependencies = dependencies
-        self.dashboard = dashboard
+        self.overview = dashboard
         _budgets = State(initialValue: BudgetsModel(dependencies: dependencies))
         _recurring = State(initialValue: FixkostenModel(dependencies: dependencies))
         _pockets = State(initialValue: PocketsModel(dependencies: dependencies))
@@ -81,16 +90,40 @@ struct IOSPlanView: View {
                 }
             }
             .reloadWhenVisible(revision: budgets.dataRevision) { await loadAll() }
+            .task(id: PlanRefresh(isActive: isActive, showsCurrentMonth: overview.isShowingCurrentMonth, day: today)) {
+                guard isActive else { return }
+                if !overview.isShowingCurrentMonth, currentMonth == nil {
+                    currentMonth = DashboardModel(dependencies: dependencies)
+                }
+                // Lädt nur bei neuem Datenstand oder neuem Kalendertag.
+                await dashboard.refreshPlanIfNeeded()
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
+            ) { _ in
+                today = Calendar.current.startOfDay(for: Date())
+            }
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
-                case .forecast:
+                case .calculation:
                     ForecastDetailsSheet(model: dashboard, snapshot: dashboard.snapshot)
+                case .amount:
+                    SpendingPlanAmountSheet(model: dashboard)
+                case .settled:
+                    PlanSettledSheet(model: recurring, dependencies: dependencies)
+                case .payment(let item):
+                    FixkostenDetailSheet(
+                        commitment: item.row.commitment,
+                        nextDueDate: item.date,
+                        dependencies: dependencies,
+                        onChanged: { Task { await recurring.load() } }
+                    )
                 case .addBudget:
                     AddBudgetSheet(dependencies: dependencies) { Task { await budgets.load() } }
                 case .addRecurring:
                     FixkostenCreateSheet(dependencies: dependencies) { Task { await recurring.load() } }
-                case .suggestions(let startID):
-                    RecurringSuggestionReviewSheet(model: recurring, startID: startID)
+                case .suggestions:
+                    RecurringSuggestionReviewSheet(model: recurring)
                 case .editBudget(let budget):
                     AddBudgetSheet(dependencies: dependencies, editing: budget) { Task { await budgets.load() } }
                 }
@@ -111,15 +144,23 @@ struct IOSPlanView: View {
                 switch route {
                 case .budget(let id):
                     if let progress = budgets.progresses.first(where: { $0.id == id }) {
-                        BudgetDetailSheet(progress: progress, dependencies: dependencies, onEdit: {
+                        BudgetDetailSheet(progress: progress, dependencies: dependencies) {
                             activeSheet = .editBudget(progress.budget)
-                        })
+                        }
                         // Unterseite: kleiner zentrierter Titel. Der große der
                         // Tab-Wurzel fällt neben Zurück-Knopf und „Bearbeiten“ weg.
                         .environment(\.prefersProminentNavigationTitle, false)
+                    } else {
+                        // Während der Ansicht gelöscht, z. B. über iCloud.
+                        EmptyStateView(
+                            title: String(localized: "Budget nicht mehr vorhanden"),
+                            message: "",
+                            systemImage: "chart.bar"
+                        )
+                        .background(AppPalette.plainCanvas.ignoresSafeArea())
                     }
-                case .recurring(let commitmentID):
-                    FixkostenView(dependencies: dependencies, openCommitmentID: commitmentID)
+                case .recurring:
+                    FixkostenView(dependencies: dependencies)
                         .background(AppPalette.plainCanvas.ignoresSafeArea())
                 case .pockets(let collectionID):
                     PocketsView(dependencies: dependencies, openCollectionID: collectionID)
@@ -129,10 +170,11 @@ struct IOSPlanView: View {
     }
 
     private func loadAll() async {
+        async let planLoad: Void = dashboard.refreshPlanIfNeeded()
         async let budgetLoad: Void = budgets.load()
         async let recurringLoad: Void = recurring.load()
         async let pocketLoad: Void = pockets.load()
-        _ = await (budgetLoad, recurringLoad, pocketLoad)
+        _ = await (planLoad, budgetLoad, recurringLoad, pocketLoad)
     }
 
     private var hasContent: Bool {
@@ -153,20 +195,18 @@ struct IOSPlanView: View {
             // wozu er da ist, und bietet das Anlegen an.
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let forecast = availableForecast {
-                        availableHero(forecast)
+                    if let plan = currentPlan {
+                        hero(plan)
                             .padding(.top, AppSpacing.s)
-                            .padding(.bottom, AppSpacing.xl)
-                    } else if !budgets.progresses.isEmpty {
+                            .padding(.bottom, AppSpacing.l)
+                    } else if !dashboard.isLoading, dashboard.hasLoaded, !budgets.progresses.isEmpty {
                         BudgetsHeadline(model: budgets)
                             .padding(.top, AppSpacing.s)
-                            .padding(.bottom, AppSpacing.xl)
+                            .padding(.bottom, AppSpacing.l)
                     }
-                    budgetSection
                     recurringSection
-                        .padding(.top, AppSpacing.xxl)
-                    pocketSection
-                        .padding(.top, AppSpacing.xxl)
+                    budgetSection.padding(.top, AppSpacing.l)
+                    pocketSection.padding(.top, AppSpacing.l)
                 }
                 .padding(.horizontal, AppLayout.pageHorizontalPadding)
                 .padding(.bottom, AppSpacing.xl)
@@ -176,51 +216,56 @@ struct IOSPlanView: View {
         }
     }
 
-    // MARK: - Noch verfügbar
+    // MARK: - Noch frei
 
-    /// Prognose des laufenden Monats, wenn die Datenbasis dafür reicht.
-    private var availableForecast: ForecastSnapshot? {
-        guard dashboard.isShowingCurrentMonth, let forecast = dashboard.forecast, forecast.confidence != .low else { return nil }
-        return forecast
+    private var currentPlan: SpendingPlan? {
+        dashboard.isShowingCurrentMonth ? dashboard.plan : nil
     }
 
-    /// Die eine Zahl des Plan-Tabs; ein Tipp zeigt, wie sie entsteht.
-    private func availableHero(_ forecast: ForecastSnapshot) -> some View {
-        Button {
-            activeSheet = .forecast
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Noch verfügbar")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                HeroAmountText(value: forecast.availableAmount, currency: dashboard.currency)
-                    .accessibilityIdentifier("dashboard-available-amount")
-                HStack(spacing: 4) {
-                    Text(availableSubline(forecast))
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+    private func hero(_ plan: SpendingPlan) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Button {
+                activeSheet = .calculation
+            } label: {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text(SpendingPlanPresentation.caption(plan))
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    PlainAdaptiveRow {
+                        HStack(spacing: AppSpacing.s) {
+                            let value = SpendingPlanPresentation.headline(plan)
+                            HeroAmountText(
+                                value: value,
+                                currency: dashboard.currency,
+                                showsFraction: value < 1 && value != 0,
+                                displaySize: 52, currencySize: 28
+                            )
+                            .accessibilityIdentifier("dashboard-available-amount")
+                            Image(systemName: "info.circle")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    } trailing: {
+                        if let perDay = SpendingPlanPresentation.perDay(plan, currency: dashboard.currency, privacy: privacyState) {
+                            Text(perDay)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .padding(.top, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityHint("Zeigt, wie gerechnet wird.")
+            .accessibilityIdentifier("home-forecast-info")
+            SpendingPlanUsage(plan: plan, currency: dashboard.currency) { activeSheet = .amount }
+                .font(.subheadline)
+            if let excluded = SpendingPlanPresentation.excluded(plan) {
+                Text(excluded).font(.footnote).foregroundStyle(.secondary)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Zeigt, wie gerechnet wird.")
-        .accessibilityIdentifier("home-forecast-info")
-    }
-
-    /// „bis 31. Dez. · ≈ 41 € pro Tag“.
-    private func availableSubline(_ forecast: ForecastSnapshot) -> String {
-        guard let interval = dashboard.dashboardInterval else { return "" }
-        let lastDay = Calendar.current.date(byAdding: .second, value: -1, to: interval.end) ?? interval.end
-        let until = String(localized: "bis \(lastDay.formatted(.dateTime.day().month(.abbreviated)))")
-        guard forecast.availableAmount > 0, forecast.daysRemaining >= 3 else { return until }
-        let perDay = PrivacyAwareMoney.wholeString(forecast.availablePerDay, currency: dashboard.currency, privacy: privacyState)
-        return String(localized: "\(until) · ≈ \(perDay) pro Tag")
     }
 
     // MARK: - Abschnittszustände
@@ -271,7 +316,7 @@ struct IOSPlanView: View {
 
     private var budgetSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            PlainSectionHeader(String(localized: "Budgets"))
+            PlainSectionHeader(String(localized: "Budgets")).frame(minHeight: 40)
             failureNotice(budgets.loadState) { await budgets.load() }
             if let actionError = budgets.actionError {
                 InlineNotice(message: actionError, tone: .critical, onDismiss: { budgets.dismissActionError() })
@@ -289,16 +334,10 @@ struct IOSPlanView: View {
                     .buttonStyle(.plain)
                 }
             } else {
-                if availableForecast != nil {
-                    // Steht oben die Prognose, genügt hier eine Zeile zur Summe.
-                    Text("\(money(budgets.totalSpent)) von \(money(budgets.totalLimit)) ausgegeben")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
                 let rows = BudgetOverviewPresentation.attentionOrder(budgets.progresses.map { BudgetOverviewRow($0) })
                 ForEach(rows) { row in
                     NavigationLink(value: Route.budget(row.id)) {
-                        BudgetPlanRow(row: row, category: budgets.primaryCategory(for: row.progress))
+                        BudgetPlanRow(row: row, category: budgets.primaryCategory(for: row.progress), compact: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("budget-row-\(row.name)")
@@ -326,7 +365,12 @@ struct IOSPlanView: View {
             PlainSectionHeader(String(localized: "Wiederkehrend")) {
                 // Auch mit nur ignorierten Vorschlägen: Dort holt man sie zurück.
                 if !recurring.commitments.isEmpty || !recurring.suggestions.isEmpty || !recurring.hiddenSuggestions.isEmpty {
-                    NavigationLink(String(localized: "Alle"), value: Route.recurring(nil))
+                    NavigationLink(value: Route.recurring) {
+                        Text("Alle").frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Alle wiederkehrenden Zahlungen anzeigen")
+                    .accessibilityIdentifier("plan-recurring-all")
                 }
             }
             failureNotice(recurring.loadState) { await recurring.load() }
@@ -346,92 +390,106 @@ struct IOSPlanView: View {
                     .buttonStyle(.plain)
                 }
             } else if !recurring.commitments.isEmpty {
-                Text(monthStatus)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                let upcoming = upcomingItems
-                if upcoming.isEmpty {
+                let schedule = PlanRecurringPresentation(model: recurring)
+                monthlyStatus(schedule)
+                if schedule.upcoming.isEmpty {
                     Text("In den nächsten 30 Tagen steht nichts an.")
-                        .font(.body)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, AppSpacing.xs)
                 } else {
-                    ForEach(upcoming, id: \.item.id) { entry in
-                        NavigationLink(value: Route.recurring(entry.item.id)) {
-                            RecurringPlanRow(
-                                item: entry.item,
-                                group: entry.group,
-                                category: recurring.category(for: entry.item.row.commitment)
-                            )
+                    ForEach(schedule.upcoming) { section in
+                        Text(section.title())
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(section.isOverdue ? AppPalette.critical : .secondary)
+                            .padding(.top, AppSpacing.xs)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(section.items) { item in
+                            Button {
+                                activeSheet = .payment(item)
+                            } label: {
+                                RecurringPlanRow(
+                                    item: item,
+                                    group: section.isOverdue ? .overdue : .later,
+                                    category: recurring.category(for: item.row.commitment),
+                                    showsDate: section.isOverdue
+                                )
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("plan-payment-\(item.id.uuidString)")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
-            suggestionBlock
+            if !recurring.suggestions.isEmpty {
+                if !recurring.commitments.isEmpty { Divider() }
+                suggestionBlock
+            }
         }
     }
 
-    /// Was die App selbst erkannt hat: die ersten Vorschläge als Zeilen, ein
-    /// Tipp öffnet das Prüfen. Übernommen wird nichts ohne Bestätigung.
-    @ViewBuilder
-    private var suggestionBlock: some View {
-        let suggestions = recurring.suggestions
-        if !suggestions.isEmpty {
-            Text("Automatisch erkannt")
-                .font(.subheadline.weight(.semibold))
-                .padding(.top, AppSpacing.m)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(suggestions.prefix(Self.suggestionLimit)) { series in
+    private func monthlyStatus(_ schedule: PlanRecurringPresentation) -> some View {
+        let month = Date.now.formatted(.dateTime.month(.wide))
+        let status: String
+        if schedule.dueCount == 0 {
+            status = String(localized: "\(month): nichts fällig")
+        } else if recurring.openTotal > 0 {
+            status = String(localized: "\(month) · \(money(recurring.openTotal, currency: recurring.currency)) offen")
+        } else {
+            // Z. B. ein noch ausstehender Eingang oder eine Fremdwährung.
+            status = month
+        }
+        return PlainAdaptiveRow {
+            Text(status)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("plan-month-status")
+        } trailing: {
+            if schedule.paidCount > 0 {
                 Button {
-                    activeSheet = .suggestions(series.id)
+                    activeSheet = .settled
                 } label: {
-                    RecurringSuggestionRow(series: series, category: recurring.category(for: series))
+                    HStack(spacing: AppSpacing.xs) {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(AppPalette.positive)
+                        if schedule.paidCount == schedule.dueCount {
+                            if schedule.paidCount == 1 { Text("1 erledigt") }
+                            else { Text("Alle \(schedule.paidCount) erledigt") }
+                        } else {
+                            Text("\(schedule.paidCount) erledigt")
+                        }
+                        Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Öffnet den Vorschlag zum Übernehmen oder Ignorieren")
-                .accessibilityIdentifier("plan-suggestion-row")
+                .accessibilityIdentifier("plan-settled")
+                .accessibilityHint("Zeigt die zugehörigen Buchungen.")
             }
-            Button {
-                activeSheet = .suggestions(nil)
-            } label: {
-                PlainLinkLabel(title: suggestions.count == 1
-                    ? String(localized: "1 Vorschlag prüfen")
-                    : String(localized: "\(suggestions.count) Vorschläge prüfen"))
-            }
-            .buttonStyle(.plain)
-            .padding(.top, AppSpacing.xs)
-            .accessibilityIdentifier("plan-suggestions")
         }
+        .font(.subheadline)
     }
 
-    /// Nur, was ansteht (überfällig, diese Woche, später); Erledigtes und
-    /// Pausiertes steht unter „Alle“.
-    private var upcomingItems: [(group: FixkostenPresentation.MobileGroup, item: FixkostenPresentation.MobileItem)] {
-        let rows = recurring.commitments.map { commitment in
-            FixkostenOverviewRow(
-                commitment: commitment,
-                resolution: recurring.currentPeriodResolutions[commitment.id],
-                nextDate: recurring.nextExpectedDates[commitment.id] ?? commitment.nextExpectedDate
-            )
+    private var suggestionBlock: some View {
+        let count = recurring.suggestions.count
+        return Button {
+            activeSheet = .suggestions
+        } label: {
+            PlainAdaptiveRow {
+                (count == 1 ? Text("Vorschlag") : Text("Vorschläge · \(count)"))
+                    .font(.callout.weight(.medium))
+            } trailing: {
+                Text("Prüfen").font(.subheadline).foregroundStyle(AppPalette.brand)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        return FixkostenPresentation.mobileGroups(rows: rows, upcoming: recurring.upcomingWithin30Days)
-            .filter { [.overdue, .thisWeek, .later].contains($0.group) }
-            .flatMap { group in group.items.map { (group.group, $0) } }
-            .prefix(Self.upcomingLimit)
-            .map { $0 }
-    }
-
-    /// „Dezember: 0 von 2 erledigt · 985 € offen“. Der Monat steht dabei,
-    /// damit „erledigt“ nicht neben einem Termin des nächsten Monats
-    /// missverstanden wird.
-    private var monthStatus: String {
-        let month = Date().formatted(.dateTime.month(.wide))
-        let progress = recurring.monthProgress
-        guard progress.due > 0 else { return String(localized: "\(month): nichts fällig") }
-        let done = String(localized: "\(month): \(progress.paid) von \(progress.due) erledigt")
-        guard recurring.openTotal > 0 else { return done }
-        return String(localized: "\(done) · \(money(recurring.openTotal)) offen")
+        .buttonStyle(.plain)
+        .accessibilityLabel(count == 1 ? String(localized: "1 Vorschlag prüfen") : String(localized: "\(count) Vorschläge prüfen"))
+        .accessibilityIdentifier("plan-suggestions")
     }
 
     // MARK: - Sammlungen
@@ -441,7 +499,11 @@ struct IOSPlanView: View {
         return VStack(alignment: .leading, spacing: AppSpacing.xs) {
             PlainSectionHeader(String(localized: "Sammlungen")) {
                 if !pockets.items.isEmpty {
-                    NavigationLink(String(localized: "Alle"), value: Route.pockets(nil))
+                    NavigationLink(value: Route.pockets(nil)) {
+                        Text("Alle").frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Alle Sammlungen anzeigen")
                 }
             }
             failureNotice(pockets.loadState) { await pockets.load() }
@@ -474,8 +536,11 @@ struct IOSPlanView: View {
         }
     }
 
-    private func money(_ value: Decimal) -> String {
-        PrivacyAwareMoney.wholeString(value, currency: recurring.currency, privacy: privacyState)
+    private func money(_ value: Decimal, currency: CurrencyCode) -> String {
+        if value != 0 && abs(value) < 1 {
+            return PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState)
+        }
+        return PrivacyAwareMoney.wholeString(value, currency: currency, privacy: privacyState)
     }
 }
 #endif

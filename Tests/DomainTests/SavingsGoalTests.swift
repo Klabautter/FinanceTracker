@@ -129,41 +129,4 @@ struct SavingsGoalTests {
         #expect(loaded.targetDate == targetDate)
         #expect(loaded.hasSavingsGoal)
     }
-
-    @Test("Forecast reserviert Sparziel-Rest ohne Doppelzählung")
-    func forecastReservesSavingsGoal() {
-        let service = ForecastService()
-        let now = calendar.date(from: DateComponents(year: 2026, month: 9, day: 15, hour: 12))!
-        let periodStart = calendar.date(from: DateComponents(year: 2026, month: 9, day: 1))!
-        let periodEnd = calendar.date(from: DateComponents(year: 2026, month: 10, day: 1))!
-        let period = DateInterval(start: periodStart, end: periodEnd)
-        var budget = Budget(
-            name: "Urlaub",
-            amount: 500,
-            categoryIDs: [],
-            rolloverPolicy: .accumulate,
-            targetAmount: 1000
-        )
-        let budgetProgress = BudgetProgress(
-            budget: budget,
-            spent: 100,
-            currency: .eur,
-            period: period,
-            carriedOver: 200
-        )
-        // remaining = 500 + 200 − 100 = 600 = Gespartes.
-        #expect(budgetProgress.remaining == 600)
-        let snapshot = service.forecast(
-            period: period,
-            transactions: [],
-            budgets: [budget],
-            budgetProgresses: [budgetProgress],
-            commitments: [],
-            baseCurrency: .eur,
-            calendar: calendar,
-            now: now
-        )
-        #expect(snapshot.remainingBudgetReservation == 600)
-        #expect(snapshot.plannedSavings == 0)
-    }
 }

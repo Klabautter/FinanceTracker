@@ -16,6 +16,7 @@ struct IOSHomeView: View {
     let onOpenCategory: (CategoryTotal) -> Void
     let onOpenReviewQueue: () -> Void
     let onOpenTransaction: (Transaction.ID) -> Void
+    let onOpenDay: (Date) -> Void
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
     var onShowAccounts: (() -> Void)?
@@ -24,7 +25,6 @@ struct IOSHomeView: View {
     var onBankRefreshStatusShown: (() -> Void)?
 
     @Environment(PrivacyPresentationState.self) private var privacyState
-    @State private var selectedDay: Int?
     @State private var showsForecastDetails = false
     @State private var showsAllCategories = false
 
@@ -99,7 +99,7 @@ struct IOSHomeView: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Ausgegeben")
+                (spentTotal < 0 && !privacyState.hidesAmounts ? Text("Mehr erstattet als ausgegeben") : Text("Ausgegeben"))
                     .font(.body)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: AppSpacing.s)
@@ -136,17 +136,17 @@ struct IOSHomeView: View {
     }
 
     private var heroAmount: some View {
-        HeroAmountText(value: spentTotal, currency: model.currency)
-        .accessibilityIdentifier("dashboard-available-amount")
+        HeroAmountText(value: abs(spentTotal), currency: snapshot.baseCurrency, showsFraction: true)
+            .accessibilityIdentifier("dashboard-available-amount")
     }
 
     /// „121 € mehr als im November bis heute“: der Abstand zum Vormonat am
     /// gleichen Tag. Ohne Vormonat oder bei Gleichstand keine Zeile.
     private var subline: String? {
-        guard let pace = model.spendingPace, let previous = pace.previousAtSameDay, let previousMonthName else { return nil }
+        guard let pace = model.spendingPace, let previous = model.comparisonSpending, let previousMonthName else { return nil }
         let difference = pace.currentTotal - previous
         guard difference != 0 else { return nil }
-        let text = PrivacyAwareMoney.wholeString(abs(difference), currency: model.currency, privacy: privacyState)
+        let text = PrivacyAwareMoney.decimalString(abs(difference), currency: snapshot.baseCurrency, privacy: privacyState)
         if model.isShowingCurrentMonth {
             return difference > 0
                 ? String(localized: "\(text) mehr als im \(previousMonthName) bis heute")
@@ -159,7 +159,7 @@ struct IOSHomeView: View {
 
     /// Weniger als im Vormonat grün, mehr rot.
     private var sublineColor: Color {
-        guard !privacyState.hidesAmounts, let pace = model.spendingPace, let previous = pace.previousAtSameDay else { return .secondary }
+        guard !privacyState.hidesAmounts, let pace = model.spendingPace, let previous = model.comparisonSpending else { return .secondary }
         return pace.currentTotal > previous ? AppPalette.critical : AppPalette.positive
     }
 
@@ -181,58 +181,14 @@ struct IOSHomeView: View {
     private var chart: some View {
         if let pace = model.spendingPace, !pace.current.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.s) {
-                Chart {
-                    ForEach(pace.previous) { point in
-                        LineMark(
-                            x: .value("Tag", point.day),
-                            y: .value("Betrag", double(point.cumulative)),
-                            series: .value("Reihe", "Vormonat")
-                        )
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                        .interpolationMethod(.monotone)
-                    }
-                    ForEach(pace.current) { point in
-                        AreaMark(x: .value("Tag", point.day), y: .value("Betrag", double(point.cumulative)))
-                            .foregroundStyle(LinearGradient(
-                                colors: [AppPalette.brand.opacity(0.28), AppPalette.brand.opacity(0)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ))
-                            .interpolationMethod(.monotone)
-                        LineMark(
-                            x: .value("Tag", point.day),
-                            y: .value("Betrag", double(point.cumulative)),
-                            series: .value("Reihe", "Dieser Monat")
-                        )
-                        .foregroundStyle(AppPalette.brand)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                        .interpolationMethod(.monotone)
-                    }
-                    if let last = pace.current.last, selectedDay == nil {
-                        PointMark(x: .value("Tag", last.day), y: .value("Betrag", double(last.cumulative)))
-                            .foregroundStyle(AppPalette.brand)
-                            .symbolSize(60)
-                    }
-                    if let day = selectedDay {
-                        RuleMark(x: .value("Tag", day))
-                            .foregroundStyle(Color.secondary.opacity(0.4))
-                            .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                                selectionCallout(day: day, pace: pace)
-                            }
-                    }
+                SpendingPaceChart(model: model, pace: pace, compact: true)
+                    .chartYScale(domain: Self.chartMinimum(pace)...Self.chartMaximum(pace))
+                    .sensoryFeedback(.selection, trigger: model.selectedPaceDay)
+                    .frame(height: 130)
+                PaceDayFooter(model: model, onOpenDay: onOpenDay) {
+                    legend(pace)
                 }
-                .chartXScale(domain: 1...max(pace.daysInCurrentMonth, pace.previous.count, 2))
-                .chartYScale(domain: Self.chartMinimum(pace)...Self.chartMaximum(pace))
-                .chartXAxis(.hidden)
-                .chartYAxis(.hidden)
-                .chartXSelection(value: $selectedDay)
-                .sensoryFeedback(.selection, trigger: selectedDay)
-                .frame(height: 112)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Ausgaben im Monatsverlauf im Vergleich zum Vormonat")
-                .accessibilityValue(paceAccessibilityValue(pace))
-                legend(pace)
+                .font(.subheadline)
             }
         }
     }
@@ -282,48 +238,6 @@ struct IOSHomeView: View {
         return previous.formatted(.dateTime.month(.wide))
     }
 
-    private func selectionCallout(day: Int, pace: SpendingPace) -> some View {
-        let current = pace.current.last { $0.day <= day }
-        let previous = pace.previous.last { $0.day <= day }
-        let date = model.dashboardInterval.flatMap {
-            Calendar.current.date(byAdding: .day, value: day - 1, to: $0.start)
-        }
-        return VStack(alignment: .leading, spacing: 1) {
-            if let date {
-                Text(date, format: .dateTime.day().month(.abbreviated))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            if let current, day <= (pace.current.last?.day ?? 0) {
-                Text(amount(current.cumulative))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppPalette.brand)
-            }
-            if let previous {
-                Text("Vormonat \(amount(previous.cumulative))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .monospacedDigit()
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                .fill(AppPalette.card)
-                .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
-        )
-    }
-
-    private func paceAccessibilityValue(_ pace: SpendingPace) -> String {
-        let current = PrivacyAwareMoney.accessibilityLabel(pace.currentTotal, currency: model.currency, privacy: privacyState)
-        guard let previousValue = pace.previousAtSameDay else {
-            return String(localized: "Bisher \(current)")
-        }
-        let previous = PrivacyAwareMoney.accessibilityLabel(previousValue, currency: model.currency, privacy: privacyState)
-        return String(localized: "Bisher \(current), Vormonat bis zum gleichen Tag \(previous)")
-    }
-
     // MARK: - Hinweise
 
     /// Was Aufmerksamkeit braucht: bis zu drei ausblendbare Hinweise und der
@@ -342,7 +256,7 @@ struct IOSHomeView: View {
                     reviewLink(count: reviewCount)
                 }
             }
-            .padding(.top, AppSpacing.xl)
+            .padding(.top, AppSpacing.m)
             .animation(.snappy, value: highlights.map(\.id))
         }
     }
@@ -441,7 +355,7 @@ struct IOSHomeView: View {
                 systemImage: "lightbulb.fill",
                 color: AppPalette.brand,
                 title: insight.title,
-                detail: insight.detail,
+                detail: privacyState.hidesAmounts ? String(localized: "Beträge verborgen") : insight.detail,
                 action: transactionID.map { id in { onOpenTransaction(id) } }
             )
         }
@@ -471,6 +385,9 @@ struct IOSHomeView: View {
                 PlainSectionHeader(
                     String(localized: "Größte Ausgaben"),
                     actionTitle: canExpand ? (showsAllCategories ? String(localized: "Weniger") : String(localized: "Alle")) : nil,
+                    actionAccessibilityLabel: showsAllCategories
+                        ? String(localized: "Weniger Kategorien anzeigen")
+                        : String(localized: "Alle Kategorien anzeigen"),
                     action: canExpand ? { withAnimation(.snappy) { showsAllCategories.toggle() } } : nil
                 )
                 CategoryShareBar(slices: slices(for: share, colors: colors))
@@ -506,12 +423,12 @@ struct IOSHomeView: View {
     }
 
     private func categoryRow(name: String, amount value: Decimal, color: Color) -> some View {
-        HStack(spacing: AppSpacing.s) {
-            Circle().fill(color).frame(width: 10, height: 10)
-            Text(name)
-                .font(AppTypography.rowTitle)
-                .lineLimit(1)
-            Spacer(minLength: AppSpacing.s)
+        PlainAdaptiveRow {
+            HStack(spacing: AppSpacing.s) {
+                Circle().fill(color).frame(width: 10, height: 10)
+                Text(name).font(AppTypography.rowTitle)
+            }
+        } trailing: {
             Text(PrivacyAwareMoney.wholeString(value, currency: model.currency, privacy: privacyState))
                 .amountStyle()
         }
@@ -528,16 +445,21 @@ struct IOSHomeView: View {
     private var accountSection: some View {
         if model.isShowingCurrentMonth, let liquidity = model.liquidity, !liquidity.shares.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                PlainSectionHeader(String(localized: "Konten"), actionTitle: String(localized: "Alle"), action: onShowAccounts)
-                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
+                PlainSectionHeader(
+                    String(localized: "Konten"),
+                    actionTitle: String(localized: "Alle"),
+                    actionAccessibilityLabel: String(localized: "Alle Konten"),
+                    action: onShowAccounts
+                )
+                PlainAdaptiveRow {
                     Text("Gesamtstand")
                         .font(AppTypography.rowTitle)
-                    Spacer(minLength: AppSpacing.s)
+                } trailing: {
                     Text(PrivacyAwareMoney.string(liquidity.total, privacy: privacyState))
                         .amountStyle()
                         .foregroundStyle(liquidity.total.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .minimumScaleFactor(0.75)
                         .contentTransition(.numericText())
                         .animation(.snappy, value: liquidity.total)
                         .accessibilityIdentifier("dashboard-liquidity-total")
@@ -556,7 +478,12 @@ struct IOSHomeView: View {
         let recent = model.isShowingCurrentMonth ? Array(model.recentTransactions.prefix(Self.recentLimit)) : []
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                PlainSectionHeader(String(localized: "Letzte Transaktionen"), actionTitle: String(localized: "Alle"), action: onShowAllTransactions)
+                PlainSectionHeader(
+                    String(localized: "Letzte Transaktionen"),
+                    actionTitle: String(localized: "Alle"),
+                    actionAccessibilityLabel: String(localized: "Alle Transaktionen"),
+                    action: onShowAllTransactions
+                )
                 ForEach(recent) { transaction in
                     Button {
                         onOpenTransaction(transaction.id)
@@ -574,46 +501,60 @@ struct IOSHomeView: View {
 
     // MARK: - Bausteine
 
-    private func amount(_ value: Decimal) -> String {
-        money(value, model.currency)
-    }
-
     private func money(_ value: Decimal, _ currency: CurrencyCode) -> String {
         PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState)
     }
-
-    private func double(_ value: Decimal) -> Double {
-        NSDecimalNumber(decimal: value).doubleValue
-    }
 }
 
-/// Rechenweg der Prognose, „Was wäre, wenn“ und Umrechnungshinweis. Der
+/// Rechenweg des Plans, „Was wäre, wenn“ und Umrechnungshinweis. Der
 /// Plan-Tab zeigt alles, die Übersicht nur den Umrechnungshinweis.
 struct ForecastDetailsSheet: View {
     let model: DashboardModel
     let snapshot: AnalyticsSnapshot?
     var includesForecast = true
+    @State private var expanded: Component?
+
+    private enum Component: String {
+        case income, spending, fixedCosts
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
         NavigationStack {
             Form {
-                if includesForecast, let forecast = model.forecast, forecast.confidence != .low {
+                if includesForecast, let plan = model.plan {
+                    let details = plan.forecast.breakdown
                     Section {
-                        row("Gebuchte Einnahmen", forecast.realizedIncome)
-                        row("Erwartete Einnahmen", forecast.expectedIncome)
-                        row("Bereits verbraucht", -(forecast.realizedFixedCosts + forecast.realizedVariableSpending))
-                        row("Offene Fixkosten", -forecast.expectedFixedCosts)
-                        row("Reservierter Budgetrest", -forecast.remainingBudgetReservation)
-                        if forecast.plannedSavings != 0 {
-                            row("Geplantes Sparen", -forecast.plannedSavings)
+                        if let amount = plan.amount {
+                            component(.income, "Betrag", amount, plan.basis == .income ? details.income : [:])
                         }
-                        row("Noch verfügbar", forecast.availableAmount)
-                            .fontWeight(.semibold)
+                        component(.spending, "Bereits ausgegeben", plan.amount == nil ? plan.spent : -plan.spent, details.spending)
+                        if let free = plan.free {
+                            component(.fixedCosts, "Offene Zahlungen", -plan.open, details.fixedCosts)
+                            row(free < 0 ? "Darüber" : "Noch frei", abs(free))
+                                .fontWeight(.semibold)
+                                .accessibilityIdentifier("plan-calculation-result")
+                        }
+                    } header: {
+                        Text(BudgetOverviewPresentation.periodRange(plan.period.interval))
+                    } footer: {
+                        if plan.daysRemaining > 1, let free = plan.free, free > 0,
+                           let perDay = plan.freePerDay, !privacyState.hidesAmounts {
+                            let daily = PrivacyAwareMoney.decimalString(
+                                perDay, currency: model.currency, privacy: privacyState
+                            )
+                            LabeledContent("\(plan.daysRemaining) Tage inkl. heute") {
+                                Text("\(daily) pro Tag").monospacedDigit()
+                            }
+                        }
                     }
-                    if !model.whatIfCandidates.isEmpty {
-                        whatIfSection(base: forecast)
+                    if let excluded = SpendingPlanPresentation.excluded(plan) {
+                        Text(excluded).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !model.whatIfCandidates.isEmpty, !privacyState.hidesAmounts {
+                        whatIfSection
                     }
                 }
                 if let snapshot {
@@ -637,66 +578,131 @@ struct ForecastDetailsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(includesForecast ? [.fraction(0.66), .large] : [.medium, .large])
+        .onDisappear { if includesForecast { model.resetWhatIf() } }
     }
 
-    private func row(_ label: LocalizedStringKey, _ value: Decimal) -> some View {
+    @ViewBuilder
+    private func component(
+        _ id: Component, _ title: LocalizedStringKey, _ amount: Decimal, _ entries: [String: Decimal]
+    ) -> some View {
+        if entries.isEmpty {
+            row(title, amount)
+        } else {
+            DisclosureGroup(isExpanded: Binding(
+                get: { expanded == id },
+                set: { expanded = $0 ? id : nil }
+            )) {
+                ForEach(entries.sorted { lhs, rhs in
+                    abs(lhs.value) == abs(rhs.value)
+                        ? lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+                        : abs(lhs.value) > abs(rhs.value)
+                }, id: \.key) { entry in
+                    LabeledContent {
+                        money(entry.value)
+                    } label: {
+                        Text(verbatim: entry.key)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+            } label: {
+                row(title, amount, alignsWithDisclosure: false)
+            }
+            .accessibilityIdentifier("plan-forecast-\(id.rawValue)")
+        }
+    }
+
+    private func money(_ value: Decimal) -> some View {
+        Text(PrivacyAwareMoney.decimalString(value, currency: model.currency, privacy: privacyState))
+            .monospacedDigit()
+    }
+
+    private func row(
+        _ label: LocalizedStringKey, _ value: Decimal, alignsWithDisclosure: Bool = true
+    ) -> some View {
         LabeledContent {
-            Text(PrivacyAwareMoney.decimalString(value, currency: model.currency, privacy: privacyState))
-                .monospacedDigit()
-                .foregroundStyle(value < 0 ? Color.primary : (value > 0 ? AppPalette.positive : Color.secondary))
+            money(value)
         } label: {
             Text(label)
         }
+        // Platz für das native Aufklappsymbol auch bei reinen Summenzeilen.
+        .padding(.trailing, alignsWithDisclosure ? 20 : 0)
     }
 
     /// Anstehende Zahlungen testweise abwählen oder ändern; nichts wird gespeichert.
-    private func whatIfSection(base: ForecastSnapshot) -> some View {
+    private var whatIfSection: some View {
         Section {
-            ForEach(model.whatIfCandidates) { commitment in
-                HStack(spacing: AppSpacing.s) {
-                    Toggle(isOn: Binding(
-                        get: { !model.whatIfExcludedCommitmentIDs.contains(commitment.id) },
-                        set: { included in
-                            if included {
-                                model.whatIfExcludedCommitmentIDs.remove(commitment.id)
-                            } else {
-                                model.whatIfExcludedCommitmentIDs.insert(commitment.id)
+            NavigationLink("Was wäre, wenn …") {
+                Form {
+                    if !privacyState.hidesAmounts, let base = model.plan {
+                        Section {
+                            ForEach(model.whatIfCandidates) { commitment in
+                                scenarioRow(commitment)
                             }
+                        } header: {
+                            Text(BudgetOverviewPresentation.periodRange(base.period.interval))
                         }
-                    )) {
-                        Text(commitment.name).lineLimit(1)
+                        Section {
+                            let scenario = model.whatIfPlan
+                            let free = (scenario ?? base).free ?? 0
+                            row(free < 0 ? "Dann darüber" : "Dann frei", abs(free), alignsWithDisclosure: false)
+                                .fontWeight(.semibold)
+                            if scenario != nil {
+                                Button("Zurücksetzen") { model.resetWhatIf() }
+                            }
+                        } footer: {
+                            Text("Nur zur Vorschau. Der Plan bleibt unverändert.")
+                        }
                     }
-                    TextField(
-                        "Betrag",
-                        text: Binding(
-                            get: { model.whatIfAmountTexts[commitment.id] ?? "" },
-                            set: { model.whatIfAmountTexts[commitment.id] = $0 }
-                        ),
-                        prompt: Text(DecimalInputField.display(commitment.expectedAmount))
-                    )
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: 90)
-                    .foregroundStyle(model.whatIfAmountIsInvalid(for: commitment.id) ? AppPalette.critical : .primary)
-                    .disabled(model.whatIfExcludedCommitmentIDs.contains(commitment.id))
-                    .accessibilityLabel(Text("Testbetrag für \(commitment.name)"))
+                }
+                .financeFormStyle()
+                .navigationTitle("Was wäre, wenn …")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Fertig") { dismiss() }
+                    }
                 }
             }
-            if let whatIf = model.whatIfForecast {
-                LabeledContent("Dann verfügbar") {
-                    Text(PrivacyAwareMoney.decimalString(whatIf.availableAmount, currency: model.currency, privacy: privacyState))
-                        .monospacedDigit()
-                        .fontWeight(.semibold)
-                        .foregroundStyle(whatIf.availableAmount < 0 ? AppPalette.critical : Color.primary)
-                }
-                Button("Zurücksetzen") { model.resetWhatIf() }
-            }
-        } header: {
-            Text("Was wäre, wenn …")
+            .accessibilityIdentifier("dashboard-what-if")
         }
-        .accessibilityIdentifier("dashboard-what-if")
+    }
+
+    private func scenarioRow(_ commitment: RecurringCommitment) -> some View {
+        HStack(spacing: AppSpacing.s) {
+            Text(commitment.name)
+            Spacer(minLength: 0)
+            TextField(
+                "Betrag",
+                text: Binding(
+                    get: { model.whatIfAmountTexts[commitment.id] ?? "" },
+                    set: { model.whatIfAmountTexts[commitment.id] = $0 }
+                ),
+                prompt: Text(DecimalInputField.display(commitment.expectedAmount))
+            )
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .frame(width: 92)
+            .foregroundStyle(model.whatIfAmountIsInvalid(for: commitment.id) ? AppPalette.critical : .primary)
+            .disabled(model.whatIfExcludedCommitmentIDs.contains(commitment.id))
+            .accessibilityLabel(Text("Testbetrag für \(commitment.name)"))
+            Text(verbatim: DecimalInputField.currencySymbol(commitment.currency))
+                .foregroundStyle(.secondary)
+            Toggle(commitment.name, isOn: Binding(
+                get: { !model.whatIfExcludedCommitmentIDs.contains(commitment.id) },
+                set: { included in
+                    if included {
+                        model.whatIfExcludedCommitmentIDs.remove(commitment.id)
+                    } else {
+                        model.whatIfExcludedCommitmentIDs.insert(commitment.id)
+                    }
+                }
+            ))
+            .labelsHidden()
+            .fixedSize()
+        }
     }
 }
 #endif

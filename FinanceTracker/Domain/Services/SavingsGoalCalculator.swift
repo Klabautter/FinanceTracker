@@ -11,9 +11,8 @@ import Foundation
 ///   (#19/#35: keine Währungs-Mischung, Fremdwährung wird nicht addiert).
 /// - Monatsrate = Fehlbetrag / volle Monate bis Zieldatum (aufrundungsfrei,
 ///   reine Division; kein Datum = nil).
-/// - Forecast: Sparziele fließen über `remainingBudgetReservation` ein
-///   (ForecastService reserviert den Rest jedes forecast-relevanten Budgets).
-///   `plannedSavings` bleibt 0, keine Doppelzählung.
+/// - Plan: Sparziele werden wie alle Budgets nicht vom Betrag abgezogen;
+///   sie sind Teil davon (`SpendingPlan`).
 struct SavingsGoalProgress: Sendable, Hashable, Equatable {
     let budgetID: UUID
     let currency: CurrencyCode

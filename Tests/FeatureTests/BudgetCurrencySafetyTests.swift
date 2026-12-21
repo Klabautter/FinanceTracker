@@ -267,6 +267,23 @@ struct BudgetFormPeriodSelectionTests {
 
 @Suite("Budget pro Tag")
 struct BudgetPerDayTests {
+    @Test("Mehr Gutschriften als Käufe erhöhen den Rest, ohne negativen Verbrauch anzuzeigen")
+    func netCredits() {
+        let progress = Self.progress(spent: -12, limit: 150)
+        #expect(progress.remaining == 162)
+        #expect(progress.fraction == 0)
+        let text = BudgetOverviewPresentation.usageLabel(spent: progress.spent, limit: progress.effectiveLimit) {
+            $0.description
+        }
+        #expect(text == BudgetOverviewPresentation.creditLabel("12"))
+        let hidden = BudgetOverviewPresentation.usageLabel(spent: -12, limit: 150) { _ in "•••" }
+        #expect(!hidden.contains("12"))
+        #expect(!hidden.contains("150"))
+        let zero = BudgetOverviewPresentation.usageLabel(spent: 0, limit: 150) { $0.description }
+        #expect(zero.contains("150"))
+        #expect(zero != BudgetOverviewPresentation.creditLabel("0"))
+    }
+
     private static let calendar = Calendar(identifier: .gregorian)
     private static func progress(spent: Decimal, limit: Decimal = 300) -> BudgetProgress {
         let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1))!

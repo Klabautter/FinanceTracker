@@ -106,38 +106,6 @@ struct Prio3DomainTests {
         #expect(contributions.first?.amount == 60)
     }
 
-    @Test("Forecast: Tags trennen Budget-Scopes nie (keine Doppelreservation)")
-    func forecastTagScopes() {
-        let categoryID = UUID()
-        let lhs = Budget(name: "A", amount: 80, categoryIDs: [categoryID], tagIDs: [UUID()])
-        let rhs = Budget(name: "B", amount: 120, categoryIDs: [categoryID], tagIDs: [UUID()])
-        // Disjunkte Tag-Mengen: eine Buchung kann beide Tags tragen.
-        #expect(ForecastService.scopesOverlap(lhs, rhs))
-        // Konten bleiben ein sicherer Trenner.
-        var lhsAccount = lhs
-        lhsAccount.accountIDs = [UUID()]
-        var rhsAccount = rhs
-        rhsAccount.accountIDs = [UUID()]
-        #expect(!ForecastService.scopesOverlap(lhsAccount, rhsAccount))
-
-        let now = day(15)
-        let snapshot = ForecastService().forecast(
-            period: period,
-            transactions: [],
-            budgets: [lhs, rhs],
-            budgetProgresses: [
-                BudgetProgress(budget: lhs, spent: 0, currency: .eur, period: period),
-                BudgetProgress(budget: rhs, spent: 0, currency: .eur, period: period)
-            ],
-            commitments: [],
-            baseCurrency: .eur,
-            calendar: calendar,
-            now: now
-        )
-        // Ein gemeinsamer Umschlag: max(80, 120), nicht 200.
-        #expect(snapshot.remainingBudgetReservation == 120)
-    }
-
     // MARK: - 2. Kauf/Gebühr mit positivem Betrag
 
     @Test("Gutschrift mit Typ Kauf/Gebühr mindert Ausgaben in Summe, Aufschlüsselung und Budget gleich")

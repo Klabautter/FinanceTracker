@@ -177,6 +177,14 @@ struct AccountsModelTests {
         #expect(model.accounts.first?.balance?.amount == 75)
     }
 
+    private struct FixedRates: FXRateProvider {
+        let eurPerUnit: [CurrencyCode: Decimal]
+
+        func snapshot() async -> FXRateSnapshot {
+            FXRateSnapshot(eurPerUnit: eurPerUnit, source: .live)
+        }
+    }
+
     @Test("Kontokennung bevorzugt maskierte Bankdaten und unterscheidet gleichnamige Konten")
     func accountIdentifiers() {
         var account = Account(name: "Max Mustermann", type: .checking, currency: .eur,
@@ -186,6 +194,160 @@ struct AccountsModelTests {
         #expect(account.presentationIdentifier == "AT••1234")
         account.ibanLast4 = "9876"
         #expect(account.presentationIdentifier == "•••• 9876")
+    }
+
+    @Test("Mobile Zeilen: Reihenfolge, stabiler Share-Index bei Ausgeblendeten/Negativen, Umrechnung, fehlender Kurs, Ausschluss und fehlender Stand")
+    func mobileRowsOrderShareIndexAndConversion() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            fxRateProvider: FixedRates(eurPerUnit: [.usd: Decimal(9) / 10])
+        )
+        let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .manual, openingBalance: 3000)
+        let hiddenReserve = Account(name: "Reserve", type: .savings, currency: .eur, source: .manual, openingBalance: 2000, isHiddenInList: true)
+        let usd = Account(name: "USD-Konto", type: .checking, currency: .usd, source: .manual, openingBalance: 1000)
+        let card = Account(name: "Kreditkarte", type: .creditCard, currency: .eur, source: .manual, openingBalance: -400)
+        let chf = Account(name: "Franken", type: .checking, currency: CurrencyCode("CHF"), source: .manual, openingBalance: 500)
+        let excluded = Account(name: "Depot-Cash", type: .checking, currency: .eur, source: .manual, openingBalance: 1500, excludedFromTotal: true)
+        let cash = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
+        let disconnected = Account(name: "Getrennt", type: .checking, currency: .eur, source: .openBanking, isActive: false, openingBalance: 9000)
+        try await dependencies.accountRepository.upsert([
+            giro, hiddenReserve, usd, card, chf, excluded, cash, disconnected
+        ])
+
+        let model = AccountsModel(dependencies: dependencies)
+        await model.load()
+
+        #expect(model.liquidity != nil)
+        #expect(model.listRows.map(\.summary.account.name) == [
+            "Giro", "USD-Konto", "Kreditkarte", "Franken", "Depot-Cash", "Bargeld"
+        ])
+        #expect(model.hiddenListRows.map(\.summary.account.name) == ["Reserve"])
+
+        // Ausgeblendetes Konto (Index 1) verschiebt Index von USD-Konto (Index 2) nicht;
+        // negativer Stand und nicht enthaltene Konten haben keinen Share-Index.
+        #expect(model.listRows.map(\.shareIndex) == [0, 2, nil, nil, nil, nil])
+        #expect(model.hiddenListRows.map(\.shareIndex) == [1])
+
+        // Umrechnung nur bei Share.isConverted.
+        #expect(model.listRows.map(\.converted) == [
+            nil, Money(amount: 900, currency: .eur), nil, nil, nil, nil
+        ])
+        #expect(model.listRows.map(\.isUnconvertible) == [false, false, false, true, false, false])
+        #expect(model.listRows.map(\.isExcluded) == [false, false, false, false, true, false])
+        #expect(model.listRows.last?.sourceText == nil)
+        #expect(model.listRows.first?.sourceText == "Aus Anfangsbestand")
+        #expect(model.omittedNames == ["Franken", "Depot-Cash", "Bargeld"])
+
+        // Tooltip des Balkens: nur Guthaben, in Balkenreihenfolge.
+        let liquidity = try #require(model.liquidity)
+        let shares = LiquidityPresentation.shareText(liquidity).split(separator: "\n")
+        #expect(shares.count == 3)
+        #expect(zip(shares, ["Giro 51", "Reserve 34", "USD-Konto 15"]).allSatisfy { $0.hasPrefix($1) })
+    }
+
+    @Test("Mobile Zeilen ohne einfließendes Konto: liquidity nil, keine Omitted-Namen, aber alle Konten mit richtiger Kennzeichnung")
+    func mobileRowsWhenNoAccountInLiquidity() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            fxRateProvider: FixedRates(eurPerUnit: [:])
+        )
+        let chf = Account(name: "Franken", type: .checking, currency: CurrencyCode("CHF"), source: .manual, openingBalance: 500)
+        let excludedWithBalance = Account(name: "Ausgeschlossen", type: .checking, currency: .eur, source: .manual, openingBalance: 800, excludedFromTotal: true)
+        let excludedWithoutBalance = Account(name: "Ausgeschlossen Leer", type: .checking, currency: .eur, source: .manual, excludedFromTotal: true)
+        let cash = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([
+            chf, excludedWithBalance, excludedWithoutBalance, cash
+        ])
+
+        let model = AccountsModel(dependencies: dependencies)
+        await model.load()
+
+        #expect(model.liquidity == nil)
+        #expect(model.omittedNames.isEmpty)
+        #expect(model.listRows.map(\.summary.account.name) == [
+            "Franken", "Ausgeschlossen", "Bargeld", "Ausgeschlossen Leer"
+        ])
+        #expect(model.listRows.map(\.shareIndex) == [nil, nil, nil, nil])
+        #expect(model.listRows.map(\.isUnconvertible) == [true, false, false, false])
+        #expect(model.listRows.map(\.isExcluded) == [false, true, false, true])
+        #expect(model.listRows[0].sourceText == "Aus Anfangsbestand")
+        #expect(model.listRows[1].sourceText == "Aus Anfangsbestand")
+        #expect(model.listRows[2].sourceText == nil)
+        #expect(model.listRows[3].sourceText == nil)
+    }
+
+    @Test("Mobile Zeilen wenn alle Konten keinen Stand haben")
+    func mobileRowsWhenAllAccountsWithoutBalance() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let visible = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
+        let hidden = Account(name: "Alt", type: .checking, currency: .eur, source: .manual, isHiddenInList: true)
+        try await dependencies.accountRepository.upsert([visible, hidden])
+
+        let model = AccountsModel(dependencies: dependencies)
+        await model.load()
+
+        #expect(model.liquidity == nil)
+        #expect(model.omittedNames.isEmpty)
+        #expect(model.listRows.count == 1)
+        #expect(model.hiddenListRows.count == 1)
+        for row in model.listRows + model.hiddenListRows {
+            #expect(row.shareIndex == nil)
+            #expect(row.converted == nil)
+            #expect(!row.isUnconvertible)
+            #expect(!row.isExcluded)
+            #expect(row.sourceText == nil)
+        }
+    }
+
+    @Test("Mobile Zeilen erkennen Namensgleichheit und formatieren Herkunft ohne Beträge")
+    func mobileRowsDuplicateNamesAndSourceTexts() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let giroA = Account(name: "Giro", type: .checking, currency: .eur, ibanLast4: "1111", source: .openBanking)
+        let giroB = Account(name: " giro ", type: .checking, currency: .eur, ibanLast4: "2222", source: .csvImport, isHiddenInList: true)
+        let savings = Account(name: "Tagesgeld", type: .savings, currency: .eur, source: .manual, openingBalance: 500)
+        try await dependencies.accountRepository.upsert([giroA, giroB, savings])
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 22, minute: 0))!
+        let todayReport = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 21, minute: 56))!
+        let earlierReport = calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10, minute: 0))!
+
+        try await dependencies.accountRepository.saveReportedBalance(
+            ReportedBalance(amount: Money(amount: 1234, currency: .eur), asOf: todayReport, source: .bank),
+            accountID: giroA.id
+        )
+        try await dependencies.accountRepository.saveReportedBalance(
+            ReportedBalance(amount: Money(amount: 567, currency: .eur), asOf: earlierReport, source: .file),
+            accountID: giroB.id
+        )
+
+        let model = AccountsModel(dependencies: dependencies)
+        await model.load()
+
+        let visibleGiro = try #require(model.listRows.first { $0.id == giroA.id })
+        let hiddenGiro = try #require(model.hiddenListRows.first { $0.id == giroB.id })
+        let uniqueSavings = try #require(model.listRows.first { $0.id == savings.id })
+
+        #expect(visibleGiro.needsIdentifier)
+        #expect(hiddenGiro.needsIdentifier)
+        #expect(!uniqueSavings.needsIdentifier)
+
+        let bankText = try #require(AccountsModel.listSourceText(for: visibleGiro.summary, now: now, calendar: calendar))
+        let fileText = try #require(AccountsModel.listSourceText(for: hiddenGiro.summary, now: now, calendar: calendar))
+        let openingText = try #require(AccountsModel.listSourceText(for: uniqueSavings.summary, now: now, calendar: calendar))
+
+        #expect(bankText.hasPrefix("Bank · heute, "))
+        #expect(!bankText.contains("1234") && !bankText.contains("€"))
+        #expect(fileText.hasPrefix("Auszug · "))
+        #expect(!fileText.contains("heute") && !fileText.contains("567") && !fileText.contains("€"))
+        #expect(openingText == "Aus Anfangsbestand")
     }
 
 }

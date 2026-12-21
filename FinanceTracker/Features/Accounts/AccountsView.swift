@@ -14,8 +14,10 @@ struct AccountsView: View {
     @State private var connectionPendingDisconnect: Connection?
     @State private var accountPendingDeletion: AccountSummary?
     @State private var showsHiddenAccounts = false
+    #if os(iOS)
+    @State private var showsDisconnectedAccounts = false
+    #endif
     @Environment(PrivacyPresentationState.self) private var privacyState
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// WP24: Ausstehende Palette-Route (Konto-Detail).
     var pendingRoute: Binding<PaletteRoute?>
 
@@ -29,6 +31,10 @@ struct AccountsView: View {
         case renewal(Connection, BankConnectModel.RenewalPurpose)
         /// Kontostand für ein Konto ohne Stand direkt aus der Liste festlegen.
         case setBalance(Account)
+        #if os(iOS)
+        /// Anteile, Aktualität und Hinweise zum Gesamtstand.
+        case liquidityDetails(LiquidityOverview)
+        #endif
 
         var id: String {
             switch self {
@@ -37,6 +43,9 @@ struct AccountsView: View {
             case .editor(let account): "editor-\(account?.id.uuidString ?? "new")"
             case .renewal(let connection, let purpose): "renewal-\(purpose)-\(connection.id.uuidString)"
             case .setBalance(let account): "set-balance-\(account.id.uuidString)"
+            #if os(iOS)
+            case .liquidityDetails: "liquidity-details"
+            #endif
             }
         }
     }
@@ -187,6 +196,10 @@ struct AccountsView: View {
                 }
             case .account(let account):
                 accountDetail(account, isPushed: false)
+            #if os(iOS)
+            case .liquidityDetails(let overview):
+                MobileLiquiditySheet(overview: overview)
+            #endif
             }
         }
         #if os(iOS)
@@ -260,58 +273,16 @@ struct AccountsView: View {
                 if let actionError = model.actionError {
                     InlineNotice(message: actionError, tone: .warning, onDismiss: { model.dismissActionError() })
                 }
-                if let liquidity = model.liquidity {
-                    liquidityHero(liquidity)
-                }
-                if !model.connections.isEmpty {
-                    PageSection(String(localized: "Bankverbindungen")) {
-                        VStack(spacing: 0) {
-                            ForEach(model.connections) { connection in
-                                connectionRow(connection)
-                                if connection.id != model.connections.last?.id { Divider() }
-                            }
-                        }
-                        if let msg = syncMessage {
-                            Text(msg).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if !model.visibleAccounts.isEmpty {
-                    PageSection(String(localized: "Deine Konten")) {
-                        VStack(spacing: 0) {
-                            ForEach(model.visibleAccounts) { summary in
-                                row(for: summary)
-                                if summary.id != model.visibleAccounts.last?.id { accountDivider }
-                            }
-                        }
-                    }
-                }
-                if !model.hiddenAccounts.isEmpty {
-                    DisclosureGroup(isExpanded: $showsHiddenAccounts) {
-                        VStack(spacing: 0) {
-                            ForEach(model.hiddenAccounts) { summary in
-                                row(for: summary)
-                                if summary.id != model.hiddenAccounts.last?.id { accountDivider }
-                            }
-                        }
-                        .padding(.top, AppSpacing.s)
-                    } label: {
-                        Text("Ausgeblendete Konten (\(model.hiddenAccounts.count))")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityIdentifier("accounts-hidden-group")
-                }
-                if !model.disconnectedAccounts.isEmpty {
-                    PageSection(String(localized: "Getrennte Konten"), subtitle: String(localized: "Ohne Verbindung: Ihre Transaktionen zählen weiter in Übersicht, Analyse und Budgets mit")) {
-                        VStack(spacing: 0) {
-                            ForEach(model.disconnectedAccounts) { summary in
-                                disconnectedRow(for: summary)
-                                if summary.id != model.disconnectedAccounts.last?.id { accountDivider }
-                            }
-                        }
-                    }
-                }
+                #if os(iOS)
+                mobileOverview
+                mobileHiddenSection
+                connectionsSection
+                #else
+                accountsSection
+                hiddenAccountsSection
+                connectionsSection
+                #endif
+                disconnectedSection
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
             #if !os(macOS)
@@ -326,43 +297,326 @@ struct AccountsView: View {
         .workspaceCanvas()
     }
 
-    /// iPhone: Zeilen gliedert der Abstand, wie in allen Listen.
     @ViewBuilder
-    private var accountDivider: some View {
-        #if os(macOS)
-        Divider().padding(.leading, 52)
-        #endif
+    private var connectionsSection: some View {
+        if !model.connections.isEmpty {
+            PageSection(String(localized: "Bankverbindungen")) {
+                VStack(spacing: 0) {
+                    ForEach(model.connections) { connection in
+                        connectionRow(connection)
+                        if connection.id != model.connections.last?.id { Divider() }
+                    }
+                }
+                if let msg = syncMessage {
+                    Text(msg).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
-    /// iPhone: Der Titel genügt, die Hinweise unter der Verteilung erklären den Rest.
-    private static var liquiditySubtitle: String? {
-        #if os(iOS)
-        nil
-        #else
-        String(localized: "Liquide Mittel aller Konten, ohne Depotbestände")
-        #endif
+    @ViewBuilder
+    private var disconnectedSection: some View {
+        if !model.disconnectedAccounts.isEmpty {
+            let note = String(localized: "Ohne Verbindung: Ihre Transaktionen zählen weiter in Übersicht, Analyse und Budgets mit")
+            #if os(iOS)
+            DisclosureGroup(isExpanded: $showsDisconnectedAccounts) {
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    Text(note).font(.footnote).foregroundStyle(.secondary)
+                    ForEach(model.disconnectedAccounts) { disconnectedRow(for: $0) }
+                }
+                .padding(.top, AppSpacing.s)
+            } label: {
+                Text("Getrennte Konten (\(model.disconnectedAccounts.count))")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.secondary)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("accounts-disconnected-group")
+            #else
+            PageSection(String(localized: "Getrennte Konten"), subtitle: note) {
+                VStack(spacing: 0) {
+                    ForEach(model.disconnectedAccounts) { summary in
+                        disconnectedRow(for: summary)
+                        if summary.id != model.disconnectedAccounts.last?.id { accountDivider }
+                    }
+                }
+            }
+            #endif
+        }
+    }
+
+    // MARK: - iPhone: Gesamtstand und kompakte Liste
+
+    #if os(iOS)
+    private var mobileOverview: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let liquidity = model.liquidity {
+                mobileHero(liquidity)
+            }
+            // Erst alle Konten mit Stand, dann die ohne; die Reihenfolge
+            // innerhalb der Gruppen gibt das Model vor.
+            let rows = model.listRows
+            let known = rows.prefix { $0.summary.balance != nil }
+            let unknown = rows.dropFirst(known.count)
+            ForEach(known) { mobileRow($0) }
+            if !known.isEmpty, !unknown.isEmpty {
+                Divider().padding(.vertical, AppSpacing.xs)
+            }
+            ForEach(unknown) { mobileRow($0) }
+        }
+    }
+
+    private func mobileHero(_ liquidity: LiquidityOverview) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                activeSheet = .liquidityDetails(liquidity)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Gesamtstand")
+                    Image(systemName: "info.circle").imageScale(.small)
+                }
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // Volle Tippfläche, ohne die Zeile optisch höher zu machen.
+            .padding(.vertical, -9)
+            .accessibilityLabel("Details zum Gesamtstand")
+            .accessibilityIdentifier("accounts-liquidity-info")
+
+            HeroAmountText(
+                value: liquidity.total.amount,
+                currency: liquidity.total.currency,
+                tint: liquidity.total.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : .primary,
+                showsFraction: true,
+                displaySize: 50,
+                currencySize: 27
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Gesamtstand \(PrivacyAwareMoney.accessibilityLabel(liquidity.total, privacy: privacyState, signed: true))"))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("accounts-liquidity-total")
+
+            let omitted = model.omittedNames
+            if !omitted.isEmpty {
+                Text("Ohne \(omitted.joined(separator: ", "))")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("accounts-liquidity-omitted")
+            }
+
+            Button {
+                activeSheet = .liquidityDetails(liquidity)
+            } label: {
+                Group {
+                    if privacyState.hidesAmounts {
+                        // Auch das Verhältnis der Konten bleibt verborgen.
+                        Capsule().fill(AppFill.track).frame(height: 8)
+                    } else {
+                        LiquidityShareBar(overview: liquidity, height: 8)
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // Gleiche Aktion wie das Info-Symbol, für VoiceOver nur einmal.
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private var mobileHiddenSection: some View {
+        let hidden = model.hiddenListRows
+        if !hidden.isEmpty {
+            DisclosureGroup(isExpanded: $showsHiddenAccounts) {
+                VStack(spacing: 0) {
+                    ForEach(hidden) { mobileRow($0) }
+                }
+                .padding(.top, AppSpacing.s)
+            } label: {
+                hiddenAccountsLabel(count: hidden.count)
+            }
+            .accessibilityIdentifier("accounts-hidden-group")
+        }
+    }
+
+    @ViewBuilder
+    private func mobileRow(_ row: AccountListRow) -> some View {
+        if row.summary.balance != nil {
+            mobileDetailButton(row) { MobileAccountRowContent(row: row) }
+        } else {
+            // „Stand festlegen“ ist ein eigener Knopf neben der Zeile; passt
+            // er nicht daneben, rückt er unter den Namen.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    mobileDetailButton(row) { MobileUnknownBalanceContent(row: row) }
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: AppSpacing.m)
+                    setBalanceButton(for: row.summary)
+                        .fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    mobileDetailButton(row) { MobileUnknownBalanceContent(row: row) }
+                    setBalanceButton(for: row.summary)
+                        .padding(.leading, MobileAccountDot.indent)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func mobileDetailButton(_ row: AccountListRow, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            openDetail(row.summary.account)
+        } label: {
+            label()
+                .padding(.vertical, 6)
+                .frame(minHeight: 55)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowHighlightButtonStyle())
+        .accessibilityIdentifier("account-detail-" + row.summary.account.id.uuidString)
+        .accessibilityLabel(rowAccessibilityLabel(row.summary))
+        .accessibilityValue(rowAccessibilityValue(row))
+    }
+
+    #else
+
+    // MARK: - Mac: Gesamtstand und Kontenliste
+
+    /// Jedes Konto steht einmal: Gesamtstand und Balken oben, die Zeilen
+    /// darunter sind zugleich die Legende.
+    @ViewBuilder
+    private var accountsSection: some View {
+        if let liquidity = model.liquidity {
+            PageSection(String(localized: "Gesamtstand")) {
+                VStack(alignment: .leading, spacing: AppSpacing.m) {
+                    liquidityHero(liquidity)
+                    if !model.listRows.isEmpty { accountRows(model.listRows) }
+                }
+            }
+        } else if !model.listRows.isEmpty {
+            PageSection(String(localized: "Deine Konten")) {
+                accountRows(model.listRows)
+            }
+        }
+    }
+
+    private func accountRows(_ rows: [AccountListRow]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { item in
+                row(for: item)
+                if item.id != rows.last?.id {
+                    Divider()
+                        .padding(.leading, 6 + AccountDot.size + AppSpacing.m)
+                        .padding(.trailing, 6)
+                }
+            }
+        }
+        // Punkte und Pfeile bündig mit dem Balken; die Hervorhebung der
+        // Zeile darf in den Kartenrand reichen.
+        .padding(.horizontal, -6)
+    }
+
+    @ViewBuilder
+    private var hiddenAccountsSection: some View {
+        if !model.hiddenListRows.isEmpty {
+            DisclosureGroup(isExpanded: $showsHiddenAccounts) {
+                accountRows(model.hiddenListRows)
+                    .padding(.top, AppSpacing.s)
+            } label: {
+                hiddenAccountsLabel(count: model.hiddenListRows.count)
+            }
+            .accessibilityIdentifier("accounts-hidden-group")
+        }
+    }
+
+    private var accountDivider: some View {
+        Divider().padding(.leading, 52)
     }
 
     private func liquidityHero(_ liquidity: LiquidityOverview) -> some View {
-        PageSection(String(localized: "Gesamtstand"), subtitle: Self.liquiditySubtitle) {
-            VStack(alignment: .leading, spacing: AppSpacing.m) {
+        VStack(alignment: .leading, spacing: AppSpacing.m) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(PrivacyAwareMoney.string(liquidity.total, privacy: privacyState))
                     .font(AppTypography.heroMetric)
                     .monospacedDigit()
-                    .foregroundStyle(liquidity.total.amount < 0 ? AppPalette.critical : Color.primary)
+                    .foregroundStyle(liquidity.total.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
                     .contentTransition(.numericText())
                     .animation(.snappy, value: liquidity.total)
+                    .help("Liquide Mittel aller Konten, ohne Depotbestände")
                     .accessibilityLabel(String(localized: "Gesamtstand \(PrivacyAwareMoney.accessibilityLabel(liquidity.total, privacy: privacyState, signed: true))"))
                     .accessibilityIdentifier("accounts-liquidity-total")
-                LiquidityShareBar(overview: liquidity)
-                VStack(spacing: AppSpacing.s) {
-                    ForEach(Array(liquidity.shares.enumerated()), id: \.element.id) { index, share in
-                        LiquidityLegendRow(share: share, index: index)
-                    }
+                let note = liquidityNote(liquidity)
+                if !note.isEmpty {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("accounts-liquidity-omitted")
                 }
-                LiquidityNotes(overview: liquidity)
+            }
+            if privacyState.hidesAmounts {
+                // Auch das Verhältnis der Konten bleibt verborgen.
+                Capsule().fill(AppFill.track).frame(height: 8)
+                    .accessibilityHidden(true)
+            } else {
+                LiquidityShareBar(overview: liquidity)
+                    .help(LiquidityPresentation.shareText(liquidity))
             }
         }
+    }
+
+    /// Was in der Summe fehlt und dass umgerechnet wurde; der Grund steht
+    /// an der jeweiligen Zeile.
+    private func liquidityNote(_ liquidity: LiquidityOverview) -> String {
+        var parts: [String] = []
+        let omitted = model.omittedNames
+        if !omitted.isEmpty {
+            parts.append(String(localized: "Ohne \(omitted.joined(separator: ", "))"))
+        }
+        if liquidity.usesConversion {
+            parts.append(String(localized: "Fremdwährungen zum Referenzkurs umgerechnet"))
+        }
+        return parts.joined(separator: " · ")
+    }
+    #endif
+
+    private func rowAccessibilityLabel(_ summary: AccountSummary) -> String {
+        guard let balance = summary.balance else {
+            return String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), kein Kontostand, \(summary.transactionCount) Transaktionen, Detail öffnen")
+        }
+        return String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), aktueller Stand: \(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
+    }
+
+    /// Alles, was die Zeile neben Name und Betrag zeigt.
+    private func rowAccessibilityValue(_ row: AccountListRow) -> String {
+        var parts: [String] = []
+        if row.summary.balance != nil {
+            if let converted = row.converted, !privacyState.hidesAmounts {
+                parts.append(String(localized: "umgerechnet \(PrivacyAwareMoney.accessibilityLabel(converted, privacy: privacyState))"))
+            }
+            #if os(macOS)
+            // Wie in der Zeile; nennt auch den Ursprung einer Umrechnung.
+            if let source = LiquidityPresentation.asOfText(row.summary, privacy: privacyState) { parts.append(source) }
+            #else
+            if let source = row.sourceText { parts.append(source) }
+            if let original = row.originalBalanceText(privacy: privacyState) { parts.append(original) }
+            #endif
+            parts += row.currencyWarnings
+        }
+        if row.isExcluded { parts.append(String(localized: "Nicht im Gesamtstand")) }
+        return parts.joined(separator: ", ")
+    }
+
+    private func hiddenAccountsLabel(count: Int) -> some View {
+        Text("Ausgeblendete Konten (\(count))")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Color.secondary)
     }
 
     private func connectionRow(_ connection: Connection) -> some View {
@@ -455,78 +709,74 @@ struct AccountsView: View {
     }
 
     private func disconnectedRow(for summary: AccountSummary) -> some View {
+        #if os(iOS)
+        // Die Summe der Buchungen steht beschriftet in der Beschreibung: Sie
+        // ist kein Kontostand.
+        VStack(alignment: .leading, spacing: 2) {
+            PlainAdaptiveRow {
+                Text(summary.account.name.trimmingCharacters(in: .whitespaces))
+                    .font(AppTypography.rowTitle)
+            } trailing: {
+                deleteDisconnectedButton(for: summary)
+            }
+            Group {
+                Text(disconnectedSubtitle(summary))
+                Text("Summe der Transaktionen: \(PrivacyAwareMoney.signed(summary.netMovement, privacy: privacyState))")
+                    .monospacedDigit()
+                    .accessibilityLabel("Summe der Transaktionen: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true))")
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, AppSpacing.s)
+        #else
         HStack(spacing: AppSpacing.m) {
-            accountMark(summary, color: .gray)
+            IconTile(systemName: summary.account.type.systemImage, color: .gray, size: 36)
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name.trimmingCharacters(in: .whitespaces))
                     .fontWeight(.medium)
-                Text(
-                    [
-                        summary.account.presentationIdentifier,
-                        summary.account.type.displayName,
-                        String(localized: "\(summary.transactionCount) Transaktionen")
-                    ].joined(separator: " · ")
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text(disconnectedSubtitle(summary))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.s)
             MoneyText(money: summary.netMovement, signed: true)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Button("Löschen…", role: .destructive) {
-                accountPendingDeletion = summary
-            }
-            .controlSize(.small)
-            .accessibilityLabel("Getrenntes Konto \(summary.account.name) mit \(summary.transactionCount) Transaktionen löschen")
-            .accessibilityIdentifier("account-delete-disconnected-" + summary.account.id.uuidString)
+            deleteDisconnectedButton(for: summary)
+                .controlSize(.small)
         }
         .padding(.vertical, AppSpacing.s)
-    }
-
-    private func row(for summary: AccountSummary) -> some View {
-        #if os(macOS)
-        HStack(spacing: AppSpacing.s) {
-            accountRowButton(for: summary)
-            // Ohne Stand lässt er sich hier direkt festlegen, ohne den Weg
-            // über „Bearbeiten“ im Detail. Eigener Button neben der Zeile:
-            // Buttons im Zeilen-Label blockieren auf macOS den Zeilen-Klick.
-            if summary.balance == nil {
-                setBalanceButton(for: summary)
-            }
-        }
-        #else
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            accountRowButton(for: summary)
-            if summary.balance == nil {
-                setBalanceButton(for: summary)
-                    .padding(.leading, 23 + AppSpacing.m)
-                    .padding(.bottom, AppSpacing.xs)
-            }
-        }
         #endif
     }
 
-    private func accountRowButton(for summary: AccountSummary) -> some View {
-        Button {
-            openDetail(summary.account)
-        } label: {
-            accountRowContent(summary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+    private func disconnectedSubtitle(_ summary: AccountSummary) -> String {
+        [
+            summary.account.presentationIdentifier,
+            summary.account.type.displayName,
+            String(localized: "\(summary.transactionCount) Transaktionen")
+        ].joined(separator: " · ")
+    }
+
+    private func deleteDisconnectedButton(for summary: AccountSummary) -> some View {
+        Button("Löschen…", role: .destructive) {
+            accountPendingDeletion = summary
         }
-        .buttonStyle(RowHighlightButtonStyle())
-        .accessibilityIdentifier("account-detail-" + summary.account.id.uuidString)
-        .accessibilityLabel(
-            summary.balance.map { balance in
-                String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), aktueller Stand: \(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
-            } ?? String(localized: "Konto \(summary.account.name), \(summary.account.presentationIdentifier), Netto der erfassten Transaktionen, kein aktueller Kontostand: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true)), \(summary.transactionCount) Transaktionen, Detail öffnen")
-        )
+        .accessibilityLabel("Getrenntes Konto \(summary.account.name) mit \(summary.transactionCount) Transaktionen löschen")
+        .accessibilityIdentifier("account-delete-disconnected-" + summary.account.id.uuidString)
     }
 
     private func setBalanceButton(for summary: AccountSummary) -> some View {
-        Button("Stand festlegen") {
+        Button {
             activeSheet = .setBalance(summary.account)
+        } label: {
+            Text("Stand festlegen")
+                #if os(iOS)
+                // Mit dem Innenabstand des Textlinks 44 pt Tippfläche.
+                .frame(minHeight: 28)
+                #endif
         }
         .secondaryActionStyle()
         .controlSize(.small)
@@ -534,173 +784,328 @@ struct AccountsView: View {
         .accessibilityIdentifier("account-set-balance-" + summary.account.id.uuidString)
     }
 
-    /// Kennung, Kontoart und (wo Platz ist) die Zahl der Transaktionen. Auf
-    /// dem iPhone bleibt die Zeile einzeilig; die Anzahl steht im Kontodetail.
+    #if os(macOS)
+    private func row(for item: AccountListRow) -> some View {
+        let needsBalance = item.summary.balance == nil
+        return Button {
+            openDetail(item.summary.account)
+        } label: {
+            accountRowContent(item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowHighlightButtonStyle())
+        .accessibilityIdentifier("account-detail-" + item.summary.account.id.uuidString)
+        .accessibilityLabel(rowAccessibilityLabel(item.summary))
+        .accessibilityValue(rowAccessibilityValue(item))
+        // Über der Zeile statt in ihrem Label: Buttons im Zeilen-Label
+        // blockieren auf macOS den Zeilen-Klick.
+        .overlay(alignment: .trailing) {
+            if needsBalance {
+                setBalanceButton(for: item.summary)
+                    .fixedSize()
+                    .padding(.trailing, Self.chevronInset)
+            }
+        }
+    }
+
+    /// Platz für Pfeil und Rand rechts von „Stand festlegen“.
+    private static let chevronInset: CGFloat = 28
+
+    /// Kennung, Kontoart und die Zahl der Transaktionen.
     private static func accountSubtitle(_ summary: AccountSummary) -> String {
-        var parts = [
+        [
             summary.account.hasExternalIdentifier ? summary.account.presentationIdentifier : nil,
-            summary.account.type.displayName
-        ].compactMap { $0 }
-        #if !os(iOS)
-        parts.append(String(localized: "\(summary.transactionCount) Transaktionen"))
-        #endif
-        return parts.joined(separator: " · ")
+            summary.account.type.displayName,
+            String(localized: "\(summary.transactionCount) Transaktionen")
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Woher der Betrag der Zeile stammt (Stand vom …, Summe der Buchungen).
-    private func accountBalanceHints(_ summary: AccountSummary) -> [String] {
-        guard summary.balance != nil else { return [String(localized: "Summe der Transaktionen")] }
-        var hints = [LiquidityPresentation.asOfText(summary, privacy: privacyState) ?? String(localized: "Stand")]
-        if summary.account.excludedFromTotal {
-            hints.append(String(localized: "Nicht im Gesamtstand"))
+    /// Umgerechneter Wert und woher der Stand stammt.
+    private func accountBalanceHint(_ row: AccountListRow) -> String {
+        let converted = privacyState.hidesAmounts ? nil : row.converted.map {
+            "≈ " + PrivacyAwareMoney.string($0, privacy: privacyState)
         }
-        return hints
+        let source = LiquidityPresentation.asOfText(row.summary, privacy: privacyState) ?? String(localized: "Stand")
+        return [converted, source].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// iPhone mit großer Schrift: Der Betrag rückt unter den Text, damit Name
-    /// und Beschreibung die ganze Zeilenbreite bekommen statt gekürzt zu werden.
-    private var stacksAccountAmount: Bool {
-        #if os(iOS)
-        dynamicTypeSize >= .xxLarge
-        #else
-        false
-        #endif
-    }
-
-    // Mit Anfangsbestand gibt es einen echten Stand (Minus = rot). Netto der
-    // Buchungen ist kein Kontostand: Minus bleibt neutral, damit eine Karte
-    // mit Ausgaben nicht wie ein Problem aussieht.
-    private func accountAmount(_ summary: AccountSummary) -> some View {
-        Group {
-            #if os(iOS)
-            // iPhone: Kontostände ohne „+“ und neutral wie in Wallet; nur ein
-            // negativer Stand ist rot. Das Netto ohne Stand bleibt gedämpft.
-            if let balance = summary.balance {
-                Text(PrivacyAwareMoney.string(balance, privacy: privacyState))
-                    .monospacedDigit()
-                    .foregroundStyle(balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
-                    .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(balance, privacy: privacyState))
-            } else {
-                Text(PrivacyAwareMoney.string(summary.netMovement, privacy: privacyState))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState))
-            }
-            #else
-            if let balance = summary.balance {
-                MoneyText(money: balance, signed: true, tintsNegative: true)
-            } else {
-                MoneyText(money: summary.netMovement, signed: true)
-            }
-            #endif
-        }
-        .font(AppTypography.rowMetric)
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private func accountRowContent(_ summary: AccountSummary) -> some View {
-        HStack(spacing: AppSpacing.m) {
-            accountMark(summary, color: accountColor(summary.account.type))
+    private func accountRowContent(_ row: AccountListRow) -> some View {
+        let summary = row.summary
+        return HStack(spacing: AppSpacing.m) {
+            AccountDot(shareIndex: row.shareIndex)
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name)
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
-                    .lineLimit(stacksAccountAmount ? 2 : 1)
+                    .lineLimit(1)
                 Text(Self.accountSubtitle(summary))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    #if os(iOS)
-                    .lineLimit(stacksAccountAmount ? 2 : 1)
-                    #endif
-                #if os(iOS)
-                // Schmale Breite: Der Hinweis zum Betrag steht links unter der
-                // Beschreibung, damit rechts nur der Betrag Platz braucht.
-                Text(accountBalanceHints(summary).joined(separator: " · "))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(stacksAccountAmount ? 2 : 1)
-                    .minimumScaleFactor(0.85)
-                #endif
-                if !summary.foreignCurrencies.isEmpty {
-                    Text("Fremdwährungen (\(summary.foreignCurrencies.map(\.rawValue).sorted().joined(separator: ", "))) sind nicht enthalten")
-                        .font(.caption2)
+                ForEach(row.currencyWarnings, id: \.self) { warning in
+                    Text(warning)
+                        .font(.caption)
                         .foregroundStyle(AppPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if stacksAccountAmount {
-                    accountAmount(summary)
-                        .padding(.top, 2)
+                if row.isExcluded {
+                    Text("Nicht im Gesamtstand")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .layoutPriority(1)
             Spacer(minLength: AppSpacing.s)
-            VStack(alignment: .trailing, spacing: 2) {
-                if !stacksAccountAmount {
-                    accountAmount(summary)
+            if let balance = summary.balance {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(PrivacyAwareMoney.string(balance, privacy: privacyState))
+                        .font(AppTypography.rowMetric)
+                        .monospacedDigit()
+                        .foregroundStyle(balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
+                    Text(accountBalanceHint(row))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
-                #if os(macOS)
-                if summary.balance == nil {
-                    Text("Summe der Transaktionen")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .help(String(localized: "Kein Kontostand: Die Bank oder ein Kontoauszug mit Saldo liefert ihn, sonst im Konto einen Anfangsbestand festlegen."))
-                } else {
-                    ForEach(accountBalanceHints(summary), id: \.self) { hint in
-                        Text(hint)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
-                #endif
+                .lineLimit(1)
+                // Betrag und Herkunft bleiben ganz lesbar; umbrechen darf
+                // links die Beschreibung.
+                .fixedSize(horizontal: true, vertical: false)
+            } else {
+                // Hält den Platz des darüberliegenden Knopfs frei.
+                Text("Stand festlegen")
+                    .padding(.horizontal, AppSpacing.m)
+                    .fixedSize()
+                    .hidden()
             }
-            // Betrag und Herkunft bleiben ganz lesbar; umbrechen darf links
-            // die Beschreibung. Vorher wurde bei 840 pt „Summe der
-            // Transaktionen“ abgeschnitten.
-            .fixedSize(horizontal: true, vertical: false)
             Image(systemName: "chevron.right")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 10)
-        #if os(macOS)
         .padding(.horizontal, 6)
-        #endif
     }
-
-    /// Zeilen-Zeichen eines Kontos: auf dem iPhone der Anfangsbuchstabe wie
-    /// in allen Listen, auf dem Mac das Symbol der Kontoart.
-    @ViewBuilder
-    private func accountMark(_ summary: AccountSummary, color: Color) -> some View {
-        #if os(iOS)
-        InitialMark(
-            name: summary.account.name.trimmingCharacters(in: .whitespaces),
-            color: summary.account.type.markToken.pastel
-        )
-        #else
-        IconTile(systemName: summary.account.type.systemImage, color: color, size: 36)
-        #endif
-    }
-
-    private func accountColor(_ type: AccountType) -> Color { type.markToken.color }
+    #endif
 }
 
-private extension AccountType {
-    /// Farbton des Zeilen-Zeichens je Kontoart.
-    var markToken: CategoryColorToken {
-        switch self {
-        case .checking: .blue
-        case .creditCard: .purple
-        case .cryptoCard: .orange
-        case .savings, .cash: .green
-        default: .gray
+private extension AccountListRow {
+    /// Was im angezeigten Stand oder im Gesamtstand fehlt (AGENTS #35).
+    var currencyWarnings: [String] {
+        var warnings: [String] = []
+        if isUnconvertible {
+            warnings.append(String(localized: "Ohne Kurs, nicht im Gesamtstand"))
+        }
+        if !summary.foreignCurrencies.isEmpty {
+            let codes = summary.foreignCurrencies.map(\.rawValue).sorted().joined(separator: ", ")
+            warnings.append(String(localized: "Ohne Buchungen in \(codes)"))
+        }
+        return warnings
+    }
+}
+
+/// Farbpunkt passend zum Anteilsbalken.
+private struct AccountDot: View {
+    static let size: CGFloat = 10
+
+    /// `nil`: nicht im Balken (negativ, ohne Stand, nicht gezählt).
+    let shareIndex: Int?
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    var body: some View {
+        // Verborgene Beträge: Grau für alle, sonst verriete die Farbe,
+        // welche Konten im Minus sind.
+        let index = privacyState.hidesAmounts ? nil : shareIndex
+        Circle()
+            .fill(index.map { LiquidityPresentation.color(at: $0) } ?? Color.secondary.opacity(0.4))
+            .frame(width: Self.size, height: Self.size)
+            .accessibilityHidden(true)
+    }
+}
+
+#if os(iOS)
+private extension AccountListRow {
+    /// Kennung nur, wenn zwei Konten gleich heißen.
+    var identifierText: String? {
+        needsIdentifier ? summary.account.presentationIdentifier : nil
+    }
+
+    /// Die Bank meldet den Stand in anderer Währung: der Betrag der Zeile
+    /// ist dann selbst umgerechnet und muss so erkennbar sein.
+    @MainActor
+    func originalBalanceText(privacy: PrivacyPresentationState) -> String? {
+        guard !privacy.hidesAmounts, let original = summary.balanceConvertedFrom else { return nil }
+        return String(localized: "umgerechnet aus \(PrivacyAwareMoney.string(original, privacy: privacy))")
+    }
+
+    var exclusionText: String? {
+        isExcluded ? String(localized: "Nicht im Gesamtstand") : nil
+    }
+}
+
+/// Farbpunkt passend zum Anteilsbalken, mittig zur ersten Textzeile.
+private struct MobileAccountDot: View {
+    static let spacing: CGFloat = 10
+    static let indent = AccountDot.size + spacing
+
+    /// `nil`: nicht im Balken (negativ, ohne Stand, nicht gezählt).
+    let shareIndex: Int?
+    @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
+
+    var body: some View {
+        AccountDot(shareIndex: shareIndex)
+            .frame(height: lineHeight)
+    }
+}
+
+private struct MobileRowChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Konto mit Stand: Name und Betrag auf einer Grundlinie, darunter Herkunft
+/// und umgerechneter Betrag. Was nicht nebeneinander passt, rückt je Zeile
+/// untereinander statt gekürzt zu werden.
+private struct MobileAccountRowContent: View {
+    let row: AccountListRow
+    @Environment(PrivacyPresentationState.self) private var privacyState
+
+    private var subtitle: String {
+        [row.identifierText, row.sourceText, row.originalBalanceText(privacy: privacyState), row.exclusionText].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var convertedText: String? {
+        guard !privacyState.hidesAmounts, let converted = row.converted else { return nil }
+        return "≈ " + PrivacyAwareMoney.string(converted, privacy: privacyState)
+    }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.s) {
+            HStack(alignment: .top, spacing: MobileAccountDot.spacing) {
+                MobileAccountDot(shareIndex: row.shareIndex)
+                VStack(alignment: .leading, spacing: 2) {
+                    PlainAdaptiveRow {
+                        Text(row.summary.account.name)
+                            .font(AppTypography.rowTitle)
+                            .foregroundStyle(.primary)
+                    } trailing: {
+                        if let balance = row.summary.balance {
+                            Text(PrivacyAwareMoney.string(balance, privacy: privacyState))
+                                .amountStyle(.body.weight(.semibold))
+                                .foregroundStyle(balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
+                        }
+                    }
+                    if !subtitle.isEmpty || convertedText != nil {
+                        PlainAdaptiveRow {
+                            Text(subtitle)
+                        } trailing: {
+                            if let convertedText {
+                                Text(convertedText).monospacedDigit()
+                            }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    }
+                    ForEach(row.currencyWarnings, id: \.self) { warning in
+                        Text(warning)
+                            .font(.footnote)
+                            .foregroundStyle(AppPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+            }
+            MobileRowChevron()
         }
     }
 }
+
+/// Konto ohne bekannten Stand: bewusst kein Betrag. Die Summe der Buchungen
+/// steht im Kontodetail.
+private struct MobileUnknownBalanceContent: View {
+    let row: AccountListRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(row.summary.account.name)
+                    .font(AppTypography.rowTitle)
+                    .foregroundStyle(.primary)
+                MobileRowChevron()
+            }
+            Text(
+                [row.identifierText, String(localized: "Kein Kontostand"), row.exclusionText]
+                    .compactMap { $0 }
+                    .joined(separator: " · ")
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.leading, MobileAccountDot.indent)
+    }
+}
+
+/// Details zum Gesamtstand: Anteile mit Aktualität und alle Hinweise dazu,
+/// was fehlt oder umgerechnet ist.
+private struct MobileLiquiditySheet: View {
+    let overview: LiquidityOverview
+    @Environment(PrivacyPresentationState.self) private var privacyState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        AdaptiveSheet(title: String(localized: "Gesamtstand")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.m) {
+                    if privacyState.hidesAmounts {
+                        Text("Beträge und Anteile sind verborgen.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        let hasDeductions = overview.positiveTotal != overview.total
+                        let positive = overview.shares.prefix { $0.fraction > 0 }
+                        if !positive.isEmpty {
+                            PlainAdaptiveRow {
+                                Text("Anteile am Guthaben")
+                            } trailing: {
+                                if hasDeductions {
+                                    Text(PrivacyAwareMoney.string(overview.positiveTotal, privacy: privacyState)).monospacedDigit()
+                                }
+                            }
+                            .font(.headline)
+                        }
+                        ForEach(Array(overview.shares.enumerated()), id: \.element.id) { index, share in
+                            if index == positive.count, index > 0 { Divider() }
+                            LiquidityLegendRow(share: share, index: index)
+                        }
+                        Divider()
+                        PlainAdaptiveRow {
+                            Text("Gesamtstand")
+                        } trailing: {
+                            Text(PrivacyAwareMoney.string(overview.total, privacy: privacyState)).monospacedDigit()
+                        }
+                        .font(.headline)
+                    }
+                    LiquidityNotes(overview: overview)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.vertical, AppSpacing.m)
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+#endif
 
 /// „Stand festlegen“: der Kontostand am Ende eines Tages, wie ihn Bank
 /// oder Geldbeutel zeigen. Buchungen dieses Tages sind darin enthalten.

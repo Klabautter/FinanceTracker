@@ -32,7 +32,7 @@ struct AvailableWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Verfügbar")
-        .description("Was laut Prognose bis Monatsende verfügbar ist.")
+        .description("Was von deinem Betrag im Plan noch frei ist.")
         .supportedFamilies([.systemSmall])
     }
 }

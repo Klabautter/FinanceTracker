@@ -28,18 +28,14 @@ enum LiquidityPresentation {
         return String(localized: "Ohne Einnahmen reicht das ≈ \(formatted) Monate")
     }
 
-    static func averageText(_ runway: LiquidityRunway, privacy: PrivacyPresentationState) -> String {
-        let amount = PrivacyAwareMoney.string(runway.typicalMonthlySpending, privacy: privacy)
-        return runway.monthCount == 1
-            ? String(localized: "bei \(amount) Ausgaben im letzten Monat")
-            : String(localized: "bei \(amount) Ausgaben im typischen Monat (letzte \(runway.monthCount) Monate)")
+    /// Anteile je Konto für den Tooltip des Balkens: „Girokonto 54 %“.
+    static func shareText(_ overview: LiquidityOverview) -> String {
+        overview.shares.filter { $0.fraction > 0 }.map {
+            $0.summary.account.name + " " + $0.fraction.formatted(.percent.precision(.fractionLength(0)))
+        }.joined(separator: "\n")
     }
 
-    static func netText(_ runway: LiquidityRunway, privacy: PrivacyPresentationState) -> String {
-        let amount = PrivacyAwareMoney.signed(runway.typicalMonthlyNet, privacy: privacy)
-        return String(localized: "Typischer Monat netto \(amount)")
-    }
-
+    #if os(iOS)
     /// Hinweise, was in der Summe fehlt oder umgerechnet ist (#35: nichts
     /// wird still weggelassen).
     static func notes(_ overview: LiquidityOverview, now: Date = Date()) -> [String] {
@@ -64,6 +60,7 @@ enum LiquidityPresentation {
         }
         return notes
     }
+    #endif
 
     /// „Stand heute 09:41", „Stand 12.10.2026", „… · umgerechnet aus
     /// 1.375,17 $" oder „aus Anfangsbestand".
@@ -132,6 +129,7 @@ struct LiquidityShareBar: View {
     }
 }
 
+#if os(iOS)
 /// Hinweise unter dem Gesamtstand, eng gesetzt.
 struct LiquidityNotes: View {
     let overview: LiquidityOverview
@@ -158,37 +156,37 @@ struct LiquidityLegendRow: View {
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
-        HStack(spacing: AppSpacing.s) {
-            Circle()
-                .fill(share.fraction > 0 ? LiquidityPresentation.color(at: index) : Color.secondary.opacity(0.4))
-                .frame(width: 8, height: 8)
-            Text(share.summary.account.name)
-                .font(.callout)
-                .lineLimit(1)
-            Spacer(minLength: AppSpacing.s)
-            if share.fraction > 0 {
-                Text(share.fraction.formatted(.percent.precision(.fractionLength(0))))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+        PlainAdaptiveRow {
+            HStack(spacing: AppSpacing.s) {
+                Circle()
+                    .fill(share.fraction > 0 ? LiquidityPresentation.color(at: index) : Color.secondary.opacity(0.4))
+                    .frame(width: 8, height: 8)
+                Text(share.summary.account.name)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if share.isConverted {
-                Text("≈ \(PrivacyAwareMoney.string(share.converted, privacy: privacyState))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        } trailing: {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                if share.fraction > 0, !privacyState.hidesAmounts {
+                    Text(share.fraction.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                if share.isConverted, !privacyState.hidesAmounts {
+                    Text("≈ \(PrivacyAwareMoney.string(share.converted, privacy: privacyState))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Text(PrivacyAwareMoney.string(share.balance, privacy: privacyState))
+                    .font(AppTypography.amount)
                     .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(share.balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
             }
-            Text(PrivacyAwareMoney.string(share.balance, privacy: privacyState))
-                .font(AppTypography.amount)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(share.balance.amount < 0 ? AppPalette.critical : Color.primary)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 }
+#endif

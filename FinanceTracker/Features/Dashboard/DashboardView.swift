@@ -17,19 +17,25 @@ struct DashboardView: View {
     /// isPresented-Sheets: Verhindert leere Ghost-Sheets (macOS 26)
     /// und garantiert, dass jeder Sheet-Inhalt gültige Daten hat.
     private enum ActiveSheet: Identifiable {
+        case day(Date)
         case categoryDrilldown(id: UUID?, name: String, interval: DateInterval, currency: CurrencyCode)
         case addDataSource
         case addTransaction
         case reviewQueue
         case transactionDetail(Transaction.ID)
+        /// Fehlgeschlagene Zeilen des letzten Imports; dasselbe Sheet und
+        /// Model wie im Import-Verlauf.
+        case importIssues(batchID: UUID, subtitle: String, model: ImportModel)
 
         var id: String {
             switch self {
+            case .day(let date): "day-\(date.timeIntervalSinceReferenceDate)"
             case .categoryDrilldown(let id, _, _, _): "drilldown-\(id?.uuidString ?? "uncategorized")"
             case .addDataSource: "add-data-source"
             case .addTransaction: "add-transaction"
             case .reviewQueue: "review"
             case .transactionDetail(let id): "txn-\(id.uuidString)"
+            case .importIssues(let batchID, _, _): "import-issues-\(batchID.uuidString)"
             }
         }
     }
@@ -85,6 +91,7 @@ struct DashboardView: View {
                         onOpenCategory: $1,
                         onOpenReviewQueue: $2,
                         onOpenTransaction: $3,
+                        onOpenDay: { activeSheet = .day($0) },
                         onShowBudgets: onShowBudgets,
                         onShowRecurring: onShowRecurring,
                         onShowAccounts: onShowAccounts,
@@ -128,9 +135,13 @@ struct DashboardView: View {
         #endif
         .workspaceToolbar {
             #if os(iOS)
-            // iPhone: nur die Einstellungen. Abrufen per Ziehen zum
-            // Aktualisieren, Daten hinzufügen über Konten, Buchungen im
-            // Transaktionen-Tab; der Monat wechselt über das Titelmenü.
+            // Auch nach der ersten Einrichtung führt die Übersicht direkt
+            // zu den Datenquellen. Die Monatsauswahl bleibt in der Mitte.
+            if showsDashboardContent {
+                ToolbarItem(placement: .topBarLeading) {
+                    addSourceButton
+                }
+            }
             if let onShowSettings {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onShowSettings) {
@@ -144,9 +155,7 @@ struct DashboardView: View {
                 if bankSync.syncableConnectionCount > 0 {
                     syncAllBanksButton
                 }
-                Button { activeSheet = .addDataSource } label: { Label("Daten hinzufügen", systemImage: "plus") }
-                    .accessibilityIdentifier("dashboard-add-data")
-                    .help("Bank verbinden, Datei importieren oder Transaktion erfassen")
+                addSourceButton
             }
             #endif
         }
@@ -177,6 +186,8 @@ struct DashboardView: View {
         #endif
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
+            case .day(let date):
+                DayBookingsSheet(date: date, model: model, dependencies: dependencies)
             case .categoryDrilldown(let id, let name, let interval, let currency):
                 CategoryDrilldownSheet(
                     categoryID: id,
@@ -211,6 +222,11 @@ struct DashboardView: View {
                     // der Inhalt schwebt zentriert.
                     .frame(width: 520, height: 620)
                     #else
+                    .presentationDetents([.medium, .large])
+                    #endif
+            case .importIssues(let batchID, let subtitle, let importModel):
+                ImportBatchIssuesSheet(batchID: batchID, subtitle: subtitle, model: importModel)
+                    #if os(iOS)
                     .presentationDetents([.medium, .large])
                     #endif
             }
@@ -463,31 +479,124 @@ struct DashboardView: View {
                 if let syncSummary {
                     bankSyncNotice(syncSummary)
                 }
+                #if os(iOS)
+                // iPhone: der Kurshinweis steht hinter dem ⇄ an der Hauptzahl.
                 if let batch = model.lastImportBatch, batch.failedCount > 0 {
-                    InlineNotice(
-                        message: String(localized: "Der letzte Import wurde nicht vollständig übernommen."),
-                        title: batch.failedCount == 1
-                            ? String(localized: "1 Importfehler")
-                            : String(localized: "\(batch.failedCount) Importfehler"),
-                        tone: .warning
-                    )
+                    importIssueNotice(batch)
                 }
+                #endif
                 if let planningDataWarning = model.planningDataWarning {
                     InlineNotice(message: planningDataWarning, title: String(localized: "Hinweis zur Planung"), tone: .warning)
                 }
-                // iPhone: der Hinweis steht hinter dem ⇄ an der Hauptzahl.
                 #if os(macOS)
-                CurrencyConversionNotice(
+                importAndConversionLine(CurrencyConversionNotice(
                     snapshot: snapshot,
                     baseCurrency: model.currency,
                     fxSnapshot: model.fxSnapshot,
                     fxIsLoading: model.fxIsLoading
-                )
+                ))
                 #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("dashboard-shared-status")
         }
+    }
+
+    #if os(macOS)
+    /// Importproblem und gewöhnliche Umrechnung teilen sich eine leise Zeile,
+    /// wenn beides nebeneinander passt. Fehlende oder veraltete Kurse stehen
+    /// immer vollständig darunter.
+    @ViewBuilder
+    private func importAndConversionLine(_ conversion: CurrencyConversionNotice) -> some View {
+        if let batch = model.lastImportBatch, batch.failedCount > 0 {
+            let stacked = VStack(alignment: .leading, spacing: AppSpacing.s) {
+                importIssueNotice(batch)
+                conversion
+            }
+            if conversion.needsAttention {
+                stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 0) {
+                        importIssueNotice(batch).fixedSize()
+                        Spacer(minLength: AppSpacing.l)
+                        conversion.fixedSize()
+                    }
+                    stacked
+                }
+            }
+        } else {
+            conversion
+        }
+    }
+    #endif
+
+    /// Hinweis auf fehlgeschlagene Zeilen mit dem direkten Weg zu ihren
+    /// Gründen (statt über Konten → Import → Verlauf).
+    private func importIssueNotice(_ batch: ImportBatch) -> some View {
+        let title = batch.failedCount == 1
+            ? String(localized: "1 Zeile nicht importiert")
+            : String(localized: "\(batch.failedCount) Zeilen nicht importiert")
+        #if os(iOS)
+        return Button { openImportIssues(batch) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(AppPalette.warning)
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                PlainLinkLabel(title: String(localized: "Details"))
+                    .fixedSize()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityHint("Zeigt die fehlgeschlagenen Zeilen und ihre Gründe.")
+        .accessibilityIdentifier("dashboard-import-issues")
+        #else
+        return HStack(alignment: .center, spacing: AppSpacing.s) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(AppPalette.warning)
+                .accessibilityHidden(true)
+            Text(title)
+            Button { openImportIssues(batch) } label: {
+                PlainLinkLabel(title: String(localized: "Details"))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Details")
+            .accessibilityHint("Zeigt die fehlgeschlagenen Zeilen und ihre Gründe.")
+            .accessibilityIdentifier("dashboard-import-issues")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dashboard-import-notice")
+        #endif
+    }
+
+    private var addSourceButton: some View {
+        Button { activeSheet = .addDataSource } label: {
+            Label("Daten hinzufügen", systemImage: "plus")
+        }
+        .accessibilityIdentifier("dashboard-add-data")
+        .accessibilityHint("Bank verbinden, Datei importieren oder Konto anlegen")
+        .help("Bank verbinden, Datei importieren oder Konto anlegen")
+    }
+
+    private func openImportIssues(_ batch: ImportBatch) {
+        let importModel = ImportModel(dependencies: dependencies)
+        let subtitle = [
+            importModel.displayName(forProviderIdentifier: batch.providerIdentifier),
+            AppDateFormatter.day(batch.completedAt),
+            batch.fileName,
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+        activeSheet = .importIssues(batchID: batch.id, subtitle: subtitle, model: importModel)
     }
 
     private var bankSync: BankSyncCoordinator { dependencies.bankSyncCoordinator }
@@ -656,23 +765,28 @@ struct MonthlyCashflowChart: View {
     }
 
     private var cashflowChart: some View {
-        Chart {
+        let barSpan = CashflowBarLayout.span(monthCount: points.count)
+        return Chart {
             ForEach(points) { point in
                 BarMark(
                     x: .value("Monat", point.monthStart, unit: .month),
                     y: .value("Betrag", NSDecimalNumber(decimal: point.income).doubleValue),
-                    width: .ratio(0.56)
+                    width: .ratio(0.92)
                 )
-                .cornerRadius(5)
+                .position(by: .value("Art", incomeSeries), axis: .horizontal, span: barSpan)
+                .cornerRadius(3)
                 .foregroundStyle(by: .value("Art", incomeSeries))
                 .opacity(hoveredPoint == nil || hoveredPoint?.id == point.id ? 1 : 0.45)
 
                 BarMark(
                     x: .value("Monat", point.monthStart, unit: .month),
-                    y: .value("Betrag", -NSDecimalNumber(decimal: point.spending).doubleValue),
-                    width: .ratio(0.56)
+                    // Überwiegen Erstattungen, ist der Wert negativ und der
+                    // Balken steht unter der gemeinsamen Nulllinie.
+                    y: .value("Betrag", NSDecimalNumber(decimal: point.spending).doubleValue),
+                    width: .ratio(0.92)
                 )
-                .cornerRadius(5)
+                .position(by: .value("Art", spendingSeries), axis: .horizontal, span: barSpan)
+                .cornerRadius(3)
                 .foregroundStyle(by: .value("Art", spendingSeries))
                 .opacity(hoveredPoint == nil || hoveredPoint?.id == point.id ? 1 : 0.45)
             }
@@ -819,10 +933,16 @@ struct MonthlyCashflowChart: View {
         PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState)
     }
 
-    /// Nächster Datenpunkt zu einem Datum (reine Funktion, getestet).
+    /// Der Monat, in dem das Datum liegt, sonst der nächste Datenpunkt.
+    /// Der Ausgabenbalken steht in der zweiten Monatshälfte; der nächste
+    /// Monatsanfang wäre dort schon der des Folgemonats.
     /// `nonisolated`: Mapping-Logik ohne UI-Bezug, von überall aufrufbar.
-    nonisolated static func nearestPoint(to date: Date, in points: [MonthlyCashflowPoint]) -> MonthlyCashflowPoint? {
-        points.min {
+    nonisolated static func nearestPoint(
+        to date: Date,
+        in points: [MonthlyCashflowPoint],
+        calendar: Calendar = .current
+    ) -> MonthlyCashflowPoint? {
+        points.first { calendar.isDate($0.monthStart, equalTo: date, toGranularity: .month) } ?? points.min {
             abs($0.monthStart.timeIntervalSince(date)) < abs($1.monthStart.timeIntervalSince(date))
         }
     }

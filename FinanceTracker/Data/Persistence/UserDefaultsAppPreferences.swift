@@ -7,6 +7,7 @@ final class UserDefaultsAppPreferences: AppPreferences, @unchecked Sendable {
     static let automaticBankSyncKey = "automaticBankSyncEnabled"
     static let iCloudSyncKey = "iCloudSyncEnabled"
     static let iCloudBankCredentialsSyncKey = "iCloudBankCredentialsSyncEnabled"
+    static let plannedSpendingKey = "plannedSpending"
 
     private let defaults: UserDefaults
 
@@ -51,5 +52,34 @@ final class UserDefaultsAppPreferences: AppPreferences, @unchecked Sendable {
 
     func setICloudBankCredentialsSyncEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: Self.iCloudBankCredentialsSyncKey)
+    }
+
+    var plannedSpending: Money? { plannedSpendingChange?.amount }
+
+    /// Betrag (exakter Dezimaltext), Währung und Änderungszeitpunkt in einem
+    /// Eintrag, damit nie das eine ohne das andere gilt. Ein entfernter Betrag
+    /// behält nur den Zeitpunkt. Unlesbares zählt als nie festgelegt.
+    var plannedSpendingChange: PlannedSpendingChange? {
+        guard let stored = defaults.dictionary(forKey: Self.plannedSpendingKey) else { return nil }
+        let changedAt = stored["changedAt"] as? Date
+        guard stored["amount"] != nil || stored["currency"] != nil else {
+            return changedAt.map { PlannedSpendingChange(amount: nil, changedAt: $0) }
+        }
+        guard let text = stored["amount"] as? String,
+              let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), amount > 0,
+              let currency = stored["currency"] as? String, !currency.isEmpty else { return nil }
+        return PlannedSpendingChange(
+            amount: Money(amount: amount, currency: CurrencyCode(currency)),
+            changedAt: changedAt ?? .distantPast
+        )
+    }
+
+    func setPlannedSpendingChange(_ change: PlannedSpendingChange) {
+        var stored: [String: Any] = ["changedAt": change.changedAt]
+        if let amount = change.amount {
+            stored["amount"] = amount.amount.description
+            stored["currency"] = amount.currency.rawValue
+        }
+        defaults.set(stored, forKey: Self.plannedSpendingKey)
     }
 }

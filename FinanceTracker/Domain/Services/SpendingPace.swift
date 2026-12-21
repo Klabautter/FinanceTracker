@@ -7,6 +7,8 @@ import Foundation
 struct SpendingPacePoint: Identifiable, Hashable, Sendable {
     /// Tag im Monat, 1-basiert.
     let day: Int
+    /// Nettoausgaben nur dieses Tages, auch bei Erstattungen mit Vorzeichen.
+    let daily: Decimal
     let cumulative: Decimal
 
     var id: Int { day }
@@ -72,8 +74,9 @@ struct SpendingPace: Hashable, Sendable {
         }
         var running = Decimal(0)
         return (1...lastDay).map { day in
-            running += byDay[day] ?? 0
-            return SpendingPacePoint(day: day, cumulative: running)
+            let daily = byDay[day] ?? 0
+            running += daily
+            return SpendingPacePoint(day: day, daily: daily, cumulative: running)
         }
     }
 }

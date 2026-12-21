@@ -1,113 +1,73 @@
 import Foundation
 
-/// Forecast / „Noch verfügbar" (Roadmap #120–127, WP7).
-///
-/// Der Snapshot ist pure data: `daysRemaining` wird im Service aus dem
-/// injizierten `now` berechnet (kein `Date()` in computed properties).
+/// Geld-Ströme eines Zeitraums: was gebucht ist und was laut bestätigten
+/// Zahlungsplänen noch aussteht. Reine Daten, aus dem injizierten `now`
+/// berechnet. Der Plan (`SpendingPlan`) stellt ihnen den Betrag gegenüber.
 struct ForecastSnapshot: Sendable, Equatable {
-    enum Confidence: String, Sendable {
-        case high
-        case medium
-        case low
-    }
-
     let period: DateInterval
-    let confidence: Confidence
 
     let realizedIncome: Decimal
+    /// Im Zeitraum fällige, noch nicht eingegangene Einnahmen.
     let expectedIncome: Decimal
 
-    /// Informative Aufteilung des bereits realisierten Verbrauchs.
-    let realizedFixedCosts: Decimal
-    let realizedVariableSpending: Decimal
+    /// Gebuchte Ausgaben bis Ende des heutigen Tages, Erstattungen abgezogen.
+    let realizedSpending: Decimal
+    /// Im Zeitraum fällige, noch nicht bezahlte Ausgaben. Budgets mindern
+    /// sie nicht: Der Betrag im Plan umfasst die Budgets bereits.
+    let openFixedCosts: Decimal
 
-    /// Offene (noch nicht bezahlte, geplante) Fixkosten, die NICHT von
-    /// einem Budget abgedeckt sind (Roadmap #124: durch Budgets gedeckte
-    /// Fixkosten zählt die Budget-Reservation, keine Doppelzählung).
-    /// Occurrences-basiert: jährliche/quartalsweise Commitments zählen nur
-    /// in Perioden, in denen sie tatsächlich fällig sind.
-    let expectedFixedCosts: Decimal
-    let remainingBudgetReservation: Decimal
-
-    let plannedSavings: Decimal
-
-    let availableAmount: Decimal
-    let availablePerDay: Decimal
-
-    /// Deterministisch aus dem injizierten `now` berechnet (WP7).
+    /// Rest-Tage inklusive heute, mindestens 1.
     let daysRemaining: Int
 
-    /// Währungen aus Transaktionen, Budgetfortschritten oder Commitments,
-    /// deren Beträge mangels passendem Kurs nicht in die Summen eingehen.
+    /// Währungen aus Transaktionen oder Zahlungsplänen, deren Beträge nicht
+    /// in den Summen stecken.
     let foreignCurrenciesExcluded: [CurrencyCode]
 
-    /// Je reservierendem Budget (aktiv, im Forecast, Periode überlappt die
-    /// Prognoseperiode): welcher Teil seines Rests in diese Periode fällt.
-    /// Budgets mit abweichender Periode (Gehaltszyklus, Monatsbeginn ≠ 1.)
-    /// werden anteilig reserviert statt still zu entfallen.
-    var budgetReservations: [ForecastBudgetReservation] = []
-    /// Aktive Forecast-Budgets, deren aufgelöste Periode die Prognose-
-    /// periode gar nicht berührt: Sie reservieren nichts.
-    var budgetIDsOutsidePeriod: [UUID] = []
+    /// Zahlungspläne mit offenem Termin im Zeitraum (beide Richtungen).
+    let openCommitmentIDs: Set<UUID>
 
-    /// Mindestens ein Budget ist nur anteilig reserviert.
-    var hasProratedBudgetReservations: Bool {
-        budgetReservations.contains(where: \.isProrated)
+    /// Beiträge je Händler bzw. Zahlungsplan, in der Basiswährung. Einnahmen
+    /// positiv, Ausgaben negativ; Einnahmen enthalten auch die erwarteten.
+    struct Breakdown: Sendable, Equatable {
+        var income: [String: Decimal] = [:]
+        var spending: [String: Decimal] = [:]
+        var fixedCosts: [String: Decimal] = [:]
     }
+
+    let breakdown: Breakdown
+
+    /// Eingegangene und im Zeitraum noch erwartete Einnahmen.
+    var totalIncome: Decimal { realizedIncome + expectedIncome }
 }
 
-/// Anteil eines Budget-Rests an der Prognoseperiode (Basiswährung).
-struct ForecastBudgetReservation: Sendable, Equatable {
-    let budgetID: UUID
-    /// Rest des Budgets bis zum Ende SEINER Periode, umgerechnet.
-    let remaining: Decimal
-    /// Davon in der Prognoseperiode reserviert (vor der Überlappungs-
-    /// bereinigung zwischen Budgets mit gemeinsamem Scope).
-    let reserved: Decimal
-    /// Tage des verbleibenden Budgetzeitraums innerhalb der Prognose-
-    /// periode bzw. insgesamt. Beide 0 = voller Rest (identische Periode
-    /// oder Budget endet in der Prognoseperiode); 0 von 1 = Budget-
-    /// zeitraum bereits abgelaufen.
-    let daysInPeriod: Int
-    let daysRemaining: Int
-
-    var isProrated: Bool { reserved != remaining }
-}
-
-/// Deterministischer Forecast-Service (#122–125, WP7).
+/// Deterministische Berechnung der Ströme eines Zeitraums (WP7).
 ///
-/// Formel (ohne Doppelzählung):
-///   available = realizedIncome + expectedIncome
-///             − realizedSpending (alles, inkl. bezahlter Fixkosten)
-///             − openScheduledFixedCostsNotCoveredByBudgets
-///               (occurrences-basiert: nur tatsächlich fällige Termine)
-///             − remainingBudgetReservation
+/// Jede Zahlung zählt genau einmal: bezahlte Termine als gebuchte Ausgabe,
+/// unbezahlte als offene. Jährliche und quartalsweise Zahlungspläne zählen
+/// nur in Zeiträumen, in denen wirklich ein Termin liegt.
 ///
-/// P2 Sparziele: Budgets mit targetAmount fließen über
-/// remainingBudgetReservation ein (ihr Rest = Gespartes). `plannedSavings`
-/// bleibt bewusst 0: eine zusätzliche Spar-Reservation würde doppelt
-/// zählen. Sparziele brauchen keine eigene Forecast-Zeile.
-///
-/// Doppelzählungs-Policy (§63): Ein wiederkehrendes Commitment, dessen
-/// Kategorie von einem aktivierten Budget abgedeckt ist, wird über die
-/// Budget-Reservation (remaining) abgesichert: die offene Zahlung geht
-/// NICHT zusätzlich in expectedFixedCosts ein. Bereits bezahlte
-/// recurring-Zahlungen fließen ausschließlich über realizedSpending.
-///
-/// Currency Safety: Nur Commitments in `baseCurrency` fließen in die
+/// Currency Safety: Nur Zahlungspläne in `baseCurrency` fließen in die
 /// Summen; Fremdwährungen werden gemeldet (`foreignCurrenciesExcluded`).
 struct ForecastService: Sendable {
     private let scheduleService = RecurringScheduleService()
     private let occurrenceResolver = RecurringOccurrenceResolver()
 
+    /// - Parameters:
+    ///   - transactions: Buchungen mindestens des Zeitraums; ältere dürfen
+    ///     dabei sein und zählen nur für explizit zugeordnete Zahlungen.
+    ///   - incomeStartingPeriod: Zahlungsplan, dessen Eingang den Zeitraum
+    ///     eröffnet hat. Sein nächster Termin beendet ihn und gehört auch
+    ///     verspätet zum Folgezeitraum, zählt hier also nicht als erwartet.
+    ///   - amounts: Testweise geänderte Beträge offener Termine („Was wäre,
+    ///     wenn"); der Abgleich mit Zahlungen nutzt weiter den Betrag des Plans.
     func forecast(
         period: DateInterval,
         transactions: [Transaction],
-        budgets: [Budget],
-        budgetProgresses: [BudgetProgress],
         commitments: [RecurringCommitment],
         explicitOccurrences: [RecurringOccurrence] = [],
         latestOccurrences: [UUID: Date] = [:],
+        incomeStartingPeriod: UUID? = nil,
+        amounts: [UUID: Decimal] = [:],
         baseCurrency: CurrencyCode,
         calendar: Calendar = .current,
         now: Date = Date(),
@@ -117,11 +77,11 @@ struct ForecastService: Sendable {
             forecastBody(
                 period: period,
                 transactions: transactions,
-                budgets: budgets,
-                budgetProgresses: budgetProgresses,
                 commitments: commitments,
                 explicitOccurrences: explicitOccurrences,
                 latestOccurrences: latestOccurrences,
+                incomeStartingPeriod: incomeStartingPeriod,
+                amounts: amounts,
                 baseCurrency: baseCurrency,
                 calendar: calendar,
                 now: now,
@@ -133,11 +93,11 @@ struct ForecastService: Sendable {
     private func forecastBody(
         period: DateInterval,
         transactions: [Transaction],
-        budgets: [Budget],
-        budgetProgresses: [BudgetProgress],
         commitments: [RecurringCommitment],
         explicitOccurrences: [RecurringOccurrence],
         latestOccurrences: [UUID: Date],
+        incomeStartingPeriod: UUID?,
+        amounts: [UUID: Decimal],
         baseCurrency: CurrencyCode,
         calendar: Calendar,
         now: Date,
@@ -145,30 +105,39 @@ struct ForecastService: Sendable {
     ) -> ForecastSnapshot {
         let policy = CashflowPolicy.shared
 
-        // „Realisiert" heißt: bis heute. Zukunftsbuchungen (z. B. Gehalt am
-        // Monatsende) fließen über expectedIncome/expectedFixedCosts ein.
-        let monthTxns = transactions.filter { txn in
+        // „Realisiert" heißt: bis Ende des heutigen Tages, wie im
+        // Ausgabenverlauf der Übersicht. Spätere Buchungen zählen erst, wenn
+        // sie fällig sind; bis dahin gilt der geplante Termin.
+        let startOfToday = calendar.startOfDay(for: now)
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
+        let assignedIDs = Set(explicitOccurrences.map(\.transactionID))
+        let effective = transactions.filter { txn in
             txn.status.isEffective
-                && period.containsHalfOpen(txn.displayDate)
-                && txn.displayDate <= now
+                && txn.displayDate < startOfTomorrow
+                && (period.containsHalfOpen(txn.displayDate) || assignedIDs.contains(txn.id))
         }
 
         // 1) Realisierte Ströme
+        var breakdown = ForecastSnapshot.Breakdown()
         var realizedIncome: Decimal = 0
         var realizedSpending: Decimal = 0
         var excludedCurrencies = Set<CurrencyCode>()
-        for txn in monthTxns {
+        for txn in effective where period.containsHalfOpen(txn.displayDate) {
             guard !policy.isExcluded(txn) else { continue }
             switch policy.contribution(for: txn) {
             case .income(let delta):
                 if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
-                    realizedIncome += delta * rate
+                    let amount = delta * rate
+                    realizedIncome += amount
+                    breakdown.income[txn.effectiveMerchantName, default: 0] += amount
                 } else {
                     excludedCurrencies.insert(txn.amount.currency)
                 }
             case .spending(let delta):
                 if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
-                    realizedSpending += delta * rate
+                    let amount = delta * rate
+                    realizedSpending += amount
+                    breakdown.spending[txn.effectiveMerchantName, default: 0] -= amount
                 } else {
                     excludedCurrencies.insert(txn.amount.currency)
                 }
@@ -177,402 +146,99 @@ struct ForecastService: Sendable {
             }
         }
 
-        // 2) Scheduled Fixkosten (WP7): occurrences-basiert statt roher
-        //    erwarteter Beträge. Jährliche/quartalsweise Commitments zählen
-        //    nur, wenn in dieser Periode wirklich ein Termin liegt.
-        let occurrencesByCommitment = Dictionary(
-            grouping: explicitOccurrences,
-            by: \.commitmentID
-        )
-
-        let activeExpenseCommitments = commitments.filter {
-            $0.status == .active && $0.direction == .expense && $0.currency == baseCurrency
-        }
-        let activeIncomeCommitments = commitments.filter {
-            $0.status == .active && $0.direction == .income && $0.currency == baseCurrency
-        }
-
-        // Budgets mit eigener Periode (Gehaltszyklus, Monatsbeginn ≠ 1.)
-        // reservieren anteilig, statt still zu entfallen: Überlappung statt
-        // Gleichheit der Perioden.
-        let forecastBudgets = budgetProgresses.filter { progress in
-            let budget = progress.budget
-            return budget.enabled
-                && budget.includeInForecast
-                && budget.currency == progress.currency
-        }
-        let reservingProgresses = forecastBudgets.filter { progress in
-            progress.period.start < period.end && progress.period.end > period.start
-        }
-        let budgetIDsOutsidePeriod = forecastBudgets
-            .filter { progress in
-                !(progress.period.start < period.end && progress.period.end > period.start)
-            }
-            .map(\.budget.id)
-        for progress in reservingProgresses {
-            excludedCurrencies.formUnion(progress.excludedCurrencies)
-        }
-        var budgetReservations: [ForecastBudgetReservation] = []
-        let convertedReservations: [(progress: BudgetProgress, amount: Decimal)] = reservingProgresses.compactMap { progress in
-            guard let converted = currencyConverter.convert(
-                Money(amount: progress.remaining, currency: progress.currency),
-                to: baseCurrency
-            ) else {
-                excludedCurrencies.insert(progress.currency)
-                return nil
-            }
-            let share = reservationShare(
-                budgetPeriod: progress.period,
-                forecastPeriod: period,
-                now: now,
-                calendar: calendar
-            )
-            let reserved: Decimal
-            if share.daysRemaining == 0 {
-                reserved = converted.amount
-            } else {
-                reserved = Self.roundedMoney(
-                    converted.amount * Decimal(share.daysInPeriod) / Decimal(share.daysRemaining)
-                )
-            }
-            budgetReservations.append(ForecastBudgetReservation(
-                budgetID: progress.budget.id,
-                remaining: converted.amount,
-                reserved: reserved,
-                daysInPeriod: share.daysInPeriod,
-                daysRemaining: share.daysRemaining
-            ))
-            return (progress, reserved)
-        }
-
-        var realizedFixed: Decimal = 0
-        var openFixedNotInBudget: Decimal = 0
-        // Was der Budget-Rest an offenen Fixkosten noch decken kann. Budgets
-        // mit überlappendem Scope reservieren denselben Umschlag, deshalb
-        // zählt je Gruppe nur der größte Rest (wie bei der Reservation).
-        let reservationGroups = reservationComponents(convertedReservations)
-        var coverageLeft = reservationGroups.map { group in
-            group.map { convertedReservations[$0].amount }.max() ?? 0
-        }
-
-        for commitment in activeExpenseCommitments {
-            let dueCount = scheduledOccurrenceCount(
-                commitment: commitment,
-                latestOccurrence: latestOccurrences[commitment.id],
-                period: period,
-                calendar: calendar
-            )
-            guard dueCount > 0 else { continue }
-
-            // WP7 (§60): Dieselbe Occurrence-Resolution wie Fixkosten-UI.
-            let resolution = occurrenceResolver.resolveOccurrences(
-                commitment: commitment,
+        // 2) Offene Termine der Zahlungspläne in der Basiswährung
+        let occurrencesByCommitment = Dictionary(grouping: explicitOccurrences, by: \.commitmentID)
+        let active = commitments.filter { $0.status == .active }
+        var openFixedCosts: Decimal = 0
+        var expectedIncome: Decimal = 0
+        var openCommitmentIDs = Set<UUID>()
+        for commitment in active where commitment.currency == baseCurrency && commitment.id != incomeStartingPeriod {
+            let openCount = openOccurrenceCount(
+                of: commitment,
                 explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
-                allTransactions: monthTxns,
-                period: period,
-                calendar: calendar,
-                latestPaymentDate: latestOccurrences[commitment.id]
-            )
-            let paidCount = resolution.paidCount
-            let paidAmount = min(Decimal(paidCount), Decimal(dueCount)) * commitment.expectedAmount
-            let openAmount = max(0, Decimal(dueCount - min(dueCount, paidCount))) * commitment.expectedAmount
-
-            // Offen + Budget-abgedeckt → durch remainingBudgetReservation
-            // abgedeckt (#124: keine Doppelzählung), aber nur bis zur Höhe
-            // des Rests: Was darüber liegt, bleibt eine offene Fixkost.
-            var uncoveredOpen = openAmount
-            if let categoryID = commitment.categoryID {
-                for (groupIndex, group) in reservationGroups.enumerated() where uncoveredOpen > 0 {
-                    let covers = group.contains { index in
-                        let budget = convertedReservations[index].progress.budget
-                        // Konto- oder Tag-Scope: Ob die Fixkosten-Buchung
-                        // dort landet, ist vorab unbekannt → keine Deckung.
-                        return convertedReservations[index].amount > 0
-                            && budget.accountIDs.isEmpty
-                            && budget.tagIDs.isEmpty
-                            && (budget.categoryIDs.contains(categoryID)
-                                || (budget.isSalaryCycle && budget.categoryIDs.isEmpty))
-                    }
-                    guard covers, coverageLeft[groupIndex] > 0 else { continue }
-                    let covered = min(coverageLeft[groupIndex], uncoveredOpen)
-                    coverageLeft[groupIndex] -= covered
-                    uncoveredOpen -= covered
-                }
-            }
-
-            realizedFixed += paidAmount
-            openFixedNotInBudget += uncoveredOpen
-        }
-
-        // 3) Budget-Reservation (#123): nur der REST, nie das volle Limit.
-        let remainingBudgetReservation = nonOverlappingReservationTotal(convertedReservations)
-
-        // 4) Erwartetes Einkommen (WP7): occurrences-basiert, geplante
-        //    Einkommen der Periode minus bereits realisierter Anteil.
-        var incomeDueInPeriod: Decimal = 0
-        var incomeRealizedFromCommitments: Decimal = 0
-        for commitment in activeIncomeCommitments {
-            let dueCount = scheduledOccurrenceCount(
-                commitment: commitment,
                 latestOccurrence: latestOccurrences[commitment.id],
+                transactions: effective,
                 period: period,
                 calendar: calendar
             )
-            guard dueCount > 0 else { continue }
-
-            incomeDueInPeriod += Decimal(dueCount) * commitment.expectedAmount
-
-            // WP7 (§60): Dieselbe Occurrence-Resolution wie Fixkosten-UI.
-            let resolution = occurrenceResolver.resolveOccurrences(
-                commitment: commitment,
-                explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
-                allTransactions: monthTxns,
-                period: period,
-                calendar: calendar,
-                latestPaymentDate: latestOccurrences[commitment.id]
-            )
-            incomeRealizedFromCommitments += min(Decimal(resolution.paidCount), Decimal(dueCount)) * commitment.expectedAmount
-        }
-        let expectedIncome = max(0, incomeDueInPeriod - incomeRealizedFromCommitments)
-
-        // 5) Verfügbar (#122)
-        let available = realizedIncome
-            + expectedIncome
-            - realizedSpending
-            - openFixedNotInBudget
-            - remainingBudgetReservation
-
-        // 6) Rest-Tage inkl. heute, einmalig aus `now` berechnet (WP7).
-        let daysLeft: Int
-        if let days = calendar.dateComponents(
-            [.day],
-            from: calendar.startOfDay(for: now),
-            to: calendar.startOfDay(for: period.end)
-        ).day {
-            daysLeft = max(1, days)
-        } else {
-            daysLeft = 1
+            guard openCount > 0 else { continue }
+            let open = Decimal(openCount) * (amounts[commitment.id] ?? commitment.expectedAmount)
+            openCommitmentIDs.insert(commitment.id)
+            switch commitment.direction {
+            case .expense:
+                openFixedCosts += open
+                breakdown.fixedCosts[commitment.name, default: 0] -= open
+            case .income:
+                expectedIncome += open
+                breakdown.income[commitment.name, default: 0] += open
+            }
         }
 
-        let perDay = available / Decimal(daysLeft)
+        // 3) Fremdwährungs-Pläne werden gemeldet, nie still ausgelassen.
+        excludedCurrencies.formUnion(active.filter { $0.currency != baseCurrency }.map(\.currency))
 
-        // 7) Currency Safety (WP7): Fremdwährungs-Commitments gemeldet.
-        excludedCurrencies.formUnion(
-            commitments
-                .filter { $0.status == .active && $0.currency != baseCurrency }
-                .map(\.currency)
-        )
-        let foreignCurrencies = excludedCurrencies.sorted { $0.rawValue < $1.rawValue }
+        let daysLeft = calendar.dateComponents(
+            [.day], from: startOfToday, to: calendar.startOfDay(for: period.end)
+        ).day ?? 1
 
         return ForecastSnapshot(
             period: period,
-            confidence: confidence(
-                hasBudgets: !budgets.isEmpty,
-                realizedIncome: realizedIncome,
-                commitments: commitments
-            ),
             realizedIncome: realizedIncome,
             expectedIncome: expectedIncome,
-            realizedFixedCosts: realizedFixed,
-            realizedVariableSpending: realizedSpending - realizedFixed,
-            expectedFixedCosts: openFixedNotInBudget,
-            remainingBudgetReservation: remainingBudgetReservation,
-            plannedSavings: 0,
-            availableAmount: available,
-            availablePerDay: perDay,
-            daysRemaining: daysLeft,
-            foreignCurrenciesExcluded: foreignCurrencies,
-            budgetReservations: budgetReservations,
-            budgetIDsOutsidePeriod: budgetIDsOutsidePeriod
+            realizedSpending: realizedSpending,
+            openFixedCosts: openFixedCosts,
+            daysRemaining: max(1, daysLeft),
+            foreignCurrenciesExcluded: excludedCurrencies.sorted { $0.rawValue < $1.rawValue },
+            openCommitmentIDs: openCommitmentIDs,
+            breakdown: breakdown
         )
     }
 
-    /// Welcher Teil eines Budget-Rests in die Prognoseperiode fällt.
-    ///
-    /// `remaining` gilt für den noch offenen Teil der Budgetperiode, also
-    /// ab heute (bzw. ab Budgetbeginn, falls dieser später liegt) bis zum
-    /// Budgetende. Davon zählt der Anteil der Kalendertage, die vor dem
-    /// Ende der Prognoseperiode liegen: Endet das Budget vorher, der ganze
-    /// Rest; reicht es darüber hinaus (Gehaltszyklus 25.–25.), anteilig.
-    /// Identische Perioden (Regelfall Kalendermonat) → `daysRemaining == 0`
-    /// = voller Rest, unverändert zur bisherigen Semantik.
-    private func reservationShare(
-        budgetPeriod: DateInterval,
-        forecastPeriod: DateInterval,
-        now: Date,
-        calendar: Calendar
-    ) -> (daysInPeriod: Int, daysRemaining: Int) {
-        if budgetPeriod.start == forecastPeriod.start && budgetPeriod.end == forecastPeriod.end {
-            return (0, 0)
-        }
-        // Budgetzeitraum bereits abgelaufen: nichts mehr zu reservieren.
-        guard budgetPeriod.end > now else { return (0, 1) }
-        // Budget endet innerhalb der Prognoseperiode: ganzer Rest.
-        guard budgetPeriod.end > forecastPeriod.end else { return (0, 0) }
-        let windowStart = calendar.startOfDay(for: max(now, budgetPeriod.start))
-        let budgetEnd = calendar.startOfDay(for: budgetPeriod.end)
-        let inPeriodEnd = calendar.startOfDay(for: forecastPeriod.end)
-        let remainingDays = calendar.dateComponents([.day], from: windowStart, to: budgetEnd).day ?? 0
-        let inPeriodDays = calendar.dateComponents([.day], from: windowStart, to: inPeriodEnd).day ?? 0
-        guard remainingDays > 0 else { return (0, 0) }
-        return (min(max(0, inPeriodDays), remainingDays), remainingDays)
-    }
-
-    /// Kaufmännisch auf Cent gerundet (Decimal, kein Double).
-    private static func roundedMoney(_ value: Decimal) -> Decimal {
-        var input = value
-        var result = Decimal()
-        NSDecimalRound(&result, &input, 2, .plain)
-        return result
-    }
-
-    /// Budgets mit überlappenden Kategorie-/Kontoscopes reservieren
-    /// denselben Ausgabenumschlag. Pro zusammenhängender Gruppe zählt daher
-    /// nur der größte Rest; unabhängige Scopes werden addiert.
-    private func nonOverlappingReservationTotal(
-        _ reservations: [(progress: BudgetProgress, amount: Decimal)]
-    ) -> Decimal {
-        reservationComponents(reservations).reduce(Decimal(0)) { total, component in
-            total + (component.map { reservations[$0].amount }.max() ?? 0)
-        }
-    }
-
-    /// Zusammenhängende Gruppen von Budgets mit überlappendem Scope
-    /// (Indizes in `reservations`, stabil sortiert).
-    private func reservationComponents(
-        _ reservations: [(progress: BudgetProgress, amount: Decimal)]
-    ) -> [[Int]] {
-        var remainingIndices = Set(reservations.indices)
-        var components: [[Int]] = []
-
-        for seed in reservations.indices where remainingIndices.contains(seed) {
-            remainingIndices.remove(seed)
-            var component = [seed]
-            var frontier = [seed]
-
-            while let current = frontier.popLast() {
-                let overlaps = remainingIndices.filter { candidate in
-                    Self.scopesOverlap(reservations[current].progress.budget, reservations[candidate].progress.budget)
-                }
-                for index in overlaps {
-                    remainingIndices.remove(index)
-                    component.append(index)
-                    frontier.append(index)
-                }
-            }
-            components.append(component.sorted())
-        }
-        return components
-    }
-
-    /// Können zwei Budgets dieselbe Buchung zählen? Kategorien und Konten
-    /// trennen sicher (eine Buchung hat genau eine Kategorie je Position
-    /// und genau ein Konto). Tags trennen NIE: Eine Buchung kann mehrere
-    /// Tags tragen, also können auch Budgets mit disjunkten Tag-Mengen
-    /// dieselbe Buchung zählen. Tag-Scopes bleiben deshalb bewusst ohne
-    /// Einfluss auf die Überlappung (konservativ: keine Doppelreservation).
-    static func scopesOverlap(_ lhs: Budget, _ rhs: Budget) -> Bool {
-        let lhsAllCategories = lhs.isSalaryCycle && lhs.categoryIDs.isEmpty
-        let rhsAllCategories = rhs.isSalaryCycle && rhs.categoryIDs.isEmpty
-        let categoriesOverlap = lhsAllCategories || rhsAllCategories
-            || !lhs.categoryIDs.isDisjoint(with: rhs.categoryIDs)
-
-        let accountsOverlap = lhs.accountIDs.isEmpty || rhs.accountIDs.isEmpty
-            || !lhs.accountIDs.isDisjoint(with: rhs.accountIDs)
-        return categoriesOverlap && accountsOverlap
-    }
-
-    /// Anzahl geplanter Termine im Zeitraum. Seed: gespeicherte Planung
-    /// oder der Termin nach der letzten Zahlung; ohne beides nicht
-    /// planbar → 0.
-    private func scheduledOccurrenceCount(
-        commitment: RecurringCommitment,
+    /// Fällige, unbezahlte Termine. Termine und Zahlungen löst
+    /// derselbe `RecurringOccurrenceResolver` auf wie in „Wiederkehrend".
+    /// Ohne gespeicherten Termin und ohne Zahlung ist nichts planbar → 0.
+    private func openOccurrenceCount(
+        of commitment: RecurringCommitment,
+        explicitOccurrences: [RecurringOccurrence],
         latestOccurrence: Date?,
+        transactions: [Transaction],
         period: DateInterval,
         calendar: Calendar
     ) -> Int {
+        // Die erste Zahlung im Zeitraum verankert den Turnus: Vom letzten
+        // Termin aus fehlten bei wöchentlichen Plänen die früheren, deren
+        // Zahlungen dann spätere Termine als bezahlt markierten.
+        let firstPayment = occurrenceResolver.resolve(
+            commitment: commitment,
+            explicitOccurrences: explicitOccurrences,
+            allTransactions: transactions,
+            period: period,
+            calendar: calendar
+        ).matchedTransactions.first?.displayDate
+
         var planned = commitment
-        if planned.nextExpectedDate == nil {
-            guard let latestOccurrence else { return 0 }
+        if let stored = commitment.nextExpectedDate {
+            if stored >= period.start { planned.nextExpectedDate = min(stored, firstPayment ?? stored) }
+        } else if let firstPayment {
+            planned.nextExpectedDate = firstPayment
+        } else if let latestOccurrence {
             planned.nextExpectedDate = scheduleService.seed(
                 afterLatestPayment: latestOccurrence,
                 in: period,
-                cadence: planned.cadence,
+                cadence: commitment.cadence,
                 calendar: calendar
             ) ?? latestOccurrence
+        } else {
+            return 0
         }
-        return scheduleService.occurrences(
-            for: planned,
-            in: period,
-            calendar: calendar
-        ).count
-    }
-
-    /// Roadmap #125: Keine pseudo-präzise Zahl ohne Datenbasis.
-    /// Signale: (a) aktives Commitment, (b) aktives Budget, (c) realisiertes
-    /// Einkommen. 3 Signale = hoch, 2 = mittel, ≤1 = niedrig.
-    ///
-    /// V1-Note: Die Confidence ist bewusst simpel (Datenbasis-Bewertung,
-    /// keine Per-Commitment-Güte). Der Dashboard-Hero zeigt „Noch verfügbar"
-    /// nur bei ausreichender Confidence.
-    private func confidence(
-        hasBudgets: Bool,
-        realizedIncome: Decimal,
-        commitments: [RecurringCommitment]
-    ) -> ForecastSnapshot.Confidence {
-        var signals = 0
-        if commitments.contains(where: { $0.status == .active }) { signals += 1 }
-        if hasBudgets { signals += 1 }
-        if realizedIncome > 0 { signals += 1 }
-
-        switch signals {
-        case 3: return .high
-        case 2: return .medium
-        default: return .low
-        }
-    }
-}
-
-/// Eingaben einer Monatsprognose, um sie mit Änderungen erneut zu rechnen
-/// („Was wäre, wenn …"): dieselben Buchungen, Budgets und Termine, nur ohne
-/// die abgewählten Zahlungspläne.
-struct ForecastInputs: Sendable {
-    let period: DateInterval
-    let transactions: [Transaction]
-    let budgets: [Budget]
-    let budgetProgresses: [BudgetProgress]
-    let commitments: [RecurringCommitment]
-    let explicitOccurrences: [RecurringOccurrence]
-    let latestOccurrences: [UUID: Date]
-    let baseCurrency: CurrencyCode
-    let calendar: Calendar
-    let now: Date
-    let currencyConverter: CurrencyConverter
-
-    /// - Parameter amounts: testweise geänderte Beträge je Zahlungsplan
-    ///   (immer positiv, die Richtung des Plans bleibt).
-    func forecast(
-        excludingCommitments excluded: Set<UUID> = [],
-        amounts: [UUID: Decimal] = [:]
-    ) -> ForecastSnapshot {
-        ForecastService().forecast(
+        let resolution = occurrenceResolver.resolveOccurrences(
+            commitment: planned,
+            explicitOccurrences: explicitOccurrences,
+            allTransactions: transactions,
             period: period,
-            transactions: transactions,
-            budgets: budgets,
-            budgetProgresses: budgetProgresses,
-            commitments: commitments.filter { !excluded.contains($0.id) }.map { commitment in
-                guard let amount = amounts[commitment.id], amount > 0 else { return commitment }
-                var changed = commitment
-                changed.expectedAmount = amount
-                return changed
-            },
-            explicitOccurrences: explicitOccurrences.filter { !excluded.contains($0.commitmentID) },
-            latestOccurrences: latestOccurrences,
-            baseCurrency: baseCurrency,
-            calendar: calendar,
-            now: now,
-            currencyConverter: currencyConverter
+            calendar: calendar
         )
+        return resolution.scheduled.count - resolution.paidCount
     }
 }
 

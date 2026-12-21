@@ -16,6 +16,27 @@ struct IOSScreenGalleryRenderTests {
         return (env["TEST_RUNNER_IOS_GALLERY_DIR"] ?? env["IOS_GALLERY_DIR"]).map(URL.init(fileURLWithPath:))
     }
 
+    @Test("Monatsverlauf und Tagesbuchungen auf iPhone-Breite")
+    func rendersDaySelection() async throws {
+        guard let outputDirectory else { return }
+        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let (dependencies, model, date) = try await selectedDayPreview()
+        let defaults = try #require(UserDefaults(suiteName: "day-gallery-\(UUID().uuidString)"))
+        let privacy = PrivacyPresentationState(defaults: defaults, forcedHidesAmounts: false)
+        let size = CGSize(width: 393, height: 852)
+        let overview = NavigationStack { DashboardView(dependencies: dependencies, model: model) }
+        let sheet = DayBookingsSheet(date: date, model: model, dependencies: dependencies)
+        try await render(NavigationStack { DashboardView(dependencies: dependencies) }, size: size, style: .light, privacy: privacy, to: outputDirectory.appendingPathComponent("overview.png"))
+        try await render(NavigationStack { TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)) }, size: size, style: .light, privacy: privacy, to: outputDirectory.appendingPathComponent("transactions.png"))
+        for hidden in [false, true] {
+            privacy.hidesAmounts = hidden
+            let style: UIUserInterfaceStyle = hidden ? .dark : .light
+            let suffix = hidden ? "-hidden" : ""
+            try await render(overview, size: size, style: style, privacy: privacy, to: outputDirectory.appendingPathComponent("day\(suffix).png"))
+            try await render(sheet, size: size, style: style, privacy: privacy, to: outputDirectory.appendingPathComponent("bookings\(suffix).png"))
+        }
+    }
+
     @Test("Alle iOS-Hauptbereiche rendern auf iPhone-Breite")
     func rendersIOSGallery() async throws {
         guard let outputDirectory else { return }

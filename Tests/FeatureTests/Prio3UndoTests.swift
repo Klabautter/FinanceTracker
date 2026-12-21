@@ -142,7 +142,7 @@ struct Prio3UndoTests {
 
     // MARK: - Prüfliste
 
-    @Test("Einzelner Vorschlag: Undo nimmt Kategorie und Händler-Regel zurück")
+    @Test("Einzelner Vorschlag mit Händler-Scope: Undo nimmt Kategorie und Händler-Regel zurück")
     func reviewSingleAcceptUndo() async throws {
         let fixture = try await makeFixture()
         let dependencies = fixture.dependencies
@@ -152,7 +152,7 @@ struct Prio3UndoTests {
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
         let rewe = try #require(model.entries(for: .categorize).first { $0.transaction.effectiveMerchantName.hasPrefix("REWE") })
-        await model.acceptSuggestion(rewe)
+        await model.acceptSuggestion(rewe, scope: .merchant)
 
         #expect(try await uncategorizedCount(dependencies) == 1)
         #expect(try await dependencies.ruleRepository.rules().count == rulesBefore.count + 1)
@@ -168,7 +168,7 @@ struct Prio3UndoTests {
         #expect(model.entries(for: .categorize).count == 3)
     }
 
-    @Test("„Alle Vorschläge übernehmen“: ein Schritt, Undo entfernt alle angelegten Regeln, Redo legt sie wieder an")
+    @Test("„Alle Vorschläge übernehmen“ mit Händler-Scope: ein Schritt, Undo entfernt alle angelegten Regeln, Redo legt sie wieder an")
     func reviewAcceptAllUndoAndRedo() async throws {
         let fixture = try await makeFixture()
         let dependencies = fixture.dependencies
@@ -178,7 +178,7 @@ struct Prio3UndoTests {
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
         #expect(model.bulkAcceptableEntries.count == 3)
-        await model.acceptAllSuggestions()
+        await model.acceptAllSuggestions(scope: .merchant)
 
         #expect(try await uncategorizedCount(dependencies) == 0)
         let rulesAfterAccept = try await dependencies.ruleRepository.rules()
@@ -197,6 +197,69 @@ struct Prio3UndoTests {
 
         #expect(try await uncategorizedCount(dependencies) == 0)
         #expect(Set(try await dependencies.ruleRepository.rules().map(\.id)) == Set(rulesAfterAccept.map(\.id)))
+    }
+
+    @Test("Sammelaktion ohne Regeln: undoReview nimmt alles in einem Schritt zurück, Redo stellt es wieder her")
+    func reviewButtonUndoesBulk() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let rulesBefore = try await dependencies.ruleRepository.rules()
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        #expect(!model.canUndoReview)
+
+        await model.acceptAllSuggestions()
+        #expect(try await uncategorizedCount(dependencies) == 0)
+        #expect(Set(try await dependencies.ruleRepository.rules()) == Set(rulesBefore))
+        #expect(model.canUndoReview)
+
+        await model.undoReview()
+        #expect(try await uncategorizedCount(dependencies) == 3)
+        #expect(model.entries(for: .categorize).count == 3)
+        #expect(model.bulkAcceptableEntries.count == 3)
+        #expect(!model.canUndoReview)
+        #expect(!dependencies.undoService.canUndo)
+
+        await dependencies.undoService.redo()
+        await model.reloadIfNeeded()
+        #expect(try await uncategorizedCount(dependencies) == 0)
+        #expect(model.entries(for: .categorize).isEmpty)
+        #expect(model.canUndoReview)
+    }
+
+    @Test("undoReview nimmt nie fremde Schritte zurück")
+    func reviewButtonIgnoresForeignSteps() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        var foreignReverts = 0
+        dependencies.undoService.register(name: "Fremd davor", revert: { foreignReverts += 1 }, apply: {})
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        #expect(!model.canUndoReview)
+
+        await model.acceptSuggestion(try #require(model.bulkAcceptableEntries.first))
+        #expect(model.canUndoReview)
+        // Eine neue Sitzung übernimmt Schritte der alten nicht.
+        #expect(!ReviewQueueModel(dependencies: dependencies).canUndoReview)
+
+        dependencies.undoService.register(name: "Fremd danach", revert: { foreignReverts += 1 }, apply: {})
+        #expect(!model.canUndoReview)
+        await model.undoReview()
+        #expect(foreignReverts == 0)
+        #expect(try await uncategorizedCount(dependencies) == 2)
+
+        // Nach ⌘Z für den fremden Schritt liegt der eigene wieder oben.
+        await dependencies.undoService.undo()
+        #expect(foreignReverts == 1)
+        #expect(model.canUndoReview)
+        await model.undoReview()
+        #expect(try await uncategorizedCount(dependencies) == 3)
+        #expect(!model.canUndoReview)
+        await model.undoReview()
+        #expect(foreignReverts == 1)
+        #expect(dependencies.undoService.undoActionName == "Fremd davor")
     }
 
     @Test("Prüfung abschließen: Undo stellt den Prüfstatus wieder her")
@@ -306,5 +369,41 @@ struct Prio3UndoTests {
         await service.undo()
         await service.redo()
         #expect(reverted == 1)
+    }
+
+    @Test("Nach dem Löschen einer Vormerkung nimmt Rückgängig keine ältere Aktion zurück")
+    func deletingPendingLeavesNothingToUndo() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let id = UUID()
+        let pending = Transaction(
+            id: id, accountID: fixture.account.id, source: .manual,
+            sourceFingerprint: "\(WalletPaymentOrigin.fingerprintPrefix)\(id.uuidString)",
+            status: .pending, kind: .purchase,
+            amount: Money(amount: -3, currency: .eur), authorizedAt: Date(),
+            rawMerchantName: "Bäckerei", categoryID: fixture.food.id
+        )
+        try await dependencies.transactionRepository.upsert([pending])
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        await model.acceptSuggestion(try #require(model.bulkAcceptableEntries.first))
+        #expect(model.canUndoReview)
+
+        await model.deleteUnconfirmedPending(ReviewQueueEntry(
+            transaction: pending, reasons: [.unconfirmedPending], linkedTransactionID: nil
+        ))
+        #expect(try await dependencies.transactionRepository.transaction(id: id) == nil)
+        #expect(!model.canUndoReview)
+        await model.undoReview()
+        // ⌘Z nutzt den gemeinsamen Verlauf und darf ebenso wenig ausweichen.
+        await dependencies.undoService.undo()
+        #expect(try await uncategorizedCount(dependencies) == 2)
+
+        // Eine neue Aktion lässt sich danach wieder zurücknehmen.
+        await model.acceptSuggestion(try #require(model.bulkAcceptableEntries.first))
+        #expect(model.canUndoReview)
+        await model.undoReview()
+        #expect(try await uncategorizedCount(dependencies) == 2)
     }
 }

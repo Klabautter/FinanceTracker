@@ -39,6 +39,7 @@ struct SpendingPaceTests {
         )
 
         #expect(pace.current.count == 4)
+        #expect(pace.current.map(\.daily) == [100, 0, 50, 0])
         #expect(pace.current.map(\.cumulative) == [100, 100, 150, 150])
         #expect(pace.currentTotal == 150)
         #expect(pace.previous.count == 31)

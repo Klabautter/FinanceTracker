@@ -42,6 +42,7 @@ struct DashboardCanonicalRenderTests {
                         onOpenCategory: { _ in },
                         onOpenReviewQueue: {},
                         onOpenTransaction: { _ in },
+                        onOpenDay: { _ in },
                         scrollsContent: false
                     )
                     .environment(privacy)

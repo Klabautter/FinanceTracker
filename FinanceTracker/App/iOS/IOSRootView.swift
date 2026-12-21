@@ -68,10 +68,7 @@ struct IOSRootView: View {
 
             Tab("Analyse", systemImage: "chart.pie", value: RootTab.analytics) {
                 NavigationStack {
-                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute, onShowTransactionsInMonth: { scope in
-                        pendingRoute = .transactionsScope(scope)
-                        selectedTab = .transactions
-                    }))
+                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute))
                 }
             }
 

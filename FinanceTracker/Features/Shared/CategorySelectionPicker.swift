@@ -28,6 +28,7 @@ struct CategorySelectionPicker: View {
     }
 
     var body: some View {
+        let available = options
         Picker(title, selection: Binding(
             get: { selection },
             set: { newValue in
@@ -40,8 +41,18 @@ struct CategorySelectionPicker: View {
         )) {
             if let noneTitle {
                 Text(noneTitle).tag(UUID?.none)
+            } else if selection == nil {
+                Text("Kategorie wählen").tag(UUID?.none).disabled(true)
             }
-            ForEach(options) { category in
+            // Ein gespeicherter Wert kann vor seiner Auswahlliste eintreffen.
+            // Auch bei einer inzwischen archivierten Kategorie bleibt er
+            // erhalten, bis der Nutzer selbst eine andere Auswahl trifft.
+            if let selection, !available.contains(where: { $0.id == selection }) {
+                Text("Bisherige Kategorie behalten")
+                    .tag(UUID?.some(selection))
+                    .disabled(true)
+            }
+            ForEach(available) { category in
                 if showsIcons {
                     Label(category.name, systemImage: category.systemIconName)
                         .tag(UUID?.some(category.id))

@@ -187,6 +187,25 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: FinanceTracker_macOS
 
+  FinanceTrackerUITests_iOS:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TestsUITests/UITestLaunchHelper.swift
+      - path: TestsUITests/StatementWorkflowUITests.swift
+      - path: TestsUITests/DashboardDayUITests.swift
+      - path: TestsUITests/AccountsFlowUITests.swift
+      - path: TestsUITests/AnalyticsFlowUITests.swift
+      - path: TestsUITests/ReviewFlowUITests.swift
+      - path: TestsUITests/PlanFlowUITests.swift
+    dependencies:
+      - target: FinanceTracker_iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.klabautter.FinanceTrackerUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: FinanceTracker_iOS
+
 schemes:
   FinanceTracker:
     build:
@@ -254,3 +273,15 @@ schemes:
       config: Debug
       targets:
         - FinanceTrackerTests_iOS
+
+  FinanceTracker-iOS-UITests:
+    build:
+      targets:
+        FinanceTracker_iOS: all
+        FinanceTrackerUITests_iOS: [test]
+    test:
+      config: Debug
+      language: de
+      region: DE
+      targets:
+        - FinanceTrackerUITests_iOS

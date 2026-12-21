@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 /// Übersicht: Ausgabenverlauf vs. Vormonat als Herzstück, darunter klare
@@ -15,8 +14,8 @@ struct BentoDashboardContent: View {
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var showsCalculation = false
     @State private var showsWhatIf = false
-    /// Tag, auf dem der Finger im Ausgabenverlauf liegt (Scrubbing).
-    @State private var selectedPaceDay: Int?
+    @State private var showsPlanAmount = false
+    var onOpenDay: (Date) -> Void
     var scrollsContent = true
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
@@ -36,6 +35,7 @@ struct BentoDashboardContent: View {
             onOpenCategory: onOpenCategory,
             onOpenReviewQueue: onOpenReviewQueue,
             onOpenTransaction: onOpenTransaction,
+            onOpenDay: onOpenDay,
             onShowBudgets: onShowBudgets,
             onShowRecurring: onShowRecurring,
             onShowAccounts: onShowAccounts,
@@ -56,11 +56,7 @@ struct BentoDashboardContent: View {
     private var stack: some View {
         VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
             #if os(macOS)
-            PageHeader(
-                monthTitle,
-                subtitle: String(localized: "Alle Konten · Beträge in \(model.currency.rawValue)"),
-                eyebrow: String(localized: "Alltag")
-            ) {
+            PageHeader(monthTitle) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: AppSpacing.m) {
                         monthSwitcher
@@ -81,7 +77,7 @@ struct BentoDashboardContent: View {
                 statusHeader
             }
             paceHero
-            MetricStrip(metrics: headlineMetrics(includesSpending: true))
+            MetricStrip(metrics: headlineMetrics)
             #endif
             #if os(macOS)
             ViewThatFits(in: .horizontal) {
@@ -167,17 +163,22 @@ struct BentoDashboardContent: View {
     }
 
     private var reviewButton: some View {
-        Button(action: onOpenReviewQueue) {
+        let count = model.reviewSummary.totalCount
+        return Button(action: onOpenReviewQueue) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(AppPalette.warning)
-                Text(DashboardView.reviewQueueLabel(for: model.reviewSummary))
+                Text(count == 1
+                    ? String(localized: "1 Transaktion prüfen")
+                    : String(localized: "\(count) Transaktionen prüfen"))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
         .secondaryActionStyle()
+        // Der wichtigste Grund bleibt beim Zeigen und für VoiceOver da.
+        .help(DashboardView.reviewQueueLabel(for: model.reviewSummary))
         .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
         .accessibilityIdentifier("dashboard-review-queue")
         .accessibilityHint("Öffnet die Prüfliste zum Kategorisieren und Bestätigen.")
@@ -205,31 +206,49 @@ struct BentoDashboardContent: View {
     }
 
     private var paceSummary: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            (model.isShowingCurrentMonth ? Text("Ausgaben bisher") : Text("Ausgaben")).eyebrowStyle()
-            Text(amountString(model.spendingPace?.currentTotal ?? snapshot.totalSpending))
+        let total = model.spendingPace?.currentTotal ?? snapshot.totalSpending
+        let netCredit = total < 0 && !privacyState.hidesAmounts
+        return VStack(alignment: .leading, spacing: AppSpacing.s) {
+            if netCredit {
+                Text("Mehr erstattet als ausgegeben").eyebrowStyle()
+            } else {
+                (model.isShowingCurrentMonth ? Text("Ausgaben bisher") : Text("Ausgaben")).eyebrowStyle()
+            }
+            Text(amountString(abs(total)))
                 .font(AppTypography.heroMetric)
                 .tracking(-0.8)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+            if !showsSeparateSpending && !netCredit {
+                Text("netto nach Erstattungen")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             // Ohne Ausgaben in beiden Monaten gibt es nichts zu vergleichen.
-            if let pace = model.spendingPace, let delta = pace.deltaToPrevious,
-               !(delta == 0 && pace.currentTotal == 0) {
-                paceDeltaChip(delta)
+            if let previous = model.comparisonSpending, total != 0 || previous != 0 {
+                paceDifference(total - previous)
             }
             Spacer(minLength: AppSpacing.s)
-            HStack(spacing: AppSpacing.l) {
-                legendItem(color: AppPalette.brand, dashed: false, title: model.isShowingCurrentMonth ? String(localized: "Dieser Monat") : monthTitle)
-                legendItem(color: .secondary, dashed: true, title: String(localized: "Vormonat"))
+            PaceDayFooter(model: model, onOpenDay: onOpenDay) {
+                if let start = model.dashboardInterval?.start {
+                    HStack(spacing: AppSpacing.m) {
+                        legendItem(color: AppPalette.brand, dashed: false, title: start.formatted(.dateTime.month(.wide)))
+                        if let previous = Calendar.current.date(byAdding: .month, value: -1, to: start) {
+                            legendItem(color: .secondary, dashed: true, title: previous.formatted(.dateTime.month(.wide)))
+                        }
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(model.selectedPaceDay == nil ? .caption : .callout)
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private func paceDeltaChip(_ delta: Decimal) -> some View {
+    private func paceDifference(_ delta: Decimal) -> some View {
         let isMore = delta > 0
         let tone: AppTone = delta == 0 ? .neutral : (isMore ? .critical : .positive)
         let text: String
@@ -241,51 +260,14 @@ struct BentoDashboardContent: View {
                 ? String(localized: "\(amount) mehr als im Vormonat")
                 : String(localized: "\(amount) weniger als im Vormonat")
         }
-        let color = tone == .neutral ? Color.secondary : tone.foregroundColor
+        let color = tone == .neutral || privacyState.hidesAmounts ? Color.secondary : tone.foregroundColor
         return HStack(spacing: 5) {
             Image(systemName: delta == 0 ? "equal" : (isMore ? "arrow.up.right" : "arrow.down.right"))
                 .font(.caption.weight(.bold))
-            Text(text)
+            (model.isShowingCurrentMonth ? Text("\(text) bis heute") : Text(text))
                 .font(.callout.weight(.medium))
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(AppFill.tinted(color)))
-        .accessibilityLabel(model.isShowingCurrentMonth ? String(localized: "\(text) bis zum heutigen Tag") : text)
-    }
-
-    private func paceSelectionCallout(day: Int, pace: SpendingPace) -> some View {
-        let current = pace.current.last { $0.day <= day }
-        let previous = pace.previous.last { $0.day <= day }
-        let date = model.dashboardInterval.flatMap {
-            Calendar.current.date(byAdding: .day, value: day - 1, to: $0.start)
-        }
-        return VStack(alignment: .leading, spacing: 2) {
-            if let date {
-                Text(date, format: .dateTime.day().month(.abbreviated))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            if let current, day <= (pace.current.last?.day ?? 0) {
-                Text(amountString(current.cumulative))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppPalette.brand)
-            }
-            if let previous {
-                Text("Vormonat \(amountString(previous.cumulative))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .monospacedDigit()
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: AppRadius.medium, style: .continuous)
-                .fill(AppPalette.card)
-                .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
-        )
     }
 
     private func legendItem(color: Color, dashed: Bool, title: String) -> some View {
@@ -302,95 +284,11 @@ struct BentoDashboardContent: View {
         }
     }
 
-    /// Die Zahlen des Diagramms für VoiceOver: Stand heute und Vormonat am
-    /// gleichen Tag (sonst nur per Maus-Hover sichtbar).
-    private func paceAccessibilityValue(_ pace: SpendingPace) -> String {
-        let current = PrivacyAwareMoney.accessibilityLabel(pace.currentTotal, currency: model.currency, privacy: privacyState)
-        guard let previousValue = pace.previousAtSameDay else {
-            return String(localized: "Bisher \(current)")
-        }
-        let previous = PrivacyAwareMoney.accessibilityLabel(previousValue, currency: model.currency, privacy: privacyState)
-        return String(localized: "Bisher \(current), Vormonat bis zum gleichen Tag \(previous)")
-    }
-
     @ViewBuilder
     private var paceChart: some View {
         if let pace = model.spendingPace, !pace.current.isEmpty {
-            Chart {
-                ForEach(pace.previous) { point in
-                    LineMark(
-                        x: .value("Datum", point.day),
-                        y: .value("Betrag", double(point.cumulative)),
-                        series: .value("Reihe", "Vormonat")
-                    )
-                    .foregroundStyle(Color.secondary.opacity(0.7))
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                    .interpolationMethod(.monotone)
-                }
-                ForEach(pace.current) { point in
-                    AreaMark(
-                        x: .value("Datum", point.day),
-                        y: .value("Betrag", double(point.cumulative))
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [AppPalette.brand.opacity(0.22), AppPalette.brand.opacity(0.0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .interpolationMethod(.monotone)
-                    LineMark(
-                        x: .value("Datum", point.day),
-                        y: .value("Betrag", double(point.cumulative)),
-                        series: .value("Reihe", "Dieser Monat")
-                    )
-                    .foregroundStyle(AppPalette.brand)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .interpolationMethod(.monotone)
-                }
-                if let last = pace.current.last {
-                    PointMark(x: .value("Datum", last.day), y: .value("Betrag", double(last.cumulative)))
-                        .foregroundStyle(AppPalette.brand)
-                        .symbolSize(60)
-                }
-                if let day = selectedPaceDay {
-                    RuleMark(x: .value("Datum", day))
-                        .foregroundStyle(Color.secondary.opacity(0.45))
-                        .lineStyle(StrokeStyle(lineWidth: 1))
-                        .annotation(position: .top, spacing: 2, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            paceSelectionCallout(day: day, pace: pace)
-                        }
-                }
-            }
-            // Finger auf den Verlauf: Stand an diesem Tag und im Vormonat.
-            .chartXSelection(value: $selectedPaceDay)
-            .chartXScale(domain: 1...max(pace.daysInCurrentMonth, pace.previous.count, 2))
-            .chartXAxis {
-                AxisMarks(values: [1, 8, 15, 22, 29]) { value in
-                    AxisValueLabel {
-                        if let day = value.as(Int.self) { Text("\(day).") }
-                    }
-                    .foregroundStyle(Color.secondary)
-                }
-            }
-            .chartYAxis {
-                if !privacyState.hidesAmounts {
-                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                            .foregroundStyle(Color.primary.opacity(0.08))
-                        AxisValueLabel().foregroundStyle(Color.secondary)
-                    }
-                }
-            }
-            #if os(macOS)
-            .frame(minHeight: 170, maxHeight: 190)
-            #else
-            .frame(minHeight: 136, maxHeight: 152)
-            #endif
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Kumulierte Ausgaben dieses Monats im Vergleich zum Vormonat")
-            .accessibilityValue(paceAccessibilityValue(pace))
+            SpendingPaceChart(model: model, pace: pace, compact: false)
+                .frame(minHeight: 170, maxHeight: 190)
         } else {
             Text("Noch keine Ausgaben in diesem Monat.")
                 .font(.callout)
@@ -401,22 +299,27 @@ struct BentoDashboardContent: View {
 
     // MARK: - Kennzahlen
 
-    private func headlineMetrics(includesSpending: Bool) -> [MetricStripItem] {
+    /// Nur wenn der Verlauf eine andere Zeitspanne abdeckt, ist die
+    /// Gesamtsumme eine eigenständige Information.
+    private var showsSeparateSpending: Bool {
+        guard let pace = model.spendingPace else { return false }
+        return pace.currentTotal != snapshot.totalSpending
+    }
+
+    private var headlineMetrics: [MetricStripItem] {
         var metrics = [
-            MetricStripItem(label: String(localized: "Einnahmen"), value: signedAmount(snapshot.totalIncome, sign: "+"), tone: snapshot.totalIncome == 0 ? .neutral : .positive)
+            MetricStripItem(label: String(localized: "Einnahmen"), value: signedAmount(snapshot.totalIncome), tone: snapshot.totalIncome == 0 ? .neutral : .positive)
         ]
-        if includesSpending {
-            metrics.append(MetricStripItem(label: String(localized: "Ausgaben"), value: signedAmount(snapshot.totalSpending, sign: "−"), caption: String(localized: "netto nach Erstattungen"), tone: snapshot.totalSpending == 0 ? .neutral : .critical))
+        if showsSeparateSpending {
+            metrics.append(MetricStripItem(label: String(localized: "Ausgaben"), value: signedAmount(-snapshot.totalSpending), caption: String(localized: "netto nach Erstattungen"), tone: snapshot.totalSpending == 0 ? .neutral : .critical))
         }
         metrics += [
             MetricStripItem(
-                label: String(localized: "Saldo"),
-                value: signedAmount(abs(snapshot.netCashflow), sign: snapshot.netCashflow < 0 ? "−" : "+"),
+                label: String(localized: "Monatssaldo"),
+                value: signedAmount(snapshot.netCashflow),
                 tone: snapshot.netCashflow < 0 ? .critical : (snapshot.netCashflow == 0 ? .neutral : .positive)
             )
         ]
-        // Cashback des Monats: eigene Kennzahl, nicht in Ausgaben/Saldo verrechnet.
-        metrics.append(CashbackPresentation.metric(snapshot.cashbackTotals, baseCurrency: model.currency, privacy: privacyState))
         if snapshot.pendingCount > 0 {
             metrics.append(MetricStripItem(
                 label: String(localized: "Vorgemerkt"),
@@ -424,16 +327,15 @@ struct BentoDashboardContent: View {
                 caption: snapshot.pendingCount == 1
                     ? String(localized: "1 offene Transaktion")
                     : String(localized: "\(snapshot.pendingCount) offene Transaktionen"),
-                tone: .warning
+                tone: .neutral
             ))
         }
+        metrics.append(CashbackPresentation.metric(snapshot.cashbackTotals, baseCurrency: model.currency, privacy: privacyState))
         return metrics
     }
 
-    private func signedAmount(_ value: Decimal, sign: String) -> String {
-        let text = amountString(value)
-        guard !privacyState.hidesAmounts, value != 0 else { return text }
-        return sign + text
+    private func signedAmount(_ value: Decimal) -> String {
+        PrivacyAwareMoney.signedTotal(value, kind: .balance, currency: snapshot.baseCurrency, privacy: privacyState)
     }
 
 
@@ -448,22 +350,6 @@ struct BentoDashboardContent: View {
                     .monospacedDigit()
                     .foregroundStyle(liquidity.total.amount < 0 ? AppPalette.critical : Color.primary)
                     .accessibilityIdentifier("dashboard-liquidity-total")
-                if let runway = model.runway {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let runwayText = LiquidityPresentation.runwayText(runway) {
-                            Text(runwayText)
-                                .font(.callout.weight(.medium))
-                        }
-                        Text(LiquidityPresentation.averageText(runway, privacy: privacyState))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(LiquidityPresentation.netText(runway, privacy: privacyState))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .combine)
-                }
                 // Aufteilung und Hinweise stehen auf der Konten-Seite; hier
                 // nur, was in der Summe fehlt.
                 let missing = (liquidity.withoutBalance + liquidity.unconvertible).map(\.account.name)
@@ -483,38 +369,43 @@ struct BentoDashboardContent: View {
 
     @ViewBuilder
     private var planningSection: some View {
-        if let forecast = model.forecast, forecast.confidence != .low {
-            PageSection(String(localized: "Verfügbar bis Monatsende"), subtitle: String(localized: "Prognose")) {
+        if let plan = model.plan {
+            PageSection(SpendingPlanPresentation.caption(plan)) {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    Text(amountString(forecast.availableAmount))
-                        .font(AppTypography.largeMetric)
-                        .monospacedDigit()
-                        .foregroundStyle(forecast.availableAmount < 0 ? AppPalette.critical : AppPalette.positive)
-                    Text(forecastCaption(forecast))
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
+                        Text(amountString(SpendingPlanPresentation.headline(plan)))
+                            .font(AppTypography.largeMetric)
+                            .monospacedDigit()
+                            .accessibilityIdentifier("dashboard-available-amount")
+                        Spacer(minLength: 0)
+                        if let perDay = SpendingPlanPresentation.perDay(plan, currency: model.currency, privacy: privacyState) {
+                            Text(perDay)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    SpendingPlanUsage(plan: plan, currency: model.currency) { showsPlanAmount = true }
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    forecastDetails(forecast)
+                    if let excluded = SpendingPlanPresentation.excluded(plan) {
+                        Text(excluded).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if plan.amount != nil { forecastDetails(plan) }
                 }
             }
+            .sheet(isPresented: $showsPlanAmount) { SpendingPlanAmountSheet(model: model) }
         }
     }
 
-    /// Rechenweg und „Was wäre, wenn“ zur Prognose.
+    /// Rechenweg und „Was wäre, wenn“ zum Plan.
     @ViewBuilder
-    private func forecastDetails(_ forecast: ForecastSnapshot) -> some View {
+    private func forecastDetails(_ plan: SpendingPlan) -> some View {
         DisclosureGroup(isExpanded: $showsCalculation) {
             VStack(spacing: 6) {
-                calculationRow("Gebuchte Einnahmen", forecast.realizedIncome)
-                calculationRow("Erwartete Einnahmen", forecast.expectedIncome)
-                calculationRow("Bereits verbraucht", -(forecast.realizedFixedCosts + forecast.realizedVariableSpending))
-                calculationRow("Offene Fixkosten", -forecast.expectedFixedCosts)
-                calculationRow("Reservierter Budgetrest", -forecast.remainingBudgetReservation)
-                if forecast.plannedSavings != 0 {
-                    calculationRow("Geplantes Sparen", -forecast.plannedSavings)
-                }
+                calculationRow("Betrag", plan.amount ?? 0)
+                calculationRow("Bereits ausgegeben", -plan.spent)
+                calculationRow("Offene Zahlungen", -plan.open)
                 Divider()
-                calculationRow("Planungsrest", forecast.availableAmount)
+                calculationRow(plan.isOverAmount ? "Darüber" : "Noch frei", abs(plan.free ?? 0))
                     .fontWeight(.semibold)
             }
             .padding(.top, AppSpacing.s)
@@ -524,14 +415,14 @@ struct BentoDashboardContent: View {
                 .foregroundStyle(.secondary)
         }
         if !model.whatIfCandidates.isEmpty {
-            whatIfDisclosure(base: forecast)
+            whatIfDisclosure(base: plan)
         }
     }
 
     /// „Was wäre, wenn": anstehende Zahlungspläne testweise abwählen oder
-    /// ihren Betrag ändern und den neuen Planungsrest und die Reichweite
+    /// ihren Betrag ändern und den neuen freien Betrag und die Reichweite
     /// sofort sehen. Nichts wird gespeichert.
-    private func whatIfDisclosure(base: ForecastSnapshot) -> some View {
+    private func whatIfDisclosure(base: SpendingPlan) -> some View {
         DisclosureGroup(isExpanded: $showsWhatIf) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.whatIfCandidates) { commitment in
@@ -576,17 +467,16 @@ struct BentoDashboardContent: View {
                     }
                     .font(.caption)
                 }
-                if let whatIf = model.whatIfForecast {
+                if let whatIf = model.whatIfPlan, let free = whatIf.free {
                     Divider()
                     HStack(alignment: .firstTextBaseline) {
-                        Text("Dann verfügbar").font(.caption.weight(.semibold))
+                        Text(free < 0 ? "Dann darüber" : "Dann frei").font(.caption.weight(.semibold))
                         Spacer(minLength: AppSpacing.m)
-                        Text(amountString(whatIf.availableAmount))
+                        Text(amountString(abs(free)))
                             .font(.callout.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(whatIf.availableAmount < 0 ? AppPalette.critical : AppPalette.positive)
                     }
-                    Text(String(localized: "\(amountString(whatIf.availableAmount - base.availableAmount)) gegenüber der Prognose"))
+                    Text(String(localized: "\(amountString(free - (base.free ?? 0))) gegenüber dem Plan"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     if let whatIfRunway = model.whatIfRunway,
@@ -609,23 +499,12 @@ struct BentoDashboardContent: View {
         .accessibilityIdentifier("dashboard-what-if")
     }
 
-    private func forecastCaption(_ forecast: ForecastSnapshot) -> String {
-        let days = forecast.daysRemaining == 1
-            ? String(localized: "noch \(forecast.daysRemaining) Tag")
-            : String(localized: "noch \(forecast.daysRemaining) Tage")
-        if forecast.availableAmount > 0 {
-            return String(localized: "≈ \(amountString(forecast.availablePerDay)) pro Tag · \(days)")
-        }
-        return String(localized: "Geplante Ausgaben übersteigen den Rahmen · \(days)")
-    }
-
     private func calculationRow(_ label: LocalizedStringKey, _ amount: Decimal) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(.secondary)
             Spacer(minLength: AppSpacing.m)
             Text(amountString(amount))
                 .monospacedDigit()
-                .foregroundStyle(amount < 0 ? AppPalette.critical : (amount > 0 ? AppPalette.positive : Color.primary))
         }
         .font(.caption)
         .accessibilityElement(children: .combine)
@@ -695,6 +574,7 @@ struct BentoDashboardContent: View {
         } accessory: {
             if let onShowBudgets {
                 SectionLinkButton(String(localized: "Alle anzeigen"), action: onShowBudgets)
+                    .accessibilityLabel("Alle Budgets anzeigen")
             }
         }
     }
@@ -711,10 +591,12 @@ struct BentoDashboardContent: View {
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: AppSpacing.s)
-                Text(Self.percentText(spent: progress.spent, limit: progress.effectiveLimit))
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(tone == .onTrack ? Color.secondary : tone.foregroundColor)
+                if progress.spent >= 0 {
+                    Text(Self.percentText(spent: progress.spent, limit: progress.effectiveLimit))
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(tone == .onTrack ? Color.secondary : tone.foregroundColor)
+                }
             }
             FinanceProgressBar(
                 fraction: progress.fraction,
@@ -724,8 +606,13 @@ struct BentoDashboardContent: View {
             )
             .accessibilityLabel("Budgetverbrauch \(progress.budget.name)")
             HStack {
-                Text("\(money(progress.spent, currency: progress.currency)) von \(money(progress.effectiveLimit, currency: progress.currency))")
+                if progress.spent < 0 {
+                    Text(BudgetOverviewPresentation.creditLabel(money(-progress.spent, currency: progress.currency)))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("\(money(progress.spent, currency: progress.currency)) von \(money(progress.effectiveLimit, currency: progress.currency))")
                     .foregroundStyle(.secondary)
+                }
                 Spacer(minLength: AppSpacing.s)
                 if progress.isOverBudget {
                     Text("\(money(progress.spent - progress.effectiveLimit, currency: progress.currency)) drüber")
@@ -778,6 +665,7 @@ struct BentoDashboardContent: View {
         } accessory: {
             if let onShowRecurring {
                 SectionLinkButton(String(localized: "Alle anzeigen"), action: onShowRecurring)
+                    .accessibilityLabel("Alle wiederkehrenden Zahlungen anzeigen")
             }
         }
     }
@@ -854,82 +742,22 @@ struct BentoDashboardContent: View {
         } accessory: {
             if let onShowAllTransactions {
                 SectionLinkButton(String(localized: "Alle anzeigen"), action: onShowAllTransactions)
+                    .accessibilityLabel("Alle Transaktionen")
             }
         }
     }
 
     private func ledgerRow(_ transaction: Transaction) -> some View {
-        let category = model.category(for: transaction)
-        let isIncome = transaction.amount.amount > 0
-        return Button {
+        Button {
             onOpenTransaction(transaction.id)
         } label: {
-            HStack(spacing: AppSpacing.m) {
-                MerchantAvatar(
-                    merchantName: transaction.effectiveMerchantName,
-                    categorySymbol: category?.systemIconName,
-                    categoryColor: category?.colorToken.color,
-                    size: 34
-                )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(transaction.effectiveMerchantName)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                    #if os(macOS)
-                    Text("\(category?.name ?? String(localized: "Ohne Kategorie")) · \(AppDateFormatter.day(transaction.displayDate))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    #else
-                    // Schmale Breite: „Vorgemerkt“ steht in der zweiten Zeile
-                    // statt als Marke neben dem Betrag und ersetzt dort das
-                    // Datum; alle drei Angaben passen nicht in eine Zeile.
-                    // Bei großer Schrift fällt die zweite Angabe weg, statt
-                    // dass beide gekürzt werden.
-                    ViewThatFits(in: .horizontal) {
-                        if transaction.status == .pending {
-                            HStack(spacing: 4) {
-                                PendingLabel()
-                                Text(verbatim: "· \(category?.name ?? String(localized: "Ohne Kategorie"))")
-                                    .foregroundStyle(.secondary)
-                            }
-                            PendingLabel()
-                        } else {
-                            Text("\(category?.name ?? String(localized: "Ohne Kategorie")) · \(AppDateFormatter.weekdayDay(transaction.displayDate))")
-                                .foregroundStyle(.secondary)
-                            Text(category?.name ?? String(localized: "Ohne Kategorie"))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(.caption)
-                    .lineLimit(1)
-                    #endif
-                }
-                // Text vor dem Abstandhalter bedienen, sonst bekommt er nur
-                // die halbe Restbreite und wird trotz Platz gekürzt.
-                .layoutPriority(1)
-                Spacer(minLength: AppSpacing.m)
-                #if os(macOS)
-                if transaction.status == .pending {
-                    StatusBadge(title: String(localized: "Vorgemerkt"), tone: .warning)
-                }
-                #endif
-                Text(PrivacyAwareMoney.signed(transaction.amount, privacy: privacyState))
-                    .font(AppTypography.amount)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(isIncome ? AppPalette.positive : Color.primary)
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
+            TransactionRowView(transaction: transaction, category: model.category(for: transaction))
+                .padding(.vertical, 6)
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(RowHighlightButtonStyle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "Transaktion \(transaction.effectiveMerchantName), \(category?.name ?? String(localized: "Ohne Kategorie")), \(PrivacyAwareMoney.accessibilityLabel(transaction.amount, privacy: privacyState, signed: true)) öffnen"
-        )
         .accessibilityIdentifier("dashboard.transactionRow")
     }
 
@@ -940,10 +768,6 @@ struct BentoDashboardContent: View {
         guard limit > 0 else { return spent > 0 ? "∞" : String(localized: "\(0) %") }
         let ratio = NSDecimalNumber(decimal: spent / limit).doubleValue
         return String(localized: "\(Int((ratio * 100).rounded())) %")
-    }
-
-    private func double(_ value: Decimal) -> Double {
-        NSDecimalNumber(decimal: value).doubleValue
     }
 
     private func amountString(_ value: Decimal) -> String {

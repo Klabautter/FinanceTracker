@@ -1,5 +1,23 @@
 import Foundation
 
+/// Aufbereitete Kontozeile für die Kontenseite (Mac und iPhone): eine Zeile je
+/// aktivem Konto mit Farbpunkt-Index, ggf. umgerechnetem Betrag und Herkunft.
+struct AccountListRow: Identifiable, Hashable, Sendable {
+    let summary: AccountSummary
+    /// Originaler Index in `LiquidityOverview.shares` bei positivem Guthaben.
+    let shareIndex: Int?
+    /// Betrag in Basiswährung, nur wenn `LiquidityOverview.Share.isConverted`.
+    let converted: Money?
+    let isUnconvertible: Bool
+    let isExcluded: Bool
+    /// Kurze Herkunft des Stands (ohne Beträge); `nil` bei fehlendem Stand.
+    let sourceText: String?
+    /// `true`, wenn mehrere aktive Konten denselben Namen tragen.
+    let needsIdentifier: Bool
+
+    var id: UUID { summary.id }
+}
+
 @MainActor
 @Observable
 final class AccountsModel {
@@ -17,13 +35,32 @@ final class AccountsModel {
     /// und lassen sich hier samt Buchungen löschen.
     private(set) var disconnectedAccounts: [AccountSummary] = []
 
-    /// Aktive Konten ohne die vom Nutzer ausgeblendeten.
-    var visibleAccounts: [AccountSummary] { accounts.filter { !$0.account.isHiddenInList } }
-    /// Ausgeblendete aktive Konten (eingeklappt unter der Liste).
-    var hiddenAccounts: [AccountSummary] { accounts.filter(\.account.isHiddenInList) }
     private(set) var connections: [Connection] = []
+    /// Roh-Ergebnis von `LiquidityCalculator` über alle aktiven Konten;
+    /// `liquidity` blendet es aus, sobald kein Konto einfließt.
+    private var liquidityOverview: LiquidityOverview?
     /// Gesamtstand über alle aktiven Konten mit bekanntem Stand.
-    private(set) var liquidity: LiquidityOverview?
+    var liquidity: LiquidityOverview? {
+        liquidityOverview.flatMap { $0.shares.isEmpty ? nil : $0 }
+    }
+
+    /// Sichtbare aktive Konten in der Reihenfolge des Anteilsbalkens, danach
+    /// Konten im Minus, nicht gezählte und solche ohne Stand.
+    var listRows: [AccountListRow] {
+        allListRows.filter { !$0.summary.account.isHiddenInList }
+    }
+
+    /// Vom Nutzer ausgeblendete aktive Konten; `shareIndex` bleibt stabil.
+    var hiddenListRows: [AccountListRow] {
+        allListRows.filter(\.summary.account.isHiddenInList)
+    }
+
+    /// Namen aller nicht im Gesamtstand enthaltenen aktiven Konten; leer ohne Gesamtstand.
+    var omittedNames: [String] {
+        guard let liquidity else { return [] }
+        return (liquidity.unconvertible + liquidity.excluded + liquidity.withoutBalance)
+            .map(\.account.name)
+    }
     /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
     /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
@@ -67,8 +104,14 @@ final class AccountsModel {
         return named
     }
 
+    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
+    @ObservationIgnored private var reloadRequested = false
+
     func load() async {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadRequested = true
+            return
+        }
         let signpost = PerfSignpost.signposter.beginInterval("AccountsLoad")
         loadState = .loading
         var failure: String?
@@ -76,7 +119,17 @@ final class AccountsModel {
             loadState = failure.map { .failed($0) } ?? .loaded
             PerfSignpost.signposter.endInterval("AccountsLoad", signpost)
         }
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await self.loadOnce() }.value
+        }
+    }
 
+    private func loadOnce() async -> String? {
         do {
             let converter = await dependencies.fxRateProvider.converter()
             async let balancesTask = LoadAccountBalances(
@@ -92,13 +145,13 @@ final class AccountsModel {
             // sondern in einem eigenen Abschnitt „Getrennte Konten".
             accounts = balances.active
             disconnectedAccounts = balances.inactive
-            let overview = LiquidityCalculator(
+            liquidityOverview = LiquidityCalculator(
                 baseCurrency: dependencies.baseCurrency,
                 converter: converter
             ).overview(of: balances.active)
-            liquidity = overview.shares.isEmpty ? nil : overview
+            return nil
         } catch {
-            failure = String(localized: "Die Konten konnten nicht geladen werden.")
+            return String(localized: "Die Konten konnten nicht geladen werden.")
         }
     }
 
@@ -249,6 +302,89 @@ final class AccountsModel {
             now: now,
             accountCount: accountCount(for: connection)
         )
+    }
+
+    private var allListRows: [AccountListRow] {
+        guard let overview = liquidityOverview else { return [] }
+        let nameCounts = Dictionary(
+            accounts.map { (Self.normalizedAccountName($0.account.name), 1) },
+            uniquingKeysWith: +
+        )
+        func needsIdentifier(_ summary: AccountSummary) -> Bool {
+            (nameCounts[Self.normalizedAccountName(summary.account.name)] ?? 0) > 1
+        }
+        func makeRow(
+            _ summary: AccountSummary,
+            shareIndex: Int? = nil,
+            converted: Money? = nil,
+            isUnconvertible: Bool = false,
+            isExcluded: Bool = false
+        ) -> AccountListRow {
+            AccountListRow(
+                summary: summary,
+                shareIndex: shareIndex,
+                converted: converted,
+                isUnconvertible: isUnconvertible,
+                isExcluded: isExcluded,
+                sourceText: Self.listSourceText(for: summary),
+                needsIdentifier: needsIdentifier(summary)
+            )
+        }
+
+        var rows: [AccountListRow] = []
+        rows.reserveCapacity(accounts.count)
+        for (index, share) in overview.shares.enumerated() {
+            rows.append(makeRow(
+                share.summary,
+                shareIndex: share.fraction > 0 ? index : nil,
+                converted: share.isConverted ? share.converted : nil
+            ))
+        }
+        for summary in overview.unconvertible {
+            rows.append(makeRow(summary, isUnconvertible: true))
+        }
+        for summary in overview.excluded where summary.balance != nil {
+            rows.append(makeRow(summary, isExcluded: true))
+        }
+        for summary in overview.withoutBalance {
+            rows.append(makeRow(summary))
+        }
+        for summary in overview.excluded where summary.balance == nil {
+            rows.append(makeRow(summary, isExcluded: true))
+        }
+        return rows
+    }
+
+    private nonisolated static func normalizedAccountName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
+    }
+
+    nonisolated static func listSourceText(
+        for summary: AccountSummary,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> String? {
+        guard summary.balance != nil else { return nil }
+        switch summary.balanceBasis {
+        case .reported(let source):
+            let origin = switch source {
+            case .bank: String(localized: "Bank")
+            case .file: String(localized: "Auszug")
+            }
+            guard let date = summary.balanceReportedAt else { return origin }
+            if calendar.isDate(date, inSameDayAs: now) {
+                let time = date.formatted(date: .omitted, time: .shortened)
+                return String(localized: "\(origin) · heute, \(time)")
+            }
+            let day = calendar.isDate(date, equalTo: now, toGranularity: .year)
+                ? date.formatted(.dateTime.day().month(.abbreviated))
+                : date.formatted(.dateTime.day().month(.abbreviated).year())
+            return String(localized: "\(origin) · \(day)")
+        case .openingBalance:
+            return String(localized: "Aus Anfangsbestand")
+        case nil:
+            return nil
+        }
     }
 }
 

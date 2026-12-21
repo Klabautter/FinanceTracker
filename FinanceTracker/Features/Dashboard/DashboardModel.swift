@@ -4,7 +4,7 @@ import Foundation
 @Observable
 final class DashboardModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasPreferences & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     private let dependencies: Dependencies
     private let loader: LoadDashboard
@@ -17,6 +17,56 @@ final class DashboardModel {
     private(set) var previousSnapshot: AnalyticsSnapshot?
     /// Kumulierter Ausgabenverlauf: laufender Monat vs. Vormonat.
     private(set) var spendingPace: SpendingPace?
+
+    /// Im laufenden Monat bis heute, bei abgeschlossenen Monaten jeweils
+    /// bis zum Monatsende (auch Februar gegenüber Januar).
+    var comparisonSpending: Decimal? {
+        isShowingCurrentMonth ? spendingPace?.previousAtSameDay : spendingPace?.previous.last?.cumulative
+    }
+
+    private var bookingsByDay: [Date: DashboardBookings] = [:]
+    private(set) var selectedPaceDay: Int?
+
+    struct Day {
+        let date: Date
+        let point: SpendingPacePoint
+        let previous: Decimal?
+        let currency: CurrencyCode
+        let bookings: DashboardBookings
+
+        func reasonForExclusion(_ transaction: Transaction) -> String {
+            if bookings.missingRate.contains(transaction.id) { return String(localized: "Wechselkurs fehlt") }
+            if transaction.excludedFromAnalytics { return String(localized: "Aus Analyse ausgeschlossen") }
+            return transaction.kind.displayName
+        }
+    }
+
+    var selectedDay: Day? {
+        guard let day = selectedPaceDay, let pace = spendingPace, let snapshot,
+              let point = pace.current.first(where: { $0.day == day }),
+              let date = paceDate(day) else { return nil }
+        return Day(
+            date: date, point: point,
+            previous: pace.previous.last { $0.day <= day }?.cumulative,
+            currency: snapshot.baseCurrency, bookings: bookingsByDay[date] ?? DashboardBookings()
+        )
+    }
+
+    func paceDate(_ day: Int) -> Date? {
+        guard let interval = dashboardInterval, let last = spendingPace?.current.last,
+              day >= 1, day <= last.day,
+              let date = calendar.date(byAdding: .day, value: day - 1, to: interval.start),
+              interval.containsHalfOpen(date) else { return nil }
+        return calendar.startOfDay(for: date)
+    }
+
+    func selectPaceDay(_ day: Int?) {
+        // Die graue Linie kann länger sein. Ein solcher Treffer darf nie
+        // auf einen Tag des Folgemonats oder in der Zukunft springen.
+        let selection = day.flatMap { paceDate($0) == nil ? nil : $0 }
+        if selectedPaceDay != selection { selectedPaceDay = selection }
+    }
+
     private(set) var monthlyPoints: [MonthlyCashflowPoint] = []
     private(set) var recentTransactions: [Transaction] = []
     private(set) var categoriesByID: [UUID: Category] = [:]
@@ -91,18 +141,82 @@ final class DashboardModel {
         return HomeCategoryShare(top: top, rest: rest, total: total)
     }
 
-    private(set) var forecast: ForecastSnapshot?
-    @ObservationIgnored private var forecastInputs: ForecastInputs?
+    /// Was vom Betrag noch frei ist: die eine Zahl für Plan, Mac-Übersicht,
+    /// Kurzbefehl und Widget. `nil`, solange sie nicht aus vollständigen
+    /// Daten berechnet ist.
+    private(set) var plan: SpendingPlan?
+    /// Fehler beim Festlegen des Betrags (AGENTS #37), kein Ladefehler.
+    private(set) var actionError: String?
+    @ObservationIgnored private var planRevision: Int?
+    /// Kalendertag des Plans: Resttage und Betrag pro Tag gelten nur für ihn.
+    @ObservationIgnored private var planDay: Date?
+    /// Der Plan wartet auf aktuelle Zahlen, während schon geladen wird.
+    @ObservationIgnored private var planRefreshRequested = false
+
+    private var isPlanStale: Bool {
+        guard isShowingCurrentMonth else { return false }
+        let today = now()
+        return planRevision != dataRevision
+            || planDay != calendar.startOfDay(for: today)
+            || dashboardInterval?.containsHalfOpen(today) != true
+    }
+
+    /// Im Plan kann sich die Datenrevision ändern, während die Übersicht ruht.
+    /// Die Monatsauswahl der Übersicht bleibt beim Öffnen des Plans erhalten.
+    func refreshPlanIfNeeded() async {
+        guard isPlanStale else { return }
+        if isLoading {
+            // Reicht das laufende Laden, bleibt es dabei; sonst folgt eines.
+            planRefreshRequested = true
+            return
+        }
+        await load()
+    }
+
+    @ObservationIgnored private var planInputs: SpendingPlanInputs?
+
+    /// Vom Nutzer festgelegter Betrag in der Basiswährung.
+    var ownPlanAmount: Decimal? {
+        dependencies.preferences.plannedSpending.flatMap { $0.currency == currency ? $0.amount : nil }
+    }
+
+    /// Speichert den eigenen Betrag. Eine ungültige Eingabe ändert nichts
+    /// und steht als `actionError` da.
+    func saveOwnPlanAmount(_ text: String) -> Bool {
+        guard let amount = DecimalInputField.parse(text), amount > 0 else {
+            actionError = String(localized: "Bitte einen gültigen Betrag eingeben.")
+            return false
+        }
+        applyOwnPlanAmount(Money(amount: amount, currency: currency))
+        return true
+    }
+
+    func removeOwnPlanAmount() {
+        applyOwnPlanAmount(nil)
+    }
+
+    func dismissActionError() {
+        actionError = nil
+    }
+
+    private func applyOwnPlanAmount(_ amount: Money?) {
+        actionError = nil
+        dependencies.preferences.setPlannedSpending(amount)
+        // Sofort zeigen; die neue Revision aktualisiert Widget und weitere
+        // Ansichten, die dieselbe Zahl zeigen.
+        if let planInputs { plan = planInputs.plan(ownAmount: amount) }
+        dependencies.changeTracker.markChanged()
+    }
+
     /// „Was wäre, wenn": Zahlungspläne, die testweise wegfallen.
     var whatIfExcludedCommitmentIDs: Set<UUID> = []
 
-    /// Zahlungspläne, die im laufenden Monat noch anstehen (für „Was wäre,
-    /// wenn"), nach Termin.
+    /// Zahlungspläne mit offenem Termin im Zeitraum des Plans (für „Was wäre,
+    /// wenn"), nach Namen. Einnahmen nur, wenn der Betrag aus ihnen entsteht.
     var whatIfCandidates: [RecurringCommitment] {
-        guard let inputs = forecastInputs else { return [] }
-        // Halboffen: ein Termin am Monatsersten des Folgemonats gehört nicht dazu.
-        let open = Set(upcomingOccurrences.filter { inputs.period.containsHalfOpen($0.scheduledDate) }.map(\.commitmentID))
-        return inputs.commitments.filter { open.contains($0.id) }
+        guard let planInputs, let plan, let basis = plan.basis else { return [] }
+        return planInputs.commitments
+            .filter { plan.forecast.openCommitmentIDs.contains($0.id) && ($0.direction == .expense || basis == .income) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -112,9 +226,9 @@ final class DashboardModel {
 
     /// Gültige, vom Plan abweichende Beträge aus den Eingaben.
     var whatIfAmounts: [UUID: Decimal] {
-        guard let forecastInputs else { return [:] }
+        guard let planInputs else { return [:] }
         var amounts: [UUID: Decimal] = [:]
-        for commitment in forecastInputs.commitments {
+        for commitment in planInputs.commitments {
             guard let text = whatIfAmountTexts[commitment.id],
                   let amount = DecimalInputField.parse(text), amount > 0,
                   amount != commitment.expectedAmount else { continue }
@@ -134,11 +248,11 @@ final class DashboardModel {
         ForecastWhatIfScenario(paused: whatIfExcludedCommitmentIDs, amounts: whatIfAmounts)
     }
 
-    /// Prognose mit den testweisen Änderungen; `nil` ohne Änderung.
-    var whatIfForecast: ForecastSnapshot? {
+    /// Plan mit den testweisen Änderungen; `nil` ohne Änderung.
+    var whatIfPlan: SpendingPlan? {
         let scenario = whatIfScenario
-        guard !scenario.isEmpty, let forecastInputs else { return nil }
-        return forecastInputs.forecast(excludingCommitments: scenario.paused, amounts: scenario.amounts)
+        guard !scenario.isEmpty, let planInputs, let plan else { return nil }
+        return planInputs.plan(plan, applying: scenario)
     }
 
     /// Reichweite des Gesamtstands mit den testweisen Änderungen; `nil`
@@ -146,11 +260,11 @@ final class DashboardModel {
     /// nichts ändert (z. B. nur eine Einnahme abgewählt).
     var whatIfRunway: LiquidityRunway? {
         let scenario = whatIfScenario
-        guard !scenario.isEmpty, let forecastInputs, let runway, let liquidity else { return nil }
+        guard !scenario.isEmpty, let planInputs, let runway, let liquidity else { return nil }
         let delta = scenario.monthlySpendingDelta(
-            commitments: forecastInputs.commitments,
-            baseCurrency: forecastInputs.baseCurrency,
-            converter: forecastInputs.currencyConverter
+            commitments: planInputs.commitments,
+            baseCurrency: planInputs.baseCurrency,
+            converter: planInputs.currencyConverter
         )
         guard delta != 0 else { return nil }
         return LiquidityCalculator.runway(runway, total: liquidity.total, monthlySpendingDelta: delta)
@@ -161,7 +275,7 @@ final class DashboardModel {
         whatIfAmountTexts = [:]
     }
     /// Der Dashboard-Cashflow bleibt nutzbar, wenn optionale Planungsdaten
-    /// fehlschlagen. Eine präzise Forecast-Zahl darf dann aber nicht aus
+    /// fehlschlagen. Ein präziser Plan-Betrag darf dann aber nicht aus
     /// unvollständigen Eingaben berechnet werden.
     private(set) var planningDataWarning: String?
     private(set) var lastImportBatch: ImportBatch?
@@ -212,6 +326,7 @@ final class DashboardModel {
     /// Sein Verlauf (sechs Monate) liest bei großen Beständen tausende
     /// Buchungen. Gilt nur für denselben Datenstand und dieselben Zeiträume.
     @ObservationIgnored private var prefetchedMonth: (key: PrefetchKey, task: Task<LoadDashboardResult, Error>)?
+    @ObservationIgnored private var scheduledPrefetch: Task<Void, Never>?
 
     private struct PrefetchKey: Equatable {
         let revision: Int
@@ -241,12 +356,12 @@ final class DashboardModel {
         )
     }
 
-    private func loaderTask(for request: LoadDashboardRequest) -> Task<LoadDashboardResult, Error> {
+    private func loaderTask(for request: LoadDashboardRequest, priority: TaskPriority? = nil) -> Task<LoadDashboardResult, Error> {
         let loader = loader
         let baseCurrency = dependencies.baseCurrency
         let fxRateProvider = dependencies.fxRateProvider
         let calendar = calendar
-        return Task {
+        return Task(priority: priority) {
             try await loader.execute(request, baseCurrency: baseCurrency, fxRateProvider: fxRateProvider, calendar: calendar)
         }
     }
@@ -254,12 +369,22 @@ final class DashboardModel {
     /// Wartet, bis der vorbereitete Vormonat fertig ist (Leistungstest:
     /// misst den Wechsel, wie ihn jemand nach dem Lesen der Übersicht auslöst).
     func waitForPreparedMonth() async {
+        await scheduledPrefetch?.value
         _ = try? await prefetchedMonth?.task.value
     }
 
     private func prefetchPreviousMonth(revision: Int, today: Date) {
         guard let request = dashboardRequest(monthOffset: monthOffset - 1, today: today) else { return }
-        prefetchedMonth = (PrefetchKey(revision: revision, request: request), loaderTask(for: request))
+        // Beim schnellen Blättern hat der angewählte Monat Vorrang. Ein
+        // sofortiger Wechsel soll weder auf die Verzögerung warten noch
+        // parallel eine weitere Halbjahresabfrage auslösen.
+        let key = PrefetchKey(revision: revision, request: request)
+        scheduledPrefetch?.cancel()
+        scheduledPrefetch = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard !Task.isCancelled, let self, dependencies.changeTracker.revision == revision else { return }
+            prefetchedMonth = (key, loaderTask(for: request, priority: .utility))
+        }
     }
     private static let dismissedInsightsKey = "dismissedSpendingInsights"
 
@@ -327,13 +452,18 @@ final class DashboardModel {
             needsReload = true
             return
         }
-        var generation: Int
-        repeat {
+        needsReload = false
+        var generation = await performLoad()
+        // Ein inzwischen begonnener, jüngerer Lauf übernimmt das
+        // Nachladen selbst.
+        while generation == loadGeneration, needsReload || (planRefreshRequested && isPlanStale) {
             needsReload = false
-            generation = await performLoad()
-            // Ein inzwischen begonnener, jüngerer Lauf übernimmt das
-            // Nachladen selbst.
-        } while needsReload && generation == loadGeneration
+            planRefreshRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            generation = await Task { await self.performLoad() }.value
+        }
+        if generation == loadGeneration { planRefreshRequested = false }
     }
 
     /// Ob ein Lauf noch schreiben darf: jüngster Lauf und derselbe Monat.
@@ -360,8 +490,8 @@ final class DashboardModel {
         var newOverdueOccurrenceIDs: Set<RecurringOccurrenceKey> = []
         var newCommitmentsByID: [UUID: RecurringCommitment] = [:]
         var newBudgetProgresses: [BudgetProgress] = []
-        var newForecast: ForecastSnapshot?
-        var newForecastInputs: ForecastInputs?
+        var newPlan: SpendingPlan?
+        var newPlanInputs: SpendingPlanInputs?
         var newFXSnapshot: FXRateSnapshot?
         defer {
             // Ein überholter Lauf lässt den Zustand dem jüngeren. Wechselte
@@ -398,7 +528,10 @@ final class DashboardModel {
         do {
             // Beim Monatswechsel liegt der Monat meist schon vorbereitet bereit.
             let key = PrefetchKey(revision: revision, request: request)
+            scheduledPrefetch?.cancel()
+            scheduledPrefetch = nil
             let prefetched = prefetchedMonth?.key == key ? prefetchedMonth?.task : nil
+            if prefetched == nil { prefetchedMonth?.task.cancel() }
             prefetchedMonth = nil
             let resultTask = prefetched ?? loaderTask(for: request)
             let balanceConverter = await dependencies.fxRateProvider.converter()
@@ -425,7 +558,6 @@ final class DashboardModel {
             let baseCurrency = dependencies.baseCurrency
 
             var hasCompleteBudgetData = true
-            let budgets: [Budget]
             let activeCommitments: [RecurringCommitment]
             do {
                 let budgetResult = try await budgetProgressLoader.execute(
@@ -434,7 +566,6 @@ final class DashboardModel {
                     baseCurrency: baseCurrency,
                     preferredFXSnapshot: result.fxSnapshot
                 )
-                budgets = budgetResult.budgets
                 activeCommitments = budgetResult.commitments.filter { $0.status == .active }
                 newBudgetProgresses = budgetResult.progresses
                 newFXSnapshot = budgetResult.fxSnapshot ?? result.fxSnapshot
@@ -442,29 +573,28 @@ final class DashboardModel {
                     newPlanningDataWarning = String(localized: "Mindestens ein Gehaltszyklus-Budget wird mangels ausreichender Gehaltshistorie im Kalendermonat berechnet.")
                 }
             } catch {
-                budgets = []
                 activeCommitments = []
                 hasCompleteBudgetData = false
                 newBudgetProgresses = []
                 newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Die verfügbare Monatssumme wird deshalb nicht geschätzt.")
             }
 
-            // Roadmap #120–127 / WP7: Forecast für den Hero („Noch verfügbar“).
+            // Roadmap #120–127 / WP7: Plan („Noch frei“) und Termine.
             // Occurrences + letzte Zahlungen machen geplante Termine
             // planbar (occurrences-basierte Fixkosten/Einnahmen).
             do {
                 let explicitOccurrences = try await dependencies.recurringCommitmentRepository.allOccurrences()
-                // Prognose und anstehende Termine gibt es nur für den
+                // Plan und anstehende Termine gibt es nur für den
                 // laufenden Monat; ein abgeschlossener Monat hat keinen Rest.
                 if hasCompleteBudgetData, isCurrentMonth {
-                    let progresses = newBudgetProgresses
+                    let ownAmount = dependencies.preferences.plannedSpending
                     let calculationCalendar = calendar
-                    let forecastCurrencyConverter = newFXSnapshot.map {
+                    let planCurrencyConverter = newFXSnapshot.map {
                         $0.converter
                     } ?? CurrencyConverter()
                     let planning = await Task.detached(priority: .userInitiated) {
                         // Dieselbe explizit-vor-heuristisch Semantik wie im
-                        // Fixkosten-Screen. So basiert der Forecast nicht
+                        // Fixkosten-Screen. So basiert der Plan nicht
                         // nur auf manuell zugeordneten Zahlungen.
                         let occurrencesByCommitment = Dictionary(
                             grouping: explicitOccurrences,
@@ -482,9 +612,6 @@ final class DashboardModel {
                             )
                             latestOccurrences[commitment.id] = result.latestOccurrence
                         }
-                        let monthTxns = historyTxns.filter {
-                            currentInterval.containsHalfOpen($0.displayDate)
-                        }
                         let upcomingEnd = calculationCalendar.date(byAdding: .day, value: 30, to: now) ?? now
                         let upcoming = activeCommitments.filter { $0.nextExpectedDate != nil || latestOccurrences[$0.id] != nil }.flatMap { commitment in
                             // Inklusive heute fälliger und kürzlich überfälliger Termine.
@@ -498,23 +625,21 @@ final class DashboardModel {
                                 latestPaymentDate: latestOccurrences[commitment.id]
                             )
                         }.sorted { $0.scheduledDate < $1.scheduledDate }
-                        let inputs = ForecastInputs(
-                            period: currentInterval,
-                            transactions: monthTxns,
-                            budgets: budgets,
-                            budgetProgresses: progresses,
+                        // Die ganze Historie: Ein Gehaltszyklus beginnt oft im Vormonat.
+                        let inputs = SpendingPlanInputs(
+                            transactions: historyTxns,
                             commitments: activeCommitments,
                             explicitOccurrences: explicitOccurrences,
                             latestOccurrences: latestOccurrences,
                             baseCurrency: baseCurrency,
                             calendar: calculationCalendar,
                             now: now,
-                            currencyConverter: forecastCurrencyConverter
+                            currencyConverter: planCurrencyConverter
                         )
-                        return (inputs.forecast(), upcoming, inputs)
+                        return (inputs.plan(ownAmount: ownAmount), upcoming, inputs)
                     }.value
-                    newForecast = planning.0
-                    newForecastInputs = planning.2
+                    newPlan = planning.0
+                    newPlanInputs = planning.2
                     newUpcomingOccurrences = planning.1
                     newOverdueOccurrenceIDs = Set(
                         planning.1.filter { $0.isOverdue(now: now, calendar: calculationCalendar) }.map(\.id)
@@ -522,7 +647,7 @@ final class DashboardModel {
                     newCommitmentsByID = Dictionary(uniqueKeysWithValues: activeCommitments.map { ($0.id, $0) })
                 }
             } catch {
-                newForecast = nil
+                newPlan = nil
                 if newPlanningDataWarning == nil {
                     newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Die verfügbare Monatssumme wird deshalb nicht geschätzt.")
                 }
@@ -542,18 +667,22 @@ final class DashboardModel {
             fxSnapshot = newFXSnapshot
             budgetProgresses = newBudgetProgresses
             planningDataWarning = newPlanningDataWarning
-            forecast = newForecast
-            forecastInputs = newForecastInputs
+            plan = newPlan
+            planRevision = revision
+            planDay = calendar.startOfDay(for: today)
+            planInputs = newPlanInputs
             whatIfExcludedCommitmentIDs = whatIfExcludedCommitmentIDs.filter { id in
-                newForecastInputs?.commitments.contains { $0.id == id } == true
+                newPlanInputs?.commitments.contains { $0.id == id } == true
             }
             whatIfAmountTexts = whatIfAmountTexts.filter { id, _ in
-                newForecastInputs?.commitments.contains { $0.id == id } == true
+                newPlanInputs?.commitments.contains { $0.id == id } == true
             }
             upcomingOccurrences = newUpcomingOccurrences
             overdueOccurrenceIDs = newOverdueOccurrenceIDs
             commitmentsByID = newCommitmentsByID
+            if dashboardInterval != currentInterval { selectedPaceDay = nil }
             dashboardInterval = currentInterval
+            bookingsByDay = result.bookingsByDay
             snapshot = result.current
             previousSnapshot = result.previous
             spendingPace = SpendingPace.make(
@@ -564,6 +693,7 @@ final class DashboardModel {
                 now: now,
                 calendar: calendar
             )
+            if let day = selectedPaceDay, paceDate(day) == nil { selectedPaceDay = nil }
             monthlyPoints = result.monthlyPoints
             recentTransactions = result.recentTransactions
             if isCurrentMonth {

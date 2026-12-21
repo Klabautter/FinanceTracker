@@ -329,6 +329,44 @@ struct DashboardScopeTests {
         #expect(Set(uncategorizedModel.transactions.map(\.id)) == [splitID, uncategorizedID])
     }
 
+    @Test("Drilldown: ohne Datenänderung kein Neuladen, sonst Austausch bis zur bisherigen Tiefe")
+    func drilldownReloadsOnlyOnChange() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        func purchase(_ index: Int) -> Transaction {
+            Transaction(
+                accountID: UUID(), source: .manual, status: .booked, kind: .purchase,
+                amount: Money(amount: -1, currency: .eur),
+                bookedAt: start.addingTimeInterval(Double(index) * 60), rawDescription: "Laden \(index)"
+            )
+        }
+        try await dependencies.transactionRepository.upsert((1...6).map(purchase))
+        let model = CategoryDrilldownModel(
+            categoryID: nil, dateInterval: DateInterval(start: start, duration: 86_400),
+            currency: .eur, dependencies: dependencies, pageSize: 2
+        )
+        await model.reloadIfNeeded()
+        await model.loadNextPage()
+        let before = model.transactions.map(\.id)
+        #expect(before.count == 4)
+
+        // Nur angesehen: Die Liste bleibt, auch wenn der Bestand abweicht.
+        try await dependencies.transactionRepository.deleteTransactions(ids: [before[0]])
+        await model.reloadIfNeeded()
+        #expect(model.transactions.map(\.id) == before)
+
+        dependencies.changeTracker.markChanged()
+        let reload = Task { await model.reloadIfNeeded() }
+        while !model.isLoading { await Task.yield() }
+        #expect(model.transactions.map(\.id) == before)
+        await reload.value
+        #expect(model.transactions.count == 4)
+        #expect(Array(model.transactions.map(\.id).prefix(3)) == Array(before.dropFirst()))
+        #expect(model.totals.first?.amount == -4)
+        #expect(model.loadState == .loaded)
+    }
+
     @Test("Dashboard lädt nur interval-scoped Queries, kein Full-History-Load")
     func dashboardLoadsScopedOnly() async throws {
         let store = try SwiftDataStore(inMemory: true)

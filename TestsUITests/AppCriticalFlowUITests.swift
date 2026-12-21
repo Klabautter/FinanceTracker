@@ -191,10 +191,10 @@ final class AppCriticalFlowUITests: XCTestCase {
         openAddDataSourceSheet(app)
 
         // Konsolidierter Picker: Kartenexporte laufen über die
-        // Auto-Erkennung von „CSV / Excel importieren", es gibt keine eigenen
+        // Auto-Erkennung von „Datei importieren", es gibt keine eigenen
         // Provider-Einträge.
-        assertExists(app.buttons["Bankkonto verbinden"], "Eintrag Bankkonto")
-        assertExists(app.buttons["CSV / Excel importieren"], "Eintrag CSV/Excel")
+        assertExists(app.buttons["data-source-bank"], "Eintrag Bankkonto")
+        assertExists(app.buttons["data-source-file"], "Eintrag CSV/Excel")
 
         closeAddDataSourceSheet(app)
     }
@@ -205,7 +205,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         openSection(app, "Konten & Verbindungen")
 
         openAddDataSourceSheet(app)
-        tapButton(app, "Bankkonto verbinden")
+        tapButton(app, "data-source-bank")
 
         // Mit gespeicherten Mock-Credentials springt der Flow direkt zur
         // Bankauswahl; ohne Credentials zeigt er die Zugangsdaten-Form.
@@ -222,7 +222,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         backButton.tap()
 
         assertExists(
-            app.buttons["Bankkonto verbinden"],
+            app.buttons["data-source-bank"],
             "Rückkehr zum Source Picker nach Back",
             timeout: 10
         )
@@ -235,10 +235,10 @@ final class AppCriticalFlowUITests: XCTestCase {
         openSection(app, "Konten & Verbindungen")
 
         openAddDataSourceSheet(app)
-        tapButton(app, "CSV / Excel importieren")
+        tapButton(app, "data-source-file")
 
         assertExists(
-            app.buttons["CSV- oder Excel-Datei auswählen…"],
+            app.buttons["import-choose-file"],
             "Import-Bildschirm mit Datei-Auswahl"
         )
         closeAddDataSourceSheetViaDone(app)
@@ -417,13 +417,11 @@ final class AppCriticalFlowUITests: XCTestCase {
 
     @MainActor
     private func openAddDataSourceSheet(_ app: XCUIApplication) {
-        let addButton = app.buttons.matching(
-            NSPredicate(format: "label == 'Daten hinzufügen'")
-        ).firstMatch
+        let addButton = app.buttons["account-add-source-button"].firstMatch
         assertExists(addButton, "Daten hinzufügen Button")
         addButton.tap()
         assertExists(
-            app.buttons["Bankkonto verbinden"],
+            app.buttons["data-source-bank"],
             "Geöffnetes Add-Data-Source-Sheet"
         )
     }
@@ -437,8 +435,8 @@ final class AppCriticalFlowUITests: XCTestCase {
 
     @MainActor
     private func closeAddDataSourceSheetViaDone(_ app: XCUIApplication) {
-        let doneButton = app.buttons["Fertig"].firstMatch
-        assertExists(doneButton, "Fertig im Import-Flow")
+        let doneButton = app.buttons["import-close"].firstMatch
+        assertExists(doneButton, "Schließen im Import-Flow")
         doneButton.tap()
     }
 

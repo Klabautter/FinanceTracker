@@ -1,12 +1,32 @@
 import SwiftUI
 
 struct ReviewQueueView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService
+    typealias Dependencies = ReviewQueueModel.Dependencies
+    typealias Row = ReviewQueueLayout.Row
+
+    private enum Sheet: Identifiable {
+        case category(ReviewQueueEntry)
+        case details(ReviewQueueEntry)
+        case editor(ReviewQueueModel.CategoryCreationRequest)
+
+        var id: String {
+            switch self {
+            case .category(let entry): "category-\(entry.id)"
+            case .details(let entry): "details-\(entry.id)"
+            case .editor(let request): "editor-\(request.id)"
+            }
+        }
+    }
 
     @State private var model: ReviewQueueModel
+    @State private var sheet: Sheet?
+    @State private var confirmBulk = false
+    @State private var pendingDeletion: ReviewQueueEntry?
+    @State private var lastAction: UUID?
+    @State private var selection: UUID?
+    @AccessibilityFocusState private var focusedEntry: UUID?
     @Environment(\.dismiss) private var dismiss
-    let showsDismissButton: Bool
+    private let showsDismissButton: Bool
     private let dependencies: Dependencies
 
     init(dependencies: Dependencies, showsDismissButton: Bool = true) {
@@ -16,544 +36,543 @@ struct ReviewQueueView: View {
     }
 
     var body: some View {
-        AdaptiveSheet(title: String(localized: "Prüfliste")) {
-            Group {
-                switch ScreenState(load: model.loadState, hasContent: !model.items.isEmpty) {
-                case .failed(let error):
-                    ErrorStateView(message: error) {
-                        Task { await model.load() }
+        let layout = ReviewQueueLayout(model: model)
+        root(layout)
+            .accessibilityIdentifier("screen-ready-review")
+            .task(id: model.dataRevision) { await model.reloadIfNeeded() }
+            .sheet(item: $sheet, content: sheetContent)
+    }
+
+    @ViewBuilder
+    private func root(_ layout: ReviewQueueLayout) -> some View {
+        #if os(iOS)
+        NavigationStack {
+            content(layout)
+                .navigationTitle("Prüfliste")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if model.canUndoReview {
+                        ToolbarItem(placement: .cancellationAction) { undoButton }
                     }
-                case .loading:
-                    LoadingStateView()
-                case .empty:
-                    EmptyStateView(
-                        title: String(localized: "Alles geprüft"),
-                        message: String(localized: "Neue Transaktionen ohne Kategorie oder mit Auffälligkeiten erscheinen hier."),
-                        systemImage: "checkmark.seal.fill",
-                        tint: AppPalette.positive
-                    )
-                case .content:
-                    reviewList
+                    if !layout.rows.isEmpty {
+                        ToolbarItem(placement: .principal) {
+                            VStack(spacing: 0) {
+                                Text("Prüfliste").font(.headline)
+                                countLabel(layout).font(.caption)
+                            }
+                        }
+                    }
+                    if showsDismissButton {
+                        ToolbarItem(placement: .confirmationAction) { doneButton }
+                    }
                 }
+        }
+        #else
+        VStack(spacing: AppSpacing.m) {
+            HStack(spacing: AppSpacing.m) {
+                Text("Prüfliste").font(AppTypography.sheetTitle)
+                if !layout.rows.isEmpty { countLabel(layout) }
+                Spacer()
+                if model.canUndoReview { undoButton }
+                bulkButton(layout)
             }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                if showsDismissButton {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fertig") { dismiss() }
-                    }
-                }
+            content(layout)
+            if showsDismissButton {
+                HStack { Spacer(); doneButton.keyboardShortcut(.defaultAction) }
             }
         }
-        .accessibilityIdentifier("screen-ready-review")
-        // Erstladen und Nachladen nach fremden Änderungen (Bankabruf,
-        // Bearbeitung in der Liste, ⌘Z), Inhalt bleibt dabei sichtbar.
-        .task(id: model.dataRevision) { await model.reloadIfNeeded() }
-        #if os(macOS)
-        // Aktionen der Prüfliste liegen im gemeinsamen Verlauf (AGENTS #31).
+        .padding(AppSpacing.l)
+        .background(AppPalette.canvas)
         .modifier(SharedUndoFocusedAction(undoService: dependencies.undoService))
         #endif
-        .sheet(item: $model.categoryCreationRequest) { request in
+    }
+
+    private func countLabel(_ layout: ReviewQueueLayout) -> some View {
+        Text("\(layout.rows.count) offen")
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("review-count")
+    }
+
+    private var doneButton: some View {
+        Button("Fertig") { dismiss() }
+            .accessibilityIdentifier("review-done")
+    }
+
+    private var undoButton: some View {
+        Button("Rückgängig") { Task { await model.undoReview() } }
+            .accessibilityIdentifier("review-undo")
+    }
+
+    private func content(_ layout: ReviewQueueLayout) -> some View {
+        VStack(spacing: AppSpacing.s) {
+            if let message = model.actionError {
+                InlineNotice(message: message, tone: .warning, onDismiss: model.dismissActionError)
+            }
+            switch ScreenState(load: model.loadState, hasContent: !layout.rows.isEmpty) {
+            case .failed(let error):
+                ErrorStateView(message: error) { Task { await model.load() } }
+            case .loading:
+                LoadingStateView()
+            case .empty:
+                VStack(spacing: AppSpacing.m) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.largeTitle)
+                        .foregroundStyle(AppPalette.positive)
+                        .accessibilityHidden(true)
+                    Text("Alles geprüft")
+                        .font(.title3.bold())
+                        .accessibilityIdentifier("review-complete")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .content:
+                if let failure = model.loadState.failureMessage {
+                    HStack {
+                        InlineNotice(message: failure, tone: .warning)
+                        Button("Erneut versuchen") { Task { await model.load() } }
+                    }
+                }
+                ScrollViewReader { proxy in
+                    Group {
+                        #if os(iOS)
+                        reviewList(layout)
+                        #else
+                        reviewTable(layout)
+                        #endif
+                    }
+                    .onChange(of: layout.rows.map(\.id)) { old, new in
+                        focusNext(old, new, proxy: proxy)
+                    }
+                }
+                .accessibilityIdentifier("review-queue-list")
+                .disabled(model.isAcceptingAllSuggestions)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // Nur eine abgeschlossene Aktion bewegt den Fokus. Externe Aktualisierungen
+    // und nachgeladene Vorschläge sollen die Leseposition nicht verschieben.
+    private func focusNext(_ previous: [UUID], _ current: [UUID], proxy: ScrollViewProxy) {
+        guard let lastAction, let index = previous.firstIndex(of: lastAction) else { return }
+        self.lastAction = nil
+        let surviving = Set(current)
+        let next = previous[index...].first(where: surviving.contains) ?? current.last
+        selection = next
+        focusedEntry = next
+        if let next { proxy.scrollTo(next) }
+    }
+
+    private func perform(_ entry: ReviewQueueEntry, _ action: @MainActor @escaping () async -> Void) {
+        lastAction = entry.id
+        Task { await action() }
+    }
+
+    @ViewBuilder
+    private func sheetContent(_ target: Sheet) -> some View {
+        switch target {
+        case .category(let entry):
+            ReviewCategoryPicker(model: model, entry: entry) { category, scope in
+                sheet = nil
+                perform(entry) {
+                    await model.assignCategory(entry.item(for: .uncategorized), categoryID: category.id, scope: scope)
+                }
+            } onCreate: { name, parent, scope in
+                model.requestCategoryCreation(for: entry, suggestedName: name, suggestedParentID: parent, scope: scope)
+                if let request = model.categoryCreationRequest {
+                    sheet = .editor(request)
+                    model.categoryCreationRequest = nil
+                }
+            } onClose: { sheet = nil }
+            #if os(iOS)
+            .presentationDetents([.height(492), .large])
+            .presentationDragIndicator(.visible)
+            #else
+            .frame(width: 440, height: 510)
+            #endif
+        case .editor(let request):
             CategoryEditorSheet(
                 dependencies: dependencies,
                 editing: nil,
                 onSaved: {},
                 onCreated: { category in
-                    Task { await model.categoryCreated(category, for: request) }
+                    perform(request.entry) { await model.categoryCreated(category, for: request) }
                 },
                 suggestedName: request.suggestedName,
                 suggestedParentID: request.suggestedParentID
             )
+        case .details(let entry):
+            details(entry)
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                #else
+                .frame(width: 440, height: 320)
+                #endif
         }
     }
 
-    private var reviewList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.l) {
-                overview
-
-                if let error = model.loadState.failureMessage {
-                    HStack(spacing: AppSpacing.m) {
-                        InlineNotice(message: error, tone: .warning)
-                        Button("Erneut versuchen") {
-                            Task { await model.load() }
-                        }
-                        .controlSize(.small)
+    private func details(_ entry: ReviewQueueEntry) -> some View {
+        let transaction = entry.transaction
+        return AdaptiveSheet(title: String(localized: "Buchung")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.m) {
+                    PlainAdaptiveRow {
+                        Text(transaction.effectiveMerchantName).font(.headline)
+                    } trailing: {
+                        ReviewAmount(entry: entry).font(.headline)
+                    }
+                    Text("\(AppDateFormatter.day(transaction.displayDate)) · \(model.accountName(for: transaction))")
+                        .foregroundStyle(.secondary)
+                    if let raw = transaction.rawDescription, !raw.isEmpty,
+                       raw.localizedCaseInsensitiveCompare(transaction.effectiveMerchantName) != .orderedSame {
+                        Text(raw).font(.callout).textSelection(.enabled)
+                    }
+                    if let category = model.category(for: transaction) {
+                        HStack { CategoryDot(category: category); Text(category.name) }
+                    }
+                    Text(entry.reasons.map(\.reviewLabel).joined(separator: " · ")).foregroundStyle(.secondary)
+                    if let linkedID = entry.linkedTransactionID, let other = model.entries.first(where: { $0.id == linkedID }) {
+                        LabeledContent(model.accountName(for: other.transaction)) { ReviewAmount(entry: other) }
+                    }
+                    Divider()
+                    if entry.reasons.contains(.uncategorized) {
+                        Button("Kategorie wählen") { sheet = .category(entry) }
+                    }
+                    if entry.primaryAction == .confirmTransfer {
+                        Button("Transfer bestätigen") { sheet = nil; accept(entry) }
+                    }
+                    Button(entry.primaryAction == .complete ? "Prüfung abschließen" : "Ohne weitere Änderung abschließen") {
+                        sheet = nil
+                        perform(entry) { await model.markReviewed(entry.item()) }
+                    }
+                    if entry.reasons.contains(.unconfirmedPending), transaction.isWalletShortcutPending {
+                        Button("Vormerkung löschen", role: .destructive) { pendingDeletion = entry }
                     }
                 }
-                if let actionError = model.actionError {
-                    InlineNotice(message: actionError, tone: .warning, onDismiss: { model.dismissActionError() })
-                }
-
-                reviewSection(
-                    action: .categorize,
-                    title: String(localized: "Kategorisieren"),
-                    subtitle: String(localized: "Eine Auswahl kann als Regel für ähnliche Händler gespeichert werden."),
-                    systemImage: "tag.fill",
-                    color: AppPalette.warning
-                )
-                reviewSection(
-                    action: .confirmTransfer,
-                    title: String(localized: "Transfers prüfen"),
-                    subtitle: String(localized: "Bestätigte Paare werden als interne Umbuchungen behandelt."),
-                    systemImage: "arrow.left.arrow.right",
-                    color: AppPalette.information
-                )
-                reviewSection(
-                    action: .complete,
-                    title: String(localized: "Weitere Hinweise"),
-                    subtitle: String(localized: "Prüfe Händler- und Währungsangaben und schließe den Vorgang ab."),
-                    systemImage: "checkmark",
-                    color: AppPalette.positive
-                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
             }
-            #if os(macOS)
-            .padding(.horizontal, AppSpacing.xl)
-            #else
-            .padding(.horizontal, AppLayout.pageHorizontalPadding)
-            #endif
-            .padding(.vertical, AppSpacing.l)
+            .alert("Vormerkung löschen?", isPresented: Binding(
+                get: { pendingDeletion != nil },
+                set: { if !$0 { pendingDeletion = nil } }
+            ), presenting: pendingDeletion) { entry in
+                Button("Abbrechen", role: .cancel) {}
+                Button("Vormerkung löschen", role: .destructive) {
+                    sheet = nil
+                    perform(entry) { await model.deleteUnconfirmedPending(entry) }
+                }
+            } message: { entry in
+                Text("Die Vormerkung für \(entry.transaction.effectiveMerchantName) wird dauerhaft gelöscht.")
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { sheet = nil }
+                }
+            }
         }
-        .background(AppPalette.canvas)
-        .accessibilityIdentifier("review-queue-list")
+    }
+
+    @ViewBuilder
+    private func bulkButton(_ layout: ReviewQueueLayout) -> some View {
+        let count = layout.bulkCount
+        if count > 1 {
+            Button {
+                confirmBulk = true
+            } label: {
+                #if os(iOS)
+                if count == 2 && layout.hasOnlyHistorySuggestions {
+                    Text("Beide übernehmen")
+                } else {
+                    Text("\(count) übernehmen")
+                }
+                #else
+                Text("\(count) Vorschläge übernehmen …")
+                #endif
+            }
+            .disabled(!model.processingTransactionIDs.isEmpty || model.isAcceptingAllSuggestions)
+            .accessibilityIdentifier("review-bulk")
+            .confirmationDialog("Vorschläge aus dem Verlauf", isPresented: $confirmBulk, titleVisibility: .visible) {
+                Button("Nur diese \(count) Buchungen") { acceptBulk(.transactionOnly) }
+                if model.bulkAcceptableEntries.allSatisfy({ model.canRememberMerchant(for: $0) }) {
+                    Button("Auch für die Händler merken") { acceptBulk(.merchant) }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            }
+        }
+    }
+
+    private func acceptBulk(_ scope: ReviewQueueModel.CategoryAssignmentScope) {
+        lastAction = model.bulkAcceptableEntries.first?.id
+        Task { await model.acceptAllSuggestions(scope: scope) }
+    }
+
+    private func accept(_ entry: ReviewQueueEntry) {
+        perform(entry) {
+            switch entry.primaryAction {
+            case .categorize: await model.acceptSuggestion(entry)
+            case .confirmTransfer:
+                await model.markAsTransfer(entry.item(for: .possibleTransfer), linkedTransactionID: entry.linkedTransactionID)
+            case .complete: await model.markReviewed(entry.item())
+            }
+        }
+    }
+
+    private func actionTitle(_ row: Row) -> LocalizedStringKey {
+        switch row.entry.primaryAction {
+        case .categorize: row.suggestion == nil ? "Kategorie wählen" : "Übernehmen"
+        case .confirmTransfer: "Transfer bestätigen"
+        case .complete: "Abschließen"
+        }
+    }
+
+    private func actionButton(_ row: Row) -> some View {
+        Button {
+            if row.section == .categorize { sheet = .category(row.entry) }
+            else { accept(row.entry) }
+        } label: {
+            #if os(iOS)
+            Label(actionTitle(row), systemImage: "checkmark")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppPalette.brand)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            #else
+            Text(actionTitle(row))
+            #endif
+        }
+        .accessibilityLabel(Text("\(Text(actionTitle(row))), \(row.merchant)"))
+        .accessibilityIdentifier("review-action-\(row.id.uuidString)")
+    }
+
+    private func metadata(_ row: Row) -> some View {
+        Text("\(AppDateFormatter.relativeShortDay(row.date)) · \(model.accountName(for: row.entry.transaction))")
+            #if os(iOS)
+            .font(.footnote)
+            #else
+            .font(.caption)
+            #endif
+            .foregroundStyle(.secondary)
+    }
+
+    private func categoryButton(_ row: Row, _ category: Category) -> some View {
+        Button {
+            sheet = .category(row.entry)
+        } label: {
+            HStack(spacing: 5) {
+                CategoryDot(category: category)
+                Text(category.name)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AppPalette.brand)
+            }
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #endif
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(category.name), \(row.merchant)")
+        .accessibilityHint(model.canRememberMerchant(for: row.entry) ? "Andere Kategorie wählen oder für diesen Händler merken." : "Kategorie wählen")
+        .accessibilityIdentifier("review-category-\(row.id.uuidString)")
     }
 
     #if os(iOS)
-    /// iPhone: Kopf wie auf allen Seiten – leise Zeile, große neutrale Zahl.
-    private var overview: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            (model.entries.count == 1 ? Text("Transaktion offen") : Text("Transaktionen offen"))
-                .font(.body)
-                .foregroundStyle(.secondary)
-            Text("\(model.entries.count)")
-                .font(AppTypography.displayMetric)
-                .tracking(-1.5)
-                .monospacedDigit()
-            if !reviewSummaryText.isEmpty {
-                Text(reviewSummaryText)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func reviewList(_ layout: ReviewQueueLayout) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(ReviewQueueLayout.Section.allCases) { group in
+                    if let rows = layout.sections[group] {
+                        HStack(spacing: AppSpacing.s) {
+                            Text(group.title(count: rows.count))
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            if group == .suggestions {
+                                bulkButton(layout).font(.subheadline)
+                            }
+                        }
+                        .frame(minHeight: 40)
+                        .padding(.top, rows.first?.id == layout.rows.first?.id ? 0 : AppSpacing.s)
+                        ForEach(rows) { row in
+                            VStack(spacing: 0) {
+                                if row.id != rows.first?.id { Divider().padding(.leading, 32) }
+                                mobileRow(row)
+                            }
+                            .id(row.id)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            .padding(.bottom)
+        }
+    }
+
+    private func mobileRow(_ row: Row) -> some View {
+        let entry = row.entry
+        return HStack(alignment: .top, spacing: AppSpacing.s) {
+            InitialMark(name: row.merchant, color: model.category(for: entry.transaction)?.colorToken.pastel)
+                .frame(width: 24, alignment: .leading)
+                .padding(.top, 5)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                if row.section == .foreignCurrency && row.otherReasons.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: AppSpacing.s) {
+                            openRow(row, showAmount: false)
+                            VStack(alignment: .trailing, spacing: -6) {
+                                ReviewAmount(entry: entry).font(.callout.weight(.semibold))
+                                actionButton(row).buttonStyle(.plain)
+                            }
+                            .padding(.top, 4)
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        standardRow(row)
+                    }
+                } else {
+                    standardRow(row)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, row.section == .categorize ? 5 : 1)
+        .disabled(model.isProcessing(entry))
+        .opacity(model.isProcessing(entry) ? 0.6 : 1)
+    }
+
+    private func openRow(_ row: Row, showAmount: Bool) -> some View {
+        Button {
+            sheet = row.section == .categorize ? .category(row.entry) : .details(row.entry)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
+                    Text(row.merchant).font(.callout.weight(.medium)).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if showAmount {
+                        ReviewAmount(entry: row.entry)
+                            .font(.callout.weight(.semibold))
+                            .layoutPriority(1)
+                    }
+                }
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+                    metadata(row).multilineTextAlignment(.leading)
+                    if row.section == .categorize {
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                }
+                if !row.otherReasons.isEmpty {
+                    Text(row.otherReasons.map(\.reviewLabel).joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityFocused($focusedEntry, equals: row.id)
+        .accessibilityIdentifier("review-entry-\(row.id.uuidString)")
+        .accessibilityHint(row.section == .categorize ? "Kategorie wählen" : "Details und weitere Aktionen")
+        .contextMenu { Button("Details") { sheet = .details(row.entry) } }
+    }
+
+    @ViewBuilder
+    private func standardRow(_ row: Row) -> some View {
+        openRow(row, showAmount: true)
+        if let category = row.suggestion {
+            PlainAdaptiveRow {
+                categoryButton(row, category).font(.subheadline)
+            } trailing: {
+                actionButton(row).buttonStyle(.plain)
+            }
+        } else if row.section != .categorize {
+            HStack {
+                Spacer()
+                actionButton(row).buttonStyle(.plain)
+            }
+        }
     }
     #else
-    private var overview: some View {
-        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
-            Text("\(model.entries.count)")
-                .font(AppTypography.largeMetric)
-                .monospacedDigit()
-                .foregroundStyle(AppPalette.warning)
-            VStack(alignment: .leading, spacing: 1) {
-                (model.entries.count == 1 ? Text("Transaktion offen") : Text("Transaktionen offen"))
-                    .font(.headline)
-                Text(reviewSummaryText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func reviewTable(_ layout: ReviewQueueLayout) -> some View {
+        Table(layout.rows, selection: $selection) {
+            TableColumn("Buchung") { row in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.merchant).fontWeight(.medium).lineLimit(1)
+                    metadata(row).lineLimit(1)
+                }
+                .padding(.vertical, 5)
+                .help(row.merchant)
+                .accessibilityFocused($focusedEntry, equals: row.id)
             }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    #endif
-
-    private var reviewSummaryText: String {
-        let suggested = model.suggestedCategorizeEntries.count
-        guard suggested > 0 else { return "" }
-        return String(localized: "Davon \(suggested) mit Kategorie-Vorschlag.")
-    }
-
-    @ViewBuilder
-    private func reviewSection(
-        action: ReviewQueueEntry.PrimaryAction,
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        color: Color
-    ) -> some View {
-        let entries = model.entries(for: action)
-        if !entries.isEmpty {
-            VStack(alignment: .leading, spacing: AppSpacing.m) {
-                HStack(alignment: .center, spacing: AppSpacing.m) {
-                    // iPhone: nur der fette Titel, kein farbiges Symbol.
-                    #if os(macOS)
-                    IconTile(systemName: systemImage, color: color, size: 30)
-                    #endif
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(title) · \(entries.count)")
-                            .font(AppTypography.sectionTitle)
-                        // iPhone: der Titel genügt, die Aktion der Zeile erklärt den Rest.
-                        #if os(macOS)
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        #endif
+            .width(min: 140, ideal: 174)
+            TableColumn("Betrag") { row in
+                ReviewAmount(entry: row.entry)
+                    .fontWeight(.medium)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 94, ideal: 100)
+            TableColumn("Vorschlag / Hinweis") { row in
+                VStack(alignment: .leading, spacing: 2) {
+                    if let category = row.suggestion {
+                        categoryButton(row, category)
+                    } else {
+                        Text(row.reason.reviewLabel)
                     }
-                    Spacer(minLength: AppSpacing.s)
-                    if action == .categorize, model.isAdvising {
-                        HStack(spacing: AppSpacing.xs) {
-                            ProgressView().controlSize(.small)
-                            // Schmale Breite: nur der Ladekreis, der Text
-                            // drängt sonst die Erklärung auf drei Zeilen.
-                            #if os(macOS)
-                            Text("Vorschläge werden ermittelt …")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            #endif
-                        }
-                        #if os(macOS)
-                        .accessibilityElement(children: .combine)
-                        #else
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Vorschläge werden ermittelt …")
-                        #endif
-                    }
-                    if action == .categorize {
-                        let suggested = model.bulkAcceptableEntries
-                        if !suggested.isEmpty {
-                            Button {
-                                Task { await model.acceptAllSuggestions() }
-                            } label: {
-                                Label(
-                                    "Alle Vorschläge (\(suggested.count)) übernehmen",
-                                    systemImage: "wand.and.stars"
-                                )
-                            }
-                            .primaryActionStyle()
-                            .controlSize(.small)
-                            .accessibilityLabel(
-                                "Alle \(suggested.count) Kategorie-Vorschläge übernehmen, inklusive Händler-Regeln"
-                            )
-                            .accessibilityHint(
-                                "Jeder Vorschlag legt zugleich eine Händler-Regel an, sodass ähnliche Transaktionen künftig automatisch kategorisiert werden."
-                            )
-                        }
+                    if !row.otherReasons.isEmpty {
+                        Text(row.otherReasons.map(\.reviewLabel).joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                        if index > 0 { Divider() }
-                        reviewRow(entry)
-                            .padding(.vertical, AppSpacing.s)
-                    }
-                }
-                #if os(macOS)
-                .padding(.horizontal, AppSpacing.l)
-                #endif
-                .padding(.vertical, AppSpacing.xs)
-                .appSurface(.groupedContent)
             }
-        }
-    }
-
-    private func reviewRow(_ entry: ReviewQueueEntry) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.m) {
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
-                #if os(iOS)
-                InitialMark(
-                    name: entry.transaction.effectiveMerchantName,
-                    color: model.category(for: entry.transaction)?.colorToken.pastel
-                )
-                #endif
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text(entry.transaction.effectiveMerchantName)
-                        .font(.body.weight(.medium))
-                        .lineLimit(2)
-                    Text("\(AppDateFormatter.day(entry.transaction.displayDate)) · \(model.accountName(for: entry.transaction))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    reasonLine(entry.reasons)
-
-                    if let description = entry.transaction.rawDescription,
-                       !description.isEmpty,
-                       description.localizedCaseInsensitiveCompare(entry.transaction.effectiveMerchantName) != .orderedSame {
-                        Text(description)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: AppSpacing.s)
-
-                MoneyText(money: entry.transaction.amount, signed: true)
-                    .font(.callout.weight(.semibold))
-                    .monospacedDigit()
-            }
-            .accessibilityElement(children: .combine)
-
-            ViewThatFits(in: .horizontal) {
+            .width(min: 126, ideal: 146)
+            TableColumn("") { row in
                 HStack(spacing: AppSpacing.s) {
-                    contextualHint(for: entry)
-                    Spacer(minLength: AppSpacing.s)
-                    actionBar(for: entry)
-                }
-                VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    contextualHint(for: entry)
-                    // Knöpfe bleiben nebeneinander, nur der Hinweis rückt
-                    // in schmalen Fenstern darüber.
-                    HStack(spacing: AppSpacing.s) {
-                        actionBar(for: entry)
+                    Spacer(minLength: 0)
+                    actionButton(row).buttonStyle(.bordered)
+                    Button { sheet = .details(row.entry) } label: {
+                        Image(systemName: "ellipsis").frame(width: 20, height: 24)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Weitere Aktionen für \(row.merchant)")
+                    .help("Details und weitere Aktionen")
+                }
+                .padding(.trailing, 4)
+                .disabled(model.isProcessing(row.entry))
+            }
+            .width(min: 164, ideal: 176)
+        }
+        .alternatingRowBackgrounds(.disabled)
+        .contextMenu(forSelectionType: UUID.self) { ids in
+            if let row = layout.rows.first(where: { ids.contains($0.id) }) {
+                Button("Details") { sheet = .details(row.entry) }
+                if row.entry.reasons.contains(.uncategorized) {
+                    Button("Kategorie wählen") { sheet = .category(row.entry) }
                 }
             }
-        }
-        .padding(.vertical, AppSpacing.xs)
-        .opacity(model.isProcessing(entry) ? 0.65 : 1)
-    }
-
-    private func reasonLine(_ reasons: [ReviewItem.Reason]) -> some View {
-        HStack(spacing: AppSpacing.m) {
-            ForEach(reasons, id: \.self) { reason in
-                Label(title(for: reason), systemImage: icon(for: reason))
+        } primaryAction: { ids in
+            if let row = layout.rows.first(where: { ids.contains($0.id) }) {
+                sheet = .details(row.entry)
             }
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder
-    private func contextualHint(for entry: ReviewQueueEntry) -> some View {
-        if entry.primaryAction == .categorize {
-            let similarCount = model.similarUncategorizedCount(for: entry)
-            if similarCount > 1 {
-                Label(
-                    "\(similarCount) ähnliche offene Transaktionen",
-                    systemImage: "rectangle.stack"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("\(similarCount) ähnliche Transaktionen können gemeinsam kategorisiert werden")
-            } else {
-            }
-        } else if let categoryName = model.categoryName(for: entry.transaction) {
-            #if os(iOS)
-            HStack(spacing: 6) {
-                CategoryDot(category: model.category(for: entry.transaction))
-                Text(categoryName)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            #else
-            Label(categoryName, systemImage: "tag")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            #endif
         }
     }
+    #endif
+}
 
-    @ViewBuilder
-    private func actionBar(for entry: ReviewQueueEntry) -> some View {
-        switch entry.primaryAction {
-        case .categorize:
-            if let (category, supportCount) = model.suggestionCategory(for: entry) {
-                Button {
-                    Task { await model.acceptSuggestion(entry) }
-                } label: {
-                    // Ohne Verlauf stammt der Vorschlag aus dem Händlernamen.
-                    Label(
-                        "Vorschlag: \(category.name)",
-                        systemImage: supportCount > 0 ? "wand.and.stars" : "sparkles"
-                    )
-                }
-                .rowActionStyle()
-                .controlSize(.small)
-                .disabled(model.isProcessing(entry))
-                .help(supportCount > 0
-                    ? (supportCount == 1
-                        ? String(localized: "So hast du eine ähnliche Transaktion eingeordnet.")
-                        : String(localized: "So hast du \(supportCount) ähnliche Transaktionen eingeordnet."))
-                    : String(localized: "Aus dem Händlernamen erkannt."))
-                .accessibilityLabel(
-                    supportCount > 0
-                        ? String(localized: "Vorschlag übernehmen: \(category.name), gestützt durch \(supportCount) Transaktionen")
-                        : String(localized: "Vorschlag übernehmen: \(category.name), aus dem Händlernamen gelesen")
-                )
-                .accessibilityHint(
-                    model.canRememberMerchant(for: entry)
-                        ? String(localized: "Übernimmt die Kategorie und legt zugleich eine Händler-Regel an. Ähnliche Transaktionen werden mitgeprüft.")
-                        : String(localized: "Übernimmt die Kategorie für diese Transaktion.")
-                )
-                categoryMenu(for: entry, label: "Andere…")
-            } else if let proposal = model.newCategoryProposal(for: entry) {
-                Button {
-                    model.requestCategoryCreation(for: entry, suggestedName: proposal.name, suggestedParentID: proposal.parentID)
-                } label: {
-                    Label("Neue Kategorie: \(proposal.name)", systemImage: "sparkles")
-                }
-                .rowActionStyle()
-                .controlSize(.small)
-                .disabled(model.isProcessing(entry))
-                .help("Vorschlag aus dem Händlernamen. Du kannst Name und Einordnung vor dem Anlegen ändern.")
-                .accessibilityLabel("Neue Kategorie \(proposal.name) anlegen und zuordnen")
-                categoryMenu(for: entry, label: "Andere…")
-            } else {
-                categoryMenu(for: entry)
-                    .rowActionStyle()
-            }
+/// Der ISO-Code macht bei Fremdwährungen auch mehrere Dollar-Währungen eindeutig.
+struct ReviewAmount: View {
+    let entry: ReviewQueueEntry
+    @Environment(PrivacyPresentationState.self) private var privacy
 
-        case .confirmTransfer:
-            Button {
-                Task {
-                    await model.markAsTransfer(
-                        entry.item(for: .possibleTransfer),
-                        linkedTransactionID: entry.linkedTransactionID
-                    )
-                }
-            } label: {
-                Label("Transfer bestätigen", systemImage: "arrow.left.arrow.right")
-            }
-            .rowActionStyle()
-            .accessibilityLabel("Als internen Transfer bestätigen")
-
-        case .complete:
-            Button {
-                Task { await model.markReviewed(entry.item()) }
-            } label: {
-                Label("Prüfung abschließen", systemImage: "checkmark")
-            }
-            .rowActionStyle()
-            .accessibilityLabel("Prüfung abschließen und aus der Liste entfernen")
-            if entry.reasons.contains(.unconfirmedPending), entry.transaction.isWalletShortcutPending {
-                Button(role: .destructive) {
-                    Task { await model.deleteUnconfirmedPending(entry) }
-                } label: {
-                    Label("Vormerkung löschen", systemImage: "trash")
-                }
-                .rowActionStyle()
-                .disabled(model.isProcessing(entry))
-                .accessibilityLabel("Unbestätigte Vormerkung löschen")
-            }
-        }
-
-        if entry.primaryAction != .complete {
-            Menu {
-                Button {
-                    Task { await model.markReviewed(entry.item()) }
-                } label: {
-                    Label("Ohne weitere Änderung abschließen", systemImage: "checkmark.circle")
-                }
-                if entry.reasons.contains(.unconfirmedPending), entry.transaction.isWalletShortcutPending {
-                    Button(role: .destructive) {
-                        Task { await model.deleteUnconfirmedPending(entry) }
-                    } label: {
-                        Label("Vormerkung löschen", systemImage: "trash")
-                    }
-                }
-            } label: {
-                // Label auch am Symbol: Nach dem Nachladen der Liste las
-                // macOS sonst nur „Weitere“ statt des Händlernamens.
-                Image(systemName: "ellipsis")
-                    .frame(minWidth: 20)
-                    .accessibilityLabel("Weitere Aktionen für \(entry.transaction.effectiveMerchantName)")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Weitere Aktionen für \(entry.transaction.effectiveMerchantName)")
-            .help("Weitere Aktionen")
-        }
-
-        if model.isProcessing(entry) {
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityLabel("Änderung wird gespeichert")
-        }
-    }
-
-    private func categoryMenu(for entry: ReviewQueueEntry, label: LocalizedStringKey = "Kategorie wählen") -> some View {
-        Menu {
-            Button("Neue Kategorie …") {
-                model.requestCategoryCreation(for: entry)
-            }
-            Divider()
-            if model.canRememberMerchant(for: entry) {
-                Section("Für diesen Händler merken") {
-                    categoryOptions(for: entry, scope: .merchant)
-                }
-
-                Menu("Nur diese Transaktion") {
-                    categoryOptions(for: entry, scope: .transactionOnly)
-                }
-            } else {
-                Section("Nur diese Transaktion") {
-                    categoryOptions(for: entry, scope: .transactionOnly)
-                }
-            }
-        } label: {
-            Label(label, systemImage: "tag")
-        }
-        .controlSize(.small)
-        .disabled(model.assignableCategories.isEmpty || model.isProcessing(entry))
-        .accessibilityLabel("Kategorie für \(entry.transaction.effectiveMerchantName) wählen")
-        .accessibilityHint(
-            model.canRememberMerchant(for: entry)
-                ? String(localized: "Die erste Auswahl speichert zugleich eine Regel für diesen Händler.")
-                : String(localized: "Die Auswahl gilt für diese Transaktion.")
-        )
-    }
-
-    @ViewBuilder
-    private func categoryOptions(
-        for entry: ReviewQueueEntry,
-        scope: ReviewQueueModel.CategoryAssignmentScope
-    ) -> some View {
-        ForEach(model.categoryGroups) { group in
-            Menu {
-                ForEach(group.categories) { category in
-                    categoryButton(category, for: entry, scope: scope)
-                }
-            } label: {
-                Label(group.parent.name, systemImage: group.parent.systemIconName)
-            }
-        }
-
-        ForEach(model.standaloneCategories) { category in
-            categoryButton(category, for: entry, scope: scope)
-        }
-    }
-
-    private func categoryButton(
-        _ category: Category,
-        for entry: ReviewQueueEntry,
-        scope: ReviewQueueModel.CategoryAssignmentScope
-    ) -> some View {
-        Button {
-            Task {
-                await model.assignCategory(
-                    entry.item(for: .uncategorized),
-                    categoryID: category.id,
-                    scope: scope
-                )
-            }
-        } label: {
-            Label(category.name, systemImage: category.systemIconName)
-        }
-    }
-
-    private func title(for reason: ReviewItem.Reason) -> LocalizedStringKey {
-        switch reason {
-        case .uncategorized: "Ohne Kategorie"
-        case .unknownMerchant: "Händler unbekannt"
-        case .possibleTransfer: "Möglicher Transfer"
-        case .foreignCurrency: "Fremdwährung"
-        case .unconfirmedPending: "Nicht bestätigt"
-        }
-    }
-
-    private func icon(for reason: ReviewItem.Reason) -> String {
-        switch reason {
-        case .uncategorized: "tag.slash"
-        case .unknownMerchant: "questionmark.circle"
-        case .possibleTransfer: "arrow.left.arrow.right"
-        case .foreignCurrency: "dollarsign.circle"
-        case .unconfirmedPending: "clock.badge.questionmark"
+    var body: some View {
+        let amount = entry.transaction.amount
+        if entry.reasons.contains(.foreignCurrency), !privacy.hidesAmounts {
+            let style = Decimal.FormatStyle.Currency(code: amount.currency.rawValue)
+                .presentation(.isoCode).sign(strategy: .always())
+            Text(amount.amount.formatted(style).replacingOccurrences(of: "-", with: MoneyFormatter.minusSign))
+                .monospacedDigit()
+                .foregroundStyle(amount.isPositive ? AppPalette.positive : Color.primary)
+        } else {
+            MoneyText(money: amount, signed: true)
         }
     }
 }
