@@ -116,7 +116,8 @@ struct CloudSyncPipelineTests {
         relay: InMemoryCloudRelay,
         keyStore: InMemorySyncKeyStore,
         availability: CloudSyncAvailability = .available,
-        stateStore: SyncStateStore = .inMemory()
+        stateStore: SyncStateStore = .inMemory(),
+        preferences: any AppPreferences = InMemoryAppPreferences()
     ) throws -> (
         dependencies: AppDependencies,
         engine: CloudSyncEngine,
@@ -137,7 +138,7 @@ struct CloudSyncPipelineTests {
         let dependencies = AppDependencies.make(
             container: store.container,
             baseCurrency: .eur,
-            preferences: InMemoryAppPreferences(),
+            preferences: preferences,
             cloudSyncCoordinator: coordinator
         )
         let engine = CloudSyncEngine(
@@ -277,6 +278,96 @@ struct CloudSyncPipelineTests {
 
         let macTxns = try await mac.dependencies.transactionRepository.transactions(matching: TransactionQuery())
         #expect(macTxns.map(\.id) == [cardTxn.id])
+    }
+
+    @Test("Planbetrag: setzen, ändern und entfernen kommt verschlüsselt auf dem anderen Gerät an")
+    func plannedSpendingSyncs() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let macPreferences = mac.dependencies.preferences
+        let iphonePreferences = iphone.dependencies.preferences
+        let first = Money(amount: Decimal(string: "1500.55")!, currency: .eur)
+        let second = Money(amount: 1200, currency: .eur)
+
+        macPreferences.setPlannedSpending(first)
+        #expect(try await mac.engine.synchronize().uploaded == 1)
+        #expect(await relay.allEncryptedBlobs().allSatisfy { $0.range(of: Data("1500.55".utf8)) == nil })
+
+        // Ein Gerät ohne eigenen Betrag übernimmt ihn und löscht nichts.
+        let pull = try await iphone.engine.synchronize()
+        #expect(pull.downloaded == 1)
+        #expect(pull.uploaded == 0 && pull.deletedRemotely == 0)
+        #expect(iphonePreferences.plannedSpending == first)
+
+        iphonePreferences.setPlannedSpending(second)
+        _ = try await iphone.engine.synchronize()
+        _ = try await mac.engine.synchronize()
+        #expect(macPreferences.plannedSpending == second)
+
+        macPreferences.setPlannedSpending(nil)
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        #expect(iphonePreferences.plannedSpendingChange != nil)
+        #expect(iphonePreferences.plannedSpending == nil)
+
+        // Danach bewegt sich nichts mehr.
+        #expect(try await mac.engine.synchronize().hasChanges == false)
+        #expect(try await iphone.engine.synchronize().hasChanges == false)
+    }
+
+    @Test("Planbetrag auf beiden Geräten festgelegt: der spätere gilt, egal wer zuerst abgleicht", arguments: [true, false])
+    func plannedSpendingConflict(newerSyncsFirst: Bool) async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let older = try makeDevice(relay: relay, keyStore: keyStore)
+        let newer = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: older.attachmentsDir)
+            try? FileManager.default.removeItem(at: newer.attachmentsDir)
+        }
+        let expected = Money(amount: 900, currency: .eur)
+        older.dependencies.preferences.setPlannedSpendingChange(PlannedSpendingChange(
+            amount: Money(amount: 2000, currency: .eur), changedAt: Date(timeIntervalSince1970: 1_780_000_000)
+        ))
+        newer.dependencies.preferences.setPlannedSpendingChange(PlannedSpendingChange(
+            amount: expected, changedAt: Date(timeIntervalSince1970: 1_780_000_100)
+        ))
+        let order = newerSyncsFirst ? [newer, older] : [older, newer]
+        for device in order + order { _ = try await device.engine.synchronize() }
+        #expect(older.dependencies.preferences.plannedSpending == expected)
+        #expect(newer.dependencies.preferences.plannedSpending == expected)
+    }
+
+    @Test("Planbetrag: Verliert ein Gerät seine Einstellung, behält das andere den Betrag und gibt ihn zurück")
+    func plannedSpendingSurvivesLostPreference() async throws {
+        let suite = "CloudSyncPipelineTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore, preferences: UserDefaultsAppPreferences(defaults: defaults))
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let amount = Money(amount: 1500, currency: .eur)
+        mac.dependencies.preferences.setPlannedSpending(amount)
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        defaults.removeObject(forKey: UserDefaultsAppPreferences.plannedSpendingKey)
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        #expect(iphone.dependencies.preferences.plannedSpending == amount)
+        _ = try await mac.engine.synchronize()
+        #expect(mac.dependencies.preferences.plannedSpending == amount)
     }
 
     @Test("Konflikt bei paralleler Bearbeitung: der neuere Zeitstempel gewinnt deterministisch")

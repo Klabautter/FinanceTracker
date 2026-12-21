@@ -1,7 +1,7 @@
 import Foundation
 
-/// Alle synchronisierbaren Domänen-Entitäten (entspricht dem vollständigen
-/// Backup-Umfang). Die Reihenfolge definiert gleichzeitig die Abhängigkeits-
+/// Alle synchronisierbaren Domänen-Entitäten (vollständiger Backup-Umfang
+/// plus der Planbetrag aus den Einstellungen). Die Reihenfolge definiert gleichzeitig die Abhängigkeits-
 /// reihenfolge beim Einspielen (Eltern vor Kindern).
 enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
     case account
@@ -22,6 +22,7 @@ enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
     case splitLine
     case sharedExpenseShare
     case attachment
+    case plannedSpending
 
     /// Einfüge-Priorität beim Anwenden empfangener Datensätze (kleiner = zuerst).
     var applyOrder: Int {
@@ -44,6 +45,7 @@ enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .splitLine: 15
         case .sharedExpenseShare: 16
         case .attachment: 17
+        case .plannedSpending: 18
         }
     }
 }
@@ -53,6 +55,9 @@ enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
 struct SyncRecordID: Hashable, Codable, Sendable, Comparable {
     let entityKind: SyncEntityKind
     let entityKey: String
+
+    /// Der Planbetrag existiert genau einmal, deshalb ein fester Schlüssel.
+    static let plannedSpending = SyncRecordID(entityKind: .plannedSpending, entityKey: "default")
 
     var recordName: String {
         "\(entityKind.rawValue):\(entityKey)"

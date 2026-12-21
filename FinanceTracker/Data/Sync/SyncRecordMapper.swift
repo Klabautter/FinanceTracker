@@ -25,11 +25,16 @@ enum SyncApplyError: LocalizedError, Equatable, Sendable {
     }
 }
 
-/// Bildet alle 18 Domänen-Repositories auf deterministische, verschlüsselbare
+/// Inhalt des Planbetrag-Datensatzes; ohne `amount` wurde er entfernt.
+private struct PlannedSpendingPayload: Codable {
+    let amount: Money?
+}
+
+/// Bildet alle 18 Domänen-Repositories und den Planbetrag auf deterministische, verschlüsselbare
 /// Sync-Datensätze ab und wendet entschlüsselte Remote-Änderungen in
 /// Abhängigkeitsreihenfolge an.
 struct SyncRecordMapper: Sendable {
-    typealias Dependencies = BackupService.Dependencies
+    typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasPreferences
 
     private let dependencies: Dependencies
     private let attachmentsDirectoryURL: URL?
@@ -184,6 +189,17 @@ struct SyncRecordMapper: Sendable {
                 modifiedAt: item.createdAt,
                 value: item,
                 attachmentPath: item.localRelativePath
+            )
+        }
+
+        // Nie festgelegt = kein Datensatz: Ein neues Gerät überschreibt damit
+        // nicht den Betrag der anderen.
+        if let change = dependencies.preferences.plannedSpendingChange {
+            try register(
+                kind: .plannedSpending,
+                key: SyncRecordID.plannedSpending.entityKey,
+                modifiedAt: change.changedAt,
+                value: PlannedSpendingPayload(amount: change.amount)
             )
         }
 
@@ -378,6 +394,11 @@ struct SyncRecordMapper: Sendable {
                 try await dependencies.transactionAttachmentRepository.delete(id: attachment.id)
             }
             try await dependencies.transactionAttachmentRepository.add(attachment)
+        case .plannedSpending:
+            let payload = try decoder.decode(PlannedSpendingPayload.self, from: data)
+            dependencies.preferences.setPlannedSpendingChange(
+                PlannedSpendingChange(amount: payload.amount, changedAt: decrypted.envelope.modifiedAt)
+            )
         }
     }
 
@@ -494,6 +515,11 @@ struct SyncRecordMapper: Sendable {
                 }
             }
             try await dependencies.transactionAttachmentRepository.delete(id: id)
+        case .plannedSpending:
+            // Entfernen läuft über einen Datensatz ohne Betrag. Eine Löschung
+            // bedeutet nur, dass ein Gerät seine Einstellung verloren hat:
+            // behalten und erneut hochladen.
+            return false
         }
         return true
     }

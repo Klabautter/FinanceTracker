@@ -41,6 +41,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     /// gezählt und als Fehler gemeldet, nie still verworfen (Regel 18).
     private var fetchedUnreadableRecordNames: [String] = []
     private var zoneCreated = false
+    private var checkedPlannedSpending = false
 
     init(stateStore: SyncStateStore) {
         self.stateStore = stateStore
@@ -91,6 +92,8 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         fetchedUnreadableRecordNames = []
 
         try await engine.fetchChanges(CKSyncEngine.FetchChangesOptions(scope: .zoneIDs([zoneID])))
+
+        try await fetchPlannedSpendingIfNeeded()
 
         let unreadableCount = fetchedUnreadableRecordNames.count
         if unreadableCount > 0 {
@@ -391,6 +394,32 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     func stop() async {
         engine = nil
         zoneCreated = false
+    }
+
+    /// App-Versionen vor dem Planbetrag haben seinen Datensatz übersprungen,
+    /// das Change-Token steht danach schon hinter ihm. Deshalb einmal je
+    /// App-Start gezielt nachladen.
+    private func fetchPlannedSpendingIfNeeded() async throws {
+        guard !checkedPlannedSpending else { return }
+        let name = SyncRecordID.plannedSpending.recordName
+        if !fetchedSaves.contains(where: { $0.recordID == .plannedSpending }),
+           !fetchedUnreadableRecordNames.contains(name) {
+            let id = CKRecord.ID(recordName: name, zoneID: zoneID)
+            let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
+            do {
+                let record = try await database.record(for: id)
+                try? await stateStore.updateRecordSystemFields(
+                    saved: [name: Self.encodeSystemFields(of: record)],
+                    deleted: []
+                )
+                if let parsed = try Self.parseRecord(record) { fetchedSaves.append(parsed) }
+            } catch let error as CKError where error.code == .unknownItem {
+                // Noch auf keinem Gerät festgelegt.
+            } catch is RecordParseError {
+                fetchedUnreadableRecordNames.append(name)
+            }
+        }
+        checkedPlannedSpending = true
     }
 
     // MARK: - CKSyncEngine Lifecycle
