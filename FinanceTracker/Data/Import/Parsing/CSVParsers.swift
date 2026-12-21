@@ -17,6 +17,37 @@ enum CSVDateParser {
             value.removeLast()
         }
 
+        guard value.contains(where: \.isNumber) else { return nil }
+        if value.count <= 12, value.contains(". "), let last = value.split(separator: " ").last,
+           last.count == 4, Int(last) != nil {
+            value = value.replacingOccurrences(of: ". ", with: ".")
+        }
+        if value.utf8.count == 8, value.utf8.allSatisfy({ (48...57).contains($0) }),
+           let number = Int(value), (1900...2200).contains(number / 10000) {
+            return checkedDate(year: number / 10000, month: number / 100 % 100, day: number % 100)
+        }
+        // Häufigster Pfad ohne wiederholte DateFormatter-Versuche. Nicht
+        // passende Zahlen werden nie als andere Reihenfolge neu interpretiert.
+        if (6...10).contains(value.utf8.count), let sep = value.first(where: { "./-".contains($0) }) {
+            let parts = value.split(separator: sep, omittingEmptySubsequences: false)
+            if parts.count == 3, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+               let a = Int(parts[0]), let b = Int(parts[1]), let c = Int(parts[2]) {
+                if parts[0].count == 4, parts[1].count <= 2, parts[2].count <= 2 {
+                    return checkedDate(year: a, month: b, day: c)
+                }
+                guard parts[0].count <= 2, parts[1].count <= 2, [2, 4].contains(parts[2].count) else { return nil }
+                let us = monthFirst && sep != "."
+                return checkedDate(year: parts[2].count == 2 ? 2000 + c : c,
+                                   month: us ? a : b, day: us ? b : a)
+            }
+        }
+
+        // Monatsnamen sind in PDF-Tabellen häufig. Dafür nicht je Buchung
+        // erst alle numerischen Formate und Zeitstempel ausprobieren.
+        if value.utf8.count <= 32, !value.contains(":"), value.contains(where: \.isLetter),
+           let date = parseWithMonthName(value) {
+            return date
+        }
         let formatters = monthFirst
             ? formatterBox.monthFirstFormatters + formatterBox.dateFormatters
             : formatterBox.dateFormatters
@@ -32,20 +63,34 @@ enum CSVDateParser {
         return parseWithMonthName(value)
     }
 
-    /// Steht in einer Datei mit „/" je ein Tag über 12 an zweiter Stelle
-    /// („10/15/2026"), schreibt sie Monat zuerst. Ein Tag über 12 vorn
-    /// („15/10/2026") heißt Tag zuerst; ohne Hinweis bleibt es beim Tag.
-    static func prefersMonthFirst(in samples: [String]) -> Bool {
+    struct Order: Sendable {
+        var dayFirst = false
         var monthFirst = false
-        for sample in samples {
-            let parts = sample.trimmingCharacters(in: .whitespaces)
-                .split(separator: " ").first?
-                .split(separator: "/").compactMap { Int($0) } ?? []
-            guard parts.count == 3 else { continue }
-            if parts[0] > 12 { return false }
-            if parts[1] > 12 { monthFirst = true }
+        private var example: String?
+        var conflict: Bool { dayFirst && monthFirst }
+        var ambiguousExample: String? { dayFirst || monthFirst ? nil : example }
+
+        mutating func observe(_ sample: String) {
+            guard sample.contains("/") || sample.contains("-") else { return }
+            let token = sample.trimmingCharacters(in: .whitespaces)
+                .prefix { !$0.isWhitespace && $0 != "T" }
+            let parts = token.split(whereSeparator: { $0 == "/" || $0 == "-" })
+            guard parts.count == 3, parts[0].count <= 2, parts[1].count <= 2,
+                  [2, 4].contains(parts[2].count), Int(parts[2]) != nil,
+                  let a = Int(parts[0]), let b = Int(parts[1]), (1...31).contains(a), (1...31).contains(b) else { return }
+            if a > 12, b <= 12 { dayFirst = true }
+            if b > 12, a <= 12 { monthFirst = true }
+            if a <= 12, b <= 12, a != b, example == nil { example = String(token) }
         }
-        return monthFirst
+    }
+
+    static func order(in samples: [String]) -> Order {
+        samples.reduce(into: Order()) { $0.observe($1) }
+    }
+
+    static func prefersMonthFirst(in samples: [String]) -> Bool {
+        let order = order(in: samples)
+        return order.monthFirst && !order.conflict
     }
 
     private static let monthNumbers: [String: Int] = [
@@ -53,7 +98,13 @@ enum CSVDateParser {
         "mar": 3, "marz": 3, "maerz": 3, "march": 3, "apr": 4, "april": 4, "mai": 5, "may": 5,
         "jun": 6, "juni": 6, "june": 6, "jul": 7, "juli": 7, "july": 7, "aug": 8, "august": 8,
         "sep": 9, "sept": 9, "september": 9, "okt": 10, "oct": 10, "oktober": 10, "october": 10,
-        "nov": 11, "november": 11, "dez": 12, "dec": 12, "dezember": 12, "december": 12
+        "nov": 11, "november": 11, "dez": 12, "dec": 12, "dezember": 12, "december": 12,
+        "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "juin": 6, "juillet": 7,
+        "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12,
+        "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+        "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
+        "gennaio": 1, "febbraio": 2, "aprile": 4, "maggio": 5, "giugno": 6,
+        "luglio": 7, "settembre": 9, "ottobre": 10, "dicembre": 12
     ]
 
     /// Ausgeschriebene oder abgekürzte Monate, wie sie in Kontoauszügen
@@ -79,6 +130,11 @@ enum CSVDateParser {
         } else {
             return nil
         }
+        return checkedDate(year: year, month: month, day: day)
+    }
+
+    private static func checkedDate(year: Int, month: Int, day: Int) -> Date? {
+        guard (1...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = utc ?? .gmt
         let components = DateComponents(year: year, month: month, day: day)
@@ -104,8 +160,11 @@ enum CSVMoneyParser {
             guard (1...2).contains(decimals) else { continue }
             if core[last] == "," { comma += 1 } else { dot += 1 }
         }
-        if comma == 0 && dot == 0 { return nil }
-        return comma >= dot ? "," : "."
+        // Gemischte, aber eindeutige Centbeträge (z. B. aus OCR) je
+        // Zeile lesen. Keine Mehrheitsentscheidung für dreistellige Reste.
+        if comma > 0 && dot == 0 { return "," }
+        if dot > 0 && comma == 0 { return "." }
+        return nil
     }
 
     /// Ein Betrag, dessen einziger Trenner von genau drei Ziffern gefolgt
@@ -115,11 +174,12 @@ enum CSVMoneyParser {
         let separators = core.filter { $0 == "," || $0 == "." }
         guard separators.count == 1, let separator = separators.first,
               let tail = core.split(separator: separator, omittingEmptySubsequences: false).last else { return false }
-        return tail.count == 3
+        guard tail.count == 3, (5...7).contains(core.count) else { return false }
+        return parse(sample, decimalSeparator: ".") != nil && parse(sample, decimalSeparator: ",") != nil
     }
 
-    private static let negativeMarkers: Set<String> = ["S", "D", "DR", "DB", "SOLL", "DEBIT", "DBIT"]
-    private static let positiveMarkers: Set<String> = ["H", "C", "CR", "HABEN", "CREDIT", "CRDT"]
+    private static let negativeMarkers: Set<String> = ["S", "D", "DR", "DB", "SOLL", "DEBIT", "DBIT", "AF", "OUT"]
+    private static let positiveMarkers: Set<String> = ["H", "C", "CR", "HABEN", "CREDIT", "CRDT", "BIJ", "IN"]
     private static let currencySymbols = CharacterSet(charactersIn: "€$£¥₣₤₹₽₺₩₪₫฿₴₸₱")
 
     /// Liest einen Geldbetrag streng: Vorzeichen vorn oder hinten („12,50-"),
@@ -141,15 +201,33 @@ enum CSVMoneyParser {
         guard !value.isEmpty else { return nil }
 
         var negative = false
+        var positive = false
+        if value.contains("$") {
+            value = replacingDollarPrefixes(value.uppercased())
+        }
+
+        // Keine getrennten Zahlen oder Textstücke zu einem Betrag verkleben.
+        if let first = value.firstIndex(where: \.isNumber), let last = value.lastIndex(where: \.isNumber) {
+            let digits = value[first...last]
+            if digits.contains(where: { !$0.isNumber && $0 != "," && $0 != "." }) {
+                let groups = digits.split(omittingEmptySubsequences: false) { $0.isWhitespace || $0 == "'" || $0 == "’" }
+                guard let leading = groups.first, (1...3).contains(leading.count), leading.allSatisfy(\.isNumber),
+                      let trailing = groups.last, groups.count >= 2,
+                      groups.dropFirst().dropLast().allSatisfy({ $0.count == 3 && $0.allSatisfy(\.isNumber) }),
+                      trailing.prefix(while: \.isNumber).count == 3,
+                      trailing.filter({ $0 == "," || $0 == "." }).count <= 1,
+                      trailing.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) else { return nil }
+            }
+        }
 
         // Buchstaben: Währungscodes ignorieren, Soll/Haben auswerten, sonst ungültig.
         let letterRuns = value.split(whereSeparator: { !$0.isLetter }).map { String($0).uppercased() }
         for run in letterRuns {
-            if run.count == 3, CurrencyCode(run).rawValue == run, !negativeMarkers.contains(run), !positiveMarkers.contains(run) {
+            if knownCodes.contains(run) {
                 continue
             }
             if negativeMarkers.contains(run) { negative = true; continue }
-            if positiveMarkers.contains(run) { continue }
+            if positiveMarkers.contains(run) { positive = true; continue }
             return nil
         }
         value = String(value.unicodeScalars.filter {
@@ -163,15 +241,15 @@ enum CSVMoneyParser {
             value = String(value.dropFirst().dropLast())
         }
         if let first = value.first, first == "-" || first == "+" {
-            if first == "-" { negative.toggle() }
+            if first == "-" { negative = true } else { positive = true }
             value.removeFirst()
         }
         if let last = value.last, last == "-" || last == "+" {
-            if last == "-" { negative.toggle() }
+            if last == "-" { negative = true } else { positive = true }
             value.removeLast()
         }
 
-        guard !value.isEmpty,
+        guard !(negative && positive), !value.isEmpty,
               value.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "." || $0 == ",") }),
               value.first?.isNumber == true || value.first == "." || value.first == ",",
               value.last?.isNumber == true else { return nil }
@@ -194,7 +272,8 @@ enum CSVMoneyParser {
             decimal = nil // nur Tausendertrenner
         case (1, 0), (0, 1):
             let separator: Character = commas == 1 ? "," : "."
-            if let hint {
+            // Nur Dreiergruppen sind sowohl Dezimal- als auch Tausenderstellen.
+            if let hint, value.dropLast(3).last == separator {
                 decimal = separator == hint ? separator : nil
             } else {
                 decimal = separator
@@ -223,10 +302,8 @@ enum CSVMoneyParser {
         return fraction.isEmpty ? integerDigits : integerDigits + "." + fraction
     }
 
-    /// Währung in dieser Reihenfolge: eigene Währungsspalte, Zeichen oder
-    /// Code im Betrag („-$30.61", „30,61 USD"), Angabe in der Spaltenüberschrift
-    /// („Amount (USD)", `headerCurrency`), sonst `fallback` (Kontowährung).
-    /// Ein Dollar-Betrag wird so nie still als Euro gespeichert (#19).
+    /// Die Kontowährung gilt nur ohne Währungsangabe. Widersprüche zwischen
+    /// Spalte, Betrag und Überschrift müssen in der Vorschau sichtbar sein.
     static func parseMoney(
         _ amountRaw: String?,
         currencyRaw: String?,
@@ -234,41 +311,83 @@ enum CSVMoneyParser {
         headerCurrency: CurrencyCode? = nil,
         decimalSeparator: Character? = nil
     ) -> Money? {
-        guard let amount = parse(amountRaw, decimalSeparator: decimalSeparator) else { return nil }
-        let column = currencyRaw.flatMap { raw -> CurrencyCode? in
-            let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            guard (3...3).contains(cleaned.count), cleaned.allSatisfy({ $0.isLetter }) else { return nil }
-            return CurrencyCode(cleaned)
-        }
-        let currency = column ?? amountRaw.flatMap(statedCurrency(in:)) ?? headerCurrency ?? fallback
+        guard let amount = parse(amountRaw, decimalSeparator: decimalSeparator),
+              let currency = resolveCurrency(amountRaw, currencyRaw: currencyRaw,
+                                             headerCurrency: headerCurrency, fallback: fallback) else { return nil }
         return Money(amount: amount, currency: currency)
     }
 
-    private static let knownCodes: Set<String> = Set(CurrencyConverter.referenceEURRates.keys.map(\.rawValue)).union(["EUR"])
-    private static let codeRegex = try! NSRegularExpression(pattern: #"(?<![A-Za-z])([A-Z]{3})(?![A-Za-z])"#)
+    private static let knownCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier))
+        .union(["BTC", "ETH", "USDT", "USDC"]).subtracting(["XXX", "XTS"])
+    private static let dollarPrefixes = [
+        ("US$", "USD"), ("CA$", "CAD"), ("AU$", "AUD"), ("NZ$", "NZD"),
+        ("HK$", "HKD"), ("C$", "CAD"), ("A$", "AUD"), ("S$", "SGD"), ("R$", "BRL")
+    ]
+    private static let symbols: [Character: String] = [
+        "€": "EUR", "£": "GBP", "$": "USD", "₹": "INR", "₽": "RUB", "₺": "TRY",
+        "₩": "KRW", "₪": "ILS", "₫": "VND", "฿": "THB", "₴": "UAH", "₸": "KZT", "₱": "PHP"
+    ]
 
-    /// Eindeutig genannte Währung in einem Text: Zeichen (€, £, $, „US$",
-    /// „CA$" …) oder bekannter ISO-Code. Mehrere verschiedene: `nil`.
+    private static func replacingDollarPrefixes(_ raw: String) -> String {
+        var text = raw
+        for (prefix, code) in dollarPrefixes where text.contains(prefix) {
+            text = text.replacingOccurrences(of: prefix, with: " " + code + " ")
+        }
+        return text
+    }
+
+    static func columnCurrency(_ raw: String) -> CurrencyCode? {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if code == "EURO" { return .eur }
+        if code.count == 1, let c = code.first, let currency = symbols[c] { return CurrencyCode(currency) }
+        return knownCodes.contains(code) ? CurrencyCode(code) : nil
+    }
+
+    static func resolveCurrency(_ amountRaw: String?, currencyRaw: String?, headerCurrency: CurrencyCode?,
+                                fallback: CurrencyCode) -> CurrencyCode? {
+        let field = currencyRaw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let column = field == "$" ? dollarCurrency(headerCurrency ?? fallback) : columnCurrency(field)
+        guard field.isEmpty || column != nil else { return nil }
+        if let column, let headerCurrency, column != headerCurrency { return nil }
+        let explicit = column ?? headerCurrency
+        guard let text = amountRaw, text.contains(where: { $0.isLetter || $0.unicodeScalars.contains(where: currencySymbols.contains) }) else {
+            return explicit ?? fallback
+        }
+        var codes = currencyCodes(in: text, context: explicit ?? fallback)
+        if text.contains("¥") {
+            let code = (explicit ?? codes.first.map(CurrencyCode.init) ?? fallback).rawValue
+            guard ["CNY", "JPY"].contains(code) else { return nil }
+            codes.insert(code)
+        }
+        if text.contains("₤") || text.contains("₣") { return nil }
+        if let explicit { codes.insert(explicit.rawValue) }
+        guard codes.count <= 1 else { return nil }
+        return codes.first.map(CurrencyCode.init) ?? fallback
+    }
+
+    static func dollarCurrency(_ context: CurrencyCode) -> CurrencyCode {
+        ["USD", "CAD", "AUD", "NZD", "HKD", "SGD"].contains(context.rawValue) ? context : .usd
+    }
+
+    static func currencyCodes(in text: String, context: CurrencyCode = .usd) -> Set<String> {
+        var upper = text.uppercased()
+        if upper.contains("$") { upper = replacingDollarPrefixes(upper) }
+        var found = Set(upper.compactMap { $0 == "$" ? nil : symbols[$0] })
+        for token in upper.split(whereSeparator: { !$0.isLetter }) {
+            if knownCodes.contains(String(token)) { found.insert(String(token)) }
+        }
+        if upper.contains("$") {
+            let code = found.count == 1 ? found.first.map(CurrencyCode.init) : nil
+            found.insert(dollarCurrency(code ?? context).rawValue)
+        }
+        return found
+    }
+
     static func statedCurrency(in text: String) -> CurrencyCode? {
-        var found = Set<String>()
-        let prefixed: [(String, String)] = [("US$", "USD"), ("CA$", "CAD"), ("C$", "CAD"), ("AU$", "AUD"), ("A$", "AUD"),
-                                            ("NZ$", "NZD"), ("HK$", "HKD"), ("S$", "SGD"), ("R$", "BRL")]
-        var rest = text
-        for (symbol, code) in prefixed where rest.contains(symbol) {
-            found.insert(code)
-            rest = rest.replacingOccurrences(of: symbol, with: " ")
-        }
-        if rest.contains("€") { found.insert("EUR") }
-        if rest.contains("£") { found.insert("GBP") }
-        if rest.contains("$") { found.insert("USD") }
-        let range = NSRange(rest.startIndex..., in: rest)
-        for match in codeRegex.matches(in: rest, range: range) {
-            if let codeRange = Range(match.range(at: 1), in: rest), knownCodes.contains(String(rest[codeRange])) {
-                found.insert(String(rest[codeRange]))
-            }
-        }
+        let found = currencyCodes(in: text)
         return found.count == 1 ? found.first.map(CurrencyCode.init) : nil
     }
+
 }
 
 
@@ -288,7 +407,8 @@ final class DateFormatterBox: @unchecked Sendable {
             "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd HH:mm:ss 'UTC'",
             "yyyy-MM-dd HH:mm:ss 'GMT'",
-            "dd/MM/yyyy",
+            "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "d/M/yyyy HH:mm:ss",
+            "yyyyMMdd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "dd-MM-yyyy HH:mm:ss",
             "dd.MM.yy",
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd'T'HH:mm:ss.SSS",

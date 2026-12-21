@@ -29,6 +29,21 @@ struct StatementBalanceExtractorTests {
         #expect(balance.source == .file)
     }
 
+    @Test("Ungruppierte große Beträge, ISO-Code und Vorzeichen bleiben im Saldo erhalten")
+    func highBalances() {
+        func amount(_ raw: String) -> Money? {
+            StatementBalanceExtractor.closingBalance(in: ["Closing balance on 2026-03-31 \(raw)"],
+                                                       currency: .eur, calendar: calendar)?.amount
+        }
+        #expect(amount("1234567.89 USD") == Money(amount: Decimal(string: "1234567.89")!, currency: .usd))
+        #expect(amount("12’345.67 chf") == Money(amount: Decimal(string: "12345.67")!, currency: CurrencyCode("CHF")))
+        #expect(amount("($4,500.00)") == Money(amount: -4500, currency: .usd))
+        #expect(amount("-$12.00") == Money(amount: -12, currency: .usd))
+        #expect(amount("1.234,56 EUR 6,00 EUR") == nil)
+        #expect(amount("12.34.56 EUR") == nil)
+        #expect(amount("+14.50-") == nil)
+    }
+
     @Test("Weitere Schreibweisen: Neuer Saldo, nachgestelltes Minus, Englisch")
     func variants() {
         #expect(StatementBalanceExtractor.closingBalance(

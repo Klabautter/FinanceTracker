@@ -18,8 +18,8 @@ struct ImportCurrencyDetectionTests {
         #expect(CSVMoneyParser.statedCurrency(in: "12 € / 13 $") == nil)
         #expect(CSVMoneyParser.parseMoney("-$30.61", currencyRaw: nil, fallback: .eur) == Money(amount: Decimal(string: "-30.61")!, currency: .usd))
         #expect(CSVMoneyParser.parseMoney("-30.61", currencyRaw: nil, fallback: .eur, headerCurrency: .usd)?.currency == .usd)
-        // Eine eigene Währungsspalte hat Vorrang.
-        #expect(CSVMoneyParser.parseMoney("-$30.61", currencyRaw: "EUR", fallback: .eur)?.currency == .eur)
+        // Widersprüchliche Angaben dürfen keine Währung überschreiben.
+        #expect(CSVMoneyParser.parseMoney("-$30.61", currencyRaw: "EUR", fallback: .eur) == nil)
     }
 
     @Test("Datei ohne Spalte für die Art: Beschreibung Swap und Top-up sind Umbuchungen")

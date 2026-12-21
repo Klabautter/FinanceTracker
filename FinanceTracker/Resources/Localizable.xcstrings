@@ -202,6 +202,16 @@
         }
       }
     },
+    "%@ bis heute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to date"
+          }
+        }
+      }
+    },
     "%@ bis hier" : {
       "localizations" : {
         "en" : {
@@ -282,6 +292,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grant Access to %@"
+          }
+        }
+      }
+    },
+    "%@ gegenüber dem Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ compared with the plan"
           }
         }
       }
@@ -394,6 +414,26 @@
         }
       }
     },
+    "%@ mehr erstattet als ausgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refunds exceeded spending by %@"
+          }
+        }
+      }
+    },
+    "%@ netto gutgeschrieben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ net credit"
+          }
+        }
+      }
+    },
     "%@ neu autorisieren" : {
       "localizations" : {
         "de" : {
@@ -426,6 +466,16 @@
         }
       }
     },
+    "%@ pro Tag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ per day"
+          }
+        }
+      }
+    },
     "%@ schuldet %@" : {
       "localizations" : {
         "de" : {
@@ -454,6 +504,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Disconnect %@"
+          }
+        }
+      }
+    },
+    "%@ umgerechnet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converted from %@"
           }
         }
       }
@@ -678,6 +738,16 @@
         }
       }
     },
+    "%@ · Keine Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · No transactions"
+          }
+        }
+      }
+    },
     "%@ · Stand %@" : {
       "localizations" : {
         "de" : {
@@ -690,6 +760,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · as of %@"
+          }
+        }
+      }
+    },
+    "%@ · heute, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · today, %@"
           }
         }
       }
@@ -858,6 +938,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, %@"
+          }
+        }
+      }
+    },
+    "%@, %@ offen, %@ darüber" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@ open, %3$@ over"
+          }
+        }
+      }
+    },
+    "%@, %@ offen, %@ frei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@ open, %3$@ left"
           }
         }
       }
@@ -1098,6 +1198,16 @@
         }
       }
     },
+    "%@: Beträge verborgen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: amounts hidden"
+          }
+        }
+      }
+    },
     "%@: Einnahmen %@, Ausgaben %@" : {
       "localizations" : {
         "de" : {
@@ -1238,6 +1348,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld Buchungen am %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld transactions on %@"
           }
         }
       }
@@ -1616,6 +1736,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld d %lld hr"
+          }
+        }
+      }
+    },
+    "%lld Tage inkl. heute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld days including today"
           }
         }
       }
@@ -2000,6 +2130,16 @@
         }
       }
     },
+    "%lld Vorschläge übernehmen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept %lld suggestions…"
+          }
+        }
+      }
+    },
     "%lld Zeilen brauchen Aufmerksamkeit" : {
       "localizations" : {
         "de" : {
@@ -2024,6 +2164,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld Zeilen nicht importiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld rows weren’t imported"
           }
         }
       }
@@ -2088,6 +2238,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld selected"
+          }
+        }
+      }
+    },
+    "%lld erledigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld settled"
           }
         }
       }
@@ -2398,6 +2558,16 @@
         }
       }
     },
+    "%lld übernehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept %lld"
+          }
+        }
+      }
+    },
     "%lld." : {
       "localizations" : {
         "de" : {
@@ -2510,6 +2680,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 receipt"
+          }
+        }
+      }
+    },
+    "1 Buchung am %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 transaction on %@"
           }
         }
       }
@@ -2800,6 +2980,26 @@
         }
       }
     },
+    "1 Zeile nicht importiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 row wasn’t imported"
+          }
+        }
+      }
+    },
+    "1 erledigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 settled"
+          }
+        }
+      }
+    },
     "1 möglicher Transfer" : {
       "localizations" : {
         "de" : {
@@ -2864,6 +3064,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 of %lld"
+          }
+        }
+      }
+    },
+    "1 Änderung übernehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply 1 change"
           }
         }
       }
@@ -3148,6 +3358,16 @@
         }
       }
     },
+    "Abschließen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark reviewed"
+          }
+        }
+      }
+    },
     "Adresse einfügen" : {
       "localizations" : {
         "de" : {
@@ -3276,6 +3496,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh"
+          }
+        }
+      }
+    },
+    "Aktualisiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated"
           }
         }
       }
@@ -3438,6 +3668,16 @@
         }
       }
     },
+    "Alle %lld Buchungen prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review all %lld transactions"
+          }
+        }
+      }
+    },
     "Alle %lld Imports anzeigen" : {
       "localizations" : {
         "de" : {
@@ -3470,6 +3710,16 @@
         }
       }
     },
+    "Alle %lld erledigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All %lld settled"
+          }
+        }
+      }
+    },
     "Alle Ausgabenkategorien" : {
       "localizations" : {
         "de" : {
@@ -3492,6 +3742,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh All Banks"
+          }
+        }
+      }
+    },
+    "Alle Budgets anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all budgets"
           }
         }
       }
@@ -3568,6 +3828,16 @@
         }
       }
     },
+    "Alle Kategorien anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all categories"
+          }
+        }
+      }
+    },
     "Alle Konten" : {
       "localizations" : {
         "de" : {
@@ -3616,6 +3886,16 @@
         }
       }
     },
+    "Alle Monate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All months"
+          }
+        }
+      }
+    },
     "Alle Quellen" : {
       "localizations" : {
         "de" : {
@@ -3648,6 +3928,16 @@
         }
       }
     },
+    "Alle Sammlungen anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all collections"
+          }
+        }
+      }
+    },
     "Alle Status" : {
       "localizations" : {
         "de" : {
@@ -3676,6 +3966,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All Tags"
+          }
+        }
+      }
+    },
+    "Alle Transaktionen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All transactions"
           }
         }
       }
@@ -3802,6 +4102,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All existing transactions are already in the automatic scope or have been added."
+          }
+        }
+      }
+    },
+    "Alle wiederkehrenden Zahlungen anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all recurring payments"
           }
         }
       }
@@ -4197,6 +4507,16 @@
         }
       }
     },
+    "Andere Kategorie wählen oder für diesen Händler merken." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another category or remember it for this merchant."
+          }
+        }
+      }
+    },
     "Andere…" : {
       "localizations" : {
         "de" : {
@@ -4257,6 +4577,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opening balance in %@ (e.g. 120)"
+          }
+        }
+      }
+    },
+    "Anfangsstand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening balance"
           }
         }
       }
@@ -4601,6 +4931,16 @@
         }
       }
     },
+    "Anteile am Guthaben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share of positive balances"
+          }
+        }
+      }
+    },
     "Anteile der Kategorien" : {
       "localizations" : {
         "en" : {
@@ -4887,6 +5227,16 @@
         }
       }
     },
+    "Auch für die Händler merken" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also remember for these merchants"
+          }
+        }
+      }
+    },
     "Auf alle ohne Kategorie anwenden" : {
       "localizations" : {
         "de" : {
@@ -4909,6 +5259,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No iCloud account is signed in on this device."
+          }
+        }
+      }
+    },
+    "Auf mindestens einer Seite konnten keine Buchungen sicher erkannt werden. Die Vorschau kann unvollständig sein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions could not be identified reliably on at least one page. The preview may be incomplete."
           }
         }
       }
@@ -4939,6 +5299,16 @@
         }
       }
     },
+    "Aus Analyse ausgeschlossen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluded from analysis"
+          }
+        }
+      }
+    },
     "Aus Analyse ausschließen" : {
       "localizations" : {
         "de" : {
@@ -4951,6 +5321,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exclude from Analytics"
+          }
+        }
+      }
+    },
+    "Aus Anfangsbestand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From opening balance"
           }
         }
       }
@@ -5443,6 +5823,16 @@
         }
       }
     },
+    "Ausgänge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Money out"
+          }
+        }
+      }
+    },
     "Ausschließen" : {
       "localizations" : {
         "en" : {
@@ -5465,6 +5855,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Exclusion could not be saved."
+          }
+        }
+      }
+    },
+    "Auswahl aufheben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear selection"
+          }
+        }
+      }
+    },
+    "Auszug" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Statement"
           }
         }
       }
@@ -5811,6 +6221,16 @@
         }
       }
     },
+    "Bank" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bank"
+          }
+        }
+      }
+    },
     "Bank hinzufügen" : {
       "localizations" : {
         "de" : {
@@ -5887,6 +6307,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connect a bank or import a file"
+          }
+        }
+      }
+    },
+    "Bank verbinden, Datei importieren oder Konto anlegen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a bank, import a file or add an account"
           }
         }
       }
@@ -6328,6 +6758,36 @@
         }
       }
     },
+    "Bei einer Buchung (Textzeile %lld) ist das Buchungsjahr nicht eindeutig." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The year of the transaction on text line %lld is unclear."
+          }
+        }
+      }
+    },
+    "Bei einer Buchung (Textzeile %lld) ist das Datum ungültig." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transaction date on text line %lld is invalid."
+          }
+        }
+      }
+    },
+    "Beide übernehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept both"
+          }
+        }
+      }
+    },
     "Beim aktuellen Tempo ist es am %@ aufgebraucht." : {
       "localizations" : {
         "en" : {
@@ -6666,6 +7126,16 @@
         }
       }
     },
+    "Berechnet die Vorschau für das gewählte Konto neu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recalculates the preview for the selected account."
+          }
+        }
+      }
+    },
     "Bereich" : {
       "localizations" : {
         "de" : {
@@ -6736,6 +7206,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ready for the first sync"
+          }
+        }
+      }
+    },
+    "Bereits ausgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already spent"
           }
         }
       }
@@ -6816,6 +7296,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Already present from %@: %@, %@"
+          }
+        }
+      }
+    },
+    "Bereits vorhandene wieder überspringen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip existing transactions again"
           }
         }
       }
@@ -6916,6 +7406,16 @@
         }
       }
     },
+    "Betrag %@ ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change amount of %@"
+          }
+        }
+      }
+    },
     "Betrag (z. B. 10,99)" : {
       "localizations" : {
         "de" : {
@@ -6958,6 +7458,36 @@
         }
       }
     },
+    "Betrag entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove amount"
+          }
+        }
+      }
+    },
+    "Betrag festlegen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set amount"
+          }
+        }
+      }
+    },
+    "Betrag im Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan amount"
+          }
+        }
+      }
+    },
     "Betrag in %@" : {
       "localizations" : {
         "de" : {
@@ -6990,6 +7520,16 @@
         }
       }
     },
+    "Betrag und Soll/Haben-Spalten stimmen nicht überein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The amount does not match the debit and credit columns."
+          }
+        }
+      }
+    },
     "Betrag verborgen" : {
       "localizations" : {
         "de" : {
@@ -7002,6 +7542,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Amount hidden"
+          }
+        }
+      }
+    },
+    "Betrag ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change amount"
           }
         }
       }
@@ -7034,6 +7584,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Amount Type"
+          }
+        }
+      }
+    },
+    "Betroffene Buchungen anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show affected transactions"
           }
         }
       }
@@ -7098,6 +7658,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide or show amounts throughout the app"
+          }
+        }
+      }
+    },
+    "Beträge und Anteile sind verborgen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amounts and shares are hidden."
           }
         }
       }
@@ -7208,6 +7778,26 @@
         }
       }
     },
+    "Bis %@ insgesamt %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total through %@ is %@"
+          }
+        }
+      }
+    },
+    "Bis %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Through %@ · %@"
+          }
+        }
+      }
+    },
     "Bis (einschließlich)" : {
       "localizations" : {
         "de" : {
@@ -7240,6 +7830,16 @@
         }
       }
     },
+    "Bis zum Gehalt sind noch etwa %@ frei." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %@ is left until payday."
+          }
+        }
+      }
+    },
     "Bis zum Monatsende sind noch etwa %@ verfügbar." : {
       "localizations" : {
         "en" : {
@@ -7266,6 +7866,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "So far %@, previous month by the same day %@"
+          }
+        }
+      }
+    },
+    "Bisherige Kategorie behalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep current category"
+          }
+        }
+      }
+    },
+    "Bisheriger Buchungstag %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous booking date %@"
           }
         }
       }
@@ -7314,6 +7934,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please Select"
+          }
+        }
+      }
+    },
+    "Bitte bestätige zuerst das Datums- und Zahlenformat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm the date and number formats first."
           }
         }
       }
@@ -7584,6 +8214,16 @@
         }
       }
     },
+    "Bitte prüfe zuerst die Hinweise zu den Seiten und Kontoständen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the notes about pages and balances first."
+          }
+        }
+      }
+    },
     "Blau" : {
       "localizations" : {
         "de" : {
@@ -7658,6 +8298,76 @@
         }
       }
     },
+    "Buchung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction"
+          }
+        }
+      }
+    },
+    "Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions"
+          }
+        }
+      }
+    },
+    "Buchungen abgleichen · %lld von %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconciling transactions · %lld of %lld"
+          }
+        }
+      }
+    },
+    "Buchungen mit der Saldoübersicht abgeglichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions verified against the account summary"
+          }
+        }
+      }
+    },
+    "Buchungen und Kontostände stimmen nicht überein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions and balances do not match."
+          }
+        }
+      }
+    },
+    "Buchungen werden erkannt…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifying transactions…"
+          }
+        }
+      }
+    },
+    "Buchungsart" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction type"
+          }
+        }
+      }
+    },
     "Buchungsart %@ zuordnen" : {
       "localizations" : {
         "de" : {
@@ -7670,6 +8380,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Assign transaction type %@"
+          }
+        }
+      }
+    },
+    "Buchungsdatum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Booking date"
+          }
+        }
+      }
+    },
+    "Buchungstag und Wertstellung wurden aus dem Text getrennt. Bitte prüfe Datum und Beträge." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Booking date and value date were separated from the text. Please check the dates and amounts."
           }
         }
       }
@@ -7814,6 +8544,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Budget?"
+          }
+        }
+      }
+    },
+    "Budget nicht mehr vorhanden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget no longer exists"
           }
         }
       }
@@ -8143,6 +8883,16 @@
         }
       }
     },
+    "CSV, Excel oder PDF" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CSV, Excel or PDF"
+          }
+        }
+      }
+    },
     "CSV, Excel oder PDF auswählen…" : {
       "localizations" : {
         "de" : {
@@ -8171,6 +8921,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CSV, Excel, or PDF statement from your bank, card, or broker"
+          }
+        }
+      }
+    },
+    "CSV, Excel und PDF mit Buchungsdatum und Betrag oder getrennten Soll- und Haben-Spalten. Scans werden lokal erkannt. Prüfe die Vorschau vor dem Speichern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CSV, Excel and PDF files need a date and either an amount or separate debit and credit columns. Scans are read on your device. Check the preview before saving."
           }
         }
       }
@@ -8239,6 +8999,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cashback %@"
+          }
+        }
+      }
+    },
+    "Cashback-Währung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cashback currency"
           }
         }
       }
@@ -8375,12 +9145,42 @@
         }
       }
     },
+    "Dann darüber" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Then over"
+          }
+        }
+      }
+    },
+    "Dann frei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Then left"
+          }
+        }
+      }
+    },
     "Dann verfügbar" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Then available"
+          }
+        }
+      }
+    },
+    "Darüber" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over"
           }
         }
       }
@@ -8465,6 +9265,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The file format couldn't be recognized as an import. %@"
+          }
+        }
+      }
+    },
+    "Das Dezimaltrennzeichen der Beträge im Auszug ist nicht eindeutig." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The decimal separator in this statement is ambiguous."
           }
         }
       }
@@ -8615,6 +9425,16 @@
         }
       }
     },
+    "Das korrigierte Buchungsdatum passt zu einer weiteren Buchung. Bitte prüfe den Auszug." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The corrected booking date matches another transaction. Check the statement."
+          }
+        }
+      }
+    },
     "Das monatliche Limit für diese Kategorie wird entfernt." : {
       "localizations" : {
         "de" : {
@@ -8643,6 +9463,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "File"
+          }
+        }
+      }
+    },
+    "Datei auswählen…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose File…"
+          }
+        }
+      }
+    },
+    "Datei hierher ziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop a file here"
           }
         }
       }
@@ -8691,6 +9531,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't read file: %@."
+          }
+        }
+      }
+    },
+    "Datei wird gelesen…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading file…"
           }
         }
       }
@@ -8789,6 +9639,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Data & Export"
+          }
+        }
+      }
+    },
+    "Daten ab %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data from %@"
           }
         }
       }
@@ -9299,6 +10159,26 @@
         }
       }
     },
+    "Der Auszug nennt eine Kontoübersicht, enthält aber keine lesbaren Buchungszeilen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The statement includes an account summary but no readable transactions."
+          }
+        }
+      }
+    },
+    "Der Auszug nennt keinen Anfangs- und Endsaldo. Ohne ihn lässt sich nicht sicher bestimmen, ob eine Buchung Eingang oder Ausgang ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The statement is missing opening and closing balances. They are needed to distinguish incoming and outgoing payments."
+          }
+        }
+      }
+    },
     "Der Beleg konnte nicht wiederhergestellt werden." : {
       "localizations" : {
         "en" : {
@@ -9315,6 +10195,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The payment amount could not be parsed unambiguously."
+          }
+        }
+      }
+    },
+    "Der Buchungsstatus widerspricht dem Abschnitt für Vormerkungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transaction status conflicts with the pending payments section."
           }
         }
       }
@@ -9363,6 +10253,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The export contains real amounts, regardless of “Hide Amounts”."
+          }
+        }
+      }
+    },
+    "Der Gegenwert passt nicht eindeutig zur Buchung. Bitte prüfe Betrag und Währung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The equivalent amount does not match the transaction. Check the amount and currency."
           }
         }
       }
@@ -9441,6 +10341,16 @@
         }
       }
     },
+    "Der Kontostand wird wegen fehlender oder widersprüchlicher Angaben nicht gespeichert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The balance will not be saved due to missing or conflicting information."
+          }
+        }
+      }
+    },
     "Der Lesezugriff auf „%@“ läuft heute ab. Erneuere ihn in FinanceTracker unter Konten." : {
       "localizations" : {
         "en" : {
@@ -9457,6 +10367,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read access to “%@” expires in 7 days. Renew it in FinanceTracker under Accounts to keep refreshing."
+          }
+        }
+      }
+    },
+    "Der Originalbetrag der Kartenzahlung ist unvollständig oder mehrfach angegeben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original card payment amount is incomplete or listed more than once."
           }
         }
       }
@@ -9549,6 +10469,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The tag is removed from %lld transactions."
+          }
+        }
+      }
+    },
+    "Der Tausch enthält keinen eindeutigen Abgang und Zugang. Bitte prüfe beide Beträge." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The swap does not show a clear debit and credit. Check both amounts."
           }
         }
       }
@@ -9795,6 +10725,16 @@
         }
       }
     },
+    "Details und weitere Aktionen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details and more actions"
+          }
+        }
+      }
+    },
     "Details zu %@" : {
       "localizations" : {
         "de" : {
@@ -9807,6 +10747,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Details for %@"
+          }
+        }
+      }
+    },
+    "Details zum Gesamtstand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total balance details"
+          }
+        }
+      }
+    },
+    "Details zum Saldo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balance details"
+          }
+        }
+      }
+    },
+    "Dezimaltrennzeichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decimal separator"
           }
         }
       }
@@ -9939,6 +10909,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The selection applies to this transaction."
+          }
+        }
+      }
+    },
+    "Die Auswahl gilt für dieses Konto und Tabellenformat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This choice applies to this account and table format."
+          }
+        }
+      }
+    },
+    "Die Auswahl gilt nur für diese Datei." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your selection applies only to this file."
           }
         }
       }
@@ -10125,6 +11115,26 @@
         }
       }
     },
+    "Die Betragsspalte enthält mehrere Währungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The amount column lists multiple currencies."
+          }
+        }
+      }
+    },
+    "Die Buchungen ergeben mit dem laufenden Saldo nicht die Kontoübersicht (Anfangssaldo, Ein- und Ausgänge, Endsaldo). Möglicherweise fehlen Zeilen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transactions and running balances do not match the opening balance, money in, money out and closing balance in the account summary. Rows may be missing."
+          }
+        }
+      }
+    },
     "Die Budgets, die gerade am meisten Aufmerksamkeit brauchen." : {
       "localizations" : {
         "en" : {
@@ -10263,12 +11273,32 @@
         }
       }
     },
+    "Die Datei mischt Tag/Monat und Monat/Tag. Bitte prüfe die Datumsangaben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file mixes day/month and month/day formats. Check the dates."
+          }
+        }
+      }
+    },
     "Die Datei verrät nicht, ob Punkt oder Komma das Dezimalzeichen ist. Die Antwort gilt für künftige Importe in dieses Konto." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The file doesn’t show whether dot or comma is the decimal separator. Your answer applies to future imports into this account."
+          }
+        }
+      }
+    },
+    "Die Datei wird auf diesem Gerät gelesen. Du prüfst die Vorschau vor dem Speichern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your file is read on this device. Review the preview before saving."
           }
         }
       }
@@ -10501,6 +11531,16 @@
         }
       }
     },
+    "Die Seitenangaben passen nicht zur Datei. Bitte prüfe, ob Seiten fehlen oder vertauscht sind." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The page numbers do not match the file. Check for missing or misplaced pages."
+          }
+        }
+      }
+    },
     "Die Sitzung konnte nicht autorisiert werden (%@). Der Code ist einmalig nutzbar. Bitte einen frischen Code erzeugen." : {
       "localizations" : {
         "de" : {
@@ -10655,6 +11695,16 @@
         }
       }
     },
+    "Die Transaktions-ID einer gespeicherten Zahlung steht für einen widersprüchlichen Betrag. Prüfe die ID-Spalte und das Zielkonto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A payment on file has the same transaction ID but a conflicting amount. Check the ID column and the destination account."
+          }
+        }
+      }
+    },
     "Die Transaktionsdetails konnten nicht geladen werden." : {
       "localizations" : {
         "de" : {
@@ -10729,12 +11779,32 @@
         }
       }
     },
+    "Die Vormerkung für %@ wird dauerhaft gelöscht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pending transaction for %@ will be permanently deleted."
+          }
+        }
+      }
+    },
     "Die Vormerkung konnte nicht gelöscht werden." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The pending transaction could not be deleted."
+          }
+        }
+      }
+    },
+    "Die Vorschau ist vorläufig. Die Auswahl wird für dieses Konto und Tabellenformat gespeichert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a provisional preview. Your choice will be saved for this account and table format."
           }
         }
       }
@@ -10751,6 +11821,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The currency is fixed because transactions already exist or the bank specifies it."
+          }
+        }
+      }
+    },
+    "Die Währung ist ungültig oder widersprüchlich." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The currency is invalid or inconsistent."
+          }
+        }
+      }
+    },
+    "Die Währungen in der Saldoübersicht stimmen nicht überein. Bitte exportiere jede Währung einzeln." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The summary lists conflicting currencies. Export each currency separately."
           }
         }
       }
@@ -10929,6 +12019,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This file doesn't contain a readable private key. Choose the .pem file that was downloaded when you created the application."
+          }
+        }
+      }
+    },
+    "Diese Datei wurde nicht als Kontoauszug erkannt. Wähle eine CSV-, Excel- oder PDF-Datei mit Buchungsdaten und Beträgen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file was not recognized as a statement. Choose a CSV, Excel or PDF file with transaction dates and amounts."
           }
         }
       }
@@ -11131,6 +12231,26 @@
         }
       }
     },
+    "Diesen Monat sind noch etwa %@ frei." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %@ is left this month."
+          }
+        }
+      }
+    },
+    "Dieser Auszug enthält mehrere Konten. Bitte exportiere jedes Konto einzeln." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This statement contains multiple accounts. Please export each account separately."
+          }
+        }
+      }
+    },
     "Dieser Import wurde inzwischen rückgängig gemacht oder gelöscht." : {
       "localizations" : {
         "en" : {
@@ -11193,6 +12313,16 @@
         }
       }
     },
+    "Differenz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Difference"
+          }
+        }
+      }
+    },
     "Doppelte Abbuchung bei %@?" : {
       "localizations" : {
         "en" : {
@@ -11241,6 +12371,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Link accounts there, choose %@, and sign in."
+          }
+        }
+      }
+    },
+    "Du liegst %@ über deinem Betrag, offene Zahlungen eingerechnet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are %@ over your amount, including open payments."
           }
         }
       }
@@ -11441,6 +12581,16 @@
         }
       }
     },
+    "Ein Betrag oder Saldo im Auszug ist nicht lesbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An amount or balance in the statement is unreadable."
+          }
+        }
+      }
+    },
     "Ein Budget setzt einer Kategorie ein Monatslimit und zeigt, wie viel davon noch übrig ist." : {
       "localizations" : {
         "en" : {
@@ -11487,6 +12637,16 @@
         }
       }
     },
+    "Eindeutige Transaktions-ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unique transaction ID"
+          }
+        }
+      }
+    },
     "Eine Auswahl kann als Regel für ähnliche Händler gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -11499,6 +12659,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A choice can be saved as a rule for similar merchants."
+          }
+        }
+      }
+    },
+    "Eine Buchung (Textzeile %lld) hat keinen eindeutigen Betrag mit Saldo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The amount and balance on text line %lld are unclear."
           }
         }
       }
@@ -11597,6 +12767,16 @@
         }
       }
     },
+    "Eingebettete PDF-Tabelle rekonstruiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Embedded PDF table reconstructed"
+          }
+        }
+      }
+    },
     "Eingegangen" : {
       "localizations" : {
         "de" : {
@@ -11629,12 +12809,32 @@
         }
       }
     },
+    "Eingänge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Money in"
+          }
+        }
+      }
+    },
     "Eingänge mtl." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Income / mo."
+          }
+        }
+      }
+    },
+    "Eingänge und Ausgänge wurden mit den laufenden Salden und der Kontoübersicht abgeglichen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incoming and outgoing payments have been checked against the running balances and account summary."
           }
         }
       }
@@ -11950,6 +13150,16 @@
         }
       }
     },
+    "Endstand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closing balance"
+          }
+        }
+      }
+    },
     "Energie & Nebenkosten" : {
       "localizations" : {
         "de" : {
@@ -12134,6 +13344,36 @@
         }
       }
     },
+    "Erkannte Datensätze" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detected records"
+          }
+        }
+      }
+    },
+    "Erkannte Duplikate werden übersprungen. Prüfe bei Überschneidungen mit einem Bankabruf auch die Hinweise zu möglichen Doppelbuchungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognized duplicates will be skipped. If the file overlaps with a bank sync, check the notes about possible duplicates."
+          }
+        }
+      }
+    },
+    "Erkannte Spalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detected columns"
+          }
+        }
+      }
+    },
     "Erkennung wiederherstellen" : {
       "localizations" : {
         "de" : {
@@ -12172,6 +13412,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done This Month"
+          }
+        }
+      }
+    },
+    "Erledigt im %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settled in %@"
           }
         }
       }
@@ -12230,6 +13480,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try Again"
+          }
+        }
+      }
+    },
+    "Ersatzdatum bei leerem Feld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alternative date if blank"
           }
         }
       }
@@ -12636,6 +13896,16 @@
         }
       }
     },
+    "Fehler ansehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View errors"
+          }
+        }
+      }
+    },
     "Fehlermeldung schließen" : {
       "localizations" : {
         "de" : {
@@ -12894,6 +14164,16 @@
         }
       }
     },
+    "Fixkosten außerhalb der Budgets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed costs outside budgets"
+          }
+        }
+      }
+    },
     "Fixkosten fällig" : {
       "localizations" : {
         "de" : {
@@ -13000,6 +14280,16 @@
         }
       }
     },
+    "Fortsetzung der vorherigen Tabelle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous table continued"
+          }
+        }
+      }
+    },
     "Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“." : {
       "localizations" : {
         "de" : {
@@ -13012,6 +14302,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "If macOS asks about the keychain, choose “Always Allow”."
+          }
+        }
+      }
+    },
+    "Frei bis zum Gehalt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left until payday"
+          }
+        }
+      }
+    },
+    "Frei bis zum Gehalt am %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left until payday on %@"
           }
         }
       }
@@ -13180,6 +14490,16 @@
         }
       }
     },
+    "Für %@ merken" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember for %@"
+          }
+        }
+      }
+    },
     "Für Bargeld oder ein Konto ohne Bankanbindung" : {
       "localizations" : {
         "de" : {
@@ -13192,6 +14512,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "For cash or an account without a bank connection"
+          }
+        }
+      }
+    },
+    "Für Budgets reserviert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reserved for budgets"
           }
         }
       }
@@ -13322,6 +14652,16 @@
         }
       }
     },
+    "Für diesen Tag liegen keine Buchungen vor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no transactions for this day."
+          }
+        }
+      }
+    },
     "Für eine Prognose fehlen noch Daten, zum Beispiel ein Gehalt oder Budgets." : {
       "localizations" : {
         "en" : {
@@ -13428,6 +14768,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Booked Income"
+          }
+        }
+      }
+    },
+    "Gebuchte Umsätze der Datei · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posted transactions in file · %@"
           }
         }
       }
@@ -13572,6 +14922,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Goes to one of your own accounts that isn't in the app. Counts as an expense until you add the account. Then the transfer is linked."
+          }
+        }
+      }
+    },
+    "Geladene Summe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total loaded"
           }
         }
       }
@@ -13728,6 +15088,16 @@
         }
       }
     },
+    "Gesamt %@, Vormonat %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total %@, previous month %@"
+          }
+        }
+      }
+    },
     "Gesamter Zeitraum" : {
       "localizations" : {
         "de" : {
@@ -13818,6 +15188,16 @@
         }
       }
     },
+    "Gespeichertes Datums- und Zahlenformat ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change saved date and number format"
+          }
+        }
+      }
+    },
     "Gestern" : {
       "localizations" : {
         "en" : {
@@ -13876,6 +15256,26 @@
         }
       }
     },
+    "Getrennte Konten (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnected accounts (%lld)"
+          }
+        }
+      }
+    },
+    "Getrennte Spalten für Soll und Haben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separate debit and credit columns"
+          }
+        }
+      }
+    },
     "Getrenntes Konto %@ mit %lld Transaktionen löschen" : {
       "localizations" : {
         "de" : {
@@ -13908,12 +15308,42 @@
         }
       }
     },
+    "Gilt auch für alle %lld offenen Buchungen dieses Händlers und künftige Buchungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also applies to all %lld open transactions for this merchant and to future transactions."
+          }
+        }
+      }
+    },
+    "Gilt für %lld offene Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to %lld open transactions"
+          }
+        }
+      }
+    },
     "Gilt für Abhebungen aus Bank-Sync und Datei-Import." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Applies to withdrawals from bank sync and file import."
+          }
+        }
+      }
+    },
+    "Gilt, bis du ihn änderst. Ohne eigenen Betrag zählt dein eingetragenes Gehalt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies until you change it. Without your own amount, your recorded salary counts."
           }
         }
       }
@@ -14060,6 +15490,36 @@
         }
       }
     },
+    "Gutschrift" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credit"
+          }
+        }
+      }
+    },
+    "Haben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credit"
+          }
+        }
+      }
+    },
+    "Haben · Einnahmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credit · money in"
+          }
+        }
+      }
+    },
     "Hauptkategorie" : {
       "localizations" : {
         "de" : {
@@ -14104,6 +15564,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pets"
+          }
+        }
+      }
+    },
+    "Hebt die Monatsauswahl auf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clears the selected month"
           }
         }
       }
@@ -14308,6 +15778,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alerts couldn't be updated."
+          }
+        }
+      }
+    },
+    "Hinweisseite ohne erkannte Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Information page with no transactions found"
           }
         }
       }
@@ -14588,6 +16068,16 @@
         }
       }
     },
+    "Händler oder Datum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merchant or date"
+          }
+        }
+      }
+    },
     "Händler unbekannt" : {
       "localizations" : {
         "de" : {
@@ -14632,6 +16122,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Merchant data couldn't be loaded."
+          }
+        }
+      }
+    },
+    "Händlerkategorie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merchant category"
           }
         }
       }
@@ -14688,6 +16188,26 @@
         }
       }
     },
+    "Ich habe die markierten Angaben mit dem Original verglichen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have compared the highlighted details with the original."
+          }
+        }
+      }
+    },
+    "Ich habe die markierten Seiten und Kontostände mit dem Original verglichen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have checked the flagged pages and balances against the original."
+          }
+        }
+      }
+    },
     "Icon" : {
       "localizations" : {
         "de" : {
@@ -14734,6 +16254,36 @@
         }
       }
     },
+    "Im %@ ausgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spent in %@"
+          }
+        }
+      }
+    },
+    "Im %@ noch frei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left to spend in %@"
+          }
+        }
+      }
+    },
+    "Im Betrag enthaltene Gebühren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fees included in the amount"
+          }
+        }
+      }
+    },
     "Im Browser öffnet sich deine Bank. Melde dich an und gib die Konten frei." : {
       "localizations" : {
         "de" : {
@@ -14746,6 +16296,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your bank opens in the browser. Sign in and grant access to your accounts."
+          }
+        }
+      }
+    },
+    "Im PDF konnte auch die lokale Texterkennung keine lesbaren Buchungen finden. Bitte verwende einen schärferen Scan oder einen CSV-Export." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device text recognition could not find readable transactions in this PDF. Try a clearer scan or a CSV export."
           }
         }
       }
@@ -14778,6 +16338,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "On Track"
+          }
+        }
+      }
+    },
+    "Im Plan ist kein Betrag verfügbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No amount available in the plan."
+          }
+        }
+      }
+    },
+    "Im Plan ist kein Betrag verfügbar. Lege dort einen fest oder trage dein Gehalt ein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No amount is available in the plan. Set one there or enter your salary."
           }
         }
       }
@@ -14894,6 +16474,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Undo Import?"
+          }
+        }
+      }
+    },
+    "Import wird rückgängig gemacht…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing import…"
           }
         }
       }
@@ -15088,6 +16678,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide in Account List"
+          }
+        }
+      }
+    },
+    "In der Prognose ansehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View in forecast"
+          }
+        }
+      }
+    },
+    "In der Statusspalte fehlt der Buchungsstatus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transaction status is missing from the status column."
           }
         }
       }
@@ -15566,6 +17176,16 @@
         }
       }
     },
+    "Kategorie suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search categories"
+          }
+        }
+      }
+    },
     "Kategorie wird noch verwendet" : {
       "localizations" : {
         "en" : {
@@ -15831,6 +17451,16 @@
         }
       }
     },
+    "Kein Betrag verfügbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount unavailable"
+          }
+        }
+      }
+    },
     "Kein Budget ausgewählt" : {
       "localizations" : {
         "de" : {
@@ -15859,6 +17489,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Entry Selected"
+          }
+        }
+      }
+    },
+    "Kein Kontostand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No balance"
           }
         }
       }
@@ -16027,6 +17667,26 @@
         }
       }
     },
+    "Keine Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transactions"
+          }
+        }
+      }
+    },
+    "Keine Buchungen, die zum Saldo beitragen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No transactions contribute to the balance."
+          }
+        }
+      }
+    },
     "Keine Daten" : {
       "localizations" : {
         "de" : {
@@ -16149,6 +17809,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Accounts Shared"
+          }
+        }
+      }
+    },
+    "Keine Kopfzeile erkannt. Die erste Buchung wird mitgelesen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No header detected. The first transaction is included."
           }
         }
       }
@@ -16371,12 +18041,42 @@
         }
       }
     },
+    "Keine eindeutige Tabelle erkannt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No clear table detected"
+          }
+        }
+      }
+    },
+    "Keine erledigten Zahlungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No settled payments"
+          }
+        }
+      }
+    },
     "Keine fehlgeschlagenen Zeilen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No failed rows"
+          }
+        }
+      }
+    },
+    "Keine neuen Buchungen für dieses Konto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No new transactions for this account"
           }
         }
       }
@@ -16435,6 +18135,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Upcoming Dates"
+          }
+        }
+      }
+    },
+    "Keine passende Kategorie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching category"
           }
         }
       }
@@ -16766,6 +18476,16 @@
         }
       }
     },
+    "Konto %@, %@, kein Kontostand, %lld Transaktionen, Detail öffnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account %@, %@, no balance, %lld transactions, open details"
+          }
+        }
+      }
+    },
     "Konto anlegen" : {
       "localizations" : {
         "de" : {
@@ -16994,6 +18714,16 @@
         }
       }
     },
+    "Konto wird gespeichert…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving account…"
+          }
+        }
+      }
+    },
     "Konto, Zeitraum, Status" : {
       "localizations" : {
         "de" : {
@@ -17022,6 +18752,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The account data couldn’t be loaded."
+          }
+        }
+      }
+    },
+    "Kontoauszug" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account statement"
+          }
+        }
+      }
+    },
+    "Kontoauszug öffnen…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Statement…"
           }
         }
       }
@@ -17152,6 +18902,16 @@
         }
       }
     },
+    "Kontostände stimmen rechnerisch überein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balances match the transactions"
+          }
+        }
+      }
+    },
     "Kontotyp" : {
       "localizations" : {
         "de" : {
@@ -17180,6 +18940,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Account Currency"
+          }
+        }
+      }
+    },
+    "Kontrollbetrag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount to cross-check"
           }
         }
       }
@@ -17244,6 +19014,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crypto Amount"
+          }
+        }
+      }
+    },
+    "Kryptomenge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crypto quantity"
+          }
+        }
+      }
+    },
+    "Kryptowährung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cryptocurrency"
           }
         }
       }
@@ -17478,6 +19268,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Groceries"
+          }
+        }
+      }
+    },
+    "Leere Seite" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blank page"
           }
         }
       }
@@ -17856,6 +19656,16 @@
         }
       }
     },
+    "Lokal per Texterkennung gelesen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read using on-device text recognition"
+          }
+        }
+      }
+    },
     "Lokale Daten konnten nicht geöffnet werden" : {
       "localizations" : {
         "de" : {
@@ -17900,6 +19710,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn local notifications on or off"
+          }
+        }
+      }
+    },
+    "Lokale Texterkennung · Seite %lld von %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device text recognition · Page %lld of %lld"
           }
         }
       }
@@ -18134,6 +19954,36 @@
         }
       }
     },
+    "Mehr ausgegeben als geplant" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spent more than planned"
+          }
+        }
+      }
+    },
+    "Mehr erstattet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net refunds"
+          }
+        }
+      }
+    },
+    "Mehr erstattet als ausgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excess refunds"
+          }
+        }
+      }
+    },
     "Mehrere Anmerkungen für dieselbe Transaktion." : {
       "localizations" : {
         "de" : {
@@ -18162,6 +20012,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Multiple receipts with the same file path."
+          }
+        }
+      }
+    },
+    "Mehrere Kontoübersichten passen zum laufenden Saldo. Die Richtung der Buchungen ist unklar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Several account summaries match the running balance. The direction of payments is unclear."
+          }
+        }
+      }
+    },
+    "Mehrere Spalten kommen infrage. Wähle die passenden Spalten für die Vorschau." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Several columns could match. Choose the correct columns for the preview."
           }
         }
       }
@@ -18220,6 +20090,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dismiss bank refresh message"
+          }
+        }
+      }
+    },
+    "Merkt die Kategorie für künftige Buchungen dieses Händlers." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remembers the category for future transactions from this merchant."
           }
         }
       }
@@ -18318,6 +20198,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No transaction matches “%@” with these filters."
+          }
+        }
+      }
+    },
+    "Mit offenen Zahlungen darüber" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over, including open payments"
           }
         }
       }
@@ -18465,12 +20355,32 @@
         }
       }
     },
+    "Monat auswählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select month"
+          }
+        }
+      }
+    },
     "Monat wählen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose Month"
+          }
+        }
+      }
+    },
+    "Monat zuerst · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Month first · %@"
           }
         }
       }
@@ -18545,6 +20455,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove Month Filter"
+          }
+        }
+      }
+    },
+    "Monatssaldo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly net"
           }
         }
       }
@@ -18915,6 +20835,16 @@
         }
       }
     },
+    "Netto gutgeschrieben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net credit"
+          }
+        }
+      }
+    },
     "Netto nach Erstattungen und Cashback" : {
       "localizations" : {
         "en" : {
@@ -18937,6 +20867,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Net · %@"
+          }
+        }
+      }
+    },
+    "Nettoausgaben %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net spending %@"
           }
         }
       }
@@ -19543,6 +21483,16 @@
         }
       }
     },
+    "Nicht in den Ausgaben enthalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not included in spending"
+          }
+        }
+      }
+    },
     "Nicht mehr wiederkehrend (löschen)" : {
       "localizations" : {
         "de" : {
@@ -19555,6 +21505,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Longer Recurring (Delete)"
+          }
+        }
+      }
+    },
+    "Nicht zugeordnet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unassigned"
           }
         }
       }
@@ -19643,6 +21603,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld suggestions left"
+          }
+        }
+      }
+    },
+    "Noch frei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left"
           }
         }
       }
@@ -20153,6 +22123,16 @@
         }
       }
     },
+    "Nur diese %lld Buchungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only these %lld transactions"
+          }
+        }
+      }
+    },
     "Nur diese Transaktion" : {
       "localizations" : {
         "de" : {
@@ -20181,6 +22161,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change Only This Transaction"
+          }
+        }
+      }
+    },
+    "Nur zur Vorschau. Der Plan bleibt unverändert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview only. Your plan stays the same."
           }
         }
       }
@@ -20317,6 +22307,16 @@
         }
       }
     },
+    "Offene Zahlungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open payments"
+          }
+        }
+      }
+    },
     "Ohne %@" : {
       "localizations" : {
         "en" : {
@@ -20359,6 +22359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without receipts the backup is smaller; receipt files are then missing after a restore. A backup contains all transactions and account identifiers; with a password it is encrypted."
+          }
+        }
+      }
+    },
+    "Ohne Buchungen in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluding transactions in %@"
           }
         }
       }
@@ -20459,6 +22469,16 @@
         }
       }
     },
+    "Ohne Kurs, nicht im Gesamtstand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No exchange rate, excluded from total"
+          }
+        }
+      }
+    },
     "Ohne Kurs: %@" : {
       "localizations" : {
         "de" : {
@@ -20471,6 +22491,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No rate: %@"
+          }
+        }
+      }
+    },
+    "Ohne Termin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No date"
           }
         }
       }
@@ -20565,6 +22595,26 @@
         }
       }
     },
+    "Ordnet die Kategorie dieser Buchung zu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigns the category to this transaction."
+          }
+        }
+      }
+    },
+    "Ordnet die Kategorie zu und merkt sie für diesen Händler." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigns the category and remembers it for this merchant."
+          }
+        }
+      }
+    },
     "Ordnung" : {
       "localizations" : {
         "en" : {
@@ -20620,6 +22670,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Original Amount"
+          }
+        }
+      }
+    },
+    "Originalbetrag, Cashback, Kryptomenge, Saldo oder Zusatzwährung ist ungültig. Bitte prüfe diese Zeile." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original amount, cashback, crypto quantity, balance or additional currency is invalid. Check this row."
+          }
+        }
+      }
+    },
+    "Originalwährung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original currency"
+          }
+        }
+      }
+    },
+    "PDF wird gelesen · Seite %lld von %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading PDF · Page %lld of %lld"
+          }
+        }
+      }
+    },
+    "PDF-Seiten mit Buchungen · %lld von %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF pages with transactions · %lld of %lld"
           }
         }
       }
@@ -21808,6 +23898,16 @@
         }
       }
     },
+    "Sagt, wie viel von deinem Betrag im Plan noch frei ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tells you how much of the amount in your plan is left."
+          }
+        }
+      }
+    },
     "Salden" : {
       "localizations" : {
         "de" : {
@@ -22107,6 +24207,26 @@
         }
       }
     },
+    "Scan erkannt. Prüfe besonders Dezimalstellen und Vorzeichen am Original." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan detected. Check decimal places and signs against the original."
+          }
+        }
+      }
+    },
+    "Schließen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
     "Schließt das Händlerdetail" : {
       "localizations" : {
         "de" : {
@@ -22303,6 +24423,56 @@
         }
       }
     },
+    "Seite %lld · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page %lld · %@"
+          }
+        }
+      }
+    },
+    "Seite %lld · %lld Datensätze" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page %lld · %lld records"
+          }
+        }
+      }
+    },
+    "Seite nicht lesbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable page"
+          }
+        }
+      }
+    },
+    "Seitennummer passt nicht zur Datei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page number does not match the file"
+          }
+        }
+      }
+    },
+    "Separat erfasst, nicht im Saldo enthalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tracked separately and excluded from the balance."
+          }
+        }
+      }
+    },
     "Shopping" : {
       "localizations" : {
         "de" : {
@@ -22447,6 +24617,16 @@
         }
       }
     },
+    "Soll" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debit"
+          }
+        }
+      }
+    },
     "Soll und Haben sind beide gefüllt" : {
       "localizations" : {
         "de" : {
@@ -22459,6 +24639,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Both debit and credit are filled"
+          }
+        }
+      }
+    },
+    "Soll · Ausgaben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debit · money out"
+          }
+        }
+      }
+    },
+    "Soll/Haben-Kennzeichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debit/credit indicator"
           }
         }
       }
@@ -22537,6 +24737,16 @@
         }
       }
     },
+    "Spalte %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Column %lld"
+          }
+        }
+      }
+    },
     "Spalten konnten nicht automatisch erkannt werden. Bitte zuordnen:" : {
       "localizations" : {
         "de" : {
@@ -22565,6 +24775,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Columns mapped manually"
+          }
+        }
+      }
+    },
+    "Spalten ohne Überschrift aus dem Inhalt ermittelt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Columns inferred from the data without a header"
+          }
+        }
+      }
+    },
+    "Spalten zuordnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match columns"
           }
         }
       }
@@ -23397,6 +25627,16 @@
         }
       }
     },
+    "Summe %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total %@"
+          }
+        }
+      }
+    },
     "Summe der Auswahl" : {
       "localizations" : {
         "de" : {
@@ -23425,6 +25665,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sum of Transactions"
+          }
+        }
+      }
+    },
+    "Summe der Transaktionen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net transactions: %@"
           }
         }
       }
@@ -23879,6 +26129,26 @@
         }
       }
     },
+    "Tag wählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose day"
+          }
+        }
+      }
+    },
+    "Tag zuerst · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Day first · %@"
+          }
+        }
+      }
+    },
     "Tag zuweisen: %@" : {
       "localizations" : {
         "de" : {
@@ -23923,6 +26193,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tag Name"
+          }
+        }
+      }
+    },
+    "Tagesauswahl aufheben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear day selection"
           }
         }
       }
@@ -24023,6 +26303,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fuel"
+          }
+        }
+      }
+    },
+    "Tausendertrennzeichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thousands separator"
           }
         }
       }
@@ -24155,6 +26445,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Push notification body text (iOS 27 Notification automation), e.g. \"You spent €12.50 at REWE\"."
+          }
+        }
+      }
+    },
+    "Texterkennung unsicher" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low text recognition confidence"
           }
         }
       }
@@ -24966,6 +27266,16 @@
         }
       }
     },
+    "Uhrzeit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time"
+          }
+        }
+      }
+    },
     "Umbenennen" : {
       "localizations" : {
         "de" : {
@@ -25030,12 +27340,32 @@
         }
       }
     },
+    "Umgerechnet %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converted to %@"
+          }
+        }
+      }
+    },
     "Umrechnung" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conversion"
+          }
+        }
+      }
+    },
+    "Umsatztabelle erkannt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transaction table detected"
           }
         }
       }
@@ -25999,6 +28329,16 @@
         }
       }
     },
+    "Veränderung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net change"
+          }
+        }
+      }
+    },
     "Violett" : {
       "localizations" : {
         "de" : {
@@ -26089,6 +28429,26 @@
         }
       }
     },
+    "Voraussichtlich frei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated available"
+          }
+        }
+      }
+    },
+    "Voraussichtlich frei bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated available through %@"
+          }
+        }
+      }
+    },
     "Vorgemerkt" : {
       "localizations" : {
         "de" : {
@@ -26131,12 +28491,42 @@
         }
       }
     },
+    "Vormerkung löschen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete pending transaction?"
+          }
+        }
+      }
+    },
     "Vormerkungen storniert: %lld" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pending transactions cancelled: %lld"
+          }
+        }
+      }
+    },
+    "Vormerkungen zusammengeführt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending payments matched"
+          }
+        }
+      }
+    },
+    "Vormerkungen zusammengeführt: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending payments matched: %lld"
           }
         }
       }
@@ -26183,6 +28573,16 @@
         }
       }
     },
+    "Vorschau aktualisieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update preview"
+          }
+        }
+      }
+    },
     "Vorschau erzeugen" : {
       "localizations" : {
         "de" : {
@@ -26215,6 +28615,16 @@
         }
       }
     },
+    "Vorschlag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestion"
+          }
+        }
+      }
+    },
     "Vorschlag %@ ausblenden" : {
       "localizations" : {
         "en" : {
@@ -26231,6 +28641,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirm suggestion %@"
+          }
+        }
+      }
+    },
+    "Vorschlag / Hinweis" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestion / Note"
           }
         }
       }
@@ -26389,6 +28809,16 @@
         }
       }
     },
+    "Vorschläge aus dem Verlauf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions from past transactions"
+          }
+        }
+      }
+    },
     "Vorschläge werden ermittelt …" : {
       "localizations" : {
         "de" : {
@@ -26401,6 +28831,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Finding suggestions…"
+          }
+        }
+      }
+    },
+    "Vorschläge · %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions · %lld"
+          }
+        }
+      }
+    },
+    "Vorzeichen und Soll/Haben widersprechen sich." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign conflicts with the debit/credit indicator."
           }
         }
       }
@@ -26431,6 +28881,16 @@
         }
       }
     },
+    "Was von deinem Betrag im Plan noch frei ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is left of the amount in your plan."
+          }
+        }
+      }
+    },
     "Was wäre, wenn …" : {
       "localizations" : {
         "en" : {
@@ -26453,6 +28913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Water"
+          }
+        }
+      }
+    },
+    "Wechselkurs fehlt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchange rate unavailable"
           }
         }
       }
@@ -26644,6 +29114,16 @@
         }
       }
     },
+    "Weitere Spalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More columns"
+          }
+        }
+      }
+    },
     "Weitere Transaktionen für die aktuelle Filterung laden" : {
       "localizations" : {
         "de" : {
@@ -26708,6 +29188,16 @@
         }
       }
     },
+    "Welches Datum ist „%@“?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which date does “%@” mean?"
+          }
+        }
+      }
+    },
     "Wende Regeln an…" : {
       "localizations" : {
         "de" : {
@@ -26730,6 +29220,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Less"
+          }
+        }
+      }
+    },
+    "Weniger Kategorien anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show fewer categories"
           }
         }
       }
@@ -26804,6 +29304,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a value to see matches."
+          }
+        }
+      }
+    },
+    "Wertstellung oder Beginn der Zahlung ist kein gültiges Datum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The value date or payment start date is invalid."
+          }
+        }
+      }
+    },
+    "Widersprüchliche Angaben zur selben Transaktions-ID. Prüfe die ID-Spalte und die betroffenen Zeilen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflicting details for the same transaction ID. Check the ID column and the affected rows."
           }
         }
       }
@@ -27035,6 +29555,16 @@
         }
       }
     },
+    "Wird aktualisiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will be updated"
+          }
+        }
+      }
+    },
     "Wird neu importiert" : {
       "localizations" : {
         "de" : {
@@ -27095,6 +29625,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Housing"
+          }
+        }
+      }
+    },
+    "Wähle das Datum und mindestens eine Betragsspalte. Jede Spalte darf nur einmal verwendet werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select the date and at least one amount column. Use each column only once."
           }
         }
       }
@@ -27215,6 +29755,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Currency"
+          }
+        }
+      }
+    },
+    "Währung der Gebühr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fee currency"
           }
         }
       }
@@ -27485,6 +30035,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Payment Assignments"
+          }
+        }
+      }
+    },
+    "Zeigt die fehlgeschlagenen Zeilen und ihre Gründe." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the failed rows and their reasons."
+          }
+        }
+      }
+    },
+    "Zeigt die zugehörigen Buchungen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the related transactions."
           }
         }
       }
@@ -27805,6 +30375,16 @@
         }
       }
     },
+    "Zielkonto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destination account"
+          }
+        }
+      }
+    },
     "Zielkonto für Ausgleich" : {
       "localizations" : {
         "de" : {
@@ -27859,6 +30439,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Target account in FinanceTracker. Leave empty to match automatically via Card or Pass."
+          }
+        }
+      }
+    },
+    "Zielkonto ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change destination account"
           }
         }
       }
@@ -28353,6 +30943,36 @@
         }
       }
     },
+    "Zusätzlich berechnete Gebühren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fees charged separately"
+          }
+        }
+      }
+    },
+    "Zusätzliche Felder außerhalb der Spalten. Bitte prüfe die Trennzeichen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extra fields found beyond the columns. Check the delimiters."
+          }
+        }
+      }
+    },
+    "Zuvor „%@“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previously “%@”"
+          }
+        }
+      }
+    },
     "Zwei Jahre" : {
       "localizations" : {
         "de" : {
@@ -28521,6 +31141,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "until month end"
+          }
+        }
+      }
+    },
+    "bis zum Gehalt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "until payday"
           }
         }
       }
@@ -28925,6 +31555,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "quarterly"
+          }
+        }
+      }
+    },
+    "umgerechnet %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "equivalent to %@"
+          }
+        }
+      }
+    },
+    "umgerechnet aus %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "converted from %@"
           }
         }
       }
@@ -29337,6 +31987,16 @@
         }
       }
     },
+    "Änderungen werden gespeichert…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving changes…"
+          }
+        }
+      }
+    },
     "ÖPNV" : {
       "localizations" : {
         "de" : {
@@ -29375,6 +32035,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "Öffnet den Editor für eine neue Kategorie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the editor to create a category."
           }
         }
       }
@@ -29443,6 +32113,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens the transactions in this category"
+          }
+        }
+      }
+    },
+    "Öffnet die zugehörige Buchung." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the related transaction."
           }
         }
       }
@@ -29670,6 +32350,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bank Transfer"
+          }
+        }
+      }
+    },
+    "über dem Betrag im Plan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "over the plan amount"
           }
         }
       }

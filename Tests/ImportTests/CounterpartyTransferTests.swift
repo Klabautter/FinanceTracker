@@ -343,6 +343,55 @@ struct CounterpartySyncTests {
         #expect(!PersonNameDetector.isPersonName("DB Vertrieb GmbH"))
     }
 
+    @Test("Ohne NLTagger-Namensdaten: Vornamen sicher, sonst unbestimmt statt keine Person")
+    func personNamesWithoutLanguageData() {
+        func classify(_ name: String) -> PersonNameDetector.Classification {
+            PersonNameDetector.classify(name, nameTags: { _ in .unavailable })
+        }
+        // Bekannte Vornamen tragen auch ohne Sprachdaten.
+        #expect(classify("Anna Schmidt") == .person)
+        #expect(classify("Thomas Weber") == .person)
+        #expect(classify("Schmidt, Anna") == .person)
+        #expect(classify("Anna-Lena Meyer") == .person)
+        #expect(classify("ANNA SCHMIDT") == .person)
+        #expect(classify("Anna von Bergen") == .person)
+        #expect(classify("Max Alexander Mustermann") == .person)
+        // Namensförmig, aber unbestätigt: keine Aussage, also keine Regel.
+        #expect(classify("Kowalczyk Zbigniew") == .undetermined)
+        #expect(classify("J.R. Ewing") == .undetermined)
+        // Firmen bleiben eindeutig ausgeschlossen.
+        #expect(classify("Techniker Krankenkasse") == .notPerson)
+        #expect(classify("Hetzner Online GmbH") == .notPerson)
+        #expect(classify("Amazon") == .notPerson)
+        #expect(classify("DB Vertrieb GmbH") == .notPerson)
+        #expect(classify("Thomas Müller GmbH") == .notPerson)
+        #expect(classify("Anna Schmidt e.V.") == .notPerson)
+        #expect(classify("Berliner Volksbank") == .notPerson)
+        #expect(classify("Stadtwerke München") == .notPerson)
+        #expect(classify("Hundesalon Bello") == .notPerson)
+        #expect(classify("Zahnarztpraxis Koch") == .notPerson)
+        #expect(classify("TECHNIKER KRANKENKASSE") == .notPerson)
+        #expect(classify("AOK Bayern") == .notPerson)
+        #expect(classify("Müller & Söhne") == .notPerson)
+        #expect(classify("Rewe Markt 1234") == .notPerson)
+        #expect(classify("Netflix.com") == .notPerson)
+        #expect(classify("paypal europe sarl") == .notPerson)
+    }
+
+    @Test("Mit Namensmodell entscheidet der Tagger, Vorname und Firmenmerkmal gehen vor")
+    func personNamesWithLanguageData() {
+        #expect(PersonNameDetector.classify("Kowalczyk Zbigniew", nameTags: { _ in .personalName }) == .person)
+        #expect(PersonNameDetector.classify("Spotify Premium", nameTags: { _ in .noPersonalName }) == .notPerson)
+        #expect(PersonNameDetector.classify("Hamburg Hafen", nameTags: { _ in .otherName }) == .notPerson)
+        // Firmenmerkmal schlägt jedes Tagger-Ergebnis.
+        #expect(PersonNameDetector.classify("Anna Schmidt GmbH", nameTags: { _ in .personalName }) == .notPerson)
+        // Ein bekannter Vorname braucht den Tagger nicht.
+        #expect(PersonNameDetector.classify("Anna Schmidt", nameTags: { _ in .noPersonalName }) == .person)
+        // Öffentliche API bleibt streng: nur sichere Personen sind Personen.
+        #expect(!PersonNameDetector.isPersonName(""))
+        #expect(!PersonNameDetector.isPersonName("Anna"))
+    }
+
     @Test("PayPal-Buchung bekommt den Händler hinter der Zahlung")
     func payPalImport() async throws {
         let dependencies = try await makeDependencies()

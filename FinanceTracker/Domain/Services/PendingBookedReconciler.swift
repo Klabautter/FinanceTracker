@@ -12,11 +12,12 @@ struct PendingBookedReconciler: Sendable {
     func findTarget(
         for incoming: Transaction,
         among candidates: [Transaction],
-        includingCancelled: Bool = false
+        includingCancelled: Bool = false,
+        requireCompatibleIDs: Bool = false
     ) -> Transaction? {
         guard incoming.status != .pending else { return nil }
-        if let pending = match(incoming, among: candidates, status: .pending) { return pending }
-        return includingCancelled ? match(incoming, among: candidates, status: .cancelled) : nil
+        if let pending = match(incoming, among: candidates, status: .pending, requireCompatibleIDs: requireCompatibleIDs) { return pending }
+        return includingCancelled ? match(incoming, among: candidates, status: .cancelled, requireCompatibleIDs: requireCompatibleIDs) : nil
     }
 
     /// Wählt unter allen zulässigen Kandidaten den nächsten (Regel 21:
@@ -33,10 +34,14 @@ struct PendingBookedReconciler: Sendable {
     private func match(
         _ incoming: Transaction,
         among candidates: [Transaction],
-        status: TransactionStatus
+        status: TransactionStatus,
+        requireCompatibleIDs: Bool
     ) -> Transaction? {
         var best: (candidate: Transaction, key: RankKey)?
         for candidate in candidates {
+            // Bei Dateien mit festen Buchungs-IDs darf die Ähnlichkeit
+            // zweier Käufe eine abweichende Kennung nicht überstimmen.
+            if requireCompatibleIDs, let id = incoming.externalID, let other = candidate.externalID, id != other { continue }
             guard let key = rank(candidate, for: incoming, status: status) else { continue }
             if let current = best, !(key < current.key) { continue }
             best = (candidate, key)

@@ -175,7 +175,9 @@ struct RecordWalletPayment: Sendable {
             throw RecordWalletPaymentError.invalidAmount(.empty)
         }
 
-        let rawMerchant = (resolvedMerchantText?.isEmpty == false) ? resolvedMerchantText : nil
+        let rawMerchant = (resolvedMerchantText?.isEmpty == false)
+            ? resolvedMerchantText.map(Self.removingWalletLocation)
+            : nil
         let trimmedCard = input.cardName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cardLabel = (trimmedCard?.isEmpty == false) ? trimmedCard : nil
 
@@ -188,6 +190,18 @@ struct RecordWalletPayment: Sendable {
                 occurredAt: input.occurredAt
             )
         }
+    }
+
+    /// Apple Wallet hängt den Ort an den Händler an („Bistro Nord. Musterstadt, Musterstadt“).
+    /// Ohne Kürzung entstünde je Ort ein eigener Händler, und der Ortsname
+    /// würde beim Bankabgleich als Händlerähnlichkeit zählen. Mindestens drei
+    /// Zeichen vor dem Punkt, damit „Dr. Müller, Wien“ erhalten bleibt.
+    static func removingWalletLocation(_ merchant: String) -> String {
+        merchant.replacingOccurrences(
+            of: #"^(.{3,})\.\s+[^.,\d]+,\s*[^.,\d]+$"#,
+            with: "$1",
+            options: .regularExpression
+        )
     }
 
     private func recordLocked(

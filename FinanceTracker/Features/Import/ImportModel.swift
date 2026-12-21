@@ -8,11 +8,38 @@ final class ImportModel {
 
     enum Phase: Equatable {
         case idle
-        case running
+        case preparing(ImportProgress)
+        case savingAccount
+        case committing
+        case rollingBack(UUID)
+        case choosingColumns
         case reviewing(fileName: String?, providerName: String)
         case needsAccount(suggestedName: String)
         case completed(ImportResult)
         case failed(String)
+
+        /// Vorbereitungen kann man ersetzen. Einen begonnenen Schreibvorgang
+        /// muss erst das Repository abschließen, auch bei einem zweiten Klick.
+        var isWriting: Bool {
+            switch self {
+            case .savingAccount, .committing, .rollingBack: true
+            default: false
+            }
+        }
+
+        var allowsRollback: Bool {
+            switch self {
+            case .idle, .completed, .failed: true
+            default: false
+            }
+        }
+
+        var allowsColumnChoice: Bool {
+            switch self {
+            case .choosingColumns, .reviewing, .failed: true
+            default: false
+            }
+        }
     }
 
     private let dependencies: Dependencies
@@ -32,7 +59,10 @@ final class ImportModel {
     /// Laden des Import-Verlaufs (AGENTS #37). Ein Fehler erscheint als
     /// Hinweis, nicht als „keine Importe".
     private(set) var historyLoadState: LoadState = .idle
-    private(set) var isRollingBack = false
+    var isRollingBack: Bool {
+        if case .rollingBack = phase { return true }
+        return false
+    }
 
     /// Zeilengründe eines gespeicherten Imports (Verlauf → Sheet). Eigenes
     /// Laden, damit der Stand nach Neustart oder Sync frisch aus dem Store
@@ -45,8 +75,20 @@ final class ImportModel {
     private var hasExplicitAccountSelection = false
 
     func selectTargetAccount(_ accountID: UUID?) {
+        guard !phase.isWriting, progress == nil else { return }
         selectedAccountID = accountID
         hasExplicitAccountSelection = accountID != nil
+    }
+
+    /// Die vorhandene Vorschau bleibt an ihr ursprüngliches Konto gebunden.
+    /// Bei einer bewussten Zieländerung alle kontospezifischen Entscheidungen
+    /// mit der bereits eingelesenen Datei neu prüfen, auch Duplikate und Salden.
+    func changePreviewTarget(to id: UUID) async {
+        guard case .reviewing = phase, let preparedImport,
+              id != preparedImport.targetAccountID, lastPreparation != nil,
+              accounts.contains(where: { $0.id == id && $0.isActive }) else { return }
+        selectTargetAccount(id)
+        await retryLastFile()
     }
 
     var preparedTargetAccountName: String? {
@@ -55,15 +97,105 @@ final class ImportModel {
     }
 
     var canChangeTargetAccount: Bool {
-        guard preparedImport == nil else { return false }
-        if case .running = phase { return false }
-        return true
+        preparedImport == nil && canPickFile
     }
 
-    private var pendingFile: ImportFile?
+    var canPickFile: Bool { !phase.isWriting && progress == nil }
+
+    private var pendingFile: StatementSource?
+    var progress: ImportProgress? {
+        guard case .preparing(let value) = phase else { return nil }
+        return value
+    }
+    private(set) var previewTransactions: [Transaction] = []
+    private(set) var previewUpdates: [Transaction] = []
+    private(set) var previewUpdateNotes: [UUID: String] = [:]
+    private(set) var preparationID = UUID()
+    @ObservationIgnored private var cancelWorker: (() -> Void)?
+
+    var columnSelection: ImportColumns? {
+        guard let table = pendingFile?.table else { return nil }
+        return ImportColumns(table: table, selected: preparedImport?.mapping)
+    }
+
+    func applyColumns(_ columns: ImportColumns) async {
+        guard phase.allowsColumnChoice, let file = pendingFile, let mapping = columns.validated else { return }
+        let provider = GenericCSVProvider(fallbackCurrency: targetCurrency, forcedMapping: mapping)
+        do {
+            try await runPreparation(file, providerDisplayName: provider.displayName, provider: provider)
+        } catch is CancellationError {
+            return
+        } catch let error as ImportError {
+            fail(error.userFacingMessage)
+        } catch {
+            fail(String(localized: "Die Datei konnte nicht erneut vorbereitet werden."))
+        }
+    }
+
+    func confirmReview(_ confirmed: Bool) {
+        guard case .reviewing = phase else { return }
+        preparedImport?.reviewConfirmed = confirmed
+    }
+
+    func cancelPreparation() {
+        guard progress != nil else { return }
+        reset()
+    }
+
+    private func reporter(for id: UUID) -> StatementSource.Progress {
+        { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.preparationID == id, self.progress != nil else { return }
+                self.phase = .preparing(value)
+            }
+        }
+    }
+
+    /// Die Dateiarbeit ist abbrechbar. Ein spätes Ergebnis einer abgebrochenen
+    /// Datei darf niemals die Vorschau der nächsten Datei überschreiben.
+    private func work<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        let id = preparationID
+        // Vision arbeitet mit Standard-Priorität. Ein Ergebnisstrom hält
+        // diese Arbeit von der Priorität des UI-Aufrufers getrennt und lässt
+        // den Dialog auch während der Erkennung einer Seite sofort abbrechen.
+        let (values, continuation) = AsyncThrowingStream<T, Error>.makeStream()
+        let task = Task.detached(priority: .medium) {
+            do {
+                continuation.yield(try await operation())
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        cancelWorker = {
+            task.cancel()
+            continuation.finish(throwing: CancellationError())
+        }
+        defer {
+            task.cancel()
+            if preparationID == id {
+                cancelWorker = nil
+                if Task.isCancelled { reset() }
+            }
+        }
+        var iterator = values.makeAsyncIterator()
+        let result: T?
+        do {
+            result = try await iterator.next()
+        } catch {
+            // Auch ein schon eingetroffener Fehler einer alten Datei darf
+            // eine jüngere Vorschau nicht mehr verändern.
+            guard preparationID == id, !Task.isCancelled else { throw CancellationError() }
+            if error is CancellationError { reset() }
+            throw error
+        }
+        guard preparationID == id, !Task.isCancelled, let result else { throw CancellationError() }
+        return result
+    }
+
     /// Letzte Vorbereitung, damit „Trotzdem importieren“ dieselbe Datei mit
     /// demselben Format erneut vorbereiten kann.
-    private var lastPreparation: (file: ImportFile, providerDisplayName: String, provider: any ImportProvider)?
+    private var lastPreparation: (file: StatementSource, providerDisplayName: String, provider: any ImportProvider)?
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -144,44 +276,39 @@ final class ImportModel {
     }
 
     func prepareFile(at url: URL) async {
-        dismissCommittedIssues()
-        phase = .running
-        preparedImport = nil
-        lastCompletedBatchID = nil
+        guard !phase.isWriting else { return }
+        reset()
+        phase = .preparing(.reading)
+        let id = preparationID
+        let report = reporter(for: id)
         do {
-            // Datei-I/O + Provider-Erkennung + Parsing laufen
-            // im Hintergrund (Task.detached); das Model bleibt @MainActor
-            // für State (phase/preparedImport), Loading-State via .running.
-            let file = try await Task.detached(priority: .userInitiated) {
-                try await ImportFileLoader().load(at: url)
-            }.value
-            pendingFile = file
-
-            // Wenn der Nutzer noch kein Zielkonto ausdrücklich gewählt hat,
-            // ordnet die App die Datei eindeutig über Endziffern oder Namen zu.
-            if !hasExplicitAccountSelection {
-                let candidateAccounts = accounts
-                let matchedAccountID = await Task.detached(priority: .userInitiated) {
-                    ImportAccountMatcher.matchAccountID(for: file, accounts: candidateAccounts)
-                }.value
-                if let matchedAccountID {
-                    selectedAccountID = matchedAccountID
-                }
-            }
-
-            let pipelineSnapshot = pipeline
-            let detected = try await Task.detached(priority: .userInitiated) {
-                try await pipelineSnapshot.detectProvider(for: file)
-            }.value
-
-            guard selectedAccountID != nil else {
-                phase = .needsAccount(
-                    suggestedName: ""
+            let candidates = hasExplicitAccountSelection ? [] : accounts
+            let history = recentBatches
+            let transactions = dependencies.transactionRepository
+            let (file, matchedID) = try await work {
+                let original = try await ImportFileLoader().load(at: url)
+                try Task.checkCancellation()
+                let source = try StatementSource(original, progress: report)
+                let matched = ImportAccountMatcher.matchAccountID(for: original, accounts: candidates,
+                    statementLines: source.pages.isEmpty ? [] : source.lines,
+                    statedLast4: source.table?.accountLast4)
+                if source.table?.accountLast4 != nil, matched != nil { return (source, matched) }
+                let previous = try await ImportAccountMatcher.previousTarget(
+                    fileHash: source.fileHash, accounts: candidates, batches: history, transactions: transactions
                 )
+                return (source, previous ?? matched)
+            }
+            pendingFile = file
+            if let matchedID { selectedAccountID = matchedID }
+            guard selectedAccountID != nil else {
+                phase = .needsAccount(suggestedName: "")
                 return
             }
-
+            let pipelineSnapshot = pipeline
+            let detected = try await work { try await pipelineSnapshot.detectProvider(for: file) }
             try await process(file: file, detectedProvider: detected)
+        } catch is CancellationError {
+            if preparationID == id { reset() }
         } catch let error as ImportError {
             phase = .failed(error.userFacingMessage)
         } catch {
@@ -190,8 +317,8 @@ final class ImportModel {
     }
 
     func fileSelectionFailed() {
-        preparedImport = nil
-        lastCompletedBatchID = nil
+        guard canPickFile else { return }
+        reset()
         phase = .failed(String(localized: "Die Dateiauswahl ist fehlgeschlagen. Bitte versuche es erneut."))
     }
 
@@ -201,6 +328,8 @@ final class ImportModel {
     func createAccount(named name: String) async -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, canChangeTargetAccount else { return false }
+        let previousPhase = phase
+        phase = .savingAccount
         let account = Account(name: trimmed, type: .checking, currency: dependencies.baseCurrency, source: .csvImport)
         do {
             try await dependencies.accountRepository.upsert([account])
@@ -209,24 +338,24 @@ final class ImportModel {
             return false
         }
         await loadAccounts()
-        selectedAccountID = account.id
+        phase = previousPhase
+        selectTargetAccount(account.id)
         dependencies.changeTracker.markChanged()
         return true
     }
 
     func createAccountAndContinue(named name: String) async {
-        guard let file = pendingFile else { return }
+        guard case .needsAccount = phase, let file = pendingFile else { return }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        // Bleibt in `.needsAccount`, bis das Konto steht; kein Umweg über idle.
         guard await createAccount(named: name) else { return }
-        phase = .running
+        phase = .preparing(.parsing)
 
         do {
             let pipelineSnapshot = pipeline
-            let detected = try await Task.detached(priority: .userInitiated) {
-                try await pipelineSnapshot.detectProvider(for: file)
-            }.value
+            let detected = try await work { try await pipelineSnapshot.detectProvider(for: file) }
             try await process(file: file, detectedProvider: detected)
+        } catch is CancellationError {
+            return
         } catch let error as ImportError {
             phase = .failed(error.userFacingMessage)
         } catch {
@@ -234,19 +363,31 @@ final class ImportModel {
         }
     }
 
-    private func process(file: ImportFile, detectedProvider: (any ImportProvider)?) async throws {
+    private func process(file: StatementSource, detectedProvider: (any ImportProvider)?) async throws {
         if let provider = detectedProvider {
             try await runPreparation(file, providerDisplayName: provider.displayName, provider: provider)
             return
         }
 
-        // Klare Akzeptanzgrenze (Option A): Keine manuelle Spaltenzuordnung;
-        // Dateien ohne eindeutig erkennbare Datums- und Betragsspalte werden
-        // nachvollziehbar abgelehnt statt geraten (#17).
+        if file.table != nil {
+            phase = .choosingColumns
+            return
+        }
         pendingFile = nil
-        phase = .failed(
-            String(localized: "Diese Datei wurde nicht als unterstützter Kontoauszug erkannt. Unterstützt werden CSV-, Excel- und textbasierte PDF-Exporte mit eindeutiger Datums- und Betragsspalte.")
-        )
+        phase = .failed(String(localized: "Diese Datei wurde nicht als Kontoauszug erkannt. Wähle eine CSV-, Excel- oder PDF-Datei mit Buchungsdaten und Beträgen."))
+    }
+
+    private func dateKey(_ source: StatementSource, accountID: UUID, mapping: GenericCSVMapping?) -> String? {
+        guard let shape = source.formatKey, let date = mapping?.dateColumn,
+              let index = source.table?.document.headers.firstIndex(of: date) else { return nil }
+        return "importMonthFirst.\(accountID.uuidString).\(shape).\(index)"
+    }
+
+    func applyDateOrder(monthFirst: Bool) async {
+        guard case .reviewing = phase, let last = lastPreparation, let prepared = preparedImport,
+              let key = dateKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping) else { return }
+        dependencies.userDefaults.set(monthFirst, forKey: key)
+        await retryLastFile()
     }
 
     /// Bedeutung unbekannter Buchungsarten, die der Nutzer pro Konto
@@ -258,37 +399,38 @@ final class ImportModel {
         return (stored?[accountID.uuidString] ?? [:]).compactMapValues(TransactionTypeMeaning.init(rawValue:))
     }
 
-    /// Dezimaltrenner, den der Nutzer für mehrdeutige Beträge dieses Kontos
-    /// bestätigt hat („1.000" = tausend oder eins).
-    private static let decimalSeparatorDefaultsKey = "importDecimalSeparatorByAccount"
-
-    func savedDecimalSeparator(for accountID: UUID) -> Character? {
-        let stored = dependencies.userDefaults.dictionary(forKey: Self.decimalSeparatorDefaultsKey) as? [String: String]
-        return stored?[accountID.uuidString]?.first
+    /// Die Antwort gilt für ein bestimmtes Format desselben Zielkontos.
+    /// Bei einer anderen Betrags-/Saldozuordnung erneut nachfragen.
+    private func decimalKey(_ source: StatementSource, accountID: UUID, mapping: GenericCSVMapping?) -> String? {
+        guard let shape = source.formatKey, let mapping, let headers = source.table?.document.headers else { return nil }
+        let fields = [mapping.amountColumn, mapping.debitColumn, mapping.creditColumn, mapping.balanceColumn]
+        let indices = fields.map { name in
+            name.flatMap { headers.firstIndex(of: $0) }.map(String.init) ?? "_"
+        }.joined(separator: "-")
+        return "importDecimal.\(accountID.uuidString).\(shape).\(indices)"
     }
 
-    /// Merkt sich die Antwort für das Konto und liest die Datei damit neu.
     func applyDecimalSeparator(_ separator: Character) async {
-        guard let accountID = preparedImport?.targetAccountID ?? selectedAccountID else { return }
-        var stored = dependencies.userDefaults.dictionary(forKey: Self.decimalSeparatorDefaultsKey) as? [String: String] ?? [:]
-        stored[accountID.uuidString] = String(separator)
-        dependencies.userDefaults.set(stored, forKey: Self.decimalSeparatorDefaultsKey)
+        guard case .reviewing = phase, separator == "." || separator == ",",
+              let last = lastPreparation, let prepared = preparedImport,
+              let key = decimalKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping) else { return }
+        dependencies.userDefaults.set(String(separator), forKey: key)
+        await retryLastFile()
+    }
 
-        guard let last = lastPreparation else { return }
-        do {
-            try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: last.provider)
-        } catch let error as ImportError {
-            fail(error.userFacingMessage)
-        } catch {
-            fail(String(localized: "Die Datei konnte nicht erneut vorbereitet werden."))
-        }
+    func resetFormatChoices() async {
+        guard case .reviewing = phase, let last = lastPreparation, let prepared = preparedImport else { return }
+        let keys = [dateKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping),
+                    decimalKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping)]
+        for key in keys.compactMap({ $0 }) { dependencies.userDefaults.removeObject(forKey: key) }
+        await retryLastFile()
     }
 
     /// Speichert die Zuordnung für das Zielkonto und bereitet die Datei neu
     /// vor; beim nächsten Import desselben Kontos fragt die Vorschau nicht
     /// mehr.
     func applyTypeMeanings(_ choices: [String: TransactionTypeMeaning]) async {
-        guard let accountID = preparedImport?.targetAccountID ?? selectedAccountID, !choices.isEmpty else { return }
+        guard case .reviewing = phase, let accountID = preparedImport?.targetAccountID, !choices.isEmpty else { return }
         var stored = dependencies.userDefaults.dictionary(forKey: Self.typeMeaningsDefaultsKey) as? [String: [String: String]] ?? [:]
         var forAccount = stored[accountID.uuidString] ?? [:]
         for (key, meaning) in choices { forAccount[key] = meaning.rawValue }
@@ -298,6 +440,8 @@ final class ImportModel {
         guard let last = lastPreparation else { return }
         do {
             try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: last.provider)
+        } catch is CancellationError {
+            return
         } catch let error as ImportError {
             fail(error.userFacingMessage)
         } catch {
@@ -305,15 +449,14 @@ final class ImportModel {
         }
     }
 
-    /// Übernimmt auch die Zeilen, die schon aus einer anderen Quelle auf dem
-    /// Konto liegen (die Vorschau hatte sie übersprungen).
     /// Stellt ein noch leeres Zielkonto auf die Währung der Datei um und
     /// bereitet die Vorschau neu vor (z. B. Dollar-Export auf ein neu
     /// angelegtes Euro-Konto).
     func switchTargetAccountCurrency(to currency: CurrencyCode) async {
-        guard let last = lastPreparation, let accountID = selectedAccountID,
-              preparedImport?.targetAccountIsEmpty == true,
+        guard case .reviewing = phase, let last = lastPreparation,
+              let accountID = preparedImport?.targetAccountID, preparedImport?.targetAccountIsEmpty == true,
               var account = accounts.first(where: { $0.id == accountID }) else { return }
+        phase = .savingAccount
         do {
             account.currency = currency
             try await dependencies.accountRepository.upsert([account])
@@ -322,6 +465,11 @@ final class ImportModel {
             selectedAccountID = accountID
             let provider = (last.provider as? GenericCSVProvider)?.with(fallbackCurrency: currency) ?? last.provider
             try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: provider)
+        } catch is CancellationError {
+            if case .savingAccount = phase {
+                fail(String(localized: "Die Kontowährung konnte nicht umgestellt werden."))
+            }
+            return
         } catch let error as ImportError {
             fail(error.userFacingMessage)
         } catch {
@@ -329,8 +477,9 @@ final class ImportModel {
         }
     }
 
+    /// Die Ausnahme gilt nur für die aktuelle Vorschau und ist umkehrbar.
     func includeCrossSourceDuplicates() async {
-        guard let last = lastPreparation else { return }
+        guard case .reviewing = phase, let last = lastPreparation else { return }
         do {
             try await runPreparation(
                 last.file,
@@ -338,6 +487,8 @@ final class ImportModel {
                 provider: last.provider,
                 importCrossSourceDuplicates: true
             )
+        } catch is CancellationError {
+            return
         } catch let error as ImportError {
             fail(error.userFacingMessage)
         } catch {
@@ -346,7 +497,7 @@ final class ImportModel {
     }
 
     private func runPreparation(
-        _ file: ImportFile,
+        _ file: StatementSource,
         providerDisplayName: String,
         provider: any ImportProvider,
         importCrossSourceDuplicates: Bool = false
@@ -360,9 +511,17 @@ final class ImportModel {
         // Gespeicherte Zuordnungen unbekannter Buchungsarten für dieses Konto.
         let effectiveProvider: any ImportProvider
         if let generic = provider as? GenericCSVProvider {
+            let mapping = generic.forcedMapping ?? file.table?.mapping
+            let key = dateKey(file, accountID: accountID, mapping: mapping)
+            let monthFirst = key.flatMap { dependencies.userDefaults.object(forKey: $0) as? Bool }
+            let separator = decimalKey(file, accountID: accountID, mapping: mapping)
+                .flatMap { dependencies.userDefaults.string(forKey: $0) }
+                .flatMap { $0 == "." || $0 == "," ? $0.first : nil }
             effectiveProvider = generic
+                .with(fallbackCurrency: targetCurrency)
+                .with(monthFirst: monthFirst)
                 .with(typeMeanings: savedTypeMeanings(for: accountID))
-                .with(decimalSeparatorChoice: savedDecimalSeparator(for: accountID))
+                .with(decimalSeparatorChoice: separator)
         } else {
             effectiveProvider = provider
         }
@@ -377,17 +536,23 @@ final class ImportModel {
             accountRepository: dependencies.accountRepository
         )
 
-        phase = .running
-        // prepare (Spreadsheet-Normalisierung via
-        // XLSXConverter.csvText, CSVReader.parse, Fingerprint-/Rule-Loop)
-        // läuft im Hintergrund; State-Updates bleiben auf dem MainActor.
-        let prepared = try await Task.detached(priority: .userInitiated) {
-            try await singleProviderPipeline.prepare(
-                file,
-                into: accountID,
-                importCrossSourceDuplicates: importCrossSourceDuplicates
+        phase = .preparing(.parsing)
+        preparationID = UUID()
+        let id = preparationID
+        let report = reporter(for: id)
+        preparedImport = nil
+        let (prepared, rows, updates, notes) = try await work {
+            let prepared = try await singleProviderPipeline.prepare(
+                file, into: accountID, importCrossSourceDuplicates: importCrossSourceDuplicates, progress: report
             )
-        }.value
+            let rows = prepared.transactions.sorted { $0.displayDate > $1.displayDate }
+            let updates = prepared.updates.sorted { $0.displayDate > $1.displayDate }
+            let notes = ImportPreviewPresentation.updateNotes(for: updates, mutations: prepared.mutations)
+            return (prepared, rows, updates, notes)
+        }
+        previewTransactions = rows
+        previewUpdates = updates
+        previewUpdateNotes = notes
 
         // Nur Duplikate und nichts Neues: direkt zum Ergebnis. Bringt die
         // Datei einen neueren Kontostand mit, bleibt die Vorschau, damit er
@@ -395,37 +560,24 @@ final class ImportModel {
         if prepared.transactions.isEmpty
             && prepared.updates.isEmpty
             && prepared.duplicateCount > 0
-            && !prepared.reportedBalanceIsNew {
-            phase = .completed(
-                ImportResult(
-                    providerIdentifier: provider.identifier,
-                    totalRows: prepared.totalRows,
-                    importedCount: 0,
-                    updatedCount: 0,
-                    duplicateCount: prepared.duplicateCount,
-                    failedCount: prepared.failedCount,
-                    isExactFileReplay: prepared.isExactFileReplay,
-                    crossSourceHintCount: prepared.crossSourceHints.count,
-                    crossSourceDuplicateCount: prepared.crossSourceDuplicates.count
-                )
-            )
+            && !prepared.reportedBalanceIsNew
+            && prepared.failedCount == 0 && prepared.canCommit {
+            phase = .completed(prepared.importResultPreview)
             lastCommittedIssues = prepared.issues
-            pendingFile = nil
-            preparedImport = nil
+            releasePreview()
             await loadHistory()
             return
         }
 
         preparedImport = prepared
-        phase = .reviewing(fileName: file.fileName, providerName: providerDisplayName)
+        phase = .reviewing(fileName: file.original.fileName, providerName: providerDisplayName)
     }
 
     /// Nur den Kontostand aus der Datei übernehmen, keine Buchungen.
     func confirmBalanceOnly() async {
-        guard let prepared = preparedImport else { return }
-        // Mehrdeutige Beträge erst nach der Antwort übernehmen (#17).
-        guard prepared.assumedDecimalSeparator == nil else { return }
-        phase = .running
+        guard case .reviewing = phase, let prepared = preparedImport else { return }
+        guard prepared.canCommit, prepared.reportedBalanceIsNew else { return }
+        phase = .committing
         do {
             try await pipeline.commitBalanceOnly(prepared)
             phase = .completed(ImportResult(
@@ -441,26 +593,25 @@ final class ImportModel {
         } catch {
             phase = .failed(String(localized: "Der Kontostand konnte nicht gespeichert werden."))
         }
-        pendingFile = nil
-        preparedImport = nil
+        releasePreview()
     }
 
     func confirmImport() async {
-        guard let prepared = preparedImport else { return }
-        phase = .running
+        guard case .reviewing = phase, let prepared = preparedImport,
+              prepared.canCommit, prepared.hasChanges else { return }
+        phase = .committing
         do {
             let result = try await pipeline.commit(prepared)
             lastCompletedAccountName = accounts.first(where: { $0.id == prepared.targetAccountID })?.name
             lastCommittedIssues = prepared.issues
-            phase = .completed(result)
             if let batch = prepared.batch {
                 lastCompletedBatchID = batch.id
                 await mirrorCashWithdrawals(importBatchID: batch.id)
             }
             dependencies.changeTracker.markChanged()
             await loadHistory()
-            pendingFile = nil
-            preparedImport = nil
+            releasePreview()
+            phase = .completed(result)
         } catch {
             // Vorbereitung bleibt: „Erneut versuchen“ bereitet die Datei neu vor.
             preparedImport = nil
@@ -472,10 +623,11 @@ final class ImportModel {
     var canRetryLastFile: Bool { lastPreparation != nil }
 
     func retryLastFile() async {
-        guard let last = lastPreparation else { return }
-        phase = .running
+        guard canPickFile, let last = lastPreparation else { return }
         do {
             try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: last.provider)
+        } catch is CancellationError {
+            return
         } catch let error as ImportError {
             fail(error.userFacingMessage)
         } catch {
@@ -503,9 +655,9 @@ final class ImportModel {
     }
 
     func rollback(batchID: UUID) async {
-        guard !isRollingBack else { return }
-        isRollingBack = true
-        defer { isRollingBack = false }
+        guard phase.allowsRollback else { return }
+        var next = phase
+        phase = .rollingBack(batchID)
         do {
             let batch = try await dependencies.importBatchRepository.batch(id: batchID)
             let insertedIDs = Set(batch?.mutations.filter { $0.kind == .inserted }.map(\.transactionID) ?? [])
@@ -517,19 +669,13 @@ final class ImportModel {
             if lastCompletedBatchID == batchID {
                 dismissCommittedIssues()
                 lastCompletedBatchID = nil
-                if case .completed = phase {
-                    phase = .idle
-                }
+                lastCompletedAccountName = nil
+                next = .idle
             }
             await loadHistory()
+            phase = next
         } catch {
-            // Eine laufende Vorschau bleibt erhalten.
-            switch phase {
-            case .idle, .completed, .failed:
-                phase = .failed(String(localized: "Der Import konnte nicht rückgängig gemacht werden."))
-            default:
-                break
-            }
+            phase = .failed(String(localized: "Der Import konnte nicht rückgängig gemacht werden."))
         }
     }
 
@@ -542,11 +688,22 @@ final class ImportModel {
         lastCompletedBatchID != nil
     }
 
-    func reset() {
-        dismissCommittedIssues()
+    private func releasePreview() {
         pendingFile = nil
-        preparedImport = nil
         lastPreparation = nil
+        preparedImport = nil
+        previewTransactions = []
+        previewUpdates = []
+        previewUpdateNotes = [:]
+    }
+
+    func reset() {
+        guard !phase.isWriting else { return }
+        preparationID = UUID()
+        cancelWorker?()
+        cancelWorker = nil
+        dismissCommittedIssues()
+        releasePreview()
         lastCompletedBatchID = nil
         lastCompletedAccountName = nil
         phase = .idle

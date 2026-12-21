@@ -19,6 +19,22 @@ extension FocusedValues {
     }
 }
 
+/// Das aktive Hauptfenster besitzt die Dateiauswahl und die Importvorschau.
+struct OpenStatementAction {
+    let open: () -> Void
+}
+
+private struct OpenStatementKey: FocusedValueKey {
+    typealias Value = OpenStatementAction
+}
+
+extension FocusedValues {
+    var openStatement: OpenStatementAction? {
+        get { self[OpenStatementKey.self] }
+        set { self[OpenStatementKey.self] = newValue }
+    }
+}
+
 /// Öffnet die Prüfliste aus dem fokussierten Fenster.
 struct OpenReviewQueueAction {
     let open: () -> Void
@@ -153,6 +169,7 @@ extension FocusedValues {
 /// Text-Shortcuts (außer Undo/Redo, P1) und sind nur im fokussierten
 /// Screen aktiv.
 struct FinanceCommands: Commands {
+    @FocusedValue(\.openStatement) private var openStatement: OpenStatementAction?
     @FocusedValue(\.openCommandPalette) private var openCommandPalette: OpenCommandPaletteAction?
     @FocusedValue(\.openReviewQueue) private var openReviewQueue: OpenReviewQueueAction?
     @FocusedValue(\.refreshActiveScreen) private var refreshActiveScreen: RefreshActiveScreenAction?
@@ -193,6 +210,12 @@ struct FinanceCommands: Commands {
         }
 
         CommandGroup(after: .newItem) {
+            Button("Kontoauszug öffnen…") {
+                openStatement?.open()
+            }
+            .keyboardShortcut("o", modifiers: .command)
+            .disabled(openStatement == nil)
+            Divider()
             Button("Befehlspalette öffnen") {
                 openCommandPalette?.open()
             }

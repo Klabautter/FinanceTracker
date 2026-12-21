@@ -50,9 +50,52 @@ enum StatementBalanceExtractor {
     /// Betrag mit zwei Nachkommastellen, optional mit Tausendertrennern
     /// und Vorzeichen davor oder dahinter („2.415,65-").
     private static let amountRegex = try! NSRegularExpression(
-        pattern: #"([-+−]?)\s?(\d{1,3}(?:[.,'’ ]\d{3})*[.,]\d{2})(?!\d)\s?(-?)"#
+        pattern: #"(?<![\d.,'’])(?:\(\s*)?[+−-]?\s?[€$£]?\s?[+−-]?(?:\d{1,3}(?:[.,'’\p{Zs}]\d{3})+|\d+)[.,]\d{2}(?![\d.,'’])(?:\s?[+−-])?(?:\s?\))?"#
     )
-    private static let currencyRegex = try! NSRegularExpression(pattern: #"\b([A-Z]{3})\b|([€$£])"#)
+
+    private static let openingKeywords = [
+        "ANFANGSSALDO", "ANFANGSBESTAND", "ALTER SALDO", "ALTER KONTOSTAND",
+        "OPENING BALANCE", "STARTING BALANCE", "BEGINNING BALANCE", "BALANCE BROUGHT FORWARD", "PREVIOUS BALANCE"
+    ]
+
+    private static func isOpening(_ text: String) -> Bool {
+        openingKeywords.contains(where: text.contains) ||
+            (text.contains("KONTOSTAND AM") && text.contains("AUSZUG NR"))
+    }
+
+    static func openingBalance(in lines: [String], currency: CurrencyCode) -> Money? {
+        var amounts = Set<Money>()
+        var dated: [Date: Set<Money>] = [:]
+        for line in lines {
+            let text = normalized(line)
+            // Einige Abrechnungen bezeichnen beide Stände nur mit
+            // „Kontostand am“. Nur das Paar an den beiden ausgewiesenen
+            // Periodengrenzen belegt, welcher Betrag der Anfangsstand ist.
+            if text.trimmingCharacters(in: .whitespaces).hasPrefix("KONTOSTAND AM "),
+               !excluded.contains(where: text.contains),
+               let match = date(in: line, calendar: .current) {
+                let rest = (line as NSString).replacingCharacters(in: match.1, with: " ")
+                if let code = statedCurrency(in: rest, default: currency), let value = lastAmount(in: rest) {
+                    dated[match.0, default: []].insert(Money(amount: value, currency: code))
+                }
+            }
+            guard isOpening(text), !closingKeywords.contains(where: text.contains),
+                  !excluded.contains(where: text.contains) else { continue }
+            var rest = line as NSString
+            for match in dates(in: line, calendar: .current).reversed() {
+                rest = rest.replacingCharacters(in: match.range, with: " ") as NSString
+            }
+            guard let code = statedCurrency(in: rest as String, default: currency),
+                  let value = lastAmount(in: rest as String) else { continue }
+            amounts.insert(Money(amount: value, currency: code))
+        }
+        if dated.count == 2, let period = statementPeriod(in: lines, calendar: .current),
+           let first = dated[period.start], let last = dated[period.end],
+           last.count == 1, first.first?.currency == last.first?.currency {
+            amounts.formUnion(first)
+        }
+        return amounts.count == 1 ? amounts.first : nil
+    }
 
     static func closingBalance(
         in lines: [String],
@@ -66,14 +109,14 @@ enum StatementBalanceExtractor {
             // Das Stichwort steht vor dem Datum („Kontostand am …"); eine
             // Buchungszeile beginnt mit dem Datum und zählt nicht.
             let beforeDate = normalized((line as NSString).substring(to: dateRange.location))
-            guard keywords.contains(where: beforeDate.contains) else { continue }
+            guard !isOpening(normalized(line)), keywords.contains(where: beforeDate.contains) else { continue }
             let rest = (line as NSString).replacingCharacters(in: dateRange, with: " ")
             guard let lineCurrency = statedCurrency(in: rest, default: currency),
                   let amount = lastAmount(in: rest) else { continue }
             candidates.append((day, Money(amount: amount, currency: lineCurrency)))
         }
         if candidates.isEmpty,
-           let periodEnd = statementPeriodEnd(in: lines, calendar: calendar),
+           let periodEnd = statementPeriod(in: lines, calendar: calendar)?.end,
            let amount = undatedClosingAmount(in: lines, currency: currency, calendar: calendar) {
             candidates.append((periodEnd, amount))
         }
@@ -92,8 +135,8 @@ enum StatementBalanceExtractor {
     /// Ende des Auszugszeitraums: eine Zeile mit genau zwei Daten, die ein
     /// Bis-Wort oder Strich verbindet, und ohne Betrag. Nennt der Auszug
     /// verschiedene Zeiträume, ist das Ende unklar.
-    private static func statementPeriodEnd(in lines: [String], calendar: Calendar) -> Date? {
-        var ends = Set<Date>()
+    private static func statementPeriod(in lines: [String], calendar: Calendar) -> DateInterval? {
+        var periods = Set<DateInterval>()
         for line in lines {
             let found = dates(in: line, calendar: calendar)
             guard found.count == 2 else { continue }
@@ -105,13 +148,13 @@ enum StatementBalanceExtractor {
             var rest = line as NSString
             for match in found.reversed() { rest = rest.replacingCharacters(in: match.range, with: " ") as NSString }
             guard lastAmount(in: rest as String) == nil else { continue }
-            ends.insert(max(found[0].day, found[1].day))
+            periods.insert(DateInterval(start: min(found[0].day, found[1].day), end: max(found[0].day, found[1].day)))
         }
-        return ends.count == 1 ? ends.first : nil
+        return periods.count == 1 ? periods.first : nil
     }
 
     /// Der eine Endstand ohne Datum; bei mehreren Beträgen keiner (#17).
-    private static func undatedClosingAmount(in lines: [String], currency: CurrencyCode, calendar: Calendar) -> Money? {
+    static func undatedClosingAmount(in lines: [String], currency: CurrencyCode, calendar: Calendar = .current) -> Money? {
         var amounts = Set<Money>()
         for line in lines {
             let text = normalized(line)
@@ -174,32 +217,15 @@ enum StatementBalanceExtractor {
 
     private static func lastAmount(in text: String) -> Decimal? {
         let range = NSRange(text.startIndex..., in: text)
-        guard let match = amountRegex.matches(in: text, range: range).last,
-              let numberRange = Range(match.range(at: 2), in: text) else { return nil }
-        var number = String(text[numberRange])
-        // Tausendertrenner als Leerzeichen oder Apostroph entfernen; Punkt
-        // und Komma löst DecimalParser auf.
-        number.removeAll { $0 == " " || $0 == "'" || $0 == "’" }
-        guard let value = DecimalParser.parse(number) else { return nil }
-        let leading = Range(match.range(at: 1), in: text).map { String(text[$0]) } ?? ""
-        let trailing = Range(match.range(at: 3), in: text).map { String(text[$0]) } ?? ""
-        let negative = leading == "-" || leading == "−" || trailing == "-"
-        return negative ? -value : value
+        let matches = amountRegex.matches(in: text, range: range)
+        // Mehrere Beträge in derselben Übersichtszeile können etwa einen
+        // verfügbaren Rahmen oder einen Umrechnungswert enthalten.
+        guard matches.count == 1, let match = matches.first,
+              let span = Range(match.range, in: text) else { return nil }
+        return CSVMoneyParser.parse(String(text[span]))
     }
 
-    /// Die genannte Währung; ohne Angabe die des Kontos. Mehrere
-    /// verschiedene Währungen in einer Zeile sind unklar (`nil`).
     private static func statedCurrency(in text: String, default currency: CurrencyCode) -> CurrencyCode? {
-        let symbols: [String: String] = ["€": "EUR", "$": "USD", "£": "GBP"]
-        let range = NSRange(text.startIndex..., in: text)
-        let found = Set(currencyRegex.matches(in: text, range: range).compactMap { match -> String? in
-            if let code = Range(match.range(at: 1), in: text).map({ String(text[$0]) }),
-               CurrencyConverter.referenceEURRates.keys.contains(CurrencyCode(code)) || code == "EUR" {
-                return code
-            }
-            return Range(match.range(at: 2), in: text).flatMap { symbols[String(text[$0])] }
-        })
-        guard found.count <= 1 else { return nil }
-        return found.first.map(CurrencyCode.init) ?? currency
+        CSVMoneyParser.resolveCurrency(text, currencyRaw: nil, headerCurrency: nil, fallback: currency)
     }
 }

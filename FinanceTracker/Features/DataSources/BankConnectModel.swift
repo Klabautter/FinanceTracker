@@ -44,11 +44,18 @@ final class BankConnectModel {
     /// fügt die finale Browser-URL hier ein).
     var redirectURLInput: String = "https://enablebanking.com/redirect"
 
-    var country: String = "DE"
+    private(set) var country: String = "DE"
     var searchText: String = ""
 
     private(set) var institutions: [BankInstitution] = []
-    private(set) var isLoadingInstitutions = false
+    /// Laden der Bankliste (AGENTS #37). Gehört immer zur jüngsten Anfrage
+    /// (`institutionsRequestID`); verspätete Antworten, Fehler und `defer`s
+    /// älterer Anfragen ändern weder Liste noch Spinner noch Phase.
+    private(set) var institutionsLoadState: LoadState = .idle
+    var isLoadingInstitutions: Bool { institutionsLoadState.isLoading }
+    /// Identität der jüngsten Bankliste-Anfrage. Ein Ländervergleich reicht
+    /// nicht: Bei DE → AT → DE trüge die alte DE-Antwort dasselbe Land.
+    private var institutionsRequestID = 0
 
     private var selectedInstitution: BankInstitution?
     private var pendingConnectionID: String?
@@ -441,29 +448,79 @@ final class BankConnectModel {
         pendingConnectionID = nil
         pendingAuthorizationState = nil
         renewalPurpose = nil
+        // Eine noch laufende Bankliste-Anfrage darf den Zugangsdaten-Schritt
+        // weder mit einem Fehler überdecken noch eine Liste nachreichen.
+        invalidateInstitutionsRequest()
         phase = .credentials
     }
 
     func loadInstitutions() async {
+        institutionsRequestID &+= 1
+        let requestID = institutionsRequestID
         let requestedCountry = country
+        let requestProvider = provider
         let cache = dependencies.bankInstitutionCache
         let providerKey = ConnectionProvider.enablebanking.rawValue
-        if let cached = await cache.institutions(provider: providerKey, country: requestedCountry) {
+        // Schon während der Cache-Abfrage darf keine Bank aus dem vorigen
+        // Land unter der neuen Länderüberschrift auswählbar sein.
+        institutions = []
+        institutionsLoadState = .loading
+        // Endet diese Anfrage ohne Ergebnis (Abbruch), bleibt kein Spinner
+        // stehen; den Spinner einer neueren Anfrage fasst sie nicht an.
+        defer {
+            if requestID == institutionsRequestID, institutionsLoadState.isLoading {
+                institutionsLoadState = .idle
+            }
+        }
+
+        let cached = await cache.institutions(provider: providerKey, country: requestedCountry)
+        guard requestID == institutionsRequestID, !Task.isCancelled else { return }
+        if let cached {
             institutions = cached
+            institutionsLoadState = .loaded
             return
         }
-        institutions = []
-        isLoadingInstitutions = true
-        defer { isLoadingInstitutions = false }
-
         do {
-            let loaded = try await provider.institutions(country: requestedCountry)
+            let loaded = try await requestProvider.institutions(country: requestedCountry)
+            // Auch den Cache schützen. Sonst könnte eine verspätete erste
+            // DE-Antwort beim nächsten Öffnen die aktuelle DE-Liste ersetzen.
+            guard requestID == institutionsRequestID, !Task.isCancelled else { return }
             await cache.store(loaded, provider: providerKey, country: requestedCountry)
-            // Wurde inzwischen ein anderes Land gewählt, gilt dessen Liste.
-            guard country == requestedCountry else { return }
+            // Inzwischen neu angefragt (anderes Land, Zurück, Zugangsdaten
+            // gelöscht): Dann gilt die neuere Anfrage.
+            guard requestID == institutionsRequestID, !Task.isCancelled else { return }
             institutions = loaded
+            institutionsLoadState = .loaded
         } catch {
-            phase = .failed(String(localized: "Die Banken konnten nicht geladen werden. Prüfe die Internetverbindung."))
+            guard requestID == institutionsRequestID else { return }
+            // Abbruch ist kein Ladefehler: `defer` setzt auf `.idle`, das
+            // nächste Öffnen lädt neu.
+            if error is CancellationError || Task.isCancelled { return }
+            let message = String(localized: "Die Banken konnten nicht geladen werden. Prüfe die Internetverbindung.")
+            institutionsLoadState = .failed(message)
+            // Nur die Bankauswahl wird zum Fehlerschritt; eine inzwischen
+            // laufende Anmeldung bleibt unberührt.
+            if phase == .institutions {
+                phase = .failed(message)
+            }
+        }
+    }
+
+    /// Verwirft die laufende Bankliste-Anfrage: Ihre Antwort kommt nicht mehr an.
+    private func invalidateInstitutionsRequest() {
+        institutionsRequestID &+= 1
+        institutions = []
+        institutionsLoadState = .idle
+    }
+
+    /// Zurück zur Bankauswahl. Ist die Liste leer, weil ihr Laden
+    /// fehlschlug, erscheint derselbe Fehlerschritt wie beim Laden selbst
+    /// (mit „Erneut versuchen“) statt einer leeren Auswahl.
+    private func showInstitutions() {
+        if institutions.isEmpty, let message = institutionsLoadState.failureMessage {
+            phase = .failed(message)
+        } else {
+            phase = .institutions
         }
     }
 
@@ -705,13 +762,13 @@ final class BankConnectModel {
         // ist eine normale Verbindung.
         renewalPurpose = nil
         redirectURLInput = "https://enablebanking.com/redirect"
-        phase = .institutions
+        showInstitutions()
     }
 
     /// Nach dem Verknüpfen im Control Panel dieselbe Bank erneut freigeben.
     func retryAfterLinkingAccounts() async {
         guard let institution = selectedInstitution else {
-            phase = .institutions
+            showInstitutions()
             return
         }
         await startConnection(for: institution)

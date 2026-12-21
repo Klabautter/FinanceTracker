@@ -17,8 +17,11 @@ struct ImportedTransaction: Sendable, Hashable {
     var amount: Money
     var bookedAt: Date?
     var authorizedAt: Date?
+    var valueDate: Date?
     var rawDescription: String?
     var rawMerchantName: String?
+    /// Nur explizit ausgewiesene Endziffern, nie eine vollständige Kartennummer.
+    var cardEnding: String?
     var merchantDisplayName: String?
     var paymentMethod: PaymentMethod?
     var cryptoAsset: String?
@@ -32,6 +35,10 @@ struct ImportedTransaction: Sendable, Hashable {
     var suggestedCategoryID: Category.ID?
     /// Kontostand nach dieser Buchung, sofern die Datei ihn ausweist.
     var balanceAfter: Decimal?
+    /// Für den Saldoabgleich vor der Übernahme. Der Auszug kann eine
+    /// Gebühr zusätzlich berechnen oder im Zahlungsbetrag enthalten.
+    var isSeparateFee = false
+    var includedFee: Decimal?
     /// Aus der Gegenseite erkannt: eigenes Konto (Umbuchung) oder Broker
     /// (Geldanlage). Greift nach Regeln, aber vor Branchenwörtern.
     var counterpartyClass: CounterpartyClass?
@@ -45,6 +52,7 @@ struct ImportedTransaction: Sendable, Hashable {
         amount: Money,
         bookedAt: Date? = nil,
         authorizedAt: Date? = nil,
+        valueDate: Date? = nil,
         rawDescription: String? = nil,
         rawMerchantName: String? = nil,
         merchantDisplayName: String? = nil,
@@ -66,6 +74,7 @@ struct ImportedTransaction: Sendable, Hashable {
         self.amount = amount
         self.bookedAt = bookedAt
         self.authorizedAt = authorizedAt
+        self.valueDate = valueDate
         self.rawDescription = rawDescription
         self.rawMerchantName = rawMerchantName
         self.merchantDisplayName = merchantDisplayName
@@ -111,6 +120,12 @@ struct ProviderParseResult: Sendable, Equatable {
     /// Ein solcher Betrag, wie er in der Datei steht („2,500"), damit die
     /// Rückfrage nach dem zeigt, was die Datei wirklich enthält.
     var ambiguousAmountExample: String?
+    var ambiguousDateExample: String?
+    var usedSavedFormat = false
+    /// Freie Kundenreferenzen können sich auch in späteren Auszügen wiederholen.
+    var hasStableTransactionIDs = true
+    var resolvedPendingCount = 0
+    var repeatedRowCount = 0
 
     static func empty(totalRows: Int = 0) -> ProviderParseResult {
         ProviderParseResult(totalRows: totalRows, transactions: [], issues: [])

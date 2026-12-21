@@ -60,22 +60,22 @@ struct CalmPrimaryButtonStyle: ButtonStyle {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeBody(configuration: Configuration) -> some View {
+        let largeText = dynamicTypeSize.isAccessibilitySize
+        let shape = largeText ? AnyShape(RoundedRectangle(cornerRadius: 18)) : AnyShape(Capsule())
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Color(uiColor: .systemBackground))
-            // Einzeilig, damit die Kapsel nicht in die Höhe wächst; bei den
-            // Bedienungshilfe-Schriftgrößen zweizeilig, sonst würde die
-            // Beschriftung trotz Verkleinern mit „…“ abgeschnitten.
-            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+            // Bei großer Schrift dürfen auch lange Bestätigungen umbrechen.
+            // Kleinere Radien halten die Ecken von den Textzeilen fern.
+            .lineLimit(largeText ? nil : 1)
+            .fixedSize(horizontal: false, vertical: largeText)
             .multilineTextAlignment(.center)
             .minimumScaleFactor(0.8)
             .padding(.horizontal, 20)
             .padding(.vertical, 11)
             .frame(minHeight: 44)
-            .background(
-                Capsule().fill(configuration.role == .destructive ? AppPalette.critical : Color.primary)
-            )
-            .contentShape(Capsule())
+            .background(shape.fill(configuration.role == .destructive ? AppPalette.critical : Color.primary))
+            .contentShape(shape)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.3)
     }
 }

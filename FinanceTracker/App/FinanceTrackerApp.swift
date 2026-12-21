@@ -12,7 +12,18 @@ import os
 /// der Fix läuft bewusst in ALLEN Konfigurationen.
 @MainActor
 final class WindowPresentationAppDelegate: NSObject, NSApplicationDelegate {
+    // Der Host von Unit-Tests braucht kein Fenster und darf beim Start
+    // keiner anderen App den Fokus entziehen. UI-Tests bleiben interaktiv.
+    static var isUnitTestHost: Bool {
+        AppDataDirectory.unitTestRoot() != nil && !AppLaunchEnvironment.live.hasAnyUITestingFlag
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if Self.isUnitTestHost { NSApp.setActivationPolicy(.prohibited) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !Self.isUnitTestHost else { return }
         presentMainWindowIfNeeded()
         // Zweiter Anlauf, falls die SwiftUI-Szene das Fenster erst nach dem
         // Delegat-Callback erzeugt.
@@ -241,9 +252,8 @@ struct FinanceTrackerApp: App {
         }
         .financeWindowConfiguration
         #if os(macOS)
-        // Stellt sicher, dass beim Start immer ein Fenster präsentiert wird,
-        // auch bei direktem Binary-Launch (z. B. durch XCUITest).
-        .defaultLaunchBehavior(.presented)
+        // Direkt gestartete App und XCUITest präsentieren wie bisher ein Fenster.
+        .defaultLaunchBehavior(WindowPresentationAppDelegate.isUnitTestHost ? .suppressed : .presented)
         .commands {
             FinanceCommands(updateChecker: updateChecker, sheetUndoRouting: sheetUndoRouting)
         }

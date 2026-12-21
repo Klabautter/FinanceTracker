@@ -353,4 +353,254 @@ struct BankConnectModelTests {
         #expect(model.renewalPurpose == nil)
         #expect(model.phase == .institutions)
     }
+
+    // MARK: - Bankliste: Request-Identität
+
+    /// Jede Bankliste-Anfrage wartet, bis der Test sie per Index auflöst;
+    /// so lassen sich verspätete Antworten in beliebiger Reihenfolge spielen.
+    private final class GatedInstitutionsProvider: BankDataProvider, @unchecked Sendable {
+        private struct Call {
+            let country: String
+            let continuation: CheckedContinuation<[BankInstitution], any Error>
+        }
+
+        let identifier = ConnectionProvider.enablebanking.rawValue
+        let displayName = "Gated"
+        private let lock = NSLock()
+        private var calls: [Call] = []
+
+        var callCount: Int { lock.withLock { calls.count } }
+        func country(ofCall index: Int) -> String { lock.withLock { calls[index].country } }
+
+        func resolve(_ index: Int, with result: Result<[BankInstitution], any Error>) {
+            let continuation = lock.withLock { calls[index].continuation }
+            continuation.resume(with: result)
+        }
+
+        func institutions(country: String) async throws -> [BankInstitution] {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock { calls.append(Call(country: country, continuation: continuation)) }
+            }
+        }
+        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) {
+            throw URLError(.notConnectedToInternet)
+        }
+        func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
+            throw URLError(.notConnectedToInternet)
+        }
+        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
+            throw URLError(.notConnectedToInternet)
+        }
+        func authorizeSession(code: String) async throws -> String { throw URLError(.notConnectedToInternet) }
+    }
+
+    private func institution(_ name: String) -> BankInstitution {
+        BankInstitution(id: "XX|\(name)", name: name, bic: nil, transactionTotalDays: nil)
+    }
+
+    /// Bankauswahl ohne Laden (Phase `.institutions`, Liste leer).
+    private func makeInstitutionsModel(
+        _ provider: GatedInstitutionsProvider,
+        dependencies: AppDependencies? = nil
+    ) throws -> BankConnectModel {
+        let model = BankConnectModel(
+            dependencies: try dependencies ?? makeDependencies(),
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
+            providerFactory: StaticProviderFactory(provider: provider)
+        )
+        model.chooseAnotherBank()
+        #expect(model.phase == .institutions)
+        #expect(model.institutionsLoadState == .idle)
+        return model
+    }
+
+    /// Wartet bedingungsgesteuert (kein Timing), bis die Anfragen beim Provider liegen.
+    private func waitForCalls(_ count: Int, on provider: GatedInstitutionsProvider) async throws {
+        var spins = 0
+        while provider.callCount < count, spins < 100_000 {
+            await Task.yield()
+            spins += 1
+        }
+        try #require(provider.callCount == count)
+    }
+
+    @Test("Bankliste DE → AT → DE: verspätete alte Antworten überschreiben weder Liste noch Spinner")
+    func staleInstitutionResponsesAreIgnoredAcrossCountrySwitches() async throws {
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider)
+
+        let first = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        let toAustria = Task { await model.selectCountry("AT") }
+        try await waitForCalls(2, on: provider)
+        let backToGermany = Task { await model.selectCountry("DE") }
+        try await waitForCalls(3, on: provider)
+        #expect(provider.country(ofCall: 0) == "DE")
+        #expect(provider.country(ofCall: 1) == "AT")
+        #expect(provider.country(ofCall: 2) == "DE")
+
+        // Alte DE-Antwort trägt dasselbe Land wie die aktuelle Anfrage.
+        provider.resolve(0, with: .success([institution("DE alt")]))
+        await first.value
+        #expect(model.institutions.isEmpty)
+        #expect(model.isLoadingInstitutions)
+
+        provider.resolve(1, with: .success([institution("AT")]))
+        await toAustria.value
+        #expect(model.institutions.isEmpty)
+        #expect(model.isLoadingInstitutions)
+
+        provider.resolve(2, with: .success([institution("DE neu")]))
+        await backToGermany.value
+        #expect(model.institutions.map(\.name) == ["DE neu"])
+        #expect(model.institutionsLoadState == .loaded)
+        #expect(model.phase == .institutions)
+    }
+
+    @Test("Bankliste: ein alter Fehler verdeckt die neue Auswahl nicht, auch wenn sie leer ist")
+    func staleInstitutionFailureDoesNotReplaceNewEmptyList() async throws {
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider)
+
+        let first = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        let toAustria = Task { await model.selectCountry("AT") }
+        try await waitForCalls(2, on: provider)
+
+        provider.resolve(0, with: .failure(URLError(.notConnectedToInternet)))
+        await first.value
+        #expect(model.phase == .institutions)
+        #expect(model.isLoadingInstitutions)
+
+        provider.resolve(1, with: .success([]))
+        await toAustria.value
+        #expect(model.phase == .institutions)
+        #expect(model.institutions.isEmpty)
+        #expect(model.institutionsLoadState == .loaded)
+    }
+
+    @Test("Bankliste: Cache-Treffer des neuen Landes bleibt gegen die verspätete alte Antwort bestehen")
+    func cachedNewCountryWinsOverLateOldResponse() async throws {
+        let dependencies = try makeDependencies()
+        await dependencies.bankInstitutionCache.store(
+            [institution("AT Cache")],
+            provider: ConnectionProvider.enablebanking.rawValue,
+            country: "AT"
+        )
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider, dependencies: dependencies)
+
+        let first = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        #expect(model.isLoadingInstitutions)
+
+        await model.selectCountry("AT")
+        #expect(model.institutions.map(\.name) == ["AT Cache"])
+        #expect(model.institutionsLoadState == .loaded)
+
+        provider.resolve(0, with: .success([institution("DE spät")]))
+        await first.value
+        #expect(model.institutions.map(\.name) == ["AT Cache"])
+        #expect(model.institutionsLoadState == .loaded)
+        #expect(provider.callCount == 1)
+    }
+
+    @Test("Die ältere Antwort darf auch im Cache keine neuere Bankliste ersetzen")
+    func newestInstitutionResponseStaysCached() async throws {
+        let dependencies = try makeDependencies()
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider, dependencies: dependencies)
+        let first = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        let second = Task { await model.loadInstitutions() }
+        try await waitForCalls(2, on: provider)
+        provider.resolve(1, with: .success([institution("Aktuell")]))
+        await second.value
+        provider.resolve(0, with: .success([institution("Veraltet")]))
+        await first.value
+        let cached = await dependencies.bankInstitutionCache.institutions(provider: provider.identifier, country: "DE")
+        #expect(cached?.map(\.name) == ["Aktuell"])
+        #expect(model.institutions.map(\.name) == ["Aktuell"])
+    }
+
+    @Test("Bankliste: Abbruch ist kein Ladefehler und beendet den Spinner")
+    func cancelledInstitutionLoadEndsSpinnerWithoutFailure() async throws {
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider)
+
+        let load = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        #expect(model.isLoadingInstitutions)
+
+        load.cancel()
+        provider.resolve(0, with: .failure(CancellationError()))
+        await load.value
+        #expect(model.institutionsLoadState == .idle)
+        #expect(!model.isLoadingInstitutions)
+        #expect(model.phase == .institutions)
+        let ignoredCancellation = Task { await model.loadInstitutions() }
+        try await waitForCalls(2, on: provider)
+        ignoredCancellation.cancel()
+        provider.resolve(1, with: .success([institution("Abgebrochen")]))
+        await ignoredCancellation.value
+        #expect(model.institutionsLoadState == .idle)
+        #expect(model.institutions.isEmpty)
+    }
+
+    @Test("Bankliste: Zugangsdaten löschen verwirft die laufende Anfrage samt Fehler und Liste")
+    func deletingCredentialsDiscardsPendingInstitutionLoad() async throws {
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider)
+
+        let failing = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        model.deleteCredentials()
+        #expect(model.phase == .credentials)
+        #expect(!model.isLoadingInstitutions)
+
+        provider.resolve(0, with: .failure(URLError(.notConnectedToInternet)))
+        await failing.value
+        #expect(model.phase == .credentials)
+        #expect(model.institutionsLoadState == .idle)
+
+        model.chooseAnotherBank()
+        let succeeding = Task { await model.loadInstitutions() }
+        try await waitForCalls(2, on: provider)
+        model.deleteCredentials()
+        provider.resolve(1, with: .success([institution("Spät")]))
+        await succeeding.value
+        #expect(model.phase == .credentials)
+        #expect(model.institutions.isEmpty)
+    }
+
+    @Test("Bankliste: Fehler während einer Anmeldung überschreibt deren Schritt nicht; Zurück zeigt ihn")
+    func institutionFailureDuringConnectionSurfacesOnBack() async throws {
+        let provider = GatedInstitutionsProvider()
+        let model = try makeInstitutionsModel(provider)
+
+        let load = Task { await model.loadInstitutions() }
+        try await waitForCalls(1, on: provider)
+        await model.startConnection(for: institution("Bank"))
+        let connectionFailure = String(localized: "Die Verbindung zur Bank konnte nicht initialisiert werden.")
+        #expect(model.phase == .failed(connectionFailure))
+
+        provider.resolve(0, with: .failure(URLError(.notConnectedToInternet)))
+        await load.value
+        #expect(model.phase == .failed(connectionFailure))
+        let listFailure = String(localized: "Die Banken konnten nicht geladen werden. Prüfe die Internetverbindung.")
+        #expect(model.institutionsLoadState == .failed(listFailure))
+
+        // Zurück zur leeren Auswahl: derselbe Fehlerschritt wie beim Laden,
+        // „Erneut versuchen“ lädt neu.
+        model.chooseAnotherBank()
+        #expect(model.phase == .failed(listFailure))
+        let retry = Task { await model.retryAfterFailure() }
+        try await waitForCalls(2, on: provider)
+        #expect(model.phase == .institutions)
+        #expect(model.isLoadingInstitutions)
+        provider.resolve(1, with: .success([institution("Neu")]))
+        await retry.value
+        #expect(model.institutions.map(\.name) == ["Neu"])
+        #expect(model.institutionsLoadState == .loaded)
+    }
 }

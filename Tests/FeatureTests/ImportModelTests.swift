@@ -125,6 +125,45 @@ struct ImportModelTests {
         _ = dependencies
     }
 
+    @Test("Eine laufende Vorschau lässt sich nicht durch Rücknahme eines älteren Imports entwerten")
+    func rollbackRequiresClosedPreview() async throws {
+        let (dependencies, model) = try await makeModelWithAccount()
+        let original = try writeTempCSV("initial", initialCSV)
+        let update = try writeTempCSV("update", updateOnlyCSV)
+        defer {
+            try? FileManager.default.removeItem(at: original)
+            try? FileManager.default.removeItem(at: update)
+        }
+        await model.prepareFile(at: original)
+        await model.confirmImport()
+        let batchID = try #require(model.lastCompletedBatchID)
+        await model.prepareFile(at: update)
+        let preview = try #require(model.preparedImport)
+        let previousPhase = model.phase
+        #expect(!previousPhase.allowsRollback)
+        await model.rollback(batchID: batchID)
+        #expect(model.phase == previousPhase)
+        #expect(model.preparedImport?.targetAccountID == preview.targetAccountID)
+        #expect(try await dependencies.transactionRepository.count() == 2)
+        model.reset()
+        await model.rollback(batchID: batchID)
+        #expect(try await dependencies.transactionRepository.count() == 0)
+    }
+
+    @Test("Schreibphasen verhindern einen zweiten Auftrag und erlauben keine Spaltenänderung")
+    func exclusiveWrites() {
+        let writes: [ImportModel.Phase] = [.savingAccount, .committing, .rollingBack(UUID())]
+        for phase in writes {
+            #expect(phase.isWriting)
+            #expect(!phase.allowsRollback)
+            #expect(!phase.allowsColumnChoice)
+        }
+        let reading = ImportModel.Phase.preparing(.reading)
+        #expect(!reading.isWriting)
+        #expect(!reading.allowsRollback)
+        #expect(ImportModel.Phase.idle.allowsRollback)
+    }
+
     @Test("Update-only-Vorschau wird nicht als abgeschlossen übersprungen")
     func updateOnlyImportGoesToReview() async throws {
         let (dependencies, model) = try await makeModelWithAccount()
@@ -248,6 +287,62 @@ struct ImportModelTests {
         let importedTransactions = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
         #expect(importedTransactions.count == 2)
         #expect(importedTransactions.allSatisfy { $0.accountID == preparedAccountID })
+    }
+
+    @Test("Zielwechsel prüft die vorhandene Datei erneut und verwirft die alte Freigabe")
+    func changePreviewAccountWithoutReopening() async throws {
+        let (dependencies, model) = try await makeModelWithAccount()
+        let previous = try #require(model.selectedAccountID)
+        let other = Account(name: "Dollar", type: .checking, currency: .usd, source: .csvImport)
+        try await dependencies.accountRepository.upsert([other])
+        await model.loadAccounts()
+        model.selectTargetAccount(previous)
+        let file = try writeTempCSV("change-target", """
+        Date,Description,Amount
+        2026-03-20,Test Cinema,-5.30
+        """)
+        await model.prepareFile(at: file)
+        try FileManager.default.removeItem(at: file)
+        #expect(model.preparedImport?.transactions.first?.amount.currency == .eur)
+        model.confirmReview(true)
+        await model.changePreviewTarget(to: UUID())
+        #expect(model.preparedImport?.targetAccountID == previous)
+        #expect(model.preparedImport?.reviewConfirmed == true)
+        await model.changePreviewTarget(to: other.id)
+        let preview = try #require(model.preparedImport)
+        #expect(preview.targetAccountID == other.id)
+        #expect(preview.transactions.first?.amount.currency == .usd)
+        #expect(preview.reviewConfirmed == false)
+        #expect(try await dependencies.transactionRepository.count() == 0)
+        await model.confirmImport()
+        let saved = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(saved.count == 1)
+        #expect(saved.first?.accountID == other.id)
+    }
+
+    @Test("Die Vorschau nennt den bisherigen Tag oder Status und sucht nur in sichtbaren Angaben")
+    func searchablePreviewAndChanges() async throws {
+        let day = try #require(CSVDateParser.parse("2026-11-03"))
+        var old = Transaction(accountID: UUID(), source: .genericCSV, kind: .purchase,
+                              amount: Money(amount: -12, currency: .usd), bookedAt: day,
+                              rawDescription: "Café Test Location: Example, Card ending 0000 Original: EUR 9.40",
+                              originalCurrency: .eur, originalAmount: Decimal(94) / 10)
+        var updated = old
+        updated.bookedAt = day.addingTimeInterval(86400)
+        func changes(_ old: Transaction) -> String? {
+            let mutation = ImportMutation(transactionID: old.id, kind: .updated,
+                                          previousSnapshot: TransactionSnapshot(transaction: old))
+            return ImportPreviewPresentation.updateNotes(for: [updated], mutations: [mutation])[old.id]
+        }
+        #expect(changes(old)?.contains(AppDateFormatter.day(day)) == true)
+        old.status = .pending
+        #expect(changes(old)?.contains(TransactionStatus.pending.displayName) == true)
+        #expect(ImportPreviewPresentation.title(for: updated) == "Café Test")
+        #expect(try await ImportPreviewPresentation.search("test cafe", in: [updated]).count == 1)
+        #expect(try await ImportPreviewPresentation.search("9.40", in: [updated]).isEmpty)
+        #expect(try await ImportPreviewPresentation.search("0000", in: [updated]).isEmpty)
+        let date = AppDateFormatter.day(updated.displayDate)
+        #expect(try await ImportPreviewPresentation.search(date, in: [updated]).count == 1)
     }
 
     @Test("Fehler des Datei-Pickers wird als sichtbarer Fehlerzustand übernommen")

@@ -1,33 +1,45 @@
 import Foundation
 
 enum CSVDetection {
-    static let candidateDelimiters: [Character] = [",", ";", "\t"]
+    static let candidateDelimiters: [Character] = [",", ";", "\t", "|"]
 
-    /// Trennzeichen mit der stimmigsten Tabellenstruktur in den ersten Zeilen.
-    /// Bankexporte beginnen oft mit Kopfzeilen (Kontoname, Zeitraum), die
-    /// kaum Trennzeichen enthalten: die erste Zeile allein führt dort in die
-    /// Irre. Bei Gleichstand entscheidet die erste Zeile.
+    /// Wertet nur Feldgrenzen außerhalb von Anführungszeichen aus. Eine
+    /// durchgehende Spaltenzahl wiegt mehr als viele Dezimal-Kommas im Text.
     static func detectDelimiter(in content: String) -> Character {
-        let lines = content
-            .split(omittingEmptySubsequences: true) { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }
-            .prefix(30)
-        guard let firstLine = lines.first else { return "," }
+        let sample = content.prefix(65_536)
+        if sample.prefix(4).lowercased() == "sep=", let explicit = sample.dropFirst(4).first,
+           candidateDelimiters.contains(explicit) { return explicit }
 
         var best: Character = ","
-        var bestScore = 0
-        var bestFirstLineCount = 0
+        var bestScore = (0, 0, 0)
         for delimiter in candidateDelimiters {
-            var linesByCount: [Int: Int] = [:]
-            for line in lines {
-                let count = line.filter { $0 == delimiter }.count
-                if count > 0 { linesByCount[count, default: 0] += 1 }
+            var counts: [Int] = []
+            var count = 0
+            var quoted = false
+            var fieldStart = true
+            for char in sample {
+                if char == "\"", quoted || fieldStart {
+                    quoted.toggle()
+                    fieldStart = !quoted
+                } else if !quoted, char == delimiter {
+                    count += 1
+                    fieldStart = true
+                } else if !quoted, char.isNewline {
+                    counts.append(count)
+                    if counts.count == 64 { break }
+                    count = 0
+                    fieldStart = true
+                } else {
+                    fieldStart = false
+                }
             }
-            let score = linesByCount.map { $0.key * $0.value }.max() ?? 0
-            let firstLineCount = firstLine.filter { $0 == delimiter }.count
-            if score > bestScore || (score == bestScore && firstLineCount > bestFirstLineCount) {
-                best = delimiter
-                bestScore = score
-                bestFirstLineCount = firstLineCount
+            if counts.count < 64 { counts.append(count) }
+            var frequencies: [Int: Int] = [:]
+            for count in counts where count > 0 { frequencies[count, default: 0] += 1 }
+            for (width, frequency) in frequencies {
+                let first = counts.first == width
+                let score = (2 * frequency + (first ? 3 : 0) + (quoted && first ? 2 : 0), first ? 1 : 0, width)
+                if score > bestScore { bestScore = score; best = delimiter }
             }
         }
         return best

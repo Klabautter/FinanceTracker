@@ -40,6 +40,7 @@ struct AddDataSourceView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("data-source-bank")
                     Button {
                         path.append(.fileImport)
                     } label: {
@@ -47,6 +48,7 @@ struct AddDataSourceView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("data-source-file")
                     do {
                         Button {
                             if let onManualAccount {
@@ -113,7 +115,8 @@ struct AddDataSourceView: View {
                             }
                             #endif
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("Fertig") { onDismiss() }
+                                Button("Schließen") { onDismiss() }
+                                    .accessibilityIdentifier("import-close")
                             }
                         }
                 }

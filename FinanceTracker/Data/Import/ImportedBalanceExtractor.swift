@@ -8,7 +8,7 @@ import Foundation
 /// gibt keinen Stand, statt einen zu raten (#17).
 enum ImportedBalanceExtractor {
     static func latestBalance(in transactions: [ImportedTransaction], currency: CurrencyCode) -> ReportedBalance? {
-        let rows = transactions.compactMap { row -> (date: Date, balance: Decimal, amount: Decimal)? in
+        let rows = StatementReconciliation.balanceMovements(transactions).compactMap { row -> (date: Date, balance: Decimal, amount: Decimal)? in
             guard let balance = row.balanceAfter,
                   row.status == .booked,
                   row.amount.currency == currency,
@@ -18,10 +18,13 @@ enum ImportedBalanceExtractor {
         guard let latestDate = rows.map(\.date).max() else { return nil }
         let latest = rows.filter { $0.date == latestDate }
         // Kandidat ist eine Zeile, auf die keine andere desselben Zeitpunkts folgt.
+        // Je Umsatz den Stand unmittelbar davor zählen. Auch tausende
+        // Kartenumsätze mit demselben Buchungsdatum bleiben so linear.
+        var preceding: [Decimal: Int] = [:]
+        for row in latest { preceding[row.balance - row.amount, default: 0] += 1 }
         let candidates = latest.indices.filter { index in
-            !latest.indices.contains { other in
-                other != index && latest[other].balance == latest[index].balance + latest[other].amount
-            }
+            let row = latest[index]
+            return preceding[row.balance, default: 0] == (row.amount == 0 ? 1 : 0)
         }
         guard candidates.count == 1 else { return nil }
         return ReportedBalance(

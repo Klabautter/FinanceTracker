@@ -7,6 +7,8 @@ struct ImportView: View {
 
     @State private var model: ImportModel
     @State private var showsFileImporter = false
+    @State private var isDropTarget = false
+    @State private var showsNewAccount = false
     @State private var rollbackBatchID: UUID?
     /// Ein item-basiertes Sheet statt mehrerer `isPresented`-Sheets
     /// (AGENTS: Ghost-Sheets).
@@ -14,9 +16,13 @@ struct ImportView: View {
 
     private enum ImportSheet: Identifiable {
         case rowIssues(batchID: UUID, subtitle: String)
+        case columns(ImportColumns)
+        case transactions([Transaction], title: String, change: String)
 
         var id: String {
             switch self {
+            case .columns(let choice): "columns-\(choice.id)"
+            case .transactions: "transactions"
             case .rowIssues(let batchID, _): "rowIssues-\(batchID.uuidString)"
             }
         }
@@ -40,11 +46,24 @@ struct ImportView: View {
 
     var body: some View {
         Form {
-            accountSection
-            fileSection
-            resultSection
-            historySection
-            hintSection
+            switch model.phase {
+            case .idle, .completed, .failed:
+                // Nach dem Speichern ist das Ergebnis wichtiger als die
+                // Auswahl der nächsten Datei.
+                resultSection
+                accountSection
+                fileSection
+                historySection
+                hintSection
+            case .choosingColumns:
+                accountSection
+                fileSection
+            case .needsAccount, .preparing, .savingAccount, .committing, .reviewing:
+                fileSection
+            case .rollingBack:
+                fileSection
+                historySection
+            }
         }
         .financeFormStyle()
         // Spürbares Ende eines Imports: Erfolg oder Fehler.
@@ -59,9 +78,12 @@ struct ImportView: View {
         .accessibilityIdentifier("screen-ready-import")
         // Datei aus dem Finder hineinziehen statt über den Dialog wählen.
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: ImportFileInbox.isImportFile) else { return false }
+            guard model.canPickFile, urls.count == 1,
+                  let url = urls.first, ImportFileInbox.isImportFile(url) else { return false }
             Task { await model.prepareFile(at: url) }
             return true
+        } isTargeted: { hovering in
+            isDropTarget = hovering
         }
         .fileImporter(
             isPresented: $showsFileImporter,
@@ -75,8 +97,8 @@ struct ImportView: View {
                     return
                 }
                 Task { await model.prepareFile(at: url) }
-            case .failure:
-                model.fileSelectionFailed()
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled { model.fileSelectionFailed() }
             }
         }
         .alert(
@@ -99,10 +121,19 @@ struct ImportView: View {
         }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
+            case .columns(let choice):
+                ImportColumnSheet(selection: choice) { selection in
+                    Task { await model.applyColumns(selection) }
+                }
+            case .transactions(let transactions, let title, let change):
+                ImportPreviewList(transactions: transactions, title: title) { txn in
+                    previewRow(txn, change: change)
+                }
             case .rowIssues(let batchID, let subtitle):
                 ImportBatchIssuesSheet(batchID: batchID, subtitle: subtitle, model: model)
             }
         }
+        .onDisappear { model.cancelPreparation() }
         .task {
             await model.loadAccounts()
             await model.loadHistory()
@@ -114,7 +145,7 @@ struct ImportView: View {
         }
     }
 
-    private static let supportedContentTypes: [UTType] = {
+    static let supportedContentTypes: [UTType] = {
         var types: [UTType] = [.commaSeparatedText, .text, .pdf]
         if let xlsx = UTType(filenameExtension: "xlsx") {
             types.append(xlsx)
@@ -122,31 +153,70 @@ struct ImportView: View {
         return types
     }()
 
+    @ViewBuilder
     private var accountSection: some View {
-        Section("Ziel-Konto") {
-            Picker("Konto", selection: Binding(
-                get: { model.selectedAccountID ?? model.accounts.first?.id },
-                set: { model.selectTargetAccount($0) }
-            )) {
-                ForEach(model.accounts) { account in
-                    Text(account.hasExternalIdentifier ? "\(account.name) · \(account.presentationIdentifier)" : account.name)
-                        .tag(Optional(account.id))
+        if !model.accounts.isEmpty {
+            Section {
+                Picker("Zielkonto", selection: Binding(
+                    get: { model.selectedAccountID ?? model.accounts.first?.id },
+                    set: { model.selectTargetAccount($0) }
+                )) {
+                    ForEach(model.accounts) { account in
+                        Text(accountTitle(account)).tag(Optional(account.id))
+                    }
+                }
+                .accessibilityLabel("Zielkonto für den Import wählen")
+                .accessibilityIdentifier("import-target-account")
+                .disabled(!model.canChangeTargetAccount)
+                DisclosureGroup("Neues Konto", isExpanded: $showsNewAccount) {
+                    newAccountRow(buttonTitle: "Konto anlegen") { name in
+                        if await model.createAccount(named: name) { showsNewAccount = false }
+                    }
                 }
             }
-            .accessibilityLabel("Zielkonto für den Import wählen")
-            .disabled(!model.canChangeTargetAccount)
-            if model.canChangeTargetAccount, model.phase != .needsAccount(suggestedName: "") {
-                newAccountRow(buttonTitle: "Konto anlegen") { name in
-                    await model.createAccount(named: name)
+        }
+    }
+
+    private func accountTitle(_ account: Account) -> String {
+        [account.name, account.hasExternalIdentifier ? account.presentationIdentifier : nil, account.currency.rawValue]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func reviewTarget(_ target: UUID) -> some View {
+        let account = model.accounts.first { $0.id == target }
+        let title = account.map(accountTitle) ?? String(localized: "Konto nicht verfügbar")
+        if model.accounts.count > 1 {
+            Menu {
+                ForEach(model.accounts) { option in
+                    Button {
+                        Task { await model.changePreviewTarget(to: option.id) }
+                    } label: {
+                        if option.id == target {
+                            Label(accountTitle(option), systemImage: "checkmark")
+                        } else {
+                            Text(accountTitle(option))
+                        }
+                    }
+                }
+            } label: {
+                LabeledContent("Zielkonto") {
+                    Text(title).multilineTextAlignment(.trailing)
                 }
             }
+            .accessibilityLabel("Zielkonto ändern")
+            .accessibilityValue(title)
+            .accessibilityHint("Berechnet die Vorschau für das gewählte Konto neu.")
+            .accessibilityIdentifier("import-change-target")
+        } else {
+            LabeledContent("Zielkonto", value: title)
         }
     }
 
     /// Neues Zielkonto direkt beim Import anlegen (z. B. für eine Bank, die
     /// noch kein Konto in der App hat).
     private func newAccountRow(buttonTitle: LocalizedStringKey, create: @escaping (String) async -> Void) -> some View {
-        HStack(spacing: AppSpacing.s) {
+        ImportActionRow {
             TextField("Neues Konto", text: $newAccountName, prompt: Text("Name, z. B. deiner Bank"))
                 .accessibilityLabel("Name des neuen Kontos")
                 .onSubmit { submitNewAccount(create) }
@@ -164,17 +234,25 @@ struct ImportView: View {
 
     @ViewBuilder
     private var fileSection: some View {
-        Section("Datei") {
+        Section {
             switch model.phase {
             case .idle:
-                selectFileButton(title: "CSV, Excel oder PDF auswählen…")
-                    .keyboardShortcut("i", modifiers: [.command])
+                filePicker
 
-            case .running:
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("Import läuft…")
-                }
+            case .preparing(let progress):
+                ImportProgressRow(progress: progress, cancel: model.cancelPreparation)
+            case .savingAccount:
+                ProgressView("Konto wird gespeichert…")
+            case .committing:
+                ProgressView("Änderungen werden gespeichert…")
+            case .rollingBack:
+                ProgressView("Import wird rückgängig gemacht…")
+
+            case .choosingColumns:
+                Text("Mehrere Spalten kommen infrage. Wähle die passenden Spalten für die Vorschau.")
+                    .foregroundStyle(.secondary)
+                chooseColumnsButton
+                Button("Andere Datei") { model.reset() }
 
             case .reviewing(let fileName, let providerName):
                 reviewContent(fileName: fileName, providerName: providerName)
@@ -193,7 +271,53 @@ struct ImportView: View {
             default:
                 selectFileButton(title: "Neue Datei auswählen…")
             }
+        } header: {
+            switch model.phase {
+            case .reviewing: Text("Vorschau")
+            case .needsAccount: Text("Zielkonto")
+            case .idle, .preparing, .committing, .choosingColumns: Text("Kontoauszug")
+            case .savingAccount: Text("Zielkonto")
+            case .rollingBack: EmptyView()
+            case .completed, .failed: EmptyView()
+            }
         }
+    }
+
+    private var filePicker: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.m) {
+            #if os(macOS)
+            HStack(spacing: AppSpacing.m) {
+                Image(systemName: "doc.badge.arrow.up")
+                    .font(.title)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text("Datei hierher ziehen").font(.headline)
+                    Text("CSV, Excel oder PDF").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                selectFileButton(title: "Datei auswählen…").primaryActionStyle()
+                    .keyboardShortcut("i", modifiers: [.command])
+            }
+            .padding(AppSpacing.m)
+            .background(Color.accentColor.opacity(isDropTarget ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isDropTarget ? Color.accentColor : Color.secondary.opacity(0.45),
+                                  style: StrokeStyle(lineWidth: isDropTarget ? 2 : 1, dash: [5, 4]))
+            }
+            #else
+            selectFileButton(title: "Datei auswählen…").primaryActionStyle()
+                .keyboardShortcut("i", modifiers: [.command])
+            Text("CSV, Excel oder PDF").font(.subheadline).foregroundStyle(.secondary)
+            #endif
+            Label("Die Datei wird auf diesem Gerät gelesen. Du prüfst die Vorschau vor dem Speichern.",
+                  systemImage: "lock")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, AppSpacing.s)
     }
 
     private func selectFileButton(title: LocalizedStringKey) -> some View {
@@ -202,25 +326,69 @@ struct ImportView: View {
         } label: {
             Label(title, systemImage: "folder.badge.plus")
         }
+        .accessibilityIdentifier("import-choose-file")
+        .accessibilityHint("CSV, Excel oder PDF")
+        .disabled(model.isRollingBack)
+    }
+
+    private var chooseColumnsButton: some View {
+        Button {
+            if let selection = model.columnSelection { activeSheet = .columns(selection) }
+        } label: {
+            Label("Spalten zuordnen", systemImage: "tablecells")
+        }
+        .accessibilityIdentifier("import-choose-columns")
     }
 
     @ViewBuilder
     private func reviewContent(fileName: String?, providerName: String) -> some View {
         if let prepared = model.preparedImport {
-            LabeledContent("Datei", value: fileName ?? "–")
-            LabeledContent("Importziel", value: model.preparedTargetAccountName ?? String(localized: "Konto nicht verfügbar"))
-            LabeledContent("Zeilen in der Datei", value: "\(prepared.totalRows)")
-            LabeledContent("Neue Transaktionen", value: "\(prepared.transactions.count)")
-            if !prepared.updates.isEmpty {
-                LabeledContent("Pending → Gebucht", value: "\(prepared.updates.count)")
+            if let fileName {
+                Label(fileName, systemImage: "doc.text")
+                    .font(.headline)
+                    .lineLimit(2).truncationMode(.middle)
+                    .textSelection(.enabled)
             }
-            // Konsistent mit ImportResult.summaryMessage (#5): identisches Label.
-            LabeledContent(ImportResult.duplicateLabel, value: "\(prepared.duplicateCount)")
-            if !prepared.crossSourceDuplicates.isEmpty {
-                LabeledContent("Bereits vorhanden (andere Quelle)", value: "\(prepared.crossSourceDuplicates.count)")
+            reviewTarget(prepared.targetAccountID)
+            ImportPreviewCounts(prepared: prepared)
+            if prepared.inferredDirection {
+                Label("Eingänge und Ausgänge wurden mit den laufenden Salden und der Kontoübersicht abgeglichen.", systemImage: "checkmark.shield")
+                    .font(.callout)
             }
-            if prepared.failedCount > 0 {
-                LabeledContent("Nicht importierbare Zeilen", value: "\(prepared.failedCount)")
+            if prepared.reviewTextLayout {
+                Label("Buchungstag und Wertstellung wurden aus dem Text getrennt. Bitte prüfe Datum und Beträge.", systemImage: "doc.text.magnifyingglass")
+                    .font(.callout).foregroundStyle(AppPalette.warning)
+            }
+            if !prepared.pages.isEmpty {
+                ImportPageReview(pages: prepared.pages)
+            }
+            if let mapping = prepared.mapping {
+                DisclosureGroup("Erkannte Spalten") {
+                    LabeledContent("Datum", value: mapping.dateColumn)
+                    if let debit = mapping.debitColumn { LabeledContent("Soll", value: debit) }
+                    if let credit = mapping.creditColumn { LabeledContent("Haben", value: credit) }
+                    if !mapping.amountColumn.isEmpty {
+                        LabeledContent("Betrag", value: mapping.amountColumn)
+                    }
+                    if let column = mapping.currencyColumn { LabeledContent("Währung", value: column) }
+                    if let column = mapping.statusColumn { LabeledContent("Status", value: column) }
+                    if let column = mapping.descriptionColumn { LabeledContent("Beschreibung", value: column) }
+                    chooseColumnsButton
+                }
+            }
+
+            if prepared.usedSavedFormat {
+                Button("Gespeichertes Datums- und Zahlenformat ändern") { Task { await model.resetFormatChoices() } }
+                    .accessibilityIdentifier("import-reset-format")
+            }
+            if let example = prepared.ambiguousDateExample {
+                ImportDateQuestion(example: example) { monthFirst in
+                    Task { await model.applyDateOrder(monthFirst: monthFirst) }
+                }
+            }
+            ForEach(prepared.reconciliation) { check in StatementTotalsView(check: check) }
+            if prepared.resolvedPendingCount > 0 {
+                LabeledContent("Vormerkungen zusammengeführt", value: "\(prepared.resolvedPendingCount)")
             }
             if prepared.isExactFileReplay {
                 Label(
@@ -250,6 +418,10 @@ struct ImportView: View {
                 }
             }
 
+            if prepared.withheldBalance {
+                Label("Der Kontostand wird wegen fehlender oder widersprüchlicher Angaben nicht gespeichert.", systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(AppPalette.warning)
+            }
             if let balance = prepared.reportedBalance {
                 Label {
                     let amount = PrivacyAwareMoney.string(balance.amount, privacy: privacyState)
@@ -274,49 +446,11 @@ struct ImportView: View {
                 .id(prepared.unknownTypes)
             }
 
-            if prepared.assumedDecimalSeparator != nil {
-                DecimalSeparatorQuestion(example: prepared.ambiguousAmountExample ?? "1.000") { separator in
+            if prepared.assumedDecimalSeparator != nil, let example = prepared.ambiguousAmountExample {
+                DecimalSeparatorQuestion(example: example) { separator in
                     Task { await model.applyDecimalSeparator(separator) }
                 }
             }
-
-            // Die Bestätigung steht direkt unter der Zusammenfassung; unter der
-            // Vorschau lag sie außerhalb des sichtbaren Bereichs. Auf dem
-            // iPhone rutschen die Nebenaktionen unter die Bestätigung.
-            ActionRow {
-                Button {
-                    Task { await model.confirmImport() }
-                } label: {
-                    if prepared.transactions.isEmpty, prepared.updates.isEmpty, prepared.reportedBalanceIsNew {
-                        Label("Kontostand übernehmen", systemImage: "checkmark.circle.fill")
-                    } else {
-                        Label(
-                            "\(prepared.transactions.count + prepared.updates.count) Änderungen übernehmen",
-                            systemImage: "checkmark.circle.fill"
-                        )
-                    }
-                }
-                .primaryActionStyle()
-                .disabled(!prepared.hasChanges || prepared.assumedDecimalSeparator != nil)
-                .accessibilityLabel(
-                    "Import bestätigen: \(prepared.transactions.count) neue Transaktionen und \(prepared.updates.count) Aktualisierungen"
-                )
-
-                if prepared.reportedBalanceIsNew, !(prepared.transactions.isEmpty && prepared.updates.isEmpty) {
-                    Button("Nur Kontostand übernehmen") {
-                        Task { await model.confirmBalanceOnly() }
-                    }
-                    .secondaryActionStyle()
-                    .help(String(localized: "Übernimmt den Kontostand aus der Datei, ohne ihre Transaktionen zu importieren."))
-                }
-
-                Button("Andere Datei") {
-                    model.reset()
-                }
-                .secondaryActionStyle()
-            }
-
-            previewTable(prepared)
 
             if !prepared.crossSourceDuplicates.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
@@ -357,12 +491,19 @@ struct ImportView: View {
                     .foregroundStyle(AppPalette.warning)
                     .accessibilityLabel("Mögliche Doppelbuchungen aus anderer Quelle zur Prüfung")
 
-                    ForEach(prepared.crossSourceHints, id: \.self) { hint in
-                        Text(hint.displayMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    DisclosureGroup("Betroffene Buchungen anzeigen") {
+                        LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
+                            ForEach(prepared.crossSourceHints, id: \.self) { hint in
+                                Text(hint.displayMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                    Button("Bereits vorhandene wieder überspringen") {
+                        Task { await model.retryLastFile() }
+                    }
+                    .accessibilityIdentifier("import-skip-existing")
                 }
                 .padding(.vertical, 4)
             }
@@ -387,19 +528,70 @@ struct ImportView: View {
                 .padding(.vertical, 4)
             }
 
+            if !prepared.transactions.isEmpty || !prepared.updates.isEmpty { previewTable(prepared) }
+            if prepared.needsReview && prepared.hasChanges {
+                Toggle("Ich habe die markierten Angaben mit dem Original verglichen.", isOn: Binding(
+                    get: { prepared.reviewConfirmed }, set: model.confirmReview
+                ))
+                .accessibilityIdentifier("import-review-confirmed")
+            }
+            if prepared.hasChanges {
+                confirmationActions(prepared)
+            } else {
+                if prepared.failedCount == 0 && !prepared.requiresFormatChoice {
+                    Label("Keine neuen Buchungen für dieses Konto", systemImage: "checkmark.circle")
+                        .font(.callout.weight(.medium))
+                }
+                selectFileButton(title: "Andere Datei")
+                    .secondaryActionStyle()
+            }
+        }
+    }
+
+    private func confirmationActions(_ prepared: PreparedImport) -> some View {
+        ImportActionRow {
+            Button {
+                Task { await model.confirmImport() }
+            } label: {
+                if prepared.transactions.isEmpty, prepared.updates.isEmpty, prepared.reportedBalanceIsNew {
+                    Label("Kontostand übernehmen", systemImage: "checkmark.circle.fill")
+                } else if prepared.transactions.count + prepared.updates.count == 1 {
+                    Label("1 Änderung übernehmen", systemImage: "checkmark.circle.fill")
+                } else {
+                    Label(
+                        "\(prepared.transactions.count + prepared.updates.count) Änderungen übernehmen",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                }
+            }
+            .primaryActionStyle()
+            .disabled(!prepared.hasChanges || !prepared.canCommit)
+            .accessibilityIdentifier("import-confirm")
+            .accessibilityLabel(
+                "Import bestätigen: \(prepared.transactions.count) neue Transaktionen und \(prepared.updates.count) Aktualisierungen"
+            )
+
+            if prepared.reportedBalanceIsNew, !(prepared.transactions.isEmpty && prepared.updates.isEmpty) {
+                Button("Nur Kontostand übernehmen") {
+                    Task { await model.confirmBalanceOnly() }
+                }
+                .secondaryActionStyle()
+                .disabled(!prepared.canCommit)
+                .accessibilityIdentifier("import-confirm-balance")
+                .help(String(localized: "Übernimmt den Kontostand aus der Datei, ohne ihre Transaktionen zu importieren."))
+            }
+
+            selectFileButton(title: "Andere Datei")
+                .secondaryActionStyle()
         }
     }
 
     @ViewBuilder
     private func previewTable(_ prepared: PreparedImport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Vorschau")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-
             if !prepared.transactions.isEmpty {
                 previewRows(
-                    prepared.transactions,
+                    model.previewTransactions,
                     title: String(localized: "Neue Transaktionen"),
                     changeDescription: String(localized: "Wird neu importiert")
                 )
@@ -407,9 +599,9 @@ struct ImportView: View {
 
             if !prepared.updates.isEmpty {
                 previewRows(
-                    prepared.updates,
+                    model.previewUpdates,
                     title: String(localized: "Aktualisierungen"),
-                    changeDescription: String(localized: "Pending wird als gebucht aktualisiert")
+                    changeDescription: String(localized: "Wird aktualisiert")
                 )
             }
         }
@@ -423,7 +615,8 @@ struct ImportView: View {
         if txn.kind != .purchase && txn.kind != .unknown {
             parts.append(txn.kind.displayName)
         }
-        parts.append(changeDescription)
+        if txn.status != .booked || model.previewUpdateNotes[txn.id] != nil { parts.append(txn.status.displayName) }
+        parts.append(model.previewUpdateNotes[txn.id] ?? changeDescription)
         return parts.joined(separator: " · ")
     }
 
@@ -432,39 +625,51 @@ struct ImportView: View {
         title: String,
         changeDescription: String
     ) -> some View {
-        let sorted = transactions.sorted { $0.displayDate > $1.displayDate }
-        return VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             Text("\(title) (\(transactions.count))")
-                .font(.caption.weight(.semibold))
-            ForEach(sorted.prefix(50)) { txn in
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(txn.effectiveMerchantName)
-                            .lineLimit(1)
-                        Text(previewSubtitle(txn, changeDescription: changeDescription))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: AppSpacing.s)
-                    if let cashback = txn.cashbackAmount, let currency = txn.cashbackCurrency {
-                        Text("+\(PrivacyAwareMoney.string(Money(amount: cashback, currency: currency), privacy: privacyState))")
-                            .font(.caption2)
-                            .foregroundStyle(AppPalette.positive)
-                    }
-                    MoneyText(money: txn.amount, signed: true)
-                        .font(.callout)
-                }
-                .padding(.vertical, 3)
-                .accessibilityElement(children: .combine)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(transactions.prefix(3)) { txn in
+                previewRow(txn, change: changeDescription)
                 Divider()
             }
-            if transactions.count > 50 {
-                Text("… und \(transactions.count - 50) weitere")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if transactions.count > 3 {
+                Button("Alle \(transactions.count) Buchungen prüfen") {
+                    activeSheet = .transactions(transactions, title: title, change: changeDescription)
+                }
+                .accessibilityIdentifier("import-preview-all")
             }
         }
+    }
+
+    private func previewRow(_ txn: Transaction, change: String) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(ImportPreviewPresentation.title(for: txn)).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: AppSpacing.s)
+                    MoneyText(money: txn.amount, signed: true).fixedSize()
+                }
+                VStack(alignment: .leading) {
+                    Text(ImportPreviewPresentation.title(for: txn))
+                        .fixedSize(horizontal: false, vertical: true)
+                    MoneyText(money: txn.amount, signed: true)
+                }
+            }
+            .font(.callout)
+            if let value = txn.originalAmount, let currency = txn.originalCurrency {
+                LabeledContent("Originalbetrag") { MoneyText(money: Money(amount: value, currency: currency)) }
+                    .font(.caption)
+            }
+            if let cashback = txn.cashbackAmount, let currency = txn.cashbackCurrency {
+                LabeledContent("Cashback") { MoneyText(money: Money(amount: cashback, currency: currency), signed: true) }
+                    .font(.caption)
+            }
+            Text(previewSubtitle(txn, changeDescription: change))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, AppSpacing.xs)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -490,7 +695,10 @@ struct ImportView: View {
                 LabeledContent("Datensätze", value: "\(result.totalRows)")
                 LabeledContent("Importiert", value: "\(result.importedCount)")
                 if result.updatedCount > 0 {
-                    LabeledContent("Aktualisiert (Pending→Booked)", value: "\(result.updatedCount)")
+                    LabeledContent("Aktualisiert", value: "\(result.updatedCount)")
+                }
+                if result.resolvedPendingCount > 0 {
+                    LabeledContent("Vormerkungen zusammengeführt", value: "\(result.resolvedPendingCount)")
                 }
                 // Konsistent mit ImportResult.summaryMessage (#5).
                 LabeledContent(ImportResult.duplicateLabel, value: "\(result.duplicateCount)")
@@ -539,6 +747,7 @@ struct ImportView: View {
             Section {
                 Text(message)
                     .foregroundStyle(AppPalette.critical)
+                if model.columnSelection != nil { chooseColumnsButton }
                 if model.canRetryLastFile {
                     Button("Erneut versuchen") { Task { await model.retryLastFile() } }
                         .accessibilityLabel("Dieselbe Datei erneut vorbereiten")
@@ -579,30 +788,32 @@ struct ImportView: View {
 
     private func historyRow(_ batch: ImportBatch) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(AppDateFormatter.day(batch.completedAt))
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                let source = model.displayName(forProviderIdentifier: batch.providerIdentifier)
+                Text(batch.fileName ?? source)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                Text([AppDateFormatter.day(batch.completedAt), batch.fileName == nil ? nil : source]
+                    .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Text(model.displayName(forProviderIdentifier: batch.providerIdentifier))
-                    .font(.callout.weight(.medium))
-                if let fileName = batch.fileName {
-                    Text(fileName)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
                 Text(summaryLine(for: batch))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(batch.failedCount > 0 ? AppPalette.warning : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if batch.failedCount > 0 {
                     Button {
                         activeSheet = .rowIssues(batchID: batch.id, subtitle: issuesSubtitle(for: batch))
                     } label: {
-                        Label("Fehlgeschlagene Zeilen anzeigen", systemImage: "list.bullet.rectangle")
-                            .font(.caption)
+                        Label("Fehler ansehen", systemImage: "list.bullet.rectangle")
+                            .font(.callout)
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Gründe der fehlgeschlagenen Zeilen dieses Imports anzeigen")
+                    .accessibilityValue(issuesSubtitle(for: batch))
                     .accessibilityIdentifier("import-history-issues")
                 }
             }
@@ -614,12 +825,13 @@ struct ImportView: View {
             } label: {
                 Image(systemName: "arrow.uturn.backward.circle")
                     .font(.title3)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .disabled(model.isRollingBack)
             .accessibilityLabel("Diesen Import rückgängig machen")
+            .accessibilityValue(issuesSubtitle(for: batch))
             .help("Diesen Import rückgängig machen")
         }
         .padding(.vertical, 2)
@@ -644,13 +856,15 @@ struct ImportView: View {
     }
 
     private var hintSection: some View {
-        Section("Unterstützte Formate") {
-            Text("CSV- und Excel-Dateien sowie PDF-Kontoauszüge mit einer Datums- und einer Betragsspalte. Spalten und Buchungsarten werden auf Deutsch und Englisch erkannt.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text("Transaktionen, die schon im Konto sind, werden nicht doppelt importiert, auch wenn sie aus einer anderen Datei oder dem Bankabruf stammen.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        Section {
+            DisclosureGroup("Unterstützte Formate") {
+                Text("CSV, Excel und PDF mit Buchungsdatum und Betrag oder getrennten Soll- und Haben-Spalten. Scans werden lokal erkannt. Prüfe die Vorschau vor dem Speichern.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text("Erkannte Duplikate werden übersprungen. Prüfe bei Überschneidungen mit einem Bankabruf auch die Hinweise zu möglichen Doppelbuchungen.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -663,52 +877,28 @@ struct ImportView: View {
 struct DecimalSeparatorQuestion: View {
     let example: String
     let apply: (Character) -> Void
+    @Environment(PrivacyPresentationState.self) private var privacy
 
     var body: some View {
-        let readings = Self.readings(of: example)
+        let readings = ImportNumberChoice.readings(of: example)
+        let shown = privacy.hidesAmounts ? (example.contains(",") ? "•,•••" : "•.•••") : example
         VStack(alignment: .leading, spacing: AppSpacing.s) {
-            Label("Wie ist der Betrag „\(example)“ gemeint?", systemImage: "questionmark.circle")
+            Label("Wie ist der Betrag „\(shown)“ gemeint?", systemImage: "questionmark.circle")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(AppPalette.warning)
-            Text("Die Datei verrät nicht, ob Punkt oder Komma das Dezimalzeichen ist. Die Antwort gilt für künftige Importe in dieses Konto.")
+            Text("Die Auswahl gilt für dieses Konto und Tabellenformat.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button(readings.asThousands.text) { apply(readings.asThousands.decimalSeparator) }
+            VStack(alignment: .leading, spacing: AppSpacing.s) {
+                Button(privacy.hidesAmounts ? String(localized: "Tausendertrennzeichen") : readings.asThousands.text) { apply(readings.asThousands.decimalSeparator) }
                     .accessibilityIdentifier("import-decimal-thousands")
-                Button(readings.asDecimal.text) { apply(readings.asDecimal.decimalSeparator) }
+                Button(privacy.hidesAmounts ? String(localized: "Dezimaltrennzeichen") : readings.asDecimal.text) { apply(readings.asDecimal.decimalSeparator) }
                     .accessibilityIdentifier("import-decimal-fraction")
             }
         }
         .padding(.vertical, AppSpacing.xs)
         .accessibilityElement(children: .contain)
-    }
-
-    struct Reading: Equatable {
-        /// Ausgeschriebene Zahl dieser Lesart.
-        let text: String
-        /// Dezimaltrenner, mit dem die Datei dann gelesen wird.
-        let decimalSeparator: Character
-    }
-
-    /// Beide Lesarten eines Betrags mit genau einem Trenner vor drei Ziffern.
-    /// Steht im Betrag ein Punkt, ist er in der Tausender-Lesart das
-    /// Gruppenzeichen (Dezimaltrenner also das Komma) und umgekehrt.
-    nonisolated static func readings(of example: String, locale: Locale = .current) -> (asThousands: Reading, asDecimal: Reading) {
-        let separator: Character = example.contains(",") ? "," : "."
-        let other: Character = separator == "," ? "." : ","
-        func spelled(_ decimalSeparator: Character) -> String {
-            let value = CSVMoneyParser.parse(example, decimalSeparator: decimalSeparator).map(abs) ?? 0
-            let formatter = NumberFormatter()
-            formatter.locale = locale
-            formatter.numberStyle = .spellOut
-            return formatter.string(from: value as NSDecimalNumber) ?? "\(value)"
-        }
-        return (
-            Reading(text: spelled(other), decimalSeparator: other),
-            Reading(text: spelled(separator), decimalSeparator: separator)
-        )
     }
 }
 

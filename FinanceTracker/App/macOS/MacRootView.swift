@@ -20,6 +20,8 @@ struct MacRootView: View {
         }
     }
     @State private var rootSheet: RootSheet?
+    @State private var choosingStatement = false
+    @State private var fileSelectionFailed = false
     /// Optional: Vorschauen und Layout-Tests bauen das Fenster ohne Eingangsfach.
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
     /// WP24: Ausstehende Palette-Deep-Links für die Ziel-Screens.
@@ -108,6 +110,20 @@ struct MacRootView: View {
         .focusedSceneValue(\.openReviewQueue, OpenReviewQueueAction {
             WindowModality.performUnlessModal(in: hostWindow.window) { openReviewQueue() }
         })
+        .focusedSceneValue(\.openStatement, OpenStatementAction {
+            WindowModality.performUnlessModal(in: hostWindow.window) { choosingStatement = true }
+        })
+        .fileImporter(isPresented: $choosingStatement, allowedContentTypes: ImportView.supportedContentTypes) { result in
+            switch result {
+            case .success(let url):
+                rootSheet = .importFile(ImportFileInbox.PendingFile(url: url))
+            case .failure(let error):
+                fileSelectionFailed = (error as? CocoaError)?.code != .userCancelled
+            }
+        }
+        .alert("Die Dateiauswahl ist fehlgeschlagen. Bitte versuche es erneut.", isPresented: $fileSelectionFailed) {
+            Button("OK", role: .cancel) {}
+        }
         .focusedSceneValue(\.selectSection, SelectSectionAction { section in
             WindowModality.performUnlessModal(in: hostWindow.window) { navigationState.select(section) }
         })

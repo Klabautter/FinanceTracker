@@ -223,7 +223,7 @@ struct DataIntegrityRoadmapTests {
         #expect(unanswered.ambiguousAmountExample == "-1,000")
 
         let german = Locale(identifier: "de_DE")
-        let readings = DecimalSeparatorQuestion.readings(of: "2,500", locale: german)
+        let readings = ImportNumberChoice.readings(of: "2,500", locale: german)
         // „zweitausendfünfhundert" liest die Datei mit Punkt als Dezimaltrenner.
         #expect(readings.asThousands.decimalSeparator == ".")
         #expect(readings.asThousands.text.contains("tausend"))
@@ -234,7 +234,7 @@ struct DataIntegrityRoadmapTests {
         #expect(thousands.ambiguousAmountExample == nil)
 
         // Punkt-Datei: dieselbe Antwort wählt hier das Komma als Dezimaltrenner.
-        let dotReadings = DecimalSeparatorQuestion.readings(of: "1.000", locale: german)
+        let dotReadings = ImportNumberChoice.readings(of: "1.000", locale: german)
         #expect(dotReadings.asThousands.decimalSeparator == ",")
         #expect(dotReadings.asDecimal.decimalSeparator == ".")
     }

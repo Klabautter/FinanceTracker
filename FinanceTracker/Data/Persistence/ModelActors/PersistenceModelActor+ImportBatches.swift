@@ -81,7 +81,15 @@ extension PersistenceModelActor {
                     insertedIDs.insert(mutation.transactionID)
                 case .updated:
                     guard let snapshot = mutation.previousSnapshot else { continue }
-                    let restored = try snapshot.restoring(id: mutation.transactionID)
+                    var restored = try snapshot.restoring(id: mutation.transactionID)
+                    // Snapshots enthalten nur Importdaten. Die noch auf älteren
+                    // Buchungen liegenden Nutzereingaben müssen wie die separat
+                    // gespeicherten Annotationen auch nach Rücknahme erhalten bleiben.
+                    let current = try entity.toDomain()
+                    restored.note = current.note
+                    restored.reviewed = current.reviewed
+                    restored.excludedFromAnalytics = current.excludedFromAnalytics
+                    restored.tagIDs = current.tagIDs
                     entity.update(from: restored)
                     restoredTransactions.append(restored)
                 }

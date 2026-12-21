@@ -3,14 +3,19 @@ import Foundation
 /// Welche Spalte einer Tabelle welche Bedeutung hat. Die Namen sind die
 /// Überschriften, wie sie in der Datei stehen.
 struct GenericCSVMapping: Sendable, Equatable {
-    let dateColumn: String
+    var dateColumn: String
     /// Vorzeichenbehafteter Betrag. Leer, wenn die Datei stattdessen
     /// getrennte Soll-/Haben-Spalten führt.
-    let amountColumn: String
+    var amountColumn: String
     var descriptionColumn: String?
     var merchantColumn: String?
     var currencyColumn: String?
     var externalIDColumn: String?
+    static let transactionIDHeaders = [
+        "transaction id", "transaktions id", "transaktionsnummer", "umsatz id",
+        "transferwise id", "payment id", "transaction identifier", "transaktionskennung", "id"
+    ]
+    static let referenceHeaders = ["reference", "referenz", "buchungsreferenz", "kundenreferenz"]
     /// Getrennte Spalten für Abgänge und Zugänge (Soll/Haben).
     var debitColumn: String?
     var creditColumn: String?
@@ -23,6 +28,10 @@ struct GenericCSVMapping: Sendable, Equatable {
     /// Zweites Datum, falls das erste leer ist (z. B. „Completed Date" fehlt
     /// bei ausstehenden Revolut-Zahlungen, „Started Date" ist da).
     var fallbackDateColumn: String?
+    var fallbackIsValueDate: Bool {
+        guard let column = fallbackDateColumn else { return false }
+        return ["valuta", "valutadatum", "wertstellung", "wertstellungsdatum", "value date"].contains(CSVDetection.comparisonKey(column))
+    }
     /// Uhrzeit in eigener Spalte neben dem Datum.
     var timeColumn: String?
     /// Gebühr zur Buchung (wird eine eigene Gebührenbuchung).
@@ -37,6 +46,8 @@ struct GenericCSVMapping: Sendable, Equatable {
     var merchantCategoryColumn: String?
     var cryptoAssetColumn: String?
     var cryptoAmountColumn: String?
+    /// Manche Kontoexporte wiederholen den signierten Betrag neben Soll/Haben.
+    var controlAmountColumn: String?
 
     private enum Match {
         /// Nur die exakte Überschrift.
@@ -73,17 +84,18 @@ struct GenericCSVMapping: Sendable, Equatable {
 
         // Nebenbeträge dürfen nicht als Buchungsbetrag durchgehen.
         let notTheAmount = [
-            "original", "fremd", "saldo", "balance", "fee", "gebuhr", "tax", "steuer",
+            "original", "fremd", "foreign", "saldo", "balance", "fee", "gebuhr", "tax", "steuer", "exchange", "converted",
             "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
             "local", "lokal", "cashback", "crypto", "currency", "wahrung"
         ]
         // Währungsspalten von Nebenbeträgen sind nicht die Kontowährung.
-        let notTheCurrency = ["original", "fremd", "local", "lokal", "fee", "gebuhr", "cashback", "crypto"]
+        let notTheCurrency = ["original", "fremd", "foreign", "local", "lokal", "fee", "gebuhr", "cashback", "crypto", "exchange", "card currency amount"]
 
         guard let date = find([
-            "buchungstag", "buchungsdatum", "datum", "date", "booking date", "transaction date",
+            "buchungstag", "buchungsdatum", "datum", "date", "booking date", "transaction date", "buchung",
             "datetime", "timestamp", "completed date", "started date", "posted", "settled",
-            "valuta", "valutadatum", "wertstellung", "value date", "fecha"
+            "valuta", "valutadatum", "wertstellung", "value date", "fecha", "data", "boekdatum",
+            "booking day", "transaction day", "posted on", "operazione", "posted at", "bokforingsdatum"
         ]) else {
             return nil
         }
@@ -92,31 +104,49 @@ struct GenericCSVMapping: Sendable, Equatable {
         // sonst auch in „Wertstellung"). Bei Kartenexporten mit zwei Beträgen
         // hat der Abrechnungsbetrag („Transaction currency amount") Vorrang vor
         // dem Fremdwährungs-/Kartenbetrag („Card currency amount").
-        let amount = find([
+        let singleAmount = find([
             "transaction currency amount", "billing currency amount", "billing amount",
             "settlement currency amount", "settlement amount", "account currency amount"
         ], .exact)
-            ?? find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag"], excluding: notTheAmount)
+            ?? find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag", "importo", "kwota", "valor", "belopp", "belob", "castka"], excluding: notTheAmount)
             ?? find(["value", "wert", "summe", "total", "net", "net amount", "movement"], .exact)
         let currency = find([
             "transaction currency", "billing currency", "settlement currency", "account currency"
         ], .exact)
-            ?? find(["wahrung", "waehrung", "currency", "ccy", "cur"], excluding: notTheCurrency)
-                .flatMap { $0 == amount ? nil : $0 }
-        let debit = find(
-            ["soll", "debit", "belastung", "ausgang", "abgang", "zahlungsausgang", "ausgaben", "auszahlung",
-             "soll eur", "soll betrag", "debit amount", "betrag soll", "money out", "money out eur",
-             "paid out", "outflow", "withdrawal"],
-            .exact
-        )
-        let credit = find(
-            ["haben", "credit", "gutschrift", "eingang", "zugang", "zahlungseingang", "einnahmen", "einzahlung",
-             "haben eur", "haben betrag", "credit amount", "betrag haben", "money in", "money in eur",
-             "paid in", "inflow", "deposit"],
-            .exact
-        )
-        let hasSplitAmounts = debit != nil && credit != nil
-        guard amount != nil || hasSplitAmounts else { return nil }
+            ?? find(["wahrung", "waehrung", "currency", "ccy", "devise", "moneda", "divisa", "waluta", "moeda", "muntsoort", "valuta conto", "mena", "valutakod"], excluding: notTheCurrency)
+                .flatMap { $0 == singleAmount ? nil : $0 }
+            ?? find(["cur", "whr", "whrg"], .exact)
+        // Erst das Paar auflösen. „Debit Amount“ enthält ebenfalls „Amount“.
+        // Ein angehängter ISO-Code oder ein Symbol ändert die Rolle nicht.
+        func side(_ aliases: Set<String>) -> String? {
+            guard let index = keys.indices.first(where: { i in
+                let tokens = keys[i].split(separator: " ").filter {
+                    CSVMoneyParser.columnCurrency(String($0)) == nil
+                }
+                return aliases.contains(tokens.joined(separator: " "))
+            }) else { return nil }
+            return document.headers[index]
+        }
+        let debit = side([
+            "soll", "debit", "belastung", "ausgang", "abgang", "zahlungsausgang", "ausgaben", "auszahlung",
+            "soll betrag", "sollbetrag", "debit amount", "amount debit", "betrag soll", "money out", "debits",
+            "paid out", "outflow", "withdrawal", "withdrawals", "charge", "debitbetrag", "montant debit",
+            "debit montant", "debe", "cargo", "uscite", "addebito", "af", "afschrijvingen", "obciazenie", "debito"
+        ])
+        let credit = side([
+            "haben", "credit", "gutschrift", "eingang", "zugang", "zahlungseingang", "einnahmen", "einzahlung",
+            "haben betrag", "habenbetrag", "credit amount", "amount credit", "betrag haben", "money in", "credits",
+            "paid in", "inflow", "deposit", "deposits", "creditbetrag", "montant credit", "credit montant",
+            "haber", "abono", "entrate", "accredito", "bij", "bijschrijvingen", "uznanie", "credito"
+        ])
+        // Reine Ausgaben- oder Einnahmenexporte haben manchmal nur eine
+        // der beiden Spalten. Auch dort gibt die Überschrift die Richtung vor.
+        let hasSplitAmounts = (debit != nil && credit != nil)
+            || ((debit != nil || credit != nil) && (singleAmount == nil || singleAmount == debit || singleAmount == credit))
+        let amount = hasSplitAmounts ? nil : singleAmount
+        // „Buchungsbetrag“ kann auch den Suchbegriff „Buchung“ enthalten.
+        // Ein Feld allein darf niemals Datum und Geldbetrag zugleich liefern.
+        guard amount != nil || hasSplitAmounts, date != amount, date != debit, date != credit else { return nil }
 
         return GenericCSVMapping(
             dateColumn: date,
@@ -124,7 +154,9 @@ struct GenericCSVMapping: Sendable, Equatable {
             descriptionColumn: find([
                 "verwendungszweck", "buchungstext", "buchungsinformation", "umsatztext", "beschreibung",
                 "description", "memo", "purpose", "details", "payment reference", "zahlungsreferenz",
-                "vorgang", "text", "notiz", "note", "comment", "remark", "title", "titel", "narration"
+                "vorgang", "text", "notiz", "note", "comment", "remark", "title", "titel", "narration",
+                "erlauterung", "erlaeuterung", "narrative", "transaction details", "libelle", "motif", "concepto", "descripcion", "causale", "descrizione", "omschrijving",
+                "mededelingen", "opis", "tytul", "descricao", "historico", "detalhes", "popis", "payment details"
             ]),
             merchantColumn: find(
                 [
@@ -132,7 +164,8 @@ struct GenericCSVMapping: Sendable, Equatable {
                     "auftraggeber", "name zahlungsbeteiligter", "counterparty name", "counterparty",
                     "merchant", "handler", "haendler", "handelspartner", "geschaftspartner",
                     "geschaeftspartner", "payee", "recipient", "partner name", "partnername",
-                    "vendor", "shop", "store", "gegenkonto", "gegenseite", "name"
+                    "vendor", "shop", "store", "gegenkonto", "gegenseite", "name", "beneficiaire",
+                    "beneficiario", "tegenpartij", "contrahent", "kontrahent", "payor", "payer"
                 ],
                 excluding: ["account", "konto", "bank", "user", "holder", "inhaber", "iban", "bic"]
             ),
@@ -140,47 +173,46 @@ struct GenericCSVMapping: Sendable, Equatable {
             // Nur eindeutige Überschriften: Eine falsch erkannte ID-Spalte
             // (z. B. Gläubiger-ID) ließe verschiedene Buchungen als Duplikate
             // zusammenfallen.
-            externalIDColumn: find([
-                "id", "transaction id", "transaktions id", "transaktionsnummer", "umsatz id",
-                "reference", "referenz", "buchungsreferenz", "kundenreferenz"
-            ], .exact),
-            debitColumn: amount == nil ? debit : nil,
-            creditColumn: amount == nil ? credit : nil,
-            statusColumn: find(["status", "state", "buchungsstatus", "transaction status", "payment status", "settlement status"], .exact),
+            externalIDColumn: find(transactionIDHeaders + referenceHeaders, .exact),
+            debitColumn: hasSplitAmounts ? debit : nil,
+            creditColumn: hasSplitAmounts ? credit : nil,
+            statusColumn: find(["status", "state", "buchungsstatus", "transaction status", "payment status", "settlement status", "statut", "estado", "stato", "statut operation"], .exact),
             typeColumn: find(
                 ["type", "typ", "transaction type", "transaktionstyp", "umsatzart", "buchungsart", "art",
-                 "merchant type", "payment type", "zahlungsart"],
+                 "merchant type", "payment type", "zahlungsart", "transaction details type"],
                 .exact
             ),
-            balanceColumn: find(["saldo", "kontostand", "balance", "saldo nach buchung"]),
+            balanceColumn: find(["saldo", "kontostand", "balance", "saldo nach buchung", "solde", "running balance"],
+                                excluding: ["opening", "anfang", "vorher", "before"]),
             signColumn: find(
                 ["s h", "soll haben", "soll oder haben", "sh", "debit credit", "credit debit", "dr cr", "cr dr",
-                 "credit debit indicator", "debit credit indicator", "cd indicator"],
+                 "credit debit indicator", "debit credit indicator", "cd indicator", "af bij", "bij af",
+                 "direction", "sens", "debe haber", "debit ou credit", "in out", "out in", "d c", "c d"],
                 .exact
             ),
             fallbackDateColumn: find(
-                ["started date", "transaction date", "buchungsdatum", "buchungstag", "datum", "date",
-                 "valuta", "valutadatum", "wertstellung", "value date", "post date", "posting date"],
-                .exact,
-                excluding: []
+                ["started date", "valuta", "valutadatum", "wertstellung", "wertstellungsdatum",
+                 "value date", "transaction date", "buchungsdatum", "buchungstag", "datum", "date",
+                 "post date", "posting date"], .exact
             ).flatMap { $0 == date ? nil : $0 },
             timeColumn: find(["time", "uhrzeit", "zeit", "buchungszeit", "transaction time"], .exact),
             feeColumn: find(["fee", "fees", "gebuhr", "gebuhren", "entgelt", "fee amount", "gebuhrenbetrag"], .exact),
             feeCurrencyColumn: find(["fee currency", "gebuhr wahrung", "gebuhrenwahrung"], .exact),
             originalAmountColumn: find([
                 "original amount", "originalbetrag", "betrag original", "amount local", "local amount",
-                "foreign amount", "fremdwahrungsbetrag", "betrag in fremdwahrung", "fiat amount local",
+                "foreign amount", "amount foreign currency", "foreign currency amount", "fremdwahrungsbetrag", "betrag in fremdwahrung", "fiat amount local",
                 "card currency amount"
             ], .exact).flatMap { $0 == amount ? nil : $0 },
             originalCurrencyColumn: find([
                 "original currency", "originalwahrung", "amount local currency", "local currency",
-                "foreign currency", "fremdwahrung", "card currency"
+                "foreign currency", "type foreign currency", "fremdwahrung", "card currency"
             ], .exact).flatMap { $0 == currency ? nil : $0 },
             cashbackColumn: find(["cashback earned", "cashback", "cashback amount", "cashback betrag"], .exact),
             cashbackCurrencyColumn: find(["cashback currency", "cashback wahrung"], .exact),
             merchantCategoryColumn: find(["category", "merchant category", "mcc", "branche", "kategorie"], .exact),
             cryptoAssetColumn: find(["crypto asset"], .exact),
-            cryptoAmountColumn: find(["crypto amount"], .exact)
+            cryptoAmountColumn: find(["crypto amount"], .exact),
+            controlAmountColumn: hasSplitAmounts ? find(["amount", "betrag", "betrag eur", "amount eur", "umsatz"], .exact) : nil
         )
     }
 
@@ -205,26 +237,8 @@ struct GenericCSVMapping: Sendable, Equatable {
     /// eindeutige Inhaltsmuster (Datum, genau eine eindeutige Betragsspalte).
     /// Bei Mehrdeutigkeit wird nicht geraten (#17).
     static func locate(in rows: [[String]]) -> (document: CSVDocument, mapping: GenericCSVMapping)? {
-        for index in rows.indices.prefix(30) {
-            let document = CSVDocument(
-                headers: rows[index].map { $0.trimmingCharacters(in: .whitespaces) },
-                records: Array(rows[(index + 1)...])
-            )
-            if let mapping = detect(in: document), mapping.matchesData(in: document) {
-                return (document, mapping)
-            }
-        }
-        for index in rows.indices.prefix(30) {
-            let headers = rows[index].map { $0.trimmingCharacters(in: .whitespaces) }
-            guard headers.count >= 2,
-                  headers.allSatisfy({ !$0.isEmpty }),
-                  Set(headers.map { $0.lowercased() }).count == headers.count else { continue }
-            let document = CSVDocument(headers: headers, records: Array(rows[(index + 1)...]))
-            if let mapping = inferFromContent(in: document), mapping.matchesData(in: document) {
-                return (document, mapping)
-            }
-        }
-        return nil
+        guard let table = StatementTable.locate(in: rows), let mapping = table.mapping else { return nil }
+        return (table.document, mapping)
     }
 
     /// Stufe 2 (inhaltsbasierter Auto-Mapper): Erkennt Datum, Betrag, Währung,
@@ -235,7 +249,7 @@ struct GenericCSVMapping: Sendable, Equatable {
         let headers = document.headers
         guard headers.count >= 2 else { return nil }
         let sample = Array(
-            document.records
+            document.records.lazy
                 .filter { $0.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
                 .prefix(25)
         )
@@ -243,7 +257,7 @@ struct GenericCSVMapping: Sendable, Equatable {
 
         let keys = headers.map(CSVDetection.comparisonKey)
         let excludedAmountHints = [
-            "original", "fremd", "saldo", "balance", "fee", "gebuhr", "tax", "steuer",
+            "original", "fremd", "foreign", "saldo", "balance", "fee", "gebuhr", "tax", "steuer", "exchange", "converted",
             "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
             "local", "lokal", "cashback", "crypto", "currency", "wahrung"
         ]
@@ -267,7 +281,7 @@ struct GenericCSVMapping: Sendable, Equatable {
                 dateIndices.append(idx)
             }
         }
-        guard let dateIndex = dateIndices.first else { return nil }
+        guard dateIndices.count == 1, let dateIndex = dateIndices.first else { return nil }
         let dateIndexSet = Set(dateIndices)
 
         // 2. Währungsspalte: ≥ 80 % bekannte 3-stellige ISO-Codes.
@@ -358,6 +372,24 @@ struct GenericCSVMapping: Sendable, Equatable {
             }
         }
 
+        // Ungewöhnliche Hauptspalten können neben bekannten Pflichtfeldern
+        // stehen. Einen vorhandenen Status oder ein Soll/Haben nie verlieren.
+        var labeled = headers
+        labeled[dateIndex] = "Date"
+        labeled[amountIndex] = "Amount"
+        if var enriched = detect(in: CSVDocument(headers: labeled, records: [])) {
+            enriched.dateColumn = headers[dateIndex]
+            enriched.amountColumn = headers[amountIndex]
+            enriched.debitColumn = nil
+            enriched.creditColumn = nil
+            enriched.currencyColumn = enriched.currencyColumn ?? currencyIndex.map { headers[$0] }
+            enriched.externalIDColumn = enriched.externalIDColumn ?? externalIDIndex.map { headers[$0] }
+            if enriched.descriptionColumn == nil, let index = bestDescription?.index,
+               ![enriched.statusColumn, enriched.signColumn, enriched.typeColumn, enriched.merchantColumn].contains(headers[index]) {
+                enriched.descriptionColumn = headers[index]
+            }
+            return enriched
+        }
         return GenericCSVMapping(
             dateColumn: headers[dateIndex],
             amountColumn: headers[amountIndex],
@@ -374,18 +406,19 @@ struct GenericCSVMapping: Sendable, Equatable {
 struct GenericCSVProvider: ImportProvider {
     static let providerIdentifier = "generic_csv"
 
-    private let forcedMapping: GenericCSVMapping?
+    private(set) var forcedMapping: GenericCSVMapping?
     /// Vom Nutzer festgelegte Bedeutung unbekannter Buchungsarten
     /// (Schlüssel: `TransactionTypeVocabulary.normalizedKey`). Hat Vorrang
     /// vor dem Wörterbuch (#22).
-    private let typeMeanings: [String: TransactionTypeMeaning]
+    private var typeMeanings: [String: TransactionTypeMeaning]
     /// Vom Nutzer bestätigter Dezimaltrenner, wenn die Datei ihn nicht verrät.
-    private let decimalSeparatorChoice: Character?
+    private var decimalSeparatorChoice: Character?
+    private var monthFirstChoice: Bool?
 
     let identifier: String = GenericCSVProvider.providerIdentifier
     var displayName: String { String(localized: "Tabelle mit Transaktionen") }
     let transactionSource: TransactionSource = .genericCSV
-    let fallbackCurrency: CurrencyCode
+    private(set) var fallbackCurrency: CurrencyCode
 
     init(
         fallbackCurrency: CurrencyCode = .eur,
@@ -399,16 +432,28 @@ struct GenericCSVProvider: ImportProvider {
         self.decimalSeparatorChoice = decimalSeparatorChoice
     }
 
-    func with(fallbackCurrency: CurrencyCode) -> GenericCSVProvider {
-        GenericCSVProvider(fallbackCurrency: fallbackCurrency, forcedMapping: forcedMapping, typeMeanings: typeMeanings, decimalSeparatorChoice: decimalSeparatorChoice)
+    func with(fallbackCurrency: CurrencyCode) -> Self {
+        var copy = self
+        copy.fallbackCurrency = fallbackCurrency
+        return copy
     }
 
-    func with(typeMeanings: [String: TransactionTypeMeaning]) -> GenericCSVProvider {
-        GenericCSVProvider(fallbackCurrency: fallbackCurrency, forcedMapping: forcedMapping, typeMeanings: typeMeanings, decimalSeparatorChoice: decimalSeparatorChoice)
+    func with(typeMeanings: [String: TransactionTypeMeaning]) -> Self {
+        var copy = self
+        copy.typeMeanings = typeMeanings
+        return copy
     }
 
-    func with(decimalSeparatorChoice: Character?) -> GenericCSVProvider {
-        GenericCSVProvider(fallbackCurrency: fallbackCurrency, forcedMapping: forcedMapping, typeMeanings: typeMeanings, decimalSeparatorChoice: decimalSeparatorChoice)
+    func with(decimalSeparatorChoice: Character?) -> Self {
+        var copy = self
+        copy.decimalSeparatorChoice = decimalSeparatorChoice
+        return copy
+    }
+
+    func with(monthFirst: Bool?) -> Self {
+        var copy = self
+        copy.monthFirstChoice = monthFirst
+        return copy
     }
 
     func canHandle(_ file: ImportFile) async throws -> Bool {
@@ -445,23 +490,25 @@ struct GenericCSVProvider: ImportProvider {
     }
 
     func parse(_ file: ImportFile) async throws -> ProviderParseResult {
-        let document: CSVDocument
-        let mapping: GenericCSVMapping
         do {
-            if let forcedMapping {
-                // Manuelle Zuordnung bezieht sich auf die erste Zeile der Datei.
-                document = try CSVReader.parse(file.data)
-                mapping = forcedMapping
-            } else {
-                guard let located = GenericCSVMapping.locate(in: try CSVReader.parseRows(file.data)) else {
-                    throw ImportError.missingColumns(missing: ["Datum-Spalte", "Betrag-Spalte"])
-                }
-                (document, mapping) = located
+            let rows = try CSVReader.parseRows(file.data)
+            if let table = StatementTable.locate(in: rows) { return try parse(table) }
+            if forcedMapping != nil, let names = rows.first {
+                let document = CSVDocument(headers: names, records: Array(rows.dropFirst()))
+                return try parse(StatementTable(document: document, mapping: nil, headerless: false))
             }
+            throw ImportError.missingColumns(missing: ["Datum-Spalte", "Betrag-Spalte"])
         } catch CSVReadError.unterminatedQuote(let record) {
             throw Self.unterminatedQuoteError(record: record)
         }
+    }
 
+    func parse(_ table: StatementTable, verifiedSigns: Bool = false) throws -> ProviderParseResult {
+        guard !table.mixedAccounts else { throw ImportAccountMatcher.multipleAccountsError }
+        let document = table.document
+        guard let mapping = forcedMapping ?? table.mapping else {
+            throw ImportError.missingColumns(missing: ["Datum-Spalte", "Betrag-Spalte"])
+        }
         var transactions: [ImportedTransaction] = []
         var issues: [ImportRowIssue] = []
 
@@ -480,37 +527,68 @@ struct GenericCSVProvider: ImportProvider {
             ? (Locale.current.decimalSeparator?.first ?? ",")
             : nil
         let decimalSeparator = detectedSeparator ?? (isAmbiguous ? (decimalSeparatorChoice ?? assumedSeparator) : nil)
-        let monthFirst = CSVDateParser.prefersMonthFirst(
-            in: document.records.compactMap { document.value(mapping.dateColumn, in: $0) }
-        )
+        let order = CSVDateParser.order(in: document.records.compactMap { row in
+            clean(document.value(mapping.dateColumn, in: row))
+                ?? mapping.fallbackDateColumn.flatMap { document.value($0, in: row) }
+        })
+        guard !order.conflict else {
+            throw ImportError.unsupportedFormat(reason: String(localized: "Die Datei mischt Tag/Monat und Monat/Tag. Bitte prüfe die Datumsangaben."))
+        }
+        let monthFirst = order.monthFirst || (order.ambiguousExample != nil && monthFirstChoice == true)
+        let headerCodes = CSVMoneyParser.currencyCodes(in: mapping.amountColumn, context: fallbackCurrency)
+        let headerCurrency = headerCodes.first.map(CurrencyCode.init)
+        guard headerCodes.count <= 1 else {
+            throw ImportError.unsupportedFormat(reason: String(localized: "Die Betragsspalte enthält mehrere Währungen."))
+        }
+        let repeatedReferences = Self.repeatedReferences(in: document, mapping: mapping)
+        let valueDateColumn = mapping.fallbackIsValueDate ? mapping.fallbackDateColumn : nil
+        let hasStartDate = mapping.fallbackDateColumn.map(CSVDetection.comparisonKey) == "started date"
+        let hasStableIDs = mapping.externalIDColumn.map { column in
+            let key = CSVDetection.comparisonKey(column)
+            return GenericCSVMapping.transactionIDHeaders.contains(key)
+                || (forcedMapping != nil && !GenericCSVMapping.referenceHeaders.contains(key))
+        } ?? false
+        var versions = StatementRowVersions()
+        let merchantAccountLike = mapping.merchantColumn.map { CSVDetection.comparisonKey($0) == "counterparty" } == true
+            && document.headers.contains(where: { CSVDetection.comparisonKey($0) == "name" })
+        let merchantColumn = merchantAccountLike ? document.headers.first { CSVDetection.comparisonKey($0) == "name" } : mapping.merchantColumn
         // Führt die Datei Vorzeichen (mindestens ein negativer Betrag oder
         // Soll/Haben getrennt), bestimmt das Vorzeichen die Richtung. Sonst
         // sind alle Beträge positiv und die Art sagt, wohin das Geld geht.
-        let amountsAreSigned = mapping.debitColumn != nil || mapping.signColumn != nil
+        let amountsAreSigned = verifiedSigns || mapping.debitColumn != nil || mapping.creditColumn != nil || mapping.signColumn != nil
             || document.records.contains { record in
                 guard !mapping.amountColumn.isEmpty,
                       let parsed = CSVMoneyParser.parse(
                           document.value(mapping.amountColumn, in: record),
                           decimalSeparator: decimalSeparator
                       ) else { return false }
-                return parsed < 0
+                return parsed < 0 || document.value(mapping.amountColumn, in: record)?.contains("+") == true
             }
+        let detailsTypeColumn = document.headers.first { CSVDetection.comparisonKey($0) == "transaction details type" }
+        let cardColumn = table.cardSuffixColumn
         var unknownTypes: [String: (label: String, count: Int)] = [:]
         // Zeile und Position der zuletzt gelesenen Buchung, an die eine
         // Detailzeile direkt darunter anschließen darf.
         var lastBooking: (rowIndex: Int, transactionIndex: Int)?
 
         for (index, record) in document.records.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
             let rowIndex = index + 1
             func value(_ column: String?) -> String? {
                 column.flatMap { $0.isEmpty ? nil : document.value($0, in: record) }
             }
 
+            if record.count > document.headers.count,
+               record.dropFirst(document.headers.count).contains(where: { clean($0) != nil }) {
+                issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Zusätzliche Felder außerhalb der Spalten. Bitte prüfe die Trennzeichen.")))
+                continue
+            }
             // Detailzeile ohne Datum und Betrag direkt unter einer Buchung
             // (PDF-Auszüge setzen „Location: …" oder die Kartennummer in
             // eine eigene Zeile): Sie gehört zur Buchung darüber und ist
             // keine Fehlzeile (#18 zählt nur echte Ausfälle).
-            if let previous = lastBooking, previous.rowIndex == rowIndex - 1,
+            if clean(value(mapping.dateColumn)) == nil,
+               let previous = lastBooking, previous.rowIndex == rowIndex - 1,
                let detail = Self.detailText(in: record, document: document, mapping: mapping) {
                 var booking = transactions[previous.transactionIndex]
                 booking.rawDescription = [booking.rawDescription, detail].compactMap { $0 }.joined(separator: " ")
@@ -520,46 +598,68 @@ struct GenericCSVProvider: ImportProvider {
             }
 
             let money: Money
-            switch amount(in: record, document: document, mapping: mapping, decimalSeparator: decimalSeparator) {
+            switch amount(in: record, document: document, mapping: mapping, headerCurrency: headerCurrency,
+                          decimalSeparator: decimalSeparator) {
             case .success(let parsed): money = parsed
             case .failure(let issue):
                 issues.append(ImportRowIssue(rowIndex: rowIndex, reason: issue.reason))
                 continue
             }
 
-            let dateText = [clean(value(mapping.dateColumn)), clean(value(mapping.timeColumn))]
+            let primary = clean(value(mapping.dateColumn)) ?? clean(value(mapping.fallbackDateColumn))
+            let dateText = [primary, clean(value(mapping.timeColumn))]
                 .compactMap { $0 }
                 .joined(separator: " ")
             guard let bookedDate = CSVDateParser.parse(dateText.isEmpty ? nil : dateText, monthFirst: monthFirst)
-                    ?? CSVDateParser.parse(value(mapping.dateColumn), monthFirst: monthFirst)
-                    ?? CSVDateParser.parse(value(mapping.fallbackDateColumn), monthFirst: monthFirst) else {
+                    ?? CSVDateParser.parse(primary, monthFirst: monthFirst) else {
                 issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Datum konnte nicht erkannt werden")))
                 continue
             }
 
-            let statusRaw = clean(value(mapping.statusColumn))
+            let secondary = clean(value(mapping.fallbackDateColumn))
+            let separateDate = (valueDateColumn != nil || hasStartDate) ? secondary : nil
+            let otherDate = separateDate.flatMap { CSVDateParser.parse($0, monthFirst: monthFirst) }
+            if separateDate != nil && otherDate == nil {
+                issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Wertstellung oder Beginn der Zahlung ist kein gültiges Datum.")))
+                continue
+            }
+            let pendingSection = table.pendingRows.contains(index)
+                || Self.hasPendingMarker(clean(value(mapping.descriptionColumn)))
+                || Self.hasPendingMarker(clean(value(merchantColumn)))
+            let statusRaw = clean(value(mapping.statusColumn)) ?? (pendingSection && mapping.statusColumn == nil ? "pending" : nil)
+            guard mapping.statusColumn == nil || statusRaw != nil else {
+                issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "In der Statusspalte fehlt der Buchungsstatus.")))
+                continue
+            }
             guard let status = Self.status(from: statusRaw) else {
                 issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Status „\(statusRaw ?? "")“ ist unbekannt")))
                 continue
             }
+            if pendingSection && status != .pending {
+                issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Der Buchungsstatus widerspricht dem Abschnitt für Vormerkungen.")))
+                continue
+            }
 
-            let rawMerchant = clean(value(mapping.merchantColumn))
+            let rawMerchant = clean(value(merchantColumn))
             let rawDescription = clean(value(mapping.descriptionColumn))
             let rawType = clean(value(mapping.typeColumn))
+            let detailsType = clean(value(detailsTypeColumn))
 
             // Art der Buchung: Nutzerentscheidung vor Wörterbuch; Unbekanntes
             // bleibt beim Vorzeichen und wird der Vorschau gemeldet.
             var kind = TransactionKind.unknown
             var signedMoney = money
             if let typeKey = TransactionTypeVocabulary.normalizedKey(rawType) {
-                if let meaning = typeMeanings[typeKey] ?? TransactionTypeVocabulary.meaning(of: rawType) {
+                if let meaning = typeMeanings[typeKey] ?? TransactionTypeVocabulary.meaning(of: detailsType)
+                    ?? Self.verifiedCredit(typeKey, description: rawDescription, amount: money, verifiedSigns: verifiedSigns)
+                    ?? TransactionTypeVocabulary.meaning(of: rawType) {
                     if !amountsAreSigned {
                         signedMoney = meaning.signed(money)
                         kind = meaning.kind
                     } else if meaning.agrees(withSignOf: money) {
                         kind = meaning.kind
                     }
-                } else if !Self.isSecuritiesTrade(rawType) {
+                } else if !Self.isSecuritiesTrade(rawType) && !["DEBIT", "CREDIT"].contains(typeKey) {
                     // Wertpapierhandel ist erkannt (Kategorie Geldanlage),
                     // die Richtung gibt das Vorzeichen: keine Rückfrage.
                     let known = unknownTypes[typeKey]
@@ -575,20 +675,49 @@ struct GenericCSVProvider: ImportProvider {
                 kind = meaning.kind
             }
 
-            let columnOriginalCurrency = clean(value(mapping.originalCurrencyColumn)).map(CurrencyCode.init)
-            let columnOriginalAmount = clean(value(mapping.originalAmountColumn))
-                .flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
-                .map { abs($0) }
+            // Auch Nebenbeträge sind Finanzdaten. Defekte Zusätze werden
+            // einmal pro betroffener Zeile gemeldet.
+            let originalRaw = clean(value(mapping.originalAmountColumn))
+            let cashbackRaw = clean(value(mapping.cashbackColumn))
+            let cryptoRaw = clean(value(mapping.cryptoAmountColumn))
+            let balanceRaw = clean(value(mapping.balanceColumn))
+            let originalCode = clean(value(mapping.originalCurrencyColumn))
+            let cashbackCode = clean(value(mapping.cashbackCurrencyColumn))
+            let columnOriginalCurrency = originalCode.flatMap(CSVMoneyParser.columnCurrency)
+                ?? originalRaw.flatMap(CSVMoneyParser.statedCurrency)
+            let cashbackCurrency = cashbackCode.flatMap(CSVMoneyParser.columnCurrency)
+                ?? cashbackRaw.flatMap(CSVMoneyParser.statedCurrency)
+            let columnOriginalAmount = CSVMoneyParser.parse(originalRaw, decimalSeparator: decimalSeparator).map { abs($0) }
+            let cashback = CSVMoneyParser.parse(cashbackRaw, decimalSeparator: decimalSeparator)
+            let crypto = CSVMoneyParser.parse(cryptoRaw)
+            let balance = CSVMoneyParser.parse(balanceRaw, decimalSeparator: decimalSeparator)
+            let invalidExtra = (originalRaw != nil && columnOriginalAmount == nil)
+                || (cashbackRaw != nil && cashback == nil) || (cryptoRaw != nil && crypto == nil)
+                || (balanceRaw != nil && balance == nil)
+                || CSVMoneyParser.resolveCurrency(originalRaw, currencyRaw: originalCode, headerCurrency: nil, fallback: money.currency) == nil
+                || CSVMoneyParser.resolveCurrency(cashbackRaw, currencyRaw: cashbackCode, headerCurrency: nil, fallback: money.currency) == nil
+                || CSVMoneyParser.resolveCurrency(balanceRaw, currencyRaw: nil, headerCurrency: money.currency, fallback: money.currency) == nil
+            if invalidExtra {
+                issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Originalbetrag, Cashback, Kryptomenge, Saldo oder Zusatzwährung ist ungültig. Bitte prüfe diese Zeile.")))
+                continue
+            }
             let embeddedOriginal = (columnOriginalAmount == nil && columnOriginalCurrency == nil)
                 ? Self.embeddedOriginalMoney(in: rawDescription)
                 : nil
             let originalCurrency = columnOriginalCurrency ?? embeddedOriginal?.currency
             let originalAmount = columnOriginalAmount ?? embeddedOriginal?.amount
-            let cashbackCurrency = clean(value(mapping.cashbackCurrencyColumn)).map(CurrencyCode.init)
             let merchantCategoryID = MerchantCategoryMapper.categoryID(for: clean(value(mapping.merchantCategoryColumn)))
-            let externalID = clean(value(mapping.externalIDColumn))
+            let externalID = Self.validReference(clean(value(mapping.externalIDColumn)))
+                .flatMap { repeatedReferences.contains($0) ? nil : $0 }
 
-            lastBooking = (rowIndex, transactions.count)
+            let startIndex = transactions.count
+            defer {
+                if hasStableIDs, let externalID, transactions.count > startIndex {
+                    versions.record(id: externalID, currency: signedMoney.currency, number: rowIndex,
+                                    range: startIndex..<transactions.count)
+                }
+            }
+            lastBooking = (rowIndex, startIndex)
             transactions.append(
                 ImportedTransaction(
                     externalID: externalID,
@@ -596,34 +725,41 @@ struct GenericCSVProvider: ImportProvider {
                     kind: kind,
                     amount: signedMoney,
                     bookedAt: status == .pending ? nil : bookedDate,
-                    authorizedAt: status == .pending ? bookedDate : nil,
+                    authorizedAt: status == .pending ? bookedDate : (hasStartDate ? otherDate : nil),
+                    valueDate: valueDateColumn == nil ? nil : otherDate,
                     rawDescription: rawDescription,
                     rawMerchantName: rawMerchant,
                     merchantDisplayName: rawMerchant ?? rawDescription,
                     cryptoAsset: clean(value(mapping.cryptoAssetColumn)),
-                    cryptoAmount: clean(value(mapping.cryptoAmountColumn)).flatMap { CSVMoneyParser.parse($0) },
-                    cashbackAmount: clean(value(mapping.cashbackColumn))
-                        .flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
+                    cryptoAmount: crypto,
+                    cashbackAmount: cashback
                         .flatMap { $0 == 0 ? nil : abs($0) },
                     cashbackCurrency: cashbackCurrency,
                     originalAmount: originalAmount,
                     originalCurrency: originalCurrency,
                     suggestedCategoryID: Self.isSecuritiesTrade(rawType) ? Category.investments.id : merchantCategoryID,
-                    balanceAfter: clean(value(mapping.balanceColumn)).flatMap {
-                        CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator)
-                    }
+                    balanceAfter: balance
                 )
             )
+
+            // Pro Buchung auslesen. Ein Export kann mehrere Karten enthalten.
+            if kind == .purchase || kind == .refund, let card = clean(value(cardColumn)),
+               let suffix = card.wholeMatch(of: #/[•*xX ·-]*([0-9]{4})/#) {
+                transactions[startIndex].cardEnding = String(suffix.1)
+            }
 
             // Gebühr in eigener Spalte: eigene Gebührenbuchung, damit sie in
             // Ausgaben und Saldo auftaucht. Unlesbar heißt Zeilenhinweis (#17).
             if let feeRaw = clean(value(mapping.feeColumn)) {
-                guard let fee = CSVMoneyParser.parse(feeRaw, decimalSeparator: decimalSeparator) else {
+                guard let fee = CSVMoneyParser.parse(feeRaw, decimalSeparator: decimalSeparator),
+                      let feeCurrency = CSVMoneyParser.resolveCurrency(feeRaw, currencyRaw: value(mapping.feeCurrencyColumn),
+                                                                      headerCurrency: nil, fallback: money.currency) else {
                     issues.append(ImportRowIssue(rowIndex: rowIndex, reason: String(localized: "Gebühr konnte nicht erkannt werden")))
+                    transactions.removeLast()
+                    lastBooking = nil
                     continue
                 }
                 if fee != 0 {
-                    let feeCurrency = clean(value(mapping.feeCurrencyColumn)).map(CurrencyCode.init) ?? money.currency
                     let label = [String(localized: "Gebühr"), rawMerchant ?? rawDescription].compactMap { $0 }.joined(separator: ": ")
                     transactions.append(
                         ImportedTransaction(
@@ -632,14 +768,20 @@ struct GenericCSVProvider: ImportProvider {
                             kind: .fee,
                             amount: Money(amount: -abs(fee), currency: feeCurrency),
                             bookedAt: status == .pending ? nil : bookedDate,
-                            authorizedAt: status == .pending ? bookedDate : nil,
+                            authorizedAt: status == .pending ? bookedDate : (hasStartDate ? otherDate : nil),
+                            valueDate: valueDateColumn == nil ? nil : otherDate,
                             rawDescription: label,
                             rawMerchantName: label,
                             merchantDisplayName: label
                         )
                     )
+                    transactions[transactions.count - 1].isSeparateFee = feeCurrency == money.currency
                 }
             }
+        }
+        let resolved = try versions.resolve(in: &transactions, issues: &issues)
+        if mapping.feeColumn != nil, mapping.balanceColumn != nil {
+            StatementReconciliation.resolveFees(in: &transactions)
         }
         return ProviderParseResult(
             totalRows: document.recordCount,
@@ -651,8 +793,43 @@ struct GenericCSVProvider: ImportProvider {
             assumedDecimalSeparator: assumedSeparator,
             ambiguousAmountExample: assumedSeparator == nil
                 ? nil
-                : amountSamples.first(where: CSVMoneyParser.isAmbiguous)?.trimmingCharacters(in: .whitespaces)
+                : amountSamples.first(where: CSVMoneyParser.isAmbiguous)?.trimmingCharacters(in: .whitespaces),
+            ambiguousDateExample: monthFirstChoice == nil ? order.ambiguousExample : nil,
+            usedSavedFormat: (monthFirstChoice != nil && order.ambiguousExample != nil)
+                || (decimalSeparatorChoice != nil && isAmbiguous),
+            hasStableTransactionIDs: hasStableIDs,
+            resolvedPendingCount: resolved.pending,
+            repeatedRowCount: resolved.duplicates
         )
+    }
+
+    /// Manche Kontoauszüge setzen den Status direkt hinter den Händlernamen.
+    /// Ein Wort im Verwendungszweck allein ändert den Status nicht.
+    private static func hasPendingMarker(_ text: String?) -> Bool {
+        guard let text, text.last == ")" || text.last == "]" else { return false }
+        let tail = text.suffix(20).lowercased()
+        return ["(pending)", "[pending]", "(vorgemerkt)", "[vorgemerkt]"].contains { tail.hasSuffix($0) }
+    }
+
+    private static func validReference(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let key = raw.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard !key.isEmpty, !key.allSatisfy({ $0 == "0" }),
+              !["NOTPROVIDED", "NOTAVAILABLE", "NOTSPECIFIED", "NONE", "NULL", "NA", "KEINE", "OHNE"].contains(key)
+        else { return nil }
+        return raw
+    }
+
+    private static func repeatedReferences(in document: CSVDocument, mapping: GenericCSVMapping) -> Set<String> {
+        guard let column = mapping.externalIDColumn,
+              GenericCSVMapping.referenceHeaders.contains(CSVDetection.comparisonKey(column)) else { return [] }
+        var seen = Set<String>()
+        var repeated = Set<String>()
+        for row in document.records {
+            guard let id = document.value(column, in: row)?.trimmingCharacters(in: .whitespacesAndNewlines) else { continue }
+            if !seen.insert(id).inserted { repeated.insert(id) }
+        }
+        return repeated
     }
 
     // MARK: - Betrag
@@ -680,13 +857,14 @@ struct GenericCSVProvider: ImportProvider {
         in record: [String],
         document: CSVDocument,
         mapping: GenericCSVMapping,
+        headerCurrency: CurrencyCode?,
         decimalSeparator: Character?
     ) -> Result<Money, AmountIssue> {
         let currencyRaw = mapping.currencyColumn.flatMap { document.value($0, in: record) }
 
-        if let debitColumn = mapping.debitColumn, let creditColumn = mapping.creditColumn {
-            let debitRaw = clean(document.value(debitColumn, in: record))
-            let creditRaw = clean(document.value(creditColumn, in: record))
+        if mapping.debitColumn != nil || mapping.creditColumn != nil {
+            let debitRaw = mapping.debitColumn.flatMap { clean(document.value($0, in: record)) }
+            let creditRaw = mapping.creditColumn.flatMap { clean(document.value($0, in: record)) }
             let debit = debitRaw.flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
             let credit = creditRaw.flatMap { CSVMoneyParser.parse($0, decimalSeparator: decimalSeparator) }
             // Ein gefülltes, aber unlesbares Feld ist ein Fehler, nie 0 (#17).
@@ -702,42 +880,62 @@ struct GenericCSVProvider: ImportProvider {
             default:
                 return .failure(AmountIssue(reason: String(localized: "Soll und Haben sind beide gefüllt")))
             }
-            // Zeichen oder Code im Feld („-12,30 $") oder in der Überschrift.
-            let statedCurrency = [debitRaw, creditRaw].compactMap { $0 }.lazy
-                .compactMap(CSVMoneyParser.statedCurrency(in:)).first
-                ?? CSVMoneyParser.statedCurrency(in: debitColumn + " " + creditColumn)
-            guard let money = CSVMoneyParser.parseMoney(
-                NSDecimalNumber(decimal: signed).stringValue,
-                currencyRaw: currencyRaw,
-                fallback: fallbackCurrency,
-                headerCurrency: statedCurrency
-            ) else {
-                return .failure(AmountIssue(reason: String(localized: "Betrag konnte nicht erkannt werden")))
+            let isCredit = (credit ?? 0) != 0 || debitRaw == nil
+            let raw = isCredit ? creditRaw : debitRaw
+            let column = isCredit ? mapping.creditColumn : mapping.debitColumn
+            guard (credit ?? 0) >= 0, !Self.conflicts(raw, debit: !isCredit) else {
+                return .failure(AmountIssue(reason: String(localized: "Vorzeichen und Soll/Haben widersprechen sich.")))
+            }
+            let codes = CSVMoneyParser.currencyCodes(in: column ?? "", context: fallbackCurrency)
+            guard codes.count <= 1, let currency = CSVMoneyParser.resolveCurrency(raw, currencyRaw: currencyRaw,
+                          headerCurrency: codes.first.map(CurrencyCode.init), fallback: fallbackCurrency) else {
+                return .failure(AmountIssue(reason: String(localized: "Die Währung ist ungültig oder widersprüchlich.")))
+            }
+            let money = Money(amount: signed, currency: currency)
+            if let column = mapping.controlAmountColumn, let amount = clean(document.value(column, in: record)) {
+                let control = CSVMoneyParser.parseMoney(amount, currencyRaw: currencyRaw, fallback: fallbackCurrency,
+                    headerCurrency: CSVMoneyParser.statedCurrency(in: column), decimalSeparator: decimalSeparator)
+                guard control == money else {
+                    return .failure(AmountIssue(reason: String(localized: "Betrag und Soll/Haben-Spalten stimmen nicht überein.")))
+                }
             }
             return .success(money)
         }
 
-        guard var money = CSVMoneyParser.parseMoney(
-            document.value(mapping.amountColumn, in: record),
-            currencyRaw: currencyRaw,
-            fallback: fallbackCurrency,
-            headerCurrency: CSVMoneyParser.statedCurrency(in: mapping.amountColumn),
-            decimalSeparator: decimalSeparator
-        ) else {
+        let raw = document.value(mapping.amountColumn, in: record)
+        guard let number = CSVMoneyParser.parse(raw, decimalSeparator: decimalSeparator) else {
             return .failure(AmountIssue(reason: String(localized: "Betrag konnte nicht erkannt werden")))
         }
-        // Vorzeichenloser Betrag mit eigener Soll/Haben-Spalte.
-        if let signColumn = mapping.signColumn, let marker = clean(document.value(signColumn, in: record)) {
+        guard let currency = CSVMoneyParser.resolveCurrency(raw, currencyRaw: currencyRaw,
+                                                            headerCurrency: headerCurrency, fallback: fallbackCurrency) else {
+            return .failure(AmountIssue(reason: String(localized: "Die Währung ist ungültig oder widersprüchlich.")))
+        }
+        var money = Money(amount: number, currency: currency)
+        // Einige Exporte nennen die Richtung „Type“ (DEBIT / CREDIT).
+        // Nur diese eindeutigen Kennzeichen als Soll/Haben interpretieren.
+        let type = mapping.typeColumn.flatMap { clean(document.value($0, in: record)) }?.uppercased()
+        let marker = mapping.signColumn.map { clean(document.value($0, in: record)) ?? "" }
+            ?? type.flatMap { ["DEBIT", "CREDIT", "DBIT", "CRDT"].contains($0) ? $0 : nil }
+        if let marker {
+            let debit: Bool
             switch marker == "-" ? "S" : marker == "+" ? "H" : CategoryRuleEngine.normalizedKey(marker) {
-            case "S", "SOLL", "D", "DR", "DEBIT", "DBIT":
-                money = Money(amount: -abs(money.amount), currency: money.currency)
-            case "H", "HABEN", "C", "CR", "CREDIT", "CRDT":
-                money = Money(amount: abs(money.amount), currency: money.currency)
+            case "S", "SOLL", "D", "DR", "DEBIT", "DBIT", "AF", "OUT", "DEBE", "DEBITO", "AUSGANG": debit = true
+            case "H", "HABEN", "C", "CR", "CREDIT", "CRDT", "BIJ", "IN", "HABER", "CREDITO", "EINGANG": debit = false
             default:
                 return .failure(AmountIssue(reason: String(localized: "Soll/Haben-Kennzeichen „\(marker)“ ist unbekannt")))
             }
+            guard !Self.conflicts(raw, debit: debit), debit || number >= 0 else {
+                return .failure(AmountIssue(reason: String(localized: "Vorzeichen und Soll/Haben widersprechen sich.")))
+            }
+            money = Money(amount: debit ? -abs(number) : abs(number), currency: currency)
         }
         return .success(money)
+    }
+
+    private static func conflicts(_ raw: String?, debit: Bool) -> Bool {
+        guard let raw, debit else { return false }
+        let tokens = raw.uppercased().split { !$0.isLetter }
+        return raw.contains("+") || tokens.contains { ["H", "C", "CR", "HABEN", "CREDIT", "CRDT", "BIJ", "IN"].contains(String($0)) }
     }
 
     // MARK: - Status und Art
@@ -745,15 +943,16 @@ struct GenericCSVProvider: ImportProvider {
     private static let bookedStatuses: Set<String> = [
         "BOOKED", "GEBUCHT", "VERBUCHT", "EXECUTED", "AUSGEFUHRT", "AUSGEFUEHRT", "SETTLED", "COMPLETED",
         "COMPLETE", "ABGESCHLOSSEN", "CLEARED", "POSTED", "DONE", "SUCCESS", "SUCCESSFUL", "ERFOLGREICH",
-        "OK", "PAID", "BEZAHLT", "FINAL"
+        "OK", "PAID", "BEZAHLT", "FINAL", "COMPTABILISE", "COMPTABILISEE", "CONTABILIZADO", "CONTABILIZZATO",
+        "GEBOEKT", "ZAKSIEGOWANA", "REALIZADA", "ESEGUITO"
     ]
     private static let pendingStatuses: Set<String> = [
         "PENDING", "VORGEMERKT", "RESERVED", "RESERVIERT", "OPEN", "OFFEN", "PROCESSING", "IN BEARBEITUNG",
-        "AUTHORIZED", "AUTHORISED", "AUSSTEHEND"
+        "AUTHORIZED", "AUTHORISED", "AUSSTEHEND", "EN ATTENTE", "PENDIENTE", "IN ATTESA", "IN BEHANDELING"
     ]
     private static let cancelledStatuses: Set<String> = [
         "CANCELLED", "CANCELED", "STORNIERT", "REJECTED", "ABGELEHNT", "DECLINED", "FAILED",
-        "FEHLGESCHLAGEN", "EXPIRED", "ABGELAUFEN"
+        "FEHLGESCHLAGEN", "EXPIRED", "ABGELAUFEN", "ANNULE", "ANNULEE", "CANCELADO", "ANNULLATO"
     ]
     private static let reversedStatuses: Set<String> = ["REVERSED", "REVERTED", "RUCKGEBUCHT", "RUECKGEBUCHT"]
 
@@ -782,6 +981,20 @@ struct GenericCSVProvider: ImportProvider {
             "WERTPAPIERORDER"
         ]
         return !tokens.isDisjoint(with: tradeWords) || CategoryRuleEngine.containsTokenSequence(key, "SAVINGS PLAN")
+    }
+
+    /// Nur bei einer durch Salden belegten Gutschrift. In vorzeichenlosen
+    /// Kartenexporten kann derselbe positive Zahlenwert eine Ausgabe sein.
+    private static func verifiedCredit(
+        _ key: String, description: String?, amount: Money, verifiedSigns: Bool
+    ) -> TransactionTypeMeaning? {
+        guard verifiedSigns, amount.amount > 0 else { return nil }
+        if key == "KARTENTRANSAKTION" || key == "CARD TRANSACTION" { return .refund }
+        if key == "BONUS", let text = TransactionTypeVocabulary.normalizedKey(description),
+           ["SAVEBACK", "CASHBACK"].contains(where: { CategoryRuleEngine.containsTokenSequence(text, $0) }) {
+            return .cashback
+        }
+        return nil
     }
 
     private static let embeddedOriginalRegex = try! NSRegularExpression(

@@ -14,7 +14,8 @@ struct CrossSourceDuplicateMatcher: Sendable {
     /// Die zeitlich nächste passende Buchung; `nil`, wenn keine passt. Welche
     /// Buchungen überhaupt in Frage kommen (andere Quelle oder anderes
     /// Dateiformat), entscheidet der Aufrufer.
-    func match(_ incoming: Transaction, among candidates: [Transaction]) -> Transaction? {
+    func match(_ incoming: Transaction, among candidates: [Transaction],
+               compatible: (Transaction) -> Bool = { _ in true }) -> Transaction? {
         candidates
             .filter { candidate in
                 candidate.accountID == incoming.accountID
@@ -23,6 +24,7 @@ struct CrossSourceDuplicateMatcher: Sendable {
                     && candidate.amount.amount == incoming.amount.amount
                     && distance(candidate, incoming) <= Self.dateTolerance
                     && merchantsAreSimilar(candidate, incoming)
+                    && compatible(candidate)
             }
             .min { distance($0, incoming) < distance($1, incoming) }
     }
@@ -36,15 +38,32 @@ struct CrossSourceDuplicateMatcher: Sendable {
     /// „McDonald's Wien“ teilen „MCDONALD“). Zahlen wie Filialnummern zählen
     /// nicht.
     private func merchantsAreSimilar(_ lhs: Transaction, _ rhs: Transaction) -> Bool {
-        let left = CategoryRuleEngine.normalizedKey(lhs.rawMerchantName ?? lhs.rawDescription ?? "")
-        let right = CategoryRuleEngine.normalizedKey(rhs.rawMerchantName ?? rhs.rawDescription ?? "")
+        let left = CategoryRuleEngine.normalizedKey(merchantText(lhs))
+        let right = CategoryRuleEngine.normalizedKey(merchantText(rhs))
         guard !left.isEmpty, !right.isEmpty else { return true }
-        if left.contains(right) || right.contains(left) { return true }
+        // Enthalten nur als ganze Wörter: „REWE“ steckt nicht in „BREWERY“.
+        if CategoryRuleEngine.containsTokenSequence(left, right)
+            || CategoryRuleEngine.containsTokenSequence(right, left) { return true }
         let rightWords = words(right)
         return words(left).contains { word in
             rightWords.contains { $0.hasPrefix(word) || word.hasPrefix($0) }
         }
     }
+
+    /// Kartenauszüge hängen Ort, Originalbetrag und Kartenendziffern an. Die
+    /// gemeinsamen Wörter dieser Zusätze machen zwei Händler nicht ähnlich.
+    private func merchantText(_ row: Transaction) -> String {
+        var text = row.rawMerchantName ?? row.rawDescription ?? ""
+        for marker in Self.metadataMarkers {
+            if let range = text.range(of: marker, options: .caseInsensitive) {
+                let prefix = text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty { text = prefix }
+            }
+        }
+        return text
+    }
+
+    private static let metadataMarkers = ["Location:", "Original:", "Card ending"]
 
     private func words(_ key: String) -> [String] {
         key.split(separator: " ")

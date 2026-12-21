@@ -367,6 +367,34 @@ struct WalletPaymentTests {
         #expect(all.count == 3)
     }
 
+    @Test("Apple-Wallet-Mitteilung: Titel = Karte, Untertitel = Händler mit Ort, Text = Betrag", arguments: [
+        ("Beispielkarte A", "Bistro Nord. Musterstadt, Musterstadt", "12,30\u{00A0}€", "-12.30", "Bistro Nord", "Bistro Nord"),
+        ("Beispielkarte B", "Spar Gourmet. Musterstadt, Musterstadt", "45,60 €", "-45.60", "Spar Gourmet", "SPAR")
+    ])
+    func recordsAppleWalletNotification(
+        title: String, subtitle: String, body: String,
+        amount: String, rawMerchant: String, displayName: String
+    ) async throws {
+        let (dependencies, account, _, _) = try await makeFixture()
+        let outcome = try await makeUseCase(dependencies).execute(.init(
+            accountID: account.id, amountText: body, merchant: subtitle, cardName: title
+        ))
+        guard case .recorded(let txn, _) = outcome else {
+            Issue.record("Buchung aus Wallet-Mitteilung erwartet")
+            return
+        }
+        #expect(txn.amount == Money(amount: Decimal(string: amount)!, currency: .eur))
+        #expect(txn.rawMerchantName == rawMerchant)
+        #expect(txn.merchantDisplayName == displayName)
+    }
+
+    @Test("Ortskürzung lässt normale Händlernamen unverändert")
+    func keepsMerchantsWithoutWalletLocation() {
+        for name in ["REWE Markt GmbH", "Dr. Müller, Wien", "Amazon.de", "H&M"] {
+            #expect(RecordWalletPayment.removingWalletLocation(name) == name)
+        }
+    }
+
     @Test("Wallet → Bankabruf (inkl. Fremdwährung USD auf EUR-Konto) führt ohne Duplikat zusammen")
     func reconcilesForeignCurrencyWalletPendingWithBankSync() async throws {
         let (dependencies, account, groceries, _) = try await makeFixture()

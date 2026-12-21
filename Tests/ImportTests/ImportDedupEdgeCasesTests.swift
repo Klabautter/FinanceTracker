@@ -485,3 +485,326 @@ struct ImportDedupEdgeCasesTests {
         #expect(replayed.summaryMessage.contains(ImportDedupNotices.fileAlreadyImported))
     }
 }
+
+extension ImportDedupEdgeCasesTests {
+    @Test("Gleiche Datei mit geänderter Textaufteilung wird pro Vorkommen erkannt, eine gelöschte Zeile bleibt importierbar")
+    func replayAfterTextReflow() async throws {
+        let dependencies = try makeDependencies()
+        let pipe = pipeline(dependencies)
+        let accountID = UUID()
+        let file = ImportFile(fileName: "rows.csv", data: Data("""
+        Booking Date,Description,Amount,Currency
+        2026-03-01,Example North,-17.35,EUR
+        2026-03-01,Example North,-17.35,EUR
+        2026-03-02,Example South,-2.09,EUR
+        """.utf8))
+        _ = try await pipe.run(file, into: accountID)
+        let repository = dependencies.transactionRepository
+        var rows = try await repository.transactions(accountID: accountID, source: .genericCSV)
+        #expect(rows.count == 3)
+        for i in rows.indices where rows[i].amount.amount == -17.35 {
+            rows[i].sourceFingerprint = "old-layout-\(i)"
+            rows[i].rawDescription = "North Example"
+        }
+        try await repository.upsert(rows)
+        let replay = try await pipe.prepare(file, into: accountID)
+        #expect(replay.duplicateCount == 3)
+        #expect(!replay.hasChanges)
+        let deleted = try #require(rows.first { $0.amount.amount == -2.09 })
+        try await repository.deleteTransactions(ids: [deleted.id])
+        let incomplete = try await pipe.prepare(file, into: accountID)
+        #expect(incomplete.isExactFileReplay)
+        #expect(incomplete.duplicateCount == 2)
+        #expect(incomplete.transactions.map(\.amount) == [deleted.amount])
+    }
+
+    @Test("Alter Import mit Valuta als Buchungstag wird erst nach Bestätigung korrigiert und lässt sich zurücknehmen")
+    func replayAfterDateFix() async throws {
+        let dependencies = try makeDependencies()
+        let pipe = pipeline(dependencies)
+        let accountID = UUID()
+        let file = ImportFile(fileName: "value.csv", data: Data("""
+        Booking Date,Value Date,Description,Amount,Currency
+        2026-06-02,2026-05-31,Interest,3.75,EUR
+        """.utf8))
+        _ = try await pipe.run(file, into: accountID)
+        let repository = dependencies.transactionRepository
+        var old = try #require(await repository.transactions(accountID: accountID, source: .genericCSV).first)
+        let valueDate = try #require(old.valueDate)
+        old.bookedAt = valueDate
+        old.valueDate = nil
+        old.sourceFingerprint = "previous-reader"
+        old.note = "Testnotiz"
+        old.reviewed = true
+        old.tagIDs = [UUID()]
+        old.excludedFromAnalytics = true
+        try await repository.upsert([old])
+        let preview = try await pipe.prepare(file, into: accountID)
+        #expect(preview.transactions.isEmpty)
+        #expect(preview.updates.map(\.id) == [old.id])
+        #expect(preview.updates.first?.valueDate == valueDate)
+        #expect(preview.updates.first?.bookedAt == CSVDateParser.parse("02.06.2026"))
+        #expect(preview.updates.first?.note == old.note)
+        #expect(try await repository.transaction(id: old.id)?.valueDate == nil)
+        let result = try await pipe.commit(preview)
+        #expect(result.updatedCount == 1)
+        #expect(try await repository.transaction(id: old.id)?.valueDate == valueDate)
+        #expect(try await repository.count() == 1)
+        let second = try await pipe.prepare(file, into: accountID)
+        #expect(second.duplicateCount == 1)
+        var after = try #require(await repository.transaction(id: old.id))
+        after.note = "Nach der Aktualisierung geändert"
+        try await repository.upsert([after])
+        try await dependencies.importBatchRepository.rollbackImportBatch(id: try #require(preview.batch?.id))
+        let restored = try #require(await repository.transaction(id: old.id))
+        #expect(restored.bookedAt == valueDate)
+        #expect(restored.valueDate == nil)
+        #expect(restored.note == after.note)
+        #expect(restored.reviewed)
+        #expect(restored.excludedFromAnalytics)
+        #expect(restored.tagIDs == old.tagIDs)
+        #expect(restored.sourceFingerprint == old.sourceFingerprint)
+    }
+
+    @Test("Die identische alte Kartendatei erkennt auch stornierte Zeilen beim Wechsel zum allgemeinen Reader")
+    func legacyCancelledReplay() async throws {
+        let dependencies = try makeDependencies()
+        let pipe = pipeline(dependencies)
+        let accountID = UUID()
+        let file = ImportFile(fileName: "card.csv", data: Data("""
+        Date,Merchant,Amount,Currency,Status
+        2026-05-01,Example Store,-9.50,EUR,CANCELLED
+        """.utf8))
+        let batch = ImportBatch(providerIdentifier: "legacy", sourceRaw: TransactionSource.legacyCardExportCSV.rawValue,
+                                fileName: file.fileName, fileHashSHA256: ImportBatch.fileHash(of: file.data),
+                                startedAt: .now, completedAt: .now, totalRows: 1, importedCount: 1, updatedCount: 0,
+                                duplicateCount: 0, failedCount: 0)
+        let row = Transaction(accountID: accountID, source: .legacyCardExportCSV, sourceFingerprint: "legacy",
+                              status: .cancelled, kind: .purchase, amount: Money(amount: -9.50, currency: .eur),
+                              bookedAt: CSVDateParser.parse("2026-05-01"), rawDescription: "Example Store", importBatchID: batch.id)
+        try await dependencies.importBatchRepository.commitImport(batch: batch, inserts: [row], updates: [])
+        let prepared = try await pipe.prepare(file, into: accountID)
+        #expect(prepared.duplicateCount == 1)
+        #expect(!prepared.hasChanges)
+        let differentAccount = try await pipe.prepare(file, into: UUID())
+        #expect(differentAccount.transactions.count == 1)
+        let changedFile = ImportFile(fileName: "card.csv", data: file.data + Data("\n".utf8))
+        let changed = try await pipe.prepare(changedFile, into: accountID)
+        #expect(!changed.isExactFileReplay)
+        #expect(changed.transactions.count == 1)
+    }
+}
+
+// MARK: - Kartenabrechnung und Kartenexport (synthetische Gegenproben)
+
+extension ImportDedupEdgeCasesTests {
+    private static let cardHeader = "Date,Type,Description,Amount,Currency,Original Amount,Original Currency,Card,Status"
+
+    /// Legt eine schon importierte Abrechnungszeile wie aus einem PDF-Auszug
+    /// an: Hauptbetrag in Kontowährung, Originalbetrag ausdrücklich genannt.
+    private func seedStatement(
+        _ dependencies: AppDependencies, accountID: UUID,
+        rows: [(name: String, amount: Decimal, currency: CurrencyCode, original: Decimal?, originalCurrency: CurrencyCode?)],
+        day: String = "2026-11-03", card: String = "0000"
+    ) async throws {
+        let batch = ImportBatch(providerIdentifier: "generic", sourceRaw: TransactionSource.genericCSV.rawValue,
+                                fileName: "statement.pdf", fileHashSHA256: UUID().uuidString,
+                                startedAt: .now, completedAt: .now, totalRows: rows.count, importedCount: rows.count,
+                                updatedCount: 0, duplicateCount: 0, failedCount: 0)
+        let inserts = rows.enumerated().map { index, row in
+            Transaction(accountID: accountID, source: .genericCSV, externalID: "REF-\(index)",
+                        sourceFingerprint: "statement-\(index)", status: .booked,
+                        kind: row.amount < 0 ? .purchase : .refund,
+                        amount: Money(amount: row.amount, currency: row.currency),
+                        bookedAt: CSVDateParser.parse(day),
+                        rawDescription: "\(row.name) Location: Example City, Card ending \(card)",
+                        originalCurrency: row.originalCurrency, originalAmount: row.original,
+                        importBatchID: batch.id)
+        }
+        try await dependencies.importBatchRepository.commitImport(batch: batch, inserts: inserts, updates: [])
+    }
+
+    private func cardCSV(_ lines: String...) -> ImportFile {
+        ImportFile(fileName: "card-\(UUID().uuidString).csv",
+                   data: Data(([Self.cardHeader] + lines).joined(separator: "\n").utf8))
+    }
+
+    @Test("Kartenexport mit ausdrücklichem Originalbetrag deckt die Abrechnung genau einmal ab", arguments: [
+        "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Example Cinema 123,-9.40,EUR,9.40,EUR,**** 0000,booked",
+        "2026-11-03,Card purchase,EX Example Cinema,-9.40,EUR,9.40,EUR,XXXX XXXX XXXX 0000,booked",
+        "2026-11-03,Card purchase,Example Cinema Lyon 12,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,EXAMPLE-CINEMA,-9.40,EUR,9.40,EUR,0000,booked",
+        // Alter Export ohne Kartenspalte: alle übrigen Merkmale stimmen exakt.
+        "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,,booked"
+    ])
+    func cardOriginalAmountMatches(line: String) async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        try await seedStatement(dependencies, accountID: accountID,
+                                rows: [("Example Cinema", -12.37, .usd, 9.40, .eur)])
+        let prepared = try await pipeline(dependencies).prepare(cardCSV(line), into: accountID)
+        #expect(prepared.failedCount == 0)
+        #expect(prepared.crossSourceDuplicates.count == 1)
+        #expect(prepared.transactions.isEmpty)
+        #expect(prepared.updates.isEmpty)
+    }
+
+    @Test("Abweichende Karte, Tag, Status, Richtung, Originalbetrag oder Teilwort bleiben getrennt", arguments: [
+        "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,9999,booked",
+        "2026-11-04,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,0000,cancelled",
+        "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,0000,reversed",
+        "2026-11-03,Card refund,Example Cinema,9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Example Cinema,-9.41,EUR,9.41,EUR,0000,booked",
+        "2026-11-03,Card purchase,Example Cinema,-9.40,GBP,9.40,GBP,0000,booked",
+        "2026-11-03,Card purchase,Example Cin,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Example Cinemas,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Cinema,-9.40,EUR,9.40,EUR,0000,booked",
+        "2026-11-03,Card purchase,Other Example Cinema Store,-9.40,EUR,9.40,EUR,0000,booked"
+    ])
+    func cardOriginalAmountConflictsStaySeparate(line: String) async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        try await seedStatement(dependencies, accountID: accountID,
+                                rows: [("Example Cinema", -12.37, .usd, 9.40, .eur)])
+        let prepared = try await pipeline(dependencies).prepare(cardCSV(line), into: accountID)
+        #expect(prepared.failedCount == 0)
+        #expect(prepared.crossSourceDuplicates.isEmpty)
+        #expect(prepared.duplicateCount == 0)
+        #expect(prepared.updates.isEmpty)
+        #expect(prepared.transactions.count == 1)
+    }
+
+    @Test("Zwei gleich passende Abrechnungszeilen werden nicht geraten")
+    func ambiguousCardOriginalStaysSeparate() async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        try await seedStatement(dependencies, accountID: accountID, rows: [
+            ("Example Cinema", -12.37, .usd, 9.40, .eur),
+            ("Example Cinema", -12.38, .usd, 9.40, .eur)
+        ])
+        let prepared = try await pipeline(dependencies).prepare(
+            cardCSV("2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,0000,booked"), into: accountID)
+        #expect(prepared.crossSourceDuplicates.isEmpty)
+        #expect(prepared.transactions.count == 1)
+    }
+
+    @Test("Direkt in Kontowährung gebuchte Kartenzahlung braucht Karte, Tag, Status und ganzen Händlernamen", arguments: [
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,,,0000,booked", true),
+        ("2026-11-03,Card purchase,Example Bakery 7,-5.00,EUR,,,,booked", true),
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,5.00,EUR,0000,booked", true),
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,,,9999,booked", false),
+        ("2026-11-05,Card purchase,Example Bakery,-5.00,EUR,,,0000,booked", false),
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,,,0000,cancelled", false),
+        ("2026-11-03,Card purchase,Example Bake,-5.00,EUR,,,0000,booked", false),
+        ("2026-11-03,Card purchase,Other Shop,-5.00,EUR,,,0000,booked", false),
+        // Der Altbestand nennt keinen Originalbetrag: kein ausdrücklicher Widerspruch.
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.20,GBP,0000,booked", true)
+    ])
+    func directCardPayment(line: String, matches: Bool) async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        try await seedStatement(dependencies, accountID: accountID,
+                                rows: [("Example Bakery", -5.00, .eur, nil, nil)])
+        let prepared = try await pipeline(dependencies).prepare(cardCSV(line), into: accountID)
+        #expect(prepared.failedCount == 0)
+        #expect(prepared.crossSourceDuplicates.count == (matches ? 1 : 0))
+        #expect(prepared.transactions.count == (matches ? 0 : 1))
+        #expect(prepared.updates.isEmpty)
+    }
+
+    @Test("Ausdrücklich abweichender Originalbetrag oder Originalwährung verhindert die direkte Zuordnung", arguments: [
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.20,GBP,0000,booked", true),
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.30,GBP,0000,booked", false),
+        ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.20,CHF,0000,booked", false)
+    ])
+    func directCardPaymentOriginalConflict(line: String, matches: Bool) async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        try await seedStatement(dependencies, accountID: accountID,
+                                rows: [("Example Bakery", -5.00, .eur, 4.20, CurrencyCode("GBP"))])
+        let prepared = try await pipeline(dependencies).prepare(cardCSV(line), into: accountID)
+        #expect(prepared.failedCount == 0)
+        #expect(prepared.crossSourceDuplicates.count == (matches ? 1 : 0))
+        #expect(prepared.transactions.count == (matches ? 0 : 1))
+    }
+
+    @Test("Gemeinsame Orts- oder Kartenzusätze machen verschiedene Händler nicht gleich, Teilwörter auch nicht")
+    func metadataAndPartialWordsDoNotMatch() async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        let batch = ImportBatch(providerIdentifier: "generic", sourceRaw: TransactionSource.genericCSV.rawValue,
+                                fileName: "statement.pdf", fileHashSHA256: UUID().uuidString,
+                                startedAt: .now, completedAt: .now, totalRows: 2, importedCount: 2,
+                                updatedCount: 0, duplicateCount: 0, failedCount: 0)
+        let stored = [("Alpha Location: Example City", Decimal(-7)), ("BREWERY", Decimal(-8))].enumerated().map { index, row in
+            Transaction(accountID: accountID, source: .genericCSV, sourceFingerprint: "stored-\(index)", status: .booked,
+                        kind: .purchase, amount: Money(amount: row.1, currency: .eur),
+                        bookedAt: CSVDateParser.parse("2026-11-03"), rawDescription: row.0, importBatchID: batch.id)
+        }
+        try await dependencies.importBatchRepository.commitImport(batch: batch, inserts: stored, updates: [])
+        let file = ImportFile(fileName: "plain.csv", data: Data("""
+        Date,Description,Amount,Currency
+        2026-11-03,Beta Location: Example City,-7.00,EUR
+        2026-11-03,REWE,-8.00,EUR
+        """.utf8))
+        let prepared = try await pipeline(dependencies).prepare(file, into: accountID)
+        #expect(prepared.crossSourceDuplicates.isEmpty)
+        #expect(prepared.transactions.count == 2)
+
+        let same = ImportFile(fileName: "same.csv", data: Data("""
+        Date,Description,Amount,Currency
+        2026-11-04,Alpha Location: Other Place,-7.00,EUR
+        2026-11-03,Brewery Example,-8.00,EUR
+        """.utf8))
+        let matched = try await pipeline(dependencies).prepare(same, into: accountID)
+        #expect(matched.crossSourceDuplicates.count == 2)
+        #expect(matched.transactions.isEmpty)
+    }
+
+    @Test("Dieselbe Transaktions-ID auf einer anderen Karte wird nicht still zusammengeführt")
+    func collidingIDOnOtherCard() async throws {
+        let dependencies = try makeDependencies()
+        let pipe = pipeline(dependencies)
+        let accountID = UUID()
+        let id = "6F1C2B4A-0000-4000-8000-000000000001"
+        func file(_ card: String, _ tag: String) -> ImportFile {
+            ImportFile(fileName: "ids-\(tag).csv", data: Data("""
+            Date,Transaction ID,Type,Description,Amount,Currency,Card,Status
+            2026-11-03,\(id),Card purchase,Example Cinema,-9.40,EUR,\(card),booked
+            """.utf8))
+        }
+        _ = try await pipe.run(file("0000", "a"), into: accountID)
+        let sameCard = try await pipe.prepare(file("**** 0000", "b"), into: accountID)
+        #expect(sameCard.duplicateCount == 1)
+        #expect(!sameCard.hasChanges)
+        let otherCard = try await pipe.prepare(file("9999", "c"), into: accountID)
+        #expect(otherCard.duplicateCount == 0)
+        #expect(otherCard.updates.isEmpty)
+        #expect(otherCard.transactions.count == 1)
+    }
+
+    @Test("Gespeichert werden nur die ausdrücklich gekürzten Endziffern, nie eine ganze Kartennummer")
+    func onlyCardEndingIsStored() async throws {
+        let dependencies = try makeDependencies()
+        let accountID = UUID()
+        let file = cardCSV(
+            "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,XXXX XXXX XXXX 0000,booked",
+            "2026-11-04,Card purchase,Example Cafe,-3.10,EUR,3.10,EUR,4000 0012 3456 7899,booked",
+            "2026-11-05,Card purchase,Example Shop,-4.20,EUR,4.20,EUR,4000001234567899,booked"
+        )
+        _ = try await pipeline(dependencies).run(file, into: accountID)
+        let rows = try await dependencies.transactionRepository.transactions(accountID: accountID, source: .genericCSV)
+        #expect(rows.count == 3)
+        for row in rows {
+            let stored = [row.rawDescription, row.rawMerchantName, row.merchantDisplayName, row.externalID, row.note]
+                .compactMap { $0 }.joined(separator: " ")
+            #expect(!stored.contains("XXXX"))
+            #expect(!stored.contains("0012"))
+            #expect(!stored.contains("3456"))
+            #expect(!stored.contains("7899"))
+        }
+        #expect(rows.compactMap(CardStatementMatcher.ending) == ["0000"])
+    }
+}

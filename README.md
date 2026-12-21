@@ -17,13 +17,14 @@ Screenshots show made-up demo data.
   banks, using your own free Enable Banking application. Connected banks
   refresh automatically while the app runs, and you are reminded before a
   bank's access expires. The app cannot make payments.
-- **File import** for banks and cards that aren't available via bank sync:
-  load their CSV, Excel or PDF export. Columns and transaction types (card
-  purchases, top-ups, refunds, cashback, fees, interest) are recognised in
-  English and German without bank-specific setup; unknown types are asked
-  once and remembered. Transactions already in the account from another
-  file or from bank sync are not imported twice, and every unreadable row is
-  reported instead of silently dropped.
+- **Statement import** accepts CSV, TSV, Excel (.xlsx), PDF and supported
+  plain-text statements in German and English. Choose one account per file.
+  The preview lets you correct column assignments, resolve ambiguous dates
+  and decimal separators, and inspect all transactions before saving.
+  Scanned PDF pages use on-device text recognition and require review.
+  When balances disagree, the app flags the difference and holds back the
+  reported balance. The importer checks for duplicates and can match a
+  pending card payment to its final charge using a reliable transaction ID.
 - **Automatic categories** from merchant rules, a built-in merchant list and,
   if available on your Mac, Apple's on-device model. Your own rules always win.
 - **Overview and analysis**: monthly spending, cashflow, categories and top

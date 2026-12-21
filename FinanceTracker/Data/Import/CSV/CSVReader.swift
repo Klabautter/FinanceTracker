@@ -4,6 +4,21 @@ struct CSVDocument: Equatable, Sendable {
     let headers: [String]
     let records: [[String]]
 
+    private let indices: [String: Int]
+
+    init(headers: [String], records: [[String]]) {
+        self.headers = headers
+        self.records = records
+        var indices: [String: Int] = [:]
+        for (index, header) in headers.enumerated() {
+            let key = header.trimmingCharacters(in: .whitespaces).lowercased()
+            let first = indices[key] ?? index
+            indices[key] = first
+            indices[header] = first
+        }
+        self.indices = indices
+    }
+
     var recordCount: Int { records.count }
 
     func recordDictionaries() -> [[String: String]] {
@@ -17,18 +32,9 @@ struct CSVDocument: Equatable, Sendable {
     }
 
     func value(_ header: String, in record: [String]) -> String? {
-        guard let index = normalizedHeaderIndex(for: header) else { return nil }
-        return index < record.count ? record[index] : nil
-    }
-
-    private func normalizedHeaderIndex(for header: String) -> Int? {
-        let needle = header.trimmingCharacters(in: .whitespaces).lowercased()
-        for (index, existing) in headers.enumerated() {
-            if existing.trimmingCharacters(in: .whitespaces).lowercased() == needle {
-                return index
-            }
-        }
-        return nil
+        guard let index = indices[header] ?? indices[header.trimmingCharacters(in: .whitespaces).lowercased()],
+              index < record.count else { return nil }
+        return record[index]
     }
 }
 
@@ -49,9 +55,23 @@ enum CSVReader {
     /// ISO-8859-1) sind kein gültiges UTF-8 und werden dann in ihrer
     /// Kodierung gelesen, damit Umlaute erhalten bleiben.
     static func text(from data: Data) -> String {
+        // Excel exportiert Unicode-Text oft als UTF-16. Ohne BOM nur bei
+        // eindeutigem Muster der Nullbytes, nie durch verlustbehaftetes Raten.
+        let prefix = data.prefix(256)
+        if prefix.starts(with: [0xFF, 0xFE]) || prefix.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16) ?? ""
+        }
+        if prefix.count >= 8, prefix.contains(0), data.count.isMultiple(of: 2) {
+            var zeros = [0, 0]
+            for (i, byte) in prefix.enumerated() where byte == 0 { zeros[i % 2] += 1 }
+            if max(zeros[0], zeros[1]) > prefix.count / 4, min(zeros[0], zeros[1]) == 0 {
+                return String(data: data, encoding: zeros[0] == 0 ? .utf16LittleEndian : .utf16BigEndian) ?? ""
+            }
+        }
         var content = String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .windowsCP1252)
-            ?? String(decoding: data, as: UTF8.self)
+            ?? String(data: data, encoding: .isoLatin1)
+            ?? ""
         if content.hasPrefix("\u{FEFF}") {
             content.removeFirst()
         }
@@ -90,6 +110,10 @@ enum CSVReader {
         // mitten im Wert („Monitor 27\"") sind sie ein normales Zeichen.
         var fieldStarted = false
         var index = content.startIndex
+        if content.prefix(5).lowercased() == "sep=" + String(delimiter),
+           let end = content.firstIndex(where: \.isNewline), content[..<end].count == 5 {
+            index = content.index(after: end)
+        }
 
         func endField() {
             fields.append(field)
@@ -107,6 +131,7 @@ enum CSVReader {
         }
 
         while index < content.endIndex {
+            if fields.isEmpty && field.isEmpty && records.count.isMultiple(of: 256) { try Task.checkCancellation() }
             let char = content[index]
 
             if inQuotes {
