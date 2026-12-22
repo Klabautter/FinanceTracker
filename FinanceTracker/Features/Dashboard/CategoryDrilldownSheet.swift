@@ -86,6 +86,7 @@ struct CategoryDrilldownSheet: View {
                     )
                 case .content:
                     transactionList
+                        .loadingLine(while: model.isLoadingPage)
                 }
             }
             #if os(iOS)
@@ -199,11 +200,7 @@ struct CategoryDrilldownSheet: View {
             Button {
                 Task { await model.loadNextPage() }
             } label: {
-                if model.isLoadingPage {
-                    LoadingIndicator()
-                } else {
-                    Text("Weitere laden")
-                }
+                Text("Weitere laden")
             }
             .disabled(model.isLoadingPage)
         }

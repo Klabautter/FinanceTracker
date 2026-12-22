@@ -43,10 +43,8 @@ struct RuleBuilderSheet: View {
 
                 Section("Vorschau") {
                     if model.isPreviewLoading {
-                        HStack(spacing: 8) {
-                            LoadingIndicator()
-                            Text("Prüfe Treffer …")
-                        }
+                        Text("Prüfe Treffer …")
+                            .foregroundStyle(.secondary)
                     } else if let preview = model.preview {
                         (preview.totalCount == 1
                             ? Text("Diese Regel trifft auf 1 Transaktion zu.")
@@ -82,6 +80,7 @@ struct RuleBuilderSheet: View {
                 }
             }
             .financeFormStyle()
+            .loadingLine(while: model.isPreviewLoading)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

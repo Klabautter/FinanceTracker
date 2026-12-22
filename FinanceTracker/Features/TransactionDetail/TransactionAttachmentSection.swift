@@ -37,7 +37,8 @@ struct TransactionAttachmentSection: View {
 
             switch ScreenState(load: model.loadState, hasContent: !model.attachments.isEmpty) {
             case .loading:
-                LoadingIndicator()
+                // Laden dauert nur einen Augenblick.
+                EmptyView()
             case .failed(let message):
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(AppPalette.critical)

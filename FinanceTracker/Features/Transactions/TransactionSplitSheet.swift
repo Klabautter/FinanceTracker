@@ -243,12 +243,8 @@ struct TransactionSplitSheet: View {
                     // AGENTS #37: Ladefehler mit Wiederholen, nie als Eingabefehler.
                     switch ScreenState(load: model.loadState, hasContent: !model.lines.isEmpty) {
                     case .loading:
-                        HStack {
-                            Spacer()
-                            LoadingIndicator()
-                                .accessibilityLabel("Split-Positionen werden geladen")
-                            Spacer()
-                        }
+                        // Laden dauert nur einen Augenblick.
+                        EmptyView()
                     case .failed(let message):
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)

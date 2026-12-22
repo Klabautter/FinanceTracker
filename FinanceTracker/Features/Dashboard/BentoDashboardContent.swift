@@ -47,7 +47,7 @@ struct BentoDashboardContent: View {
         #else
         if scrollsContent {
             ScrollView { stack }
-                .syncRefreshable { await model.load() }
+                .syncRefreshable(includingBanks: true) { await model.load() }
                 .workspaceCanvas()
         } else {
             stack

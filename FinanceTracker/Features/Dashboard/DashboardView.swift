@@ -458,27 +458,24 @@ struct DashboardView: View {
 
     /// Ruft alle verbundenen Banken auf einmal ab, unabhängig vom
     /// Mindestabstand des automatischen Abrufs.
-    @ViewBuilder
+    /// Der Knopf bleibt stehen und ist währenddessen nur nicht anklickbar;
+    /// dass etwas lädt, zeigt die Saite unter der Titelleiste.
     private var syncAllBanksButton: some View {
-        if bankSync.isSyncingAll {
-            LoadingIndicator()
-                .accessibilityLabel("Bankdaten werden abgerufen")
-                .accessibilityIdentifier("dashboard-sync-all-progress")
-        } else {
-            Button {
-                Task {
-                    await dependencies.cloudSyncCoordinator.syncWithBanks(
-                        trigger: .manual,
-                        dependencies: dependencies
-                    )
-                }
-            } label: {
-                Label("Alle aktualisieren", systemImage: "arrow.clockwise")
+        let isRunning = dependencies.isRefreshingBanks
+        return Button {
+            Task {
+                await dependencies.cloudSyncCoordinator.syncWithBanks(
+                    trigger: .manual,
+                    dependencies: dependencies
+                )
             }
-            .accessibilityLabel("Alle verbundenen Banken jetzt abrufen")
-            .accessibilityIdentifier("dashboard-sync-all")
-            .help("Transaktionen und Kontostände aller verbundenen Banken jetzt abrufen")
+        } label: {
+            Label("Alle aktualisieren", systemImage: "arrow.clockwise")
         }
+        .disabled(isRunning)
+        .accessibilityLabel(isRunning ? Text("Bankdaten werden abgerufen") : Text("Alle verbundenen Banken jetzt abrufen"))
+        .accessibilityIdentifier("dashboard-sync-all")
+        .help("Transaktionen und Kontostände aller verbundenen Banken jetzt abrufen")
     }
 
     /// Ein stiller, erfolgreicher Automatik-Abruf braucht keine Meldung:

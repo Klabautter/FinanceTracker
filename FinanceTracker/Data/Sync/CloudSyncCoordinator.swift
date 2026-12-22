@@ -16,6 +16,8 @@ final class CloudSyncCoordinator {
     private(set) var syncBankCredentialsEnabled: Bool = true
     private(set) var lastSyncedAt: Date?
     private(set) var lastSummary: SyncSummary?
+    /// Ein selbst gestarteter Bankabruf läuft, samt dem iCloud-Abgleich davor.
+    private(set) var isRefreshingBanks = false
 
     @ObservationIgnored private let stateStore: SyncStateStore
     @ObservationIgnored private let keyStore: any SyncKeyStoring
@@ -110,6 +112,8 @@ final class CloudSyncCoordinator {
         trigger: BankSyncPolicy.Trigger,
         dependencies: BankAndCloudDependencies
     ) async {
+        if trigger == .manual { isRefreshingBanks = true }
+        defer { if trigger == .manual { isRefreshingBanks = false } }
         // Erst den iCloud-Stand holen, auch wenn gerade ein Abgleich läuft:
         // Nur so sieht dieses Gerät, dass das andere die Banken eben erst
         // abgerufen hat, und lässt sie in Ruhe (Abruflimit der Banken).

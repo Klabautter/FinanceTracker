@@ -57,6 +57,20 @@ struct BankConnectView: View {
             }
     }
 
+    /// Etwas lädt, während die Seite stehen bleibt. Ganze Ladeschritte zeigen
+    /// die Linie selbst (`LoadingStateView`).
+    private var isLoadingInPlace: Bool {
+        switch model.phase {
+        case .credentials:
+            !model.isLoadingStoredCredentials
+                && (model.isLoadingConnections || model.isCheckingApplication || model.syncingConnectionID != nil)
+        case .institutions:
+            model.isLoadingInstitutions
+        default:
+            false
+        }
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
             if let header = headerText {
@@ -83,36 +97,21 @@ struct BankConnectView: View {
                 switch model.phase {
             case .credentials:
                 if model.isLoadingStoredCredentials {
-                    VStack(spacing: AppSpacing.l) {
-                        LoadingIndicator(size: .page)
-                        Text("Zugangsdaten werden geladen …")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text("Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“.")
-                            .font(AppTypography.metadata)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LoadingStateView(label: String(localized: "Zugangsdaten werden geladen …"), showsLabel: true)
+                        .safeAreaInset(edge: .bottom) {
+                            Text("Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“.")
+                                .font(AppTypography.metadata)
+                                .foregroundStyle(.secondary)
+                                .padding(AppSpacing.l)
+                        }
                 } else {
                     credentialsForm
                 }
             case .connecting:
-                VStack(spacing: AppSpacing.l) {
-                    LoadingIndicator(size: .page)
-                    Text("Verbindung wird vorbereitet …")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView(label: String(localized: "Verbindung wird vorbereitet …"), showsLabel: true)
 
             case .checking:
-                VStack(spacing: AppSpacing.l) {
-                    LoadingIndicator(size: .page)
-                    Text("Verbindung wird geprüft …")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView(label: String(localized: "Verbindung wird geprüft …"), showsLabel: true)
 
             case .institutions:
                 institutionsList
@@ -126,6 +125,7 @@ struct BankConnectView: View {
                 failedView(message)
             }
             }
+            .loadingLine(while: isLoadingInPlace)
         }
         .onAppear {
             if let renewal {
@@ -203,12 +203,9 @@ struct BankConnectView: View {
     private var consentHealthSection: some View {
         if model.isLoadingConnections {
             Section {
-                HStack(spacing: AppSpacing.s) {
-                    LoadingIndicator()
-                    Text("Bankverbindungen werden geladen …")
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Bankverbindungen werden geladen")
+                Text("Bankverbindungen werden geladen …")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Bankverbindungen werden geladen")
             }
             .untitledSection()
         } else if let error = model.connectionsLoadState.failureMessage {
@@ -272,6 +269,10 @@ struct BankConnectView: View {
             .map { String(localized: "Freigabe bis \($0.formatted(date: .abbreviated, time: .omitted))") }
             ?? String(localized: "Freigabe ohne Ablaufdatum")
 
+        // Auch der automatische Abruf zeigt sich hier.
+        let isSyncing = model.syncingConnectionID == connection.id
+            || dependencies.bankSyncCoordinator.isSyncing(connection)
+
         return VStack(alignment: .leading, spacing: AppSpacing.s) {
             HStack(alignment: .center, spacing: AppSpacing.m) {
                 IconTile(systemName: "building.columns.fill", color: AppPalette.information, size: 30)
@@ -279,9 +280,15 @@ struct BankConnectView: View {
                     Text(connection.displayName)
                         .fontWeight(.medium)
                         .lineLimit(1)
-                    Text("\(lastSync) · \(expiry)")
-                        .font(AppTypography.metadata)
-                        .foregroundStyle(.secondary)
+                    if isSyncing {
+                        Text("Verbindung wird aktualisiert")
+                            .font(AppTypography.metadata)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(lastSync) · \(expiry)")
+                            .font(AppTypography.metadata)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: AppSpacing.s)
                 StatusBadge(
@@ -290,7 +297,7 @@ struct BankConnectView: View {
                 )
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(connection.displayName), \(model.statusLabel(for: connection)), \(lastSync), \(expiry)")
+            .accessibilityLabel("\(connection.displayName), \(model.statusLabel(for: connection)), \(isSyncing ? String(localized: "Verbindung wird aktualisiert") : lastSync), \(expiry)")
 
             if let issue, let issueMessage {
                 Label(issueMessage, systemImage: issue == .blocked ? "xmark.octagon.fill" : "exclamationmark.circle.fill")
@@ -301,13 +308,8 @@ struct BankConnectView: View {
 
             HStack(spacing: AppSpacing.s) {
                 Spacer(minLength: 0)
-                // Auch der automatische Abruf zeigt sich hier: Währenddessen
-                // sind Trennen und Abrufen nicht anklickbar.
-                if model.syncingConnectionID == connection.id
-                    || dependencies.bankSyncCoordinator.isSyncing(connection) {
-                    LoadingIndicator()
-                        .accessibilityLabel("Transaktionen von \(connection.displayName) werden abgerufen")
-                } else {
+                // Die Knöpfe bleiben stehen und sind währenddessen nicht anklickbar.
+                Group {
                     if connection.provider == .enablebanking {
                         Button {
                             Task { await model.requestOlderTransactions(for: connection) }
@@ -336,6 +338,7 @@ struct BankConnectView: View {
                     .accessibilityIdentifier("consent-renew-\(connection.id.uuidString)")
                     .applyReconnectStyle(needsReconnect)
                 }
+                .disabled(isSyncing)
             }
         }
         .padding(.vertical, 4)
@@ -567,11 +570,9 @@ struct BankConnectView: View {
     @ViewBuilder
     private var applicationStatus: some View {
         if model.isCheckingApplication {
-            HStack(spacing: AppSpacing.s) {
-                LoadingIndicator()
-                Text("Anwendung wird geprüft …")
-            }
-            .accessibilityLabel("Anwendung wird geprüft")
+            Text("Anwendung wird geprüft …")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Anwendung wird geprüft")
         } else if let info = model.applicationInfo {
             let ready = info.isActive && model.applicationWarnings.isEmpty
             HStack(spacing: AppSpacing.s) {
@@ -751,12 +752,9 @@ struct BankConnectView: View {
     @ViewBuilder
     private var institutionRows: some View {
         if model.isLoadingInstitutions {
-            HStack(spacing: AppSpacing.s) {
-                LoadingIndicator()
-                Text("Banken in \(BankConnectModel.countryName(model.country)) werden geladen …")
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, AppSpacing.xs)
+            Text("Banken in \(BankConnectModel.countryName(model.country)) werden geladen …")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, AppSpacing.xs)
         } else if model.isSearching {
             let result = model.searchResult
             if result.matches.isEmpty {

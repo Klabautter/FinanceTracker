@@ -284,7 +284,7 @@ struct IOSPlanView: View {
         }
     }
 
-    /// Leerer Abschnitt: Spinner, solange noch geladen wird; die Erklärung
+    /// Leerer Abschnitt: nichts, solange noch geladen wird; die Erklärung
     /// mit Aktion erst, wenn feststeht, dass es nichts gibt. Nach einem
     /// Fehler steht nur der Fehlerhinweis da, kein „Lege etwas an“.
     @ViewBuilder
@@ -295,9 +295,7 @@ struct IOSPlanView: View {
     ) -> some View {
         switch state {
         case .idle, .loading:
-            LoadingIndicator()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, AppSpacing.s)
+            EmptyView()
         case .loaded:
             VStack(alignment: .leading, spacing: AppSpacing.s) {
                 Text(text)

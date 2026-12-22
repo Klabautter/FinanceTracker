@@ -183,6 +183,7 @@ struct BudgetsView: View {
                     // Leere Streifen unter wenigen Budgets sahen wie ein
                     // hängender Ladezustand aus.
                     .alternatingRowBackgrounds(.disabled)
+                    .syncRefreshable(isTable: true) { await model.load() }
                     .tableCard()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

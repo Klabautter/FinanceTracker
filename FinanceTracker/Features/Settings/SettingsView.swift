@@ -42,6 +42,8 @@ struct SettingsView: View {
 
     var body: some View {
         settingsLayout
+        .loadingLine(while: model.isBusyWithData || model.isUpdatingNotifications
+            || dependencies.cloudSyncCoordinator.status == .syncing)
         .workspaceNavigationTitle(String(localized: "Einstellungen"))
         #if !os(macOS)
         .workspaceHeading(String(localized: "Einstellungen"))
@@ -423,7 +425,8 @@ struct SettingsView: View {
                 .disabled(model.isBusyWithData || dependencies.backupRestoreService == nil)
                 .accessibilityLabel("Backup-Datei auswählen und vor der Wiederherstellung prüfen")
                 if model.isBusyWithData {
-                    LoadingIndicator(model.isRestoring ? Text("Backup wird verarbeitet …") : Text("Export wird erstellt …"))
+                    (model.isRestoring ? Text("Backup wird verarbeitet …") : Text("Export wird erstellt …"))
+                        .foregroundStyle(.secondary)
                 }
                 if let message = model.dataMessage {
                     Text(message).font(AppTypography.sectionSubtitle).textSelection(.enabled)
@@ -529,12 +532,9 @@ struct SettingsView: View {
         case .disabled:
             EmptyView()
         case .syncing:
-            HStack(spacing: 8) {
-                LoadingIndicator()
-                Text("Synchronisiere verschlüsselt …")
-                    .font(AppTypography.sectionSubtitle)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Synchronisiere verschlüsselt …")
+                .font(AppTypography.sectionSubtitle)
+                .foregroundStyle(.secondary)
         case .idle(let lastSyncedAt):
             if let lastSyncedAt {
                 Label(
@@ -574,13 +574,10 @@ struct SettingsView: View {
                 .accessibilityIdentifier("notifications-opt-in-toggle")
 
                 if model.isUpdatingNotifications {
-                    HStack(spacing: 8) {
-                        LoadingIndicator()
-                        Text("Mitteilungen werden eingerichtet …")
-                            .font(AppTypography.sectionSubtitle)
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Mitteilungen werden eingerichtet")
+                    Text("Mitteilungen werden eingerichtet …")
+                        .font(AppTypography.sectionSubtitle)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Mitteilungen werden eingerichtet")
                 }
 
                 #if os(macOS)

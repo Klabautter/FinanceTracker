@@ -258,6 +258,7 @@ struct PocketsView: View {
             }
         }
         .listStyle(.inset)
+        .syncRefreshable { await model.load() }
         .background(Color.clear)
         .accessibilityLabel("Sammlungsliste")
         .accessibilityIdentifier("screen-ready-pockets")

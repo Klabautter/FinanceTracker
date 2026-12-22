@@ -121,9 +121,8 @@ struct FinanceTrackerApp: App {
             Group {
                 switch bootstrapper.state {
                 case .loading:
-                    LoadingIndicator(Text("Öffne lokale Datenbank …"), size: .page)
+                    LoadingStateView(label: String(localized: "Öffne lokale Datenbank …"), showsLabel: true)
                         // Dieselbe Arbeitsfläche wie danach, kein Weiß-Blitz.
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(AppPalette.canvas.ignoresSafeArea())
 
                 case .ready(let dependencies):
@@ -149,6 +148,9 @@ struct FinanceTrackerApp: App {
                             #if DEBUG
                             if AppLaunchEnvironment.live.showsSampleBankSyncNotice {
                                 dependencies.bankSyncCoordinator.presentSampleSummaryForScreenshots()
+                            }
+                            if AppLaunchEnvironment.live.simulatesBankSync {
+                                dependencies.bankSyncCoordinator.simulateSyncForScreenshots()
                             }
                             #endif
                             if let smokeTest = AppSmokeTest.current {

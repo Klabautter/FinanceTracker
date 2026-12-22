@@ -104,6 +104,7 @@ struct AccountsView: View {
 
     var body: some View {
         kontenContent
+        .loadingLine(while: syncingConnectionID != nil)
         .workspaceToolbar {
             // Ein Plus für alles: Das Datenquellen-Blatt enthält auch
             // „Konto manuell anlegen".
@@ -633,7 +634,11 @@ struct AccountsView: View {
                         Text(connection.displayName)
                             .fontWeight(.medium)
                     }
-                    if model.connectionHasNoAccounts(connection) {
+                    if isSyncing {
+                        Text("Verbindung wird aktualisiert")
+                            .font(AppTypography.metadata)
+                            .foregroundStyle(.secondary)
+                    } else if model.connectionHasNoAccounts(connection) {
                         Text("Die Bank ist bei Enable Banking nicht verknüpft. Im Control Panel „Konten verknüpfen“ wählen, dann neu verbinden.")
                             .font(AppTypography.metadata)
                             .foregroundStyle(AppPalette.warning)
@@ -661,10 +666,8 @@ struct AccountsView: View {
                     }
                     .controlSize(.small)
                 }
-                if isSyncing {
-                    LoadingIndicator()
-                        .accessibilityLabel("Verbindung wird aktualisiert")
-                } else {
+                // Die Knöpfe bleiben stehen; dass etwas läuft, steht links.
+                Group {
                     Button {
                         syncingConnectionID = connection.id
                         Task {
@@ -697,6 +700,7 @@ struct AccountsView: View {
                     .accessibilityLabel("Verbindungsoptionen")
                     .help("Weitere Optionen")
                 }
+                .disabled(isSyncing)
             }
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")

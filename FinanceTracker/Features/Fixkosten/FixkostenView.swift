@@ -235,10 +235,12 @@ struct FixkostenView: View {
                         .padding(.bottom, AppSpacing.xl)
                     }
                 }
+                .syncRefreshable { await model.load() }
             case .all:
                 filterBar
                     .padding(.horizontal, AppLayout.pageHorizontalPadding)
                 commitmentsTable
+                    .syncRefreshable(isTable: true) { await model.load() }
                     .tableCard()
             case .suggestions:
                 ScrollView {
@@ -273,6 +275,7 @@ struct FixkostenView: View {
                     .padding(.horizontal, AppLayout.pageHorizontalPadding)
                     .padding(.bottom, AppSpacing.xl)
                 }
+                .syncRefreshable { await model.load() }
             }
 
         }

@@ -90,13 +90,8 @@ struct CategoriesView: View {
                     Button {
                         activeSheet = .ruleBuilder
                     } label: {
-                        // iOS: „+“ wie überall zum Anlegen; der Zauberstab
-                        // war dort als Aktion nicht zu erkennen.
-                        #if os(iOS)
+                        // „+“ wie überall zum Anlegen.
                         Label("Neue Regel", systemImage: "plus")
-                        #else
-                        Label("Neue Regel", systemImage: "wand.and.stars")
-                        #endif
                     }
                     .accessibilityLabel("Neue Regel anlegen")
                     .help("Neue Regel anlegen")
@@ -226,6 +221,7 @@ struct CategoriesView: View {
             } else {
                 mobileRulesList
                     .syncRefreshable { await model.load() }
+                    .loadingLine(while: model.isApplyingRules)
                     .accessibilityIdentifier("screen-ready-categories")
             }
             #else
@@ -251,6 +247,7 @@ struct CategoriesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .syncRefreshable { await model.load() }
+            .loadingLine(while: model.isApplyingRules)
             .accessibilityIdentifier("screen-ready-categories")
             #endif
         }
@@ -390,10 +387,7 @@ struct CategoriesView: View {
                 Task { await model.applyRulesToAllTransactions() }
             } label: {
                 if model.isApplyingRules {
-                    HStack(spacing: 8) {
-                        LoadingIndicator()
-                        Text("Wende Regeln an …")
-                    }
+                    Text("Wende Regeln an …")
                 } else {
                     Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
                 }
@@ -519,10 +513,7 @@ struct CategoriesView: View {
                     Task { await model.applyRulesToAllTransactions() }
                 } label: {
                     if model.isApplyingRules {
-                        HStack(spacing: 8) {
-                            LoadingIndicator()
-                            Text("Wende Regeln an …")
-                        }
+                        Text("Wende Regeln an …")
                     } else {
                         Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
                     }

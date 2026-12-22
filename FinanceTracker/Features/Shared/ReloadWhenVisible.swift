@@ -31,10 +31,12 @@ extension View {
     /// aktiviert). Ist iCloud-Sync ausgeschaltet, entsteht weder Fehler noch
     /// Verzögerung.
     ///
-    /// - Parameter includingBanks: Ruft vorher zusätzlich alle verbundenen
-    ///   Banken ab (Übersicht und Konten: „Kontostand neu laden“).
-    func syncRefreshable(includingBanks: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
-        modifier(SyncRefreshable(includingBanks: includingBanks, action: action))
+    /// - Parameters:
+    ///   - includingBanks: Ruft vorher zusätzlich alle verbundenen Banken ab
+    ///     (Übersicht, Konten und Transaktionen).
+    ///   - isTable: siehe `pullToRefresh`.
+    func syncRefreshable(includingBanks: Bool = false, isTable: Bool = false, _ action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(SyncRefreshable(includingBanks: includingBanks, isTable: isTable, action: action))
     }
 }
 
@@ -66,10 +68,11 @@ private struct SyncRefreshable: ViewModifier {
     @Environment(\.syncCloudBeforeRefresh) private var syncCloudBeforeRefresh
     @Environment(\.syncBanksBeforeRefresh) private var syncBanksBeforeRefresh
     let includingBanks: Bool
+    let isTable: Bool
     let action: @MainActor () async -> Void
 
     func body(content: Content) -> some View {
-        content.pullToRefresh {
+        content.pullToRefresh(isTable: isTable) {
             if includingBanks {
                 await syncBanksBeforeRefresh()
             } else {

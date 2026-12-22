@@ -119,7 +119,8 @@ struct BudgetDetailSheet: View {
                     )
                     #endif
                     if model.isLoading {
-                        LoadingIndicator(Text("Kategorien werden geladen …"))
+                        Text("Kategorien werden geladen …")
+                            .foregroundStyle(.secondary)
                     } else if model.categories.isEmpty {
                         (progress.budget.categoryIDs.isEmpty && progress.budget.isSalaryCycle
                              ? Text("Alle Ausgabenkategorien")
@@ -216,7 +217,8 @@ struct BudgetDetailSheet: View {
 
             Section("Beiträge dieser Periode") {
                     if model.isLoading {
-                        LoadingIndicator(Text("Beiträge werden geladen …"))
+                        Text("Beiträge werden geladen …")
+                            .foregroundStyle(.secondary)
                     } else if let loadErrorMessage = model.loadErrorMessage {
                         Label(loadErrorMessage, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)
@@ -270,6 +272,7 @@ struct BudgetDetailSheet: View {
             }
         }
         .financeFormStyle()
+        .loadingLine(while: model.isLoading)
         .workspaceNavigationTitle(progress.budget.name)
         #if os(iOS)
         // Wie alle Detailseiten auf dem iPhone: „Bearbeiten“ oben rechts.

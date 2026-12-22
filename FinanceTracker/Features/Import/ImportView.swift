@@ -66,6 +66,7 @@ struct ImportView: View {
             }
         }
         .financeFormStyle()
+        .loadingLine(while: model.phase.showsLoadingLine)
         // Spürbares Ende eines Imports: Erfolg oder Fehler.
         .sensoryFeedback(trigger: model.phase) { _, phase in
             switch phase {

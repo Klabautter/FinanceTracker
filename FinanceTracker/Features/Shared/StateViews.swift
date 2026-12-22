@@ -158,29 +158,35 @@ struct ErrorStateView: View {
     }
 }
 
-/// Ganze Seite lädt: die Saite in der Mitte. Was lädt, liest VoiceOver vor.
+/// Eine Seite lädt zum ersten Mal: leere Fläche mit der Linie oben
+/// (`loadingLine`). Was lädt, liest VoiceOver vor.
 struct LoadingStateView: View {
     var label: String = String(localized: "Lade Daten …")
-    /// Kurze Ladevorgänge zeigen kein Zeichen: es erscheint erst nach
-    /// dieser Zeit, sonst flackert jeder Bereichswechsel.
-    var delay: Duration = LoadingStateView.defaultDelay
-
-    static let defaultDelay: Duration = .milliseconds(200)
+    /// Zeigt `label` auch an: für Schritte, bei denen man wissen will,
+    /// worauf man wartet.
+    var showsLabel = false
 
     @State private var isVisible = false
 
     var body: some View {
-        LoadingIndicator(size: .page)
-            .opacity(isVisible ? 1 : 0)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .task {
-                guard !isVisible else { return }
-                try? await Task.sleep(for: delay)
-                guard !Task.isCancelled else { return }
-                isVisible = true
+        ZStack {
+            if showsLabel, isVisible {
+                Text(label)
+                    .font(AppTypography.supporting)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, AppSpacing.xl)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .loadingLine(while: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .task {
+            try? await Task.sleep(for: LoadingLine.delay)
+            guard !Task.isCancelled else { return }
+            isVisible = true
+        }
     }
 }
 
@@ -250,13 +256,10 @@ struct FXRateStatusView: View {
     var body: some View {
         Group {
             if isLoading, snapshot == nil {
-                HStack(spacing: 8) {
-                    LoadingIndicator()
-                    Text("Kurse werden geladen …")
-                        .font(AppTypography.metadata)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Wechselkurse werden geladen")
+                Text("Kurse werden geladen …")
+                    .font(AppTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Wechselkurse werden geladen")
             } else if let snapshot {
                 let warning = FXRateStatusPresentation.isWarning(snapshot)
                 let text = FXRateStatusPresentation.text(for: snapshot, detailed: detailed)

@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Die Saite: das eine Ladezeichen der App. Eine feine Linie, durch die eine
-/// kleine Welle läuft. Ganze Seiten, Zeilen und Knöpfe zeigen ein kurzes
-/// Stück davon (`LoadingIndicator`), beim Ziehen auf dem iPhone gibt sie
-/// unter dem Titel nach (`PullString`).
+/// kleine Welle läuft. Sie steht immer oben über die ganze Breite, nie klein
+/// in Zeilen oder Knöpfen: `loadingLine` beim Laden, `pullToRefresh` beim
+/// Aktualisieren. Was gerade läuft, sagt bei Bedarf ein Text. Ein bekannter
+/// Fortschritt bleibt ein Balken (`ProgressView(value:)`).
 struct StringLine: Equatable {
     /// Durchhang in der Mitte in pt (negativ: nach oben).
     var sag: CGFloat = 0
@@ -71,78 +72,5 @@ struct StringLine: Equatable {
     /// Bewegung reduziert: Die Linie steht und wird nur heller und dunkler.
     static func pulse(at time: TimeInterval) -> Double {
         0.3 + 0.2 * (1 - cos(time * 2 * .pi / 2))
-    }
-}
-
-/// Die unbestimmte Ladeanzeige der App, überall statt `ProgressView()`: ein
-/// kurzes Stück der Saite, groß mit Text darunter oder klein mit Text
-/// daneben. Bewusst kein `ProgressViewStyle`: Der kommt in Sheets nicht an.
-/// Ein bekannter Fortschritt bleibt ein Balken (`ProgressView(value:)`).
-struct LoadingIndicator: View {
-    enum Size {
-        /// Ganze Seite oder großer Bereich.
-        case page
-        /// In Zeilen, Knöpfen und Leisten.
-        case inline
-    }
-
-    var label: Text?
-    var size: Size
-
-    init(_ label: Text? = nil, size: Size = .inline) {
-        self.label = label
-        self.size = size
-    }
-
-    var body: some View {
-        if let label {
-            let layout = size == .page
-                ? AnyLayout(VStackLayout(spacing: AppSpacing.m))
-                : AnyLayout(HStackLayout(spacing: AppSpacing.s))
-            layout {
-                LoadingStringPiece(size: size)
-                    .accessibilityHidden(true)
-                label
-                    .font(size == .page ? AppTypography.supporting : nil)
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            LoadingStringPiece(size: size)
-                .accessibilityElement()
-                .accessibilityLabel("Wird geladen")
-        }
-    }
-}
-
-private struct LoadingStringPiece: View {
-    let size: LoadingIndicator.Size
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var isPage: Bool { size == .page }
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                line(at: time).draw(
-                    in: &context,
-                    size: size,
-                    // Platz für die Welle nach oben, optisch in der Mitte.
-                    y: size.height / 2 + (isPage ? 2.5 : 1.5),
-                    lineWidth: isPage ? 2 : 1.7,
-                    color: AppPalette.brand
-                )
-            }
-        }
-        .frame(width: isPage ? 84 : 24, height: isPage ? 24 : 14)
-    }
-
-    private func line(at time: TimeInterval) -> StringLine {
-        guard !reduceMotion else { return StringLine(base: StringLine.pulse(at: time)) }
-        return StringLine(
-            crest: StringLine.crest(at: time, period: 1.5),
-            crestHeight: isPage ? 7 : 4.2,
-            glow: 0.95
-        )
     }
 }

@@ -134,6 +134,8 @@ final class BankSyncCoordinator {
     /// Screenshot-Demo: Die Beispiel-Meldung gehört zu keiner echten
     /// Verbindung und darf beim Aufräumen nicht verschwinden.
     @ObservationIgnored private var keepsSampleSummary = false
+    /// Screenshot-Demo: Der Sammelabruf wartet nur, statt Banken zu fragen.
+    @ObservationIgnored private var simulatesSync = false
     #endif
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -153,6 +155,9 @@ final class BankSyncCoordinator {
     /// und räumt Meldungen zu inzwischen entfernten oder erneuerten
     /// Verbindungen ab.
     func refreshAvailability(dependencies: Dependencies, now: Date = Date()) async {
+        #if DEBUG
+        if simulatesSync { return }
+        #endif
         guard let connections = try? await dependencies.connectionRepository.connections() else { return }
         syncableConnectionCount = connections.count {
             policy.decision(for: $0, trigger: .manual, now: now) != .notSyncable
@@ -211,6 +216,15 @@ final class BankSyncCoordinator {
         defer { isSyncingAll = false }
 
         var summary = BankSyncRunSummary(trigger: trigger)
+        #if DEBUG
+        if simulatesSync {
+            try? await Task.sleep(for: .seconds(6))
+            summary.syncedConnectionCount = syncableConnectionCount
+            summary.importedCount = 3
+            report(summary)
+            return summary
+        }
+        #endif
         do {
             let connections = try await dependencies.connectionRepository.connections()
                 .sorted(by: { $0.createdAt < $1.createdAt })
@@ -425,6 +439,13 @@ final class BankSyncCoordinator {
         )]
         lastSummary = summary
         keepsSampleSummary = true
+    }
+
+    /// Screenshot-Demo (`-screenshot-demo-bank-sync`): zeigt „Alle
+    /// aktualisieren“ samt laufendem Abruf, ohne dass etwas abgerufen wird.
+    func simulateSyncForScreenshots() {
+        simulatesSync = true
+        syncableConnectionCount = 2
     }
     #endif
 

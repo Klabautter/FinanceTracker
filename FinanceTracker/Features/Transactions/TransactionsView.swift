@@ -128,6 +128,7 @@ private struct MacTransactionsContent: View {
                         // P0 (#31): Doppelklick öffnet den Inspector explizit,
                         // eine Auswahl allein öffnet ihn nicht mehr.
                         MacTransactionsTable(model: model, selection: $selection)
+                            .syncRefreshable(includingBanks: true, isTable: true) { await model.refresh() }
                             .tableCard()
                             .focused($isTableFocused)
                             .accessibilityIdentifier("screen-ready-transactions")
@@ -763,12 +764,7 @@ private struct MacTransactionsTable: View {
             guard nearEnd, let last = model.transactions.last else { return }
             Task { await model.loadMoreIfNeeded(for: last) }
         }
-        .overlay(alignment: .bottom) {
-            if model.isLoadingPage {
-                LoadingIndicator()
-                    .padding(AppSpacing.s)
-            }
-        }
+        .loadingLine(while: model.isLoadingPage)
         .safeAreaInset(edge: .bottom) {
             HStack {
                 (model.canLoadMore
@@ -1503,12 +1499,7 @@ private struct MobileTransactionsContent: View {
         .scrollContentBackground(.hidden)
         .background(AppPalette.plainCanvas)
         .navigationLinkIndicatorVisibility(.hidden)
-        .overlay(alignment: .bottom) {
-            if model.isLoadingPage {
-                LoadingIndicator()
-                    .padding(AppSpacing.s)
-            }
-        }
+        .loadingLine(while: model.isLoadingPage)
         .navigationDestination(for: UUID.self) { id in
             MobileTransactionDetailDestination(model: model, transactionID: id, dependencies: dependencies)
         }

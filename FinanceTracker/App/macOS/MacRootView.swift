@@ -20,6 +20,7 @@ struct MacRootView: View {
         }
     }
     @State private var rootSheet: RootSheet?
+    @State private var refreshString = RefreshString()
     @State private var choosingStatement = false
     @State private var fileSelectionFailed = false
     /// Optional: Vorschauen und Layout-Tests bauen das Fenster ohne Eingangsfach.
@@ -91,6 +92,10 @@ struct MacRootView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) { PrivacyToggleToolbarButton() }
                 }
+                // Sonst färbt das System die Leiste je nach Bereich und
+                // Scrollstand mal weiß, mal grau. Die Fläche dahinter zeichnet
+                // `detailView`, damit die Seitenleiste ungeteilt bleibt.
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
         // WP22: ⌘K läuft über die native Command-Bar (FinanceCommands),
         // der unsichtbare 0×0-Shortcut-Button ist entfernt.
@@ -192,7 +197,7 @@ struct MacRootView: View {
     /// Nur aktiv, wenn es etwas abzurufen gibt und kein Sammelabruf läuft.
     private var bankSyncAction: SyncAllBanksAction? {
         let coordinator = dependencies.bankSyncCoordinator
-        guard coordinator.syncableConnectionCount > 0, !coordinator.isSyncingAll else { return nil }
+        guard coordinator.syncableConnectionCount > 0, !dependencies.isRefreshingBanks else { return nil }
         return SyncAllBanksAction { [dependencies] in
             Task {
                 await dependencies.cloudSyncCoordinator.syncWithBanks(
@@ -213,7 +218,8 @@ struct MacRootView: View {
         // Die Bereiche liegen als Overlay über einer leeren Fläche: Sie
         // bekommen deren Größe zugewiesen, statt dass die Fenstergröße bei
         // jedem Wechsel über alle geöffneten Bereiche neu vermessen wird.
-        Color.clear
+        // Seitenfarbe, damit auch ladende Bereiche nicht weiß aufblitzen.
+        AppPalette.canvas
             .overlay(alignment: .topLeading) {
                 ForEach(navigationState.mountedSections) { section in
                     MountedSection(section: section, isActive: navigationState.selection == section) {
@@ -223,6 +229,19 @@ struct MacRootView: View {
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .coordinateSpace(LoadingLine.windowSpace)
+            .environment(refreshString)
+            .overlay(alignment: .top) {
+                // Liegt in der Höhe der Titelleiste über dem Inhalt, der dort
+                // beim Scrollen durchläuft.
+                Color.clear
+                    .frame(height: 0)
+                    .background(AppPalette.canvas, ignoresSafeAreaEdges: .top)
+                    .accessibilityHidden(true)
+            }
+            .overlay(alignment: .top) {
+                WindowRefreshLine(string: refreshString, dependencies: dependencies)
+            }
     }
 
     @ViewBuilder
@@ -263,6 +282,21 @@ struct MacRootView: View {
         case .recurring:
             FixkostenView(dependencies: dependencies)
         }
+    }
+}
+
+/// Die eine Saite des Fensters unter der Titelleiste: folgt dem Ziehen im
+/// sichtbaren Bereich und jedem Bankabruf. Eigene View, damit das Ziehen nicht
+/// das ganze Fenster neu auswertet.
+private struct WindowRefreshLine: View {
+    let string: RefreshString
+    let dependencies: AppDependencies
+
+    var body: some View {
+        RefreshStringLine(string: string)
+            .task(id: dependencies.isRefreshingBanks) {
+                await string.follow(isRunning: dependencies.isRefreshingBanks)
+            }
     }
 }
 

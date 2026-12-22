@@ -82,6 +82,12 @@ struct AppLaunchEnvironment: Sendable {
         isScreenshotDemoMode && arguments.contains("-screenshot-demo-bank-notice")
     }
 
+    /// Nur DEBUG, nur im Screenshot-Demo: „Alle aktualisieren“ ist da und
+    /// läuft einige Sekunden, ohne eine Bank zu fragen.
+    var simulatesBankSync: Bool {
+        isScreenshotDemoMode && arguments.contains("-screenshot-demo-bank-sync")
+    }
+
     var requiresIsolatedStore: Bool {
         isUITestingEmptyMode || isUITestingStorageErrorMode || isScreenshotDemoMode || isSmokeTestMode
     }

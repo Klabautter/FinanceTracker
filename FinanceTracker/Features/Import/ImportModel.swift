@@ -18,6 +18,14 @@ final class ImportModel {
         case completed(ImportResult)
         case failed(String)
 
+        /// Läuft ohne bekannten Fortschritt; sonst steht dort ein Balken.
+        var showsLoadingLine: Bool {
+            switch self {
+            case .preparing(.reading), .preparing(.parsing), .savingAccount, .committing, .rollingBack: true
+            default: false
+            }
+        }
+
         /// Vorbereitungen kann man ersetzen. Einen begonnenen Schreibvorgang
         /// muss erst das Repository abschließen, auch bei einem zweiten Klick.
         var isWriting: Bool {

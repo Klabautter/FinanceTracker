@@ -166,18 +166,15 @@ struct ImportPreviewList<Row: View>: View {
     }
 }
 
-/// Laufender Schritt: Saite und Text in einer Zeile.
+/// Laufender Schritt; dazu läuft oben die Linie (`ImportView`).
 struct ImportBusyRow: View {
     let title: LocalizedStringKey
 
     init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
-        HStack(spacing: AppSpacing.s) {
-            LoadingIndicator()
-            Text(title)
-        }
-        .accessibilityElement(children: .combine)
+        Text(title)
+            .foregroundStyle(.secondary)
     }
 }
 

@@ -41,3 +41,11 @@ protocol HasWalletPaymentGate: Sendable { var walletPaymentGate: WalletPaymentGa
 protocol HasWalletCaptureStore: Sendable { var walletCaptureStore: any WalletCaptureStore { get } }
 
 extension AppDependencies: HasTransactionRepository, HasTransactionAnnotationRepository, HasTransactionCollectionRepository, HasTransactionCollectionOverrideRepository, HasAccountRepository, HasCategoryRepository, HasMerchantRepository, HasRuleRepository, HasImportBatchRepository, HasConnectionRepository, HasBudgetRepository, HasTagRepository, HasTransactionSplitRepository, HasSharedExpenseShareRepository, HasRecurringCommitmentRepository, HasTransactionAttachmentRepository, HasBankProviderFactory, HasImportProviders, HasChangeTracker, HasBaseCurrency, HasNotificationScheduler, HasFxRateProvider, HasBackupRestoreService, HasPreferences, HasUserDefaults, HasCategoryAdvisor, HasQuestionInterpreter, HasEnableBankingCredentialStore, HasBankInstitutionCache, HasBankSyncCoordinator, HasCloudSyncCoordinator, HasWalletPaymentGate, HasWalletCaptureStore {}
+
+extension HasBankSyncCoordinator where Self: HasCloudSyncCoordinator {
+    /// Banken werden gerade abgerufen, selbst gestartet oder automatisch.
+    @MainActor
+    var isRefreshingBanks: Bool {
+        cloudSyncCoordinator.isRefreshingBanks || bankSyncCoordinator.isSyncingAll
+    }
+}

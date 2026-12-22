@@ -53,6 +53,7 @@ struct BackupPasswordSheet: View {
                 .padding(.vertical, AppSpacing.m)
             }
             .background(AppPalette.canvas.ignoresSafeArea())
+            .loadingLine(while: isWorking)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -61,12 +62,7 @@ struct BackupPasswordSheet: View {
                         .disabled(isWorking)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if isWorking {
-                        LoadingIndicator()
-                            .accessibilityLabel(workingLabel)
-                    } else {
-                        confirmButton
-                    }
+                    confirmButton
                 }
             }
         }
@@ -79,7 +75,6 @@ struct BackupPasswordSheet: View {
             fields
             HStack {
                 if isWorking {
-                    LoadingIndicator()
                     Text(workingLabel)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -94,6 +89,7 @@ struct BackupPasswordSheet: View {
         }
         .padding(AppSpacing.l)
         .frame(width: 420)
+        .loadingLine(while: isWorking)
         .background(AppPalette.canvas.ignoresSafeArea())
         .interactiveDismissDisabled(isWorking)
         #endif

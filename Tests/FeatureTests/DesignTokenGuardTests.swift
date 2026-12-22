@@ -45,12 +45,12 @@ struct DesignTokenGuardTests {
         #expect(hits.isEmpty, "Eigene Farbe statt AppPalette: \(hits.joined(separator: ", "))")
     }
 
-    @Test("Ein Ladezeichen für alle: LoadingIndicator und pullToRefresh")
+    @Test("Ein Ladezeichen für alle: loadingLine und pullToRefresh")
     func noSystemSpinners() throws {
         let hits = try Self.violations(matching: #"ProgressView\((?!value:)|\.symbolEffect\(\.rotate"#)
-        #expect(hits.isEmpty, "System-Kreisel statt LoadingIndicator: \(hits.joined(separator: ", "))")
-        // `refreshable` steht nur im gemeinsamen Baustein (Mac).
+        #expect(hits.isEmpty, "System-Kreisel statt loadingLine: \(hits.joined(separator: ", "))")
+        // Auch der Mac zeigt bei `refreshable` seit macOS 27 den Kreisel.
         let pulls = try Self.violations(matching: #"(^|\s|\.)refreshable\s*\{"#)
-        #expect(pulls.allSatisfy { $0.hasPrefix("PullString.swift") }, "refreshable statt pullToRefresh: \(pulls.joined(separator: ", "))")
+        #expect(pulls.isEmpty, "refreshable statt pullToRefresh: \(pulls.joined(separator: ", "))")
     }
 }

@@ -53,6 +53,7 @@ struct TagsView: View {
         }
         .workspaceCanvas()
         .syncRefreshable { await model.load() }
+        .loadingLine(while: ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) == .loading)
         .task(id: model.dataRevision) { await model.load() }
     }
 
@@ -102,7 +103,7 @@ struct TagsView: View {
                     // nur die Liste folgt Spinner/Fehler/leer/Inhalt.
                     switch ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) {
                     case .loading:
-                        LoadingStateView()
+                        Color.clear
                             .frame(minHeight: 120)
                     case .failed(let errorMessage):
                         loadFailureNotice(errorMessage)
