@@ -6,12 +6,10 @@ final class SettingsModel {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService & HasWalletCaptureStore
 
-    static let notificationsEnabledKey = "localNotificationsEnabled"
-
     private let dependencies: Dependencies
     private let defaults: UserDefaults
     private let notificationService: any LocalNotificationScheduling
-    private let healthEvaluator = ConnectionHealthEvaluator()
+    private let notificationRefresher: LocalNotificationRefresher
 
     private(set) var isResetting = false
     private(set) var message: String?
@@ -104,7 +102,7 @@ final class SettingsModel {
             }
             dependencies.undoService.removeAll()
             lastSafetyBackupURL = target
-            await refreshLocalNotifications()
+            await notificationRefresher.clear()
             dataMessage = String(localized: "Alle Daten wurden gelöscht. Der vorherige Stand ist als Sicherheitskopie gespeichert.")
         } catch {
             dataMessage = String(localized: "Löschen abgebrochen, es wurde nichts entfernt: \(error.localizedDescription)")
@@ -196,7 +194,6 @@ final class SettingsModel {
             }
             dependencies.undoService.removeAll()
             dependencies.changeTracker.markChanged()
-            await refreshLocalNotifications()
             lastSafetyBackupURL = safetyURL
             dataMessage = String(localized: "Backup wiederhergestellt. Der vorherige Stand ist als Sicherheitskopie gespeichert.")
         } catch {
@@ -231,7 +228,9 @@ final class SettingsModel {
         self.dependencies = dependencies
         self.defaults = defaults
         self.notificationService = notificationService
-        self.notificationsEnabled = defaults.bool(forKey: Self.notificationsEnabledKey)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: notificationService)
+        self.notificationRefresher = refresher
+        self.notificationsEnabled = refresher.isEnabled
         self.cashWithdrawalTargetAccountID = dependencies.preferences.cashWithdrawalTargetAccountID
         self.automaticBankSyncEnabled = dependencies.preferences.automaticBankSyncEnabled
     }
@@ -297,8 +296,8 @@ final class SettingsModel {
     }
 
     /// Schaltet den Opt-in um. Aktivieren fragt die System-Freigabe an und
-    /// wertet danach EINMALIG lokal aus (kein Hintergrund-Sync, #15);
-    /// Deaktivieren löscht alle geplanten Hinweise.
+    /// zeigt gleich, was gerade ansteht; danach hält die App die Hinweise von
+    /// selbst aktuell (`LocalNotificationRefresher`). Deaktivieren löscht sie.
     func setNotificationsEnabled(_ enabled: Bool) async {
         guard !isUpdatingNotifications else { return }
         isUpdatingNotifications = true
@@ -308,120 +307,22 @@ final class SettingsModel {
         if enabled {
             let granted = await notificationService.requestAuthorization()
             guard granted else {
-                defaults.set(false, forKey: Self.notificationsEnabledKey)
+                defaults.set(false, forKey: LocalNotificationRefresher.enabledKey)
                 notificationsEnabled = false
                 notificationMessage = String(localized: "Mitteilungen wurden im System nicht erlaubt. Bitte in den Systemeinstellungen freigeben.")
                 return
             }
-            defaults.set(true, forKey: Self.notificationsEnabledKey)
+            defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
             notificationsEnabled = true
-            await refreshLocalNotifications()
+            do {
+                try await notificationRefresher.refresh()
+            } catch {
+                notificationMessage = String(localized: "Hinweise konnten nicht aktualisiert werden.")
+            }
         } else {
-            defaults.set(false, forKey: Self.notificationsEnabledKey)
+            defaults.set(false, forKey: LocalNotificationRefresher.enabledKey)
             notificationsEnabled = false
-            await notificationService.clearAll()
-            notificationMessage = nil
-        }
-    }
-
-    /// Reine Vorschau (kein System-Call) für UI und Tests.
-    func previewNotifications(
-        budgetProgresses: [BudgetProgress],
-        commitments: [RecurringCommitment],
-        syncIssues: [NotificationSyncIssue],
-        now: Date = Date()
-    ) -> [PendingLocalNotification] {
-        dependencies.notificationScheduler.makeNotifications(
-            budgetProgresses: budgetProgresses,
-            commitments: commitments,
-            syncIssues: syncIssues,
-            now: now
-        )
-    }
-
-    /// Wertet lokal aus (Budgets mit ihren konfigurierten Perioden über dieselbe
-    /// Contribution-Pipeline wie Budgets/Analytics, #28; Fixkosten mit
-    /// `nextExpectedDate`; Sync-Hinweise aus abgelaufenen/blockierten
-    /// Connections) und plant System-Hinweise. Kein einziger Bank-Netzwerk-
-    /// Call; ohne Zustimmung findet kein Hintergrund-Sync statt.
-    func refreshLocalNotifications(now: Date = Date()) async {
-        guard notificationsEnabled else {
-            await notificationService.clearAll()
-            return
-        }
-        do {
-            let calendar = Calendar.current
-            let loader = LoadBudgetProgresses(
-                budgetRepository: dependencies.budgetRepository,
-                transactionRepository: dependencies.transactionRepository,
-                annotationRepository: dependencies.transactionAnnotationRepository,
-                splitRepository: dependencies.transactionSplitRepository,
-                commitmentRepository: dependencies.recurringCommitmentRepository,
-                fxRateProvider: dependencies.fxRateProvider
-            )
-            async let budgetResultTask = loader.execute(now: now, calendar: calendar, baseCurrency: baseCurrency)
-            async let connectionsTask = dependencies.connectionRepository.connections()
-            let (budgetResult, connections) = try await (budgetResultTask, connectionsTask)
-            let commitments = try await commitmentsWithNextDueDates(budgetResult.commitments, now: now, calendar: calendar)
-            guard notificationsEnabled else { return }
-            let syncIssues = connections
-                .filter {
-                    switch healthEvaluator.health(for: $0, now: now, calendar: calendar) {
-                    case .expired, .blocked: true
-                    case .noConsentInfo, .healthy, .expiring: false
-                    }
-                }
-                .map { NotificationSyncIssue(connectionID: $0.id, providerDisplayName: $0.displayName) }
-
-            let pending = dependencies.notificationScheduler.makeNotifications(
-                budgetProgresses: budgetResult.progresses,
-                commitments: commitments,
-                syncIssues: syncIssues,
-                now: now,
-                calendar: calendar
-            ) + dependencies.notificationScheduler.consentReminders(for: connections, now: now, calendar: calendar)
-            await notificationService.clearAll()
-            await notificationService.schedule(pending)
-        } catch {
-            notificationMessage = String(localized: "Hinweise konnten nicht aktualisiert werden.")
-        }
-    }
-
-    /// Fixkosten mit dem Termin, den auch „Anstehend" zeigt: aus der letzten
-    /// Zahlung fortgeschrieben. Die gespeicherte Planung bliebe sonst auf dem
-    /// längst bezahlten Termin stehen und der Hinweis käme nie wieder.
-    private func commitmentsWithNextDueDates(
-        _ commitments: [RecurringCommitment],
-        now: Date,
-        calendar: Calendar
-    ) async throws -> [RecurringCommitment] {
-        let active = commitments.filter { $0.status == .active }
-        guard !active.isEmpty,
-              let historyStart = calendar.date(byAdding: .month, value: -6, to: now),
-              let historyEnd = calendar.date(byAdding: .month, value: 1, to: now) else { return commitments }
-        var query = TransactionQuery()
-        query.dateInterval = DateInterval(start: historyStart, end: historyEnd)
-        let rows = try await dependencies.transactionRepository.transactions(matching: query)
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: Set(rows.map(\.id))
-        )
-        let history = EffectiveTransactionResolver().applying(annotations: annotations, to: rows)
-        let occurrencesByCommitment = Dictionary(
-            grouping: try await dependencies.recurringCommitmentRepository.allOccurrences(),
-            by: \.commitmentID
-        )
-        let resolver = RecurringOccurrenceResolver()
-        return commitments.map { commitment in
-            guard commitment.status == .active else { return commitment }
-            var planned = commitment
-            planned.nextExpectedDate = resolver.nextDueDate(
-                commitment: commitment,
-                explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
-                allTransactions: history,
-                now: now,
-                calendar: calendar
-            )
-            return planned
+            await notificationRefresher.clear()
         }
     }
 

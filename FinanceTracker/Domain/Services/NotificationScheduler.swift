@@ -13,6 +13,8 @@ enum LocalNotificationKind: String, Sendable, Hashable, CaseIterable {
 /// Rein berechnete, noch nicht übermittelte Mitteilung. Die Übermittlung
 /// (`UNUserNotificationCenter`) liegt an der App-Grenze
 /// (`App/LocalNotificationService`), hier entsteht nur Inhalt + stabile ID.
+/// Die ID steht für den Anlass (Budget und Zeitraum, Zahlung und Termin):
+/// Zu jedem Anlass gibt es einen Hinweis.
 struct PendingLocalNotification: Sendable, Hashable, Identifiable {
     let id: String
     let kind: LocalNotificationKind
@@ -23,8 +25,7 @@ struct PendingLocalNotification: Sendable, Hashable, Identifiable {
 }
 
 /// Leichter Sync-Hinweis (kein Bank-Call, nur lokale Einstufung, z. B.
-/// abgelaufene/blockierte Connection). Die IDs bleiben stabil, damit das
-/// System Duplikate ersetzen kann.
+/// abgelaufene/blockierte Connection).
 struct NotificationSyncIssue: Sendable, Hashable {
     let connectionID: UUID
     let providerDisplayName: String
@@ -38,8 +39,9 @@ struct NotificationSyncIssue: Sendable, Hashable {
 /// Reine, testbare Scheduler-Regeln (Sendable, kein Singleton):
 /// - Budget 80 % (Warnung) / 100 % (überschritten) über dieselbe
 ///   `BudgetProgress`-Semantik wie Budgets/Analytics/Forecast (#28).
-/// - Fixkosten fällig in 3 Tagen (aktive Commitments mit `nextExpectedDate`
-///   in 0...3 Tagen, startOfDay-stabil).
+/// - Fixkosten drei Tage vor dem Termin um 10 Uhr, im Voraus eingeplant;
+///   ist dieser Zeitpunkt vorbei, sofort (aktive Commitments mit
+///   `nextExpectedDate`).
 /// - Sync-Fehler als lokale Hinweise, mit dem Zusatz, dass ohne Zustimmung
 ///   kein Hintergrund-Sync stattfindet (#15 read-only).
 struct NotificationScheduler: Sendable {
@@ -60,7 +62,7 @@ struct NotificationScheduler: Sendable {
         calendar: Calendar = .current
     ) -> [PendingLocalNotification] {
         var result: [PendingLocalNotification] = []
-        result.append(contentsOf: budgetNotifications(for: budgetProgresses))
+        result.append(contentsOf: budgetNotifications(for: budgetProgresses, calendar: calendar))
         result.append(contentsOf: commitmentNotifications(for: commitments, now: now, calendar: calendar))
         result.append(contentsOf: syncIssues.map(syncNotification(for:)))
         return result
@@ -68,15 +70,16 @@ struct NotificationScheduler: Sendable {
 
     // MARK: - Budgets
 
-    private func budgetNotifications(for progresses: [BudgetProgress]) -> [PendingLocalNotification] {
+    private func budgetNotifications(for progresses: [BudgetProgress], calendar: Calendar) -> [PendingLocalNotification] {
         var result: [PendingLocalNotification] = []
         for progress in progresses {
             let limit = progress.effectiveLimit
             guard limit > 0 else { continue }
             let name = progress.budget.name
+            let occasion = "\(progress.budget.id.uuidString)-\(dayKey(progress.period.start, calendar: calendar))"
             if progress.spent >= limit {
                 result.append(PendingLocalNotification(
-                    id: "budget-exceeded-\(progress.budget.id.uuidString)",
+                    id: "budget-exceeded-\(occasion)",
                     kind: .budgetExceeded100,
                     title: String(localized: "Budget überschritten"),
                     body: String(localized: "„\(name)“ hat das Limit erreicht.")
@@ -84,7 +87,7 @@ struct NotificationScheduler: Sendable {
             } else if progress.spent >= limit * budgetWarningFraction {
                 let percent = warningPercentLabel
                 result.append(PendingLocalNotification(
-                    id: "budget-warning-\(progress.budget.id.uuidString)",
+                    id: "budget-warning-\(occasion)",
                     kind: .budgetWarning80,
                     title: String(localized: "Budget fast ausgeschöpft"),
                     body: String(localized: "„\(name)“ ist zu \(percent) ausgeschöpft.")
@@ -111,27 +114,29 @@ struct NotificationScheduler: Sendable {
             guard commitment.status == .active else { return nil }
             guard let due = commitment.nextExpectedDate else { return nil }
             let days = calendar.dateComponents([.day], from: startToday, to: calendar.startOfDay(for: due)).day ?? Int.max
-            guard days >= 0, days <= commitmentDueWithinDays else { return nil }
+            guard days >= 0 else { return nil }
+            let reminder = calendar.date(byAdding: .day, value: -commitmentDueWithinDays, to: calendar.startOfDay(for: due))
+                .flatMap { calendar.date(bySettingHour: 10, minute: 0, second: 0, of: $0) }
+            let fireDate = reminder.flatMap { $0 > now ? $0 : nil }
             let title = commitment.direction == .expense ? String(localized: "Fixkosten fällig") : String(localized: "Wiederkehrende Einnahme erwartet")
             let body: String
-            switch days {
+            switch fireDate == nil ? days : commitmentDueWithinDays {
             case 0: body = String(localized: "„\(commitment.name)“ ist heute fällig.")
             case 1: body = String(localized: "„\(commitment.name)“ ist morgen fällig.")
-            default: body = String(localized: "„\(commitment.name)“ ist in \(days) Tagen fällig.")
+            case let days: body = String(localized: "„\(commitment.name)“ ist in \(days) Tagen fällig.")
             }
             return PendingLocalNotification(
-                id: "commitment-due-\(commitment.id.uuidString)",
+                id: "commitment-due-\(commitment.id.uuidString)-\(dayKey(due, calendar: calendar))",
                 kind: .commitmentDueSoon,
                 title: title,
-                body: body
+                body: body,
+                fireDate: fireDate
             )
         }
     }
 
     // MARK: - Bankzugang läuft ab
 
-    /// ID-Präfix aller Ablauf-Erinnerungen, damit sie sich gezielt neu
-    /// planen lassen, ohne andere Hinweise anzufassen.
     static let consentReminderIDPrefix = "consent-"
 
     /// Terminierte Erinnerungen vor dem Ablauf der Bank-Zustimmung: sieben
@@ -155,7 +160,7 @@ struct NotificationScheduler: Sendable {
                       let fireDate = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: day),
                       fireDate > now, fireDate < expiry || candidate.days == 0 else { return nil }
                 return PendingLocalNotification(
-                    id: "\(Self.consentReminderIDPrefix)\(connection.id.uuidString)-\(candidate.days)",
+                    id: "\(Self.consentReminderIDPrefix)\(connection.id.uuidString)-\(dayKey(expiry, calendar: calendar))-\(candidate.days)",
                     kind: .consentExpiring,
                     title: String(localized: "Bankzugang läuft ab"),
                     body: candidate.body,
@@ -167,12 +172,21 @@ struct NotificationScheduler: Sendable {
 
     // MARK: - Sync
 
+    /// ID-Präfix der Bankstörungen: Sie haben keinen Termin und dürfen sich
+    /// nach einer Behebung erneut melden.
+    static let syncIssueIDPrefix = "sync-"
+
     private func syncNotification(for issue: NotificationSyncIssue) -> PendingLocalNotification {
         PendingLocalNotification(
-            id: "sync-\(issue.connectionID.uuidString)",
+            id: "\(Self.syncIssueIDPrefix)\(issue.connectionID.uuidString)",
             kind: .syncIssue,
             title: String(localized: "Bank-Sync braucht Aufmerksamkeit"),
             body: String(localized: "„\(issue.providerDisplayName)“ konnte nicht synchronisiert werden. Öffne die App und erneuere den Zugang: ohne deine Zustimmung findet kein Hintergrund-Sync statt.")
         )
+    }
+
+    private func dayKey(_ date: Date, calendar: Calendar) -> String {
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)"
     }
 }

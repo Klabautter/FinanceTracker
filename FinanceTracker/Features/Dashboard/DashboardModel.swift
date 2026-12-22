@@ -206,72 +206,6 @@ final class DashboardModel {
         dependencies.changeTracker.markChanged()
     }
 
-    /// „Was wäre, wenn": Zahlungspläne, die testweise wegfallen.
-    var whatIfExcludedCommitmentIDs: Set<UUID> = []
-
-    /// Zahlungspläne mit offenem Termin im Zeitraum des Plans (für „Was wäre,
-    /// wenn"), nach Namen. Einnahmen nur, wenn der Betrag aus ihnen entsteht.
-    var whatIfCandidates: [RecurringCommitment] {
-        guard let planInputs, let plan, let basis = plan.basis else { return [] }
-        return planInputs.commitments
-            .filter { plan.forecast.openCommitmentIDs.contains($0.id) && ($0.direction == .expense || basis == .income) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    /// „Was wäre, wenn": testweise eingegebene Beträge je Zahlungsplan, so
-    /// wie sie im Feld stehen.
-    var whatIfAmountTexts: [UUID: String] = [:]
-
-    /// Gültige, vom Plan abweichende Beträge aus den Eingaben.
-    var whatIfAmounts: [UUID: Decimal] {
-        guard let planInputs else { return [:] }
-        var amounts: [UUID: Decimal] = [:]
-        for commitment in planInputs.commitments {
-            guard let text = whatIfAmountTexts[commitment.id],
-                  let amount = DecimalInputField.parse(text), amount > 0,
-                  amount != commitment.expectedAmount else { continue }
-            amounts[commitment.id] = amount
-        }
-        return amounts
-    }
-
-    /// Ein eingegebener Betrag, der sich nicht lesen lässt (leer zählt nicht).
-    func whatIfAmountIsInvalid(for commitmentID: UUID) -> Bool {
-        guard let text = whatIfAmountTexts[commitmentID],
-              !text.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        return DecimalInputField.parse(text).map { $0 <= 0 } ?? true
-    }
-
-    var whatIfScenario: ForecastWhatIfScenario {
-        ForecastWhatIfScenario(paused: whatIfExcludedCommitmentIDs, amounts: whatIfAmounts)
-    }
-
-    /// Plan mit den testweisen Änderungen; `nil` ohne Änderung.
-    var whatIfPlan: SpendingPlan? {
-        let scenario = whatIfScenario
-        guard !scenario.isEmpty, let planInputs, let plan else { return nil }
-        return planInputs.plan(plan, applying: scenario)
-    }
-
-    /// Reichweite des Gesamtstands mit den testweisen Änderungen; `nil`
-    /// ohne Änderung, ohne Gesamtstand oder wenn sich an den Monatsausgaben
-    /// nichts ändert (z. B. nur eine Einnahme abgewählt).
-    var whatIfRunway: LiquidityRunway? {
-        let scenario = whatIfScenario
-        guard !scenario.isEmpty, let planInputs, let runway, let liquidity else { return nil }
-        let delta = scenario.monthlySpendingDelta(
-            commitments: planInputs.commitments,
-            baseCurrency: planInputs.baseCurrency,
-            converter: planInputs.currencyConverter
-        )
-        guard delta != 0 else { return nil }
-        return LiquidityCalculator.runway(runway, total: liquidity.total, monthlySpendingDelta: delta)
-    }
-
-    func resetWhatIf() {
-        whatIfExcludedCommitmentIDs = []
-        whatIfAmountTexts = [:]
-    }
     /// Der Dashboard-Cashflow bleibt nutzbar, wenn optionale Planungsdaten
     /// fehlschlagen. Ein präziser Plan-Betrag darf dann aber nicht aus
     /// unvollständigen Eingaben berechnet werden.
@@ -395,7 +329,6 @@ final class DashboardModel {
         dependencies.userDefaults.set(Array(dismissed), forKey: Self.dismissedInsightsKey)
         insights.removeAll { $0.id == insight.id }
     }
-    private(set) var runway: LiquidityRunway?
 
     init(
         dependencies: Dependencies,
@@ -673,12 +606,6 @@ final class DashboardModel {
             planRevision = revision
             planDay = calendar.startOfDay(for: today)
             planInputs = newPlanInputs
-            whatIfExcludedCommitmentIDs = whatIfExcludedCommitmentIDs.filter { id in
-                newPlanInputs?.commitments.contains { $0.id == id } == true
-            }
-            whatIfAmountTexts = whatIfAmountTexts.filter { id, _ in
-                newPlanInputs?.commitments.contains { $0.id == id } == true
-            }
             upcomingOccurrences = newUpcomingOccurrences
             overdueOccurrenceIDs = newOverdueOccurrenceIDs
             commitmentsByID = newCommitmentsByID
@@ -737,8 +664,8 @@ final class DashboardModel {
                 revision: revision
             )
             // Während der Bestandsabfrage kann ein neuer Lauf (Monatswechsel,
-            // neue Daten) begonnen haben: Dann gehören Gesamtstand und
-            // Reichweite ihm, nicht diesem Lauf.
+            // neue Daten) begonnen haben: Dann gehört der Gesamtstand ihm,
+            // nicht diesem Lauf.
             guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
                 PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
                 return generation
@@ -751,12 +678,8 @@ final class DashboardModel {
                 )
                 let overview = calculator.overview(of: balances.active)
                 liquidity = overview.shares.isEmpty ? nil : overview
-                runway = liquidity.flatMap {
-                    calculator.runway(total: $0.total, monthlyPoints: result.monthlyPoints, now: today, calendar: calendar)
-                }
             } else {
                 liquidity = nil
-                runway = nil
             }
             // Erst nach den großen Abfragen, sonst konkurrieren sie um
             // Speicher und Kerne und die Übersicht wird später fertig.

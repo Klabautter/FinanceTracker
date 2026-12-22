@@ -143,7 +143,7 @@ struct DecimalInputField: View {
 
 /// Zeigt unter einem freien Betragsfeld, wie die Eingabe verstanden wurde
 /// („1.500" → „= 1.500,00"). Für Felder, die ihren Text selbst halten
-/// (neue Buchung, Split, Gruppenanteil) und deshalb nicht
+/// (neue Buchung, eigener Plan-Betrag) und deshalb nicht
 /// `DecimalInputField` verwenden.
 struct DecimalInputEcho: View {
     let text: String

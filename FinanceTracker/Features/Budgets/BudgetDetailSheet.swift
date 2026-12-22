@@ -149,39 +149,6 @@ struct BudgetDetailSheet: View {
                 .untitledSection()
             }
 
-            if let goal = savingsGoal {
-                Section("Sparziel") {
-                    HStack {
-                        LabeledMetric(
-                            label: String(localized: "Gespart"),
-                            value: PrivacyAwareMoney.decimalString(goal.saved, currency: goal.currency, privacy: privacyState),
-                            valueColor: goal.isReached ? AppPalette.positive : .primary
-                        )
-                        Spacer()
-                        LabeledMetric(
-                            label: String(localized: "Ziel"),
-                            value: PrivacyAwareMoney.decimalString(goal.target, currency: goal.currency, privacy: privacyState)
-                        )
-                    }
-                    FinanceProgressBar(fraction: goal.fraction, height: 8, fillColor: goal.isReached ? AppPalette.positive : AppPalette.spent)
-                        .accessibilityLabel("Sparziel \(Int(goal.fraction * 100)) Prozent erreicht")
-                    if let targetDate = goal.targetDate {
-                        LabeledContent("Zieldatum", value: AppDateFormatter.day(targetDate))
-                    }
-                    if let requiredMonthly = goal.requiredMonthly {
-                        LabeledContent(
-                            "Benötigt / Monat",
-                            value: PrivacyAwareMoney.decimalString(requiredMonthly, currency: goal.currency, privacy: privacyState)
-                        )
-                    }
-                    (goal.isReached
-                        ? Text("Ziel erreicht.")
-                        : Text("\(PrivacyAwareMoney.decimalString(goal.shortfall, currency: goal.currency, privacy: privacyState)) fehlen noch."))
-                        .font(AppTypography.metadata)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
                 // Roadmap #101: Lineare Prognose für das tatsächliche
                 // Periodenende (Kalendermonat oder Gehaltszyklus).
             if let projection = periodEndProjection {
@@ -296,12 +263,6 @@ struct BudgetDetailSheet: View {
 
     private var periodEndProjection: Decimal? {
         BudgetOverviewPresentation.projection(for: progress)
-    }
-
-    /// P2 Sparziel-Fortschritt aus dem Budget-Progress (gleiche Währung,
-    /// keine Conversion). Nil = kein Sparziel gesetzt.
-    private var savingsGoal: SavingsGoalProgress? {
-        SavingsGoalCalculator().goalProgress(for: progress)
     }
 
     private static var categorySectionTitle: String {

@@ -7,8 +7,4 @@ enum AppSpacing {
     static let l: CGFloat = 16
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
-
-    /// Compatibility alias for existing screens. New components should use
-    /// the semantic radius that matches their role.
-    static let cardCornerRadius: CGFloat = AppRadius.large
 }

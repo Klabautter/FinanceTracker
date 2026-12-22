@@ -8,7 +8,7 @@ import Testing
 struct SettingsDeleteAllTests {
     actor SilentNotifications: LocalNotificationScheduling {
         func requestAuthorization() async -> Bool { false }
-        func schedule(_ notifications: [PendingLocalNotification]) async {}
+        func replaceScheduled(with notifications: [PendingLocalNotification]) async {}
         func clearAll() async {}
     }
 

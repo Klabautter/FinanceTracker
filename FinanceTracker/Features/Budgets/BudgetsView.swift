@@ -14,8 +14,6 @@ struct BudgetsView: View {
     /// Rest lesbar bleiben (die Summen stehen in der Karte darüber).
     @State private var tableWidth: CGFloat = 1000
     static let projectionColumnMinTableWidth: CGFloat = 700
-    /// iOS: Suche und Statusfilter erst ab so vielen Budgets.
-    static let mobileFilterMinimumCount = 8
     @State private var searchText = ""
     @State private var selectedBudgetID: Budget.ID?
     @State private var showsInspector = false

@@ -23,8 +23,7 @@ struct Prio4EvidenceFeatureTests {
 
     private func replacing(
         _ dependencies: AppDependencies,
-        accountRepository: (any AccountRepository)? = nil,
-        splitRepository: (any TransactionSplitRepository)? = nil
+        accountRepository: (any AccountRepository)? = nil
     ) -> AppDependencies {
         AppDependencies(
             transactionRepository: dependencies.transactionRepository,
@@ -39,7 +38,7 @@ struct Prio4EvidenceFeatureTests {
             connectionRepository: dependencies.connectionRepository,
             budgetRepository: dependencies.budgetRepository,
             tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: splitRepository ?? dependencies.transactionSplitRepository,
+            transactionSplitRepository: dependencies.transactionSplitRepository,
             sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
             recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
             transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
@@ -224,56 +223,12 @@ struct Prio4EvidenceFeatureTests {
         #expect(model.monthOffset == -1)
         #expect(model.loadState == .loaded)
         #expect(model.liquidity == nil)
-        #expect(model.runway == nil)
         #expect(model.dashboardInterval == previousMonthInterval)
 
         // Gegenprobe: Der laufende Monat liefert mit denselben Daten einen
         // Gesamtstand. Ohne den Schutz hätte Lauf 1 ihn oben geschrieben.
         await model.showCurrentMonth()
         #expect(model.liquidity != nil)
-    }
-
-    // MARK: - T3: Ladefehler im Split-Editor ist ein Ladezustand
-
-    private struct SplitReadFailingRepository: TransactionSplitRepository {
-        let base: any TransactionSplitRepository
-
-        func allSplitLines() async throws -> [TransactionSplitLine] { try await base.allSplitLines() }
-        func deleteAll() async throws { try await base.deleteAll() }
-        func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine] {
-            throw InjectedFailure()
-        }
-        func splitLines(parentTransactionIDs: Set<UUID>) async throws -> [TransactionSplitLine] {
-            try await base.splitLines(parentTransactionIDs: parentTransactionIDs)
-        }
-        func upsert(_ lines: [TransactionSplitLine]) async throws { try await base.upsert(lines) }
-        func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
-            try await base.replaceAll(parentTransactionID: parentTransactionID, with: lines)
-        }
-        func deleteAll(parentTransactionID: UUID) async throws {
-            try await base.deleteAll(parentTransactionID: parentTransactionID)
-        }
-    }
-
-    @Test("T3: Scheitert das Lesen der Splitzeilen, ist das loadState .failed und keine Eingabemeldung")
-    func splitLoadFailureIsLoadState() async throws {
-        let (store, base) = try makeDependencies()
-        _ = store
-        let dependencies = replacing(base, splitRepository: SplitReadFailingRepository(base: base.transactionSplitRepository))
-        let parent = Transaction(
-            accountID: UUID(), source: .manual, status: .booked, kind: .purchase,
-            amount: Money(amount: -60, currency: .eur), bookedAt: Date(), rawDescription: "T3"
-        )
-        let model = TransactionSplitEditorModel(parent: parent, dependencies: dependencies)
-
-        await model.load()
-
-        #expect(model.loadState.failureMessage != nil)
-        #expect(model.validationMessage == nil)
-        #expect(model.actionError == nil)
-        #expect(model.isLoading == false)
-        #expect(model.lines.isEmpty)
-        #expect(model.canSave == false)
     }
 
     // MARK: - G2/G3: Gerenderte Widget-Ansichten

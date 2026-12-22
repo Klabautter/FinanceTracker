@@ -83,7 +83,6 @@ enum AppRadius {
     static let card: CGFloat = 14
     #endif
     static let sheet: CGFloat = 14
-    static let pill: CGFloat = 1_000
 }
 
 /// Flächen kleiner Kennzeichnungen: Chips, Badges, Pillen und die Spur
@@ -120,20 +119,17 @@ enum AppLayout {
     static let sectionSpacing: CGFloat = AppSpacing.m
     static let contentSpacing: CGFloat = AppSpacing.m
     #endif
-    static let compactContentSpacing: CGFloat = AppSpacing.m
     #if os(macOS)
     static let cardPadding: CGFloat = 20
     #else
     static let cardPadding: CGFloat = 16
     #endif
-    static let controlMinimumHeight: CGFloat = 32
     static let metricMinimumWidth: CGFloat = 136
     /// Horizontal title/action layout only applies when the actual page
     /// content can provide this width; narrower windows stack the header.
     static let pageHeaderHorizontalMinimumWidth: CGFloat = 620
     static let filterBarHorizontalMinimumWidth: CGFloat = 560
     /// Shared content rules used by feature layouts as they adopt the shell.
-    static let dashboardTwoColumnMinimumWidth: CGFloat = 1_280
     static let summaryMaximumWidth: CGFloat = 1_400
     static let formSheetIdealWidth: CGFloat = 520
     static let formSheetMaximumWidth: CGFloat = 640
@@ -211,8 +207,6 @@ enum AppTypography {
     static let supporting = Font.callout
     /// Große Symbole in Zustandsseiten (Erfolg, leer, Bank-Anmeldung).
     static let stateSymbol = Font.system(size: 48)
-    /// Schrittnummer in Einrichtungs-Abläufen.
-    static let stepNumber = Font.system(size: 11, weight: .medium).monospacedDigit()
 }
 
 // MARK: - Tone

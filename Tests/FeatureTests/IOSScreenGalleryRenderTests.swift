@@ -160,7 +160,7 @@ struct IOSScreenGalleryRenderTests {
             ("32-storage-error", AnyView(StorageRecoveryView(message: rareScreenStorageMessage, retryAction: {}))),
             ("33-load-error", AnyView(ErrorStateView(message: "Budgets konnten nicht geladen werden.", retryAction: {}).background(AppPalette.canvas))),
             ("34-review-done", AnyView(ReviewQueueView(dependencies: empty))),
-            ("35-backup-password", AnyView(BackupPasswordSheet(request: .export, errorMessage: nil, onExport: { _, _ in }, onUnlock: { _ in }))),
+            ("35-backup-password", AnyView(BackupSheet(request: .export, errorMessage: nil, onExport: { _, _ in }, onUnlock: { _ in }))),
             ("36-import-running", AnyView(Form { ImportProgressRow(progress: .reading, cancel: {}); ImportProgressRow(progress: .pdf(page: 3, total: 8, ocr: false), cancel: {}) }.financeFormStyle())),
             ("37-category-editor", AnyView(CategoryEditorSheet(dependencies: empty, editing: nil, onSaved: {}))),
             ("38-account-editor", AnyView(AccountEditorSheet(dependencies: empty, onSaved: {}))),

@@ -14,7 +14,7 @@ struct SettingsNotificationsTests {
         init(granted: Bool) { self.granted = granted }
 
         func requestAuthorization() async -> Bool { granted }
-        func schedule(_ notifications: [PendingLocalNotification]) async {
+        func replaceScheduled(with notifications: [PendingLocalNotification]) async {
             scheduledBatches.append(notifications)
         }
         func clearAll() async { clearedCount += 1 }
@@ -44,8 +44,8 @@ struct SettingsNotificationsTests {
         let (model, service, suite) = try makeModel(granted: true)
         await model.setNotificationsEnabled(true)
         #expect(model.notificationsEnabled)
-        #expect(suite.bool(forKey: SettingsModel.notificationsEnabledKey))
-        #expect(await service.clearedCount >= 1, "Refresh räumt alte Hinweise vor dem Planen ab")
+        #expect(suite.bool(forKey: LocalNotificationRefresher.enabledKey))
+        #expect(await service.scheduledBatches.count == 1, "Was gerade ansteht, kommt gleich")
     }
 
     @Test("Aktivieren ohne System-Freigabe bleibt aus mit Hinweis")
@@ -53,7 +53,7 @@ struct SettingsNotificationsTests {
         let (model, _, suite) = try makeModel(granted: false)
         await model.setNotificationsEnabled(true)
         #expect(!model.notificationsEnabled)
-        #expect(!suite.bool(forKey: SettingsModel.notificationsEnabledKey))
+        #expect(!suite.bool(forKey: LocalNotificationRefresher.enabledKey))
         #expect(model.notificationMessage?.contains("System") == true)
     }
 
@@ -67,20 +67,6 @@ struct SettingsNotificationsTests {
         #expect(await service.clearedCount > clearedAfterEnable)
     }
 
-    @Test("Vorschau nutzt Scheduler-Regeln (80 % warnt)")
-    func previewUsesScheduler() throws {
-        let (model, _, _) = try makeModel(granted: true)
-        let budget = Budget(name: "Essen", amount: Decimal(100))
-        let progress = BudgetProgress(
-            budget: budget,
-            spent: Decimal(85),
-            currency: .eur,
-            period: DateInterval(start: .distantPast, end: .distantFuture)
-        )
-        let preview = model.previewNotifications(budgetProgresses: [progress], commitments: [], syncIssues: [])
-        #expect(preview.count == 1)
-        #expect(preview[0].kind == .budgetWarning80)
-    }
     @Test("Mitteilungen berücksichtigen abweichenden Budgetstart statt nur Kalendermonate")
     func customPeriodUsesSharedPipeline() async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -99,13 +85,34 @@ struct SettingsNotificationsTests {
                         bookedAt: calendar.date(from: DateComponents(year: 2026, month: 8, day: 20)), categoryID: categoryID)
         ])
         let defaults = isolatedDefaults()
-        defaults.set(true, forKey: SettingsModel.notificationsEnabledKey)
+        defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let model = SettingsModel(dependencies: dependencies, defaults: defaults, notificationService: service)
-        await model.refreshLocalNotifications(now: now)
-        let batches = await service.scheduledBatches
-        #expect(batches.last?.contains { $0.kind == .budgetWarning80 } == true)
-        #expect(model.notificationMessage == nil)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetWarning80])
+
+        // Jede weitere Änderung prüft neu, meldet dieselbe Warnung aber nicht noch einmal.
+        try await refresher.refresh(now: now.addingTimeInterval(3600))
+        #expect(await service.scheduledBatches.last?.isEmpty == true)
+
+        // Das überschrittene Limit ist ein neuer Anlass, der nächste Zeitraum auch.
+        try await dependencies.transactionRepository.upsert([
+            Transaction(accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+                        amount: Money(amount: -20, currency: .eur), bookedAt: now, categoryID: categoryID),
+            Transaction(accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+                        amount: Money(amount: -90, currency: .eur),
+                        bookedAt: calendar.date(from: DateComponents(year: 2026, month: 9, day: 20)), categoryID: categoryID)
+        ])
+        try await refresher.refresh(now: now.addingTimeInterval(7200))
+        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetExceeded100])
+        try await refresher.refresh(now: try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 21))))
+        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetWarning80])
+
+        // Ausgeschaltet passiert nichts.
+        let count = await service.scheduledBatches.count
+        defaults.set(false, forKey: LocalNotificationRefresher.enabledKey)
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.count == count)
     }
 
     @Test("Fixkosten-Hinweis folgt dem nächsten Termin aus der letzten Zahlung, nicht der veralteten Planung")
@@ -138,16 +145,51 @@ struct SettingsNotificationsTests {
                         rawDescription: "Netflix", rawMerchantName: "Netflix", merchantDisplayName: "Netflix")
         ])
         let defaults = isolatedDefaults()
-        defaults.set(true, forKey: SettingsModel.notificationsEnabledKey)
+        defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let model = SettingsModel(dependencies: dependencies, defaults: defaults, notificationService: service)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
 
-        await model.refreshLocalNotifications(now: now)
+        // Eine Woche vorher: für den 12.11. um 10 Uhr eingeplant, bei jedem Lauf aufs Neue.
+        let planned = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 10))
+        for day in [6, 7] {
+            try await refresher.refresh(now: try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: 9))))
+            #expect(await service.scheduledBatches.last?.map(\.fireDate) == [planned])
+        }
+        // Am 13.11. ist er zugestellt und kommt kein zweites Mal.
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.last?.isEmpty == true)
 
-        let batches = await service.scheduledBatches
-        let due = try #require(batches.last?.first { $0.kind == .commitmentDueSoon })
+        // Erst jetzt eingeschaltet: sofort, mit den verbleibenden Tagen.
+        await refresher.clear()
+        try await refresher.refresh(now: now)
+        let due = try #require(await service.scheduledBatches.last?.first)
+        #expect(due.fireDate == nil)
         #expect(due.body == "„Netflix“ ist in 2 Tagen fällig.")
-        #expect(model.notificationMessage == nil)
+    }
+
+    @Test("Eine Bankstörung meldet sich einmal und nach der Behebung erneut; selbst getrennt bleibt still")
+    func syncIssueOncePerOccurrence() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let defaults = isolatedDefaults()
+        defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
+        let service = MockNotificationService(granted: true)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let now = Date()
+        let id = UUID()
+        func kinds(status: ConnectionStatus) async throws -> [LocalNotificationKind]? {
+            try await dependencies.connectionRepository.upsert([Connection(
+                id: id, userID: UUID(), provider: .enablebanking, providerConnectionID: "s", institutionID: "DE|Testbank",
+                status: status, consentExpiresAt: nil, lastSuccessfulSyncAt: now, createdAt: now, updatedAt: now
+            )])
+            try await refresher.refresh(now: now)
+            return await service.scheduledBatches.last?.map(\.kind)
+        }
+        #expect(try await kinds(status: .revoked) == [.syncIssue])
+        #expect(try await kinds(status: .revoked) == [])
+        #expect(try await kinds(status: .active) == [])
+        #expect(try await kinds(status: .revoked) == [.syncIssue])
+        #expect(try await kinds(status: .disconnected) == [])
     }
 
     @Test("Budgetstart am 31. beginnt im Februar am letzten Tag")

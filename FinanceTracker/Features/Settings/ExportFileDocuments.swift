@@ -33,36 +33,6 @@ struct TransactionsCSVDocument: FileDocument {
     }
 }
 
-/// Backup als JSON-Datei.
-struct BackupJSONDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    static var writableContentTypes: [UTType] { [.json] }
-
-    var data: Data
-
-    init(data: Data) {
-        self.data = data
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        self.data = data
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-
-    static func defaultFileName(now: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return "FinanceTracker-Backup-\(formatter.string(from: now)).json"
-    }
-}
-
 /// WP29: `.ftbackup`-Export.
 struct BackupPackageDocument: FileDocument {
     static var readableContentTypes: [UTType] {

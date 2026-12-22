@@ -43,14 +43,6 @@ enum ChartAccessibility {
             .joined(separator: ", ")
         return String(localized: "Ausgaben nach Kategorie. Top: \(top).")
     }
-
-    static func pieSummary(
-        items: [CategoryTotal],
-        currency: CurrencyCode,
-        amountsHidden: Bool = false
-    ) -> String {
-        categoryBreakdownSummary(items: items, currency: currency, amountsHidden: amountsHidden)
-    }
 }
 
 extension View {

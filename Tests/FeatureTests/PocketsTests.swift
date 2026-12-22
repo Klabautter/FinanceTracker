@@ -73,20 +73,6 @@ struct PocketsTests {
         #expect(PocketStatus.status(startDate: start, endDateExclusive: end, now: end) == .completed)
     }
 
-    @Test("Transaktionsauswahl filtert diakritikunabhängig und nach Konto")
-    func candidateFilter() {
-        let giroID = UUID()
-        let cardID = UUID()
-        let rows = [
-            row(merchant: "Café Central", accountID: giroID, account: "Girokonto"),
-            row(merchant: "BILLA", accountID: cardID, account: "Visa")
-        ]
-
-        #expect(PocketCandidateFilter.filter(rows, searchText: "cafe", accountID: nil).map(\.merchant) == ["Café Central"])
-        #expect(PocketCandidateFilter.filter(rows, searchText: "", accountID: cardID).map(\.merchant) == ["BILLA"])
-        #expect(PocketCandidateFilter.filter(rows, searchText: "billa", accountID: giroID).isEmpty)
-    }
-
     @Test("Overrides schließen ein, fügen außerhalb des Scopes hinzu und stellen Automatik wieder her")
     func overrideLifecycle() async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -277,25 +263,6 @@ struct PocketsTests {
             amount: Money(amount: -10, currency: .eur),
             bookedAt: date(2026, 8, day),
             merchantDisplayName: merchant
-        )
-    }
-
-    private func row(
-        merchant: String,
-        accountID: UUID,
-        account: String
-    ) -> PocketTransactionRow {
-        PocketTransactionRow(
-            transaction: Transaction(
-                accountID: accountID,
-                source: .manual,
-                amount: Money(amount: -1, currency: .eur),
-                bookedAt: date(2026, 8, 1),
-                merchantDisplayName: merchant
-            ),
-            accountName: account,
-            categoryName: "Ohne Kategorie",
-            overrideDecision: nil
         )
     }
 }

@@ -37,23 +37,7 @@ struct LiquidityOverview: Sendable, Hashable {
     var oldestReportedAt: Date? { shares.compactMap(\.summary.balanceReportedAt).min() }
 }
 
-/// Wie lange der Gesamtstand bei den bisherigen Ausgaben reicht.
-struct LiquidityRunway: Sendable, Hashable {
-    /// Ausgaben eines typischen Monats: Median der Monate, damit ein
-    /// einzelner Ausreißer (z. B. ein Autokauf) die Reichweite nicht
-    /// verzerrt. Unter drei Monaten der Mittelwert.
-    let typicalMonthlySpending: Money
-    let typicalMonthlyNet: Money
-    /// Anzahl voller Monate, die eingeflossen sind.
-    let monthCount: Int
-    /// Monate, die der Gesamtstand bei den Durchschnittsausgaben reicht;
-    /// `nil` ohne Ausgaben.
-    let months: Decimal?
-}
-
 struct LiquidityCalculator: Sendable {
-    static let maximumRunwayMonths = 6
-
     let baseCurrency: CurrencyCode
     let converter: CurrencyConverter
 
@@ -104,59 +88,5 @@ struct LiquidityCalculator: Sendable {
             unconvertible: unconvertible,
             excluded: excluded
         )
-    }
-
-    /// Typischer Monat aus den letzten vollen Monaten mit Buchungen (höchstens
-    /// `maximumRunwayMonths`), der laufende Monat zählt nicht. `points` sind
-    /// die Monatswerte der Übersicht: Umbuchungen zählen dort nicht als
-    /// Ausgabe, Sparpläne und Käufe schon (#28).
-    func runway(
-        total: Money,
-        monthlyPoints: [MonthlyCashflowPoint],
-        now: Date,
-        calendar: Calendar = .current
-    ) -> LiquidityRunway? {
-        guard let currentMonth = calendar.dateInterval(of: .month, for: now)?.start else { return nil }
-        let full = monthlyPoints
-            .filter { $0.monthStart < currentMonth && ($0.spending != 0 || $0.income != 0) }
-            .sorted { $0.monthStart > $1.monthStart }
-            .prefix(Self.maximumRunwayMonths)
-        guard !full.isEmpty else { return nil }
-        let spending = Self.typical(full.map(\.spending))
-        let net = Self.typical(full.map { $0.income - $0.spending })
-        return LiquidityRunway(
-            typicalMonthlySpending: Money(amount: spending, currency: baseCurrency),
-            typicalMonthlyNet: Money(amount: net, currency: baseCurrency),
-            monthCount: full.count,
-            months: spending > 0 ? max(0, total.amount) / spending : nil
-        )
-    }
-
-    /// Dieselbe Reichweite mit geänderten Monatsausgaben („Was wäre,
-    /// wenn"): Fallen Ausgaben weg, reicht der Gesamtstand länger.
-    static func runway(_ runway: LiquidityRunway, total: Money, monthlySpendingDelta delta: Decimal) -> LiquidityRunway {
-        let spending = max(0, runway.typicalMonthlySpending.amount + delta)
-        return LiquidityRunway(
-            typicalMonthlySpending: Money(amount: spending, currency: runway.typicalMonthlySpending.currency),
-            typicalMonthlyNet: Money(
-                amount: runway.typicalMonthlyNet.amount - delta,
-                currency: runway.typicalMonthlyNet.currency
-            ),
-            monthCount: runway.monthCount,
-            months: spending > 0 ? max(0, total.amount) / spending : nil
-        )
-    }
-
-    /// Median ab drei Werten (robust gegen einen Ausreißer), sonst Mittelwert.
-    static func typical(_ values: [Decimal]) -> Decimal {
-        guard !values.isEmpty else { return 0 }
-        guard values.count >= 3 else {
-            return values.reduce(Decimal(0), +) / Decimal(values.count)
-        }
-        let sorted = values.sorted()
-        let middle = sorted.count / 2
-        return sorted.count.isMultiple(of: 2)
-            ? (sorted[middle - 1] + sorted[middle]) / 2
-            : sorted[middle]
     }
 }

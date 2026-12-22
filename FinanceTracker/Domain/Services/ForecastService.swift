@@ -23,9 +23,6 @@ struct ForecastSnapshot: Sendable, Equatable {
     /// in den Summen stecken.
     let foreignCurrenciesExcluded: [CurrencyCode]
 
-    /// Zahlungspläne mit offenem Termin im Zeitraum (beide Richtungen).
-    let openCommitmentIDs: Set<UUID>
-
     /// Beiträge je Händler bzw. Zahlungsplan, in der Basiswährung. Einnahmen
     /// positiv, Ausgaben negativ; Einnahmen enthalten auch die erwarteten.
     struct Breakdown: Sendable, Equatable {
@@ -58,8 +55,6 @@ struct ForecastService: Sendable {
     ///   - incomeStartingPeriod: Zahlungsplan, dessen Eingang den Zeitraum
     ///     eröffnet hat. Sein nächster Termin beendet ihn und gehört auch
     ///     verspätet zum Folgezeitraum, zählt hier also nicht als erwartet.
-    ///   - amounts: Testweise geänderte Beträge offener Termine („Was wäre,
-    ///     wenn"); der Abgleich mit Zahlungen nutzt weiter den Betrag des Plans.
     func forecast(
         period: DateInterval,
         transactions: [Transaction],
@@ -67,7 +62,6 @@ struct ForecastService: Sendable {
         explicitOccurrences: [RecurringOccurrence] = [],
         latestOccurrences: [UUID: Date] = [:],
         incomeStartingPeriod: UUID? = nil,
-        amounts: [UUID: Decimal] = [:],
         baseCurrency: CurrencyCode,
         calendar: Calendar = .current,
         now: Date = Date(),
@@ -81,7 +75,6 @@ struct ForecastService: Sendable {
                 explicitOccurrences: explicitOccurrences,
                 latestOccurrences: latestOccurrences,
                 incomeStartingPeriod: incomeStartingPeriod,
-                amounts: amounts,
                 baseCurrency: baseCurrency,
                 calendar: calendar,
                 now: now,
@@ -97,7 +90,6 @@ struct ForecastService: Sendable {
         explicitOccurrences: [RecurringOccurrence],
         latestOccurrences: [UUID: Date],
         incomeStartingPeriod: UUID?,
-        amounts: [UUID: Decimal],
         baseCurrency: CurrencyCode,
         calendar: Calendar,
         now: Date,
@@ -151,7 +143,6 @@ struct ForecastService: Sendable {
         let active = commitments.filter { $0.status == .active }
         var openFixedCosts: Decimal = 0
         var expectedIncome: Decimal = 0
-        var openCommitmentIDs = Set<UUID>()
         for commitment in active where commitment.currency == baseCurrency && commitment.id != incomeStartingPeriod {
             let openCount = openOccurrenceCount(
                 of: commitment,
@@ -162,8 +153,7 @@ struct ForecastService: Sendable {
                 calendar: calendar
             )
             guard openCount > 0 else { continue }
-            let open = Decimal(openCount) * (amounts[commitment.id] ?? commitment.expectedAmount)
-            openCommitmentIDs.insert(commitment.id)
+            let open = Decimal(openCount) * commitment.expectedAmount
             switch commitment.direction {
             case .expense:
                 openFixedCosts += open
@@ -189,7 +179,6 @@ struct ForecastService: Sendable {
             openFixedCosts: openFixedCosts,
             daysRemaining: max(1, daysLeft),
             foreignCurrenciesExcluded: excludedCurrencies.sorted { $0.rawValue < $1.rawValue },
-            openCommitmentIDs: openCommitmentIDs,
             breakdown: breakdown
         )
     }
@@ -241,44 +230,3 @@ struct ForecastService: Sendable {
         return resolution.scheduled.count - resolution.paidCount
     }
 }
-
-/// Ein „Was wäre, wenn": Zahlungspläne, die testweise wegfallen, und
-/// solche mit testweise geändertem Betrag. Nichts davon wird gespeichert.
-struct ForecastWhatIfScenario: Sendable, Equatable {
-    var paused: Set<UUID> = []
-    /// Neuer Betrag je Plan (positiv; die Richtung des Plans bleibt).
-    var amounts: [UUID: Decimal] = [:]
-
-    var isEmpty: Bool { paused.isEmpty && amounts.isEmpty }
-
-    /// Um wie viel sich die Ausgaben eines typischen Monats ändern (negativ
-    /// = weniger Ausgaben), turnusbereinigt: eine jährliche Zahlung zählt
-    /// mit einem Zwölftel. Nur Ausgaben-Pläne in der Basiswährung; Pläne in
-    /// anderer Währung werden ohne Kurs nicht geraten (#19).
-    func monthlySpendingDelta(
-        commitments: [RecurringCommitment],
-        baseCurrency: CurrencyCode,
-        converter: CurrencyConverter
-    ) -> Decimal {
-        let schedule = RecurringScheduleService()
-        var delta: Decimal = 0
-        for commitment in commitments where commitment.direction == .expense {
-            let divisor = schedule.monthlyEquivalentDivisor(cadence: commitment.cadence)
-            guard divisor != 0 else { continue }
-            let change: Decimal
-            if paused.contains(commitment.id) {
-                change = -commitment.expectedAmount
-            } else if let amount = amounts[commitment.id], amount > 0 {
-                change = amount - commitment.expectedAmount
-            } else {
-                continue
-            }
-            guard let converted = converter.convert(
-                Money(amount: change / divisor, currency: commitment.currency), to: baseCurrency
-            ) else { continue }
-            delta += converted.amount
-        }
-        return delta
-    }
-}
-

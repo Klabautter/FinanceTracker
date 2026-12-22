@@ -171,7 +171,7 @@ struct FinanceTrackerApp: App {
                                 dependencies: dependencies
                             )
                         }
-                        // Widgets (Roadmap 10.4): Stand nach jeder Änderung und
+                        // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung und
                         // bei Umschalten des Privatsphäre-Modus neu schreiben.
                         // Test-, Demo- und Rauchtest-Läufe schreiben nichts.
                         .task(id: WidgetRefreshKey(
@@ -185,6 +185,10 @@ struct FinanceTrackerApp: App {
                                 dependencies: dependencies,
                                 hidesAmounts: privacyState.hidesAmounts
                             )
+                            // Erst nach den Migrationen des Starts: Doppelte Buchungen
+                            // davor könnten ein Budget scheinbar überschreiten.
+                            guard startupFinished else { return }
+                            try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
                         }
                         .onReceive(NotificationCenter.default.publisher(for: Self.didBecomeActiveNotification)) { _ in
                             // Zurück in der App: sofort prüfen, statt auf die
@@ -276,19 +280,10 @@ struct FinanceTrackerApp: App {
         guard Self.allowsAutomaticBankSync else { return }
         while !Task.isCancelled {
             await dependencies.bankSyncCoordinator.syncAll(trigger: .automatic, dependencies: dependencies)
-            await scheduleConsentReminders(dependencies)
+            // Auch ohne neue Daten: Ein neuer Tag kann einen Hinweis auslösen.
+            try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
             try? await Task.sleep(for: .seconds(30 * 60))
         }
-    }
-
-    /// Erinnerungen vor dem Ablauf eines Bankzugangs als terminierte
-    /// Mitteilungen; macOS stellt sie auch zu, wenn die App nicht läuft.
-    /// Nur mit eingeschalteten Hinweisen, ohne andere Hinweise zu wiederholen.
-    private func scheduleConsentReminders(_ dependencies: AppDependencies) async {
-        guard UserDefaults.standard.bool(forKey: SettingsModel.notificationsEnabledKey),
-              let connections = try? await dependencies.connectionRepository.connections() else { return }
-        let reminders = dependencies.notificationScheduler.consentReminders(for: connections)
-        await LocalNotificationService().replaceConsentReminders(reminders)
     }
 
     /// Test- und Demo-Läufe bleiben lesend.

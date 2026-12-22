@@ -283,21 +283,4 @@ struct SpendingPlanTests {
         #expect(result.period.kind == .calendarMonth)
         #expect(result.amount == 2850)
     }
-
-    // MARK: - Was wäre, wenn
-
-    @Test("Was wäre, wenn rechnet mit demselben Zeitraum und derselben Grundlage")
-    func whatIf() {
-        let rent = commitment("Miete", 900, next: date(12, 28))
-        let side = commitment("NEBENJOB", 400, .income, next: date(12, 23))
-        let all = inputs(
-            [salary(2850, date(12, 1))],
-            [commitment("ACME", 2850, .income, next: date(12, 1)), side, rent], now: date(12, 21)
-        )
-        let base = all.plan(ownAmount: nil)
-        #expect(base.free == 2350)
-        #expect(base.forecast.openCommitmentIDs == [rent.id, side.id])
-        #expect(all.plan(base, applying: ForecastWhatIfScenario(paused: [side.id])).free == 1950)
-        #expect(all.plan(base, applying: ForecastWhatIfScenario(amounts: [rent.id: 1000])).free == 2250)
-    }
 }

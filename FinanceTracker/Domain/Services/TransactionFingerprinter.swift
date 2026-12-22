@@ -39,31 +39,6 @@ enum TransactionFingerprinter {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Source-agnostischer Fingerprint für den Cross-Source-Hinweis
-    /// (CSV vs. openBanking, gleiche reale Buchung, andere Quelle).
-    ///
-    /// Bewusst KEIN stilles Mergen: Ein Match markiert nur
-    /// einen `ImportRowIssue`/Review-Kandidaten, die Zeile wird trotzdem
-    /// importiert (heutiges Verhalten: 2 Einträge). Account, Tag, Betrag,
-    /// Währung und Text bleiben Pflichtbestandteile.
-    static func crossSourceFingerprint(
-        accountID: UUID,
-        bookingDate: Date?,
-        amount: Money,
-        merchantOrDescription: String?
-    ) -> String {
-        let parts = [
-            accountID.uuidString,
-            bookingDate.map { formatterBox.dayFormatter.string(from: $0) } ?? "",
-            canonicalAmount(amount),
-            amount.currency.rawValue,
-            normalizedText(merchantOrDescription ?? "")
-        ]
-        let canonical = parts.joined(separator: "|")
-        let digest = SHA256.hash(data: Data(canonical.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
-    }
-
     /// Kanonische Betragsdarstellung für den Fingerprint.
     ///
     /// `Decimal.description` trägt je nach Entstehung (String-Parsing vs.

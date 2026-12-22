@@ -131,18 +131,6 @@ struct AddBudgetSheet: View {
                 }
                 .untitledSection()
 
-                Section {
-                    DecimalInputField(title: String(localized: "Zielbetrag"), currency: dependencies.baseCurrency, value: $model.targetAmount)
-                    Toggle("Zieldatum setzen", isOn: $model.hasTargetDate)
-                    if model.hasTargetDate {
-                        DatePicker("Zieldatum", selection: $model.targetDate, displayedComponents: .date)
-                    }
-                } header: {
-                    Text("Sparziel (optional)")
-                } footer: {
-                    Text("Sparziele nutzen Rücklagen-Budgets: Was übrig ist, zählt als gespart.")
-                }
-
                 if let errorMessage = model.loadState.failureMessage ?? model.actionError {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AppPalette.critical)
@@ -203,10 +191,6 @@ final class AddBudgetModel {
     var selectedCategoryIDs: Set<UUID> = []
     var rolloverAccumulate = false
     var useSalaryCycle = false
-    /// P2 Sparziel (optional, gleiche Währung wie das Budget).
-    var targetAmount: Decimal?
-    var hasTargetDate = false
-    var targetDate = Date()
     var salaryIncomeID: UUID?
     private(set) var incomeCommitments: [RecurringCommitment] = []
     private(set) var leafCategories: [Category] = []
@@ -290,11 +274,6 @@ final class AddBudgetModel {
                 amount = editing.amount
                 selectedCategoryIDs = editing.categoryIDs
                 rolloverAccumulate = editing.rolloverPolicy == .accumulate
-                targetAmount = editing.targetAmount
-                if let existingTargetDate = editing.targetDate {
-                    hasTargetDate = true
-                    targetDate = existingTargetDate
-                }
                 // WP4 (§30-31): Salary-Cycle-State aus periodPolicy
                 // restaurieren, ohne Restore würde Save einen bestehenden
                 // Gehaltszyklus still auf Kalendermonat zurückschreiben.
@@ -339,9 +318,7 @@ final class AddBudgetModel {
             amount: amount,
             categoryIDs: selectedCategoryIDs,
             rolloverAccumulate: rolloverAccumulate,
-            periodPolicy: periodPolicy,
-            targetAmount: targetAmount,
-            targetDate: hasTargetDate ? targetDate : nil
+            periodPolicy: periodPolicy
         )
         let budget = edit.applied(to: editing, baseCurrency: dependencies.baseCurrency)
 

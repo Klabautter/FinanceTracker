@@ -212,8 +212,6 @@ final class AnalyticsModel {
     var filterCategoryIDs: Set<UUID> = []
     var filterSource: TransactionSource?
 
-    static let historyMonths = 12
-
     init(dependencies: Dependencies, calendar: Calendar = .current) {
         self.dependencies = dependencies
         self.calendar = calendar

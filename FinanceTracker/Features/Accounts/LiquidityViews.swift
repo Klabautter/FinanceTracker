@@ -3,20 +3,6 @@ import SwiftUI
 /// Gemeinsame Darstellung des Gesamtstands für Übersicht und Konten-Seite.
 @MainActor
 enum LiquidityPresentation {
-    /// „Ohne Einnahmen reicht das ≈ 4,2 Monate", ohne Ausgaben `nil`.
-    static func runwayText(_ runway: LiquidityRunway) -> String? {
-        guard let months = runway.months else { return nil }
-        let value = NSDecimalNumber(decimal: months).doubleValue
-        if value < 1 {
-            return String(localized: "Ohne Einnahmen reicht das weniger als einen Monat")
-        }
-        if value >= 36 {
-            return String(localized: "Ohne Einnahmen reicht das über 3 Jahre")
-        }
-        let formatted = value.formatted(.number.precision(.fractionLength(1)))
-        return String(localized: "Ohne Einnahmen reicht das ≈ \(formatted) Monate")
-    }
-
     /// Anteile je Konto für den Tooltip des Balkens: „Girokonto 54 %“.
     static func shareText(_ overview: LiquidityOverview) -> String {
         overview.shares.filter { $0.fraction > 0 }.map {

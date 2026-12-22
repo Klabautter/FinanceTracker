@@ -23,16 +23,6 @@ extension View {
         buttonStyle(.bordered)
         #endif
     }
-
-    /// Aktion, die in jeder Zeile einer Liste steht (z. B. Prüfliste): auf
-    /// dem iPhone ein Textlink, damit nicht jede Zeile eine Fläche trägt.
-    func rowActionStyle() -> some View {
-        #if os(iOS)
-        buttonStyle(CalmLinkButtonStyle())
-        #else
-        buttonStyle(.borderedProminent)
-        #endif
-    }
 }
 
 /// Aktionen nebeneinander, solange sie in die Breite passen; sonst

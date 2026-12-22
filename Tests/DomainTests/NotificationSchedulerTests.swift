@@ -99,36 +99,31 @@ struct NotificationSchedulerTests {
         #expect(result.isEmpty)
     }
 
-    @Test("Fixkosten fällig in 3 Tagen: 4 Tage bleibt still, pausiert bleibt still")
-    func commitmentWindow() {
-        let scheduler = NotificationScheduler()
-        let due = scheduler.makeNotifications(
-            budgetProgresses: [],
-            commitments: [commitment(name: "Miete", dueInDays: 3)],
-            syncIssues: [],
-            now: fixedNow,
-            calendar: utcCalendar
-        )
-        #expect(due.count == 1)
-        #expect(due[0].kind == .commitmentDueSoon)
+    @Test("Fixkosten: im Fenster sofort, davor drei Tage vorher um 10 Uhr eingeplant, pausiert still")
+    func commitmentWindow() throws {
+        func notices(_ commitment: RecurringCommitment) -> [PendingLocalNotification] {
+            NotificationScheduler().makeNotifications(
+                budgetProgresses: [], commitments: [commitment], syncIssues: [], now: fixedNow, calendar: utcCalendar
+            )
+        }
+        // Es ist 12 Uhr: Drei Tage vorher um 10 Uhr ist schon vorbei.
+        let due = try #require(notices(commitment(name: "Miete", dueInDays: 3)).first)
+        #expect(due.kind == .commitmentDueSoon)
+        #expect(due.fireDate == nil)
+        #expect(due.body.contains("3 Tagen"))
 
-        let far = scheduler.makeNotifications(
-            budgetProgresses: [],
-            commitments: [commitment(name: "Miete", dueInDays: 4)],
-            syncIssues: [],
-            now: fixedNow,
-            calendar: utcCalendar
-        )
-        #expect(far.isEmpty)
+        let far = commitment(name: "Miete", dueInDays: 10)
+        let planned = try #require(notices(far).first)
+        #expect(planned.fireDate == utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 22, hour: 10)))
+        #expect(planned.body.contains("3 Tagen"), "Der Text gilt für den Tag der Zustellung")
 
-        let paused = scheduler.makeNotifications(
-            budgetProgresses: [],
-            commitments: [commitment(name: "Miete", dueInDays: 1, status: .paused)],
-            syncIssues: [],
-            now: fixedNow,
-            calendar: utcCalendar
-        )
-        #expect(paused.isEmpty)
+        // Der Folgetermin ist ein neuer Anlass.
+        var next = far
+        next.nextExpectedDate = utcCalendar.date(byAdding: .month, value: 1, to: try #require(far.nextExpectedDate))
+        #expect(notices(next).first?.id != planned.id)
+
+        #expect(notices(commitment(name: "Miete", dueInDays: 1, status: .paused)).isEmpty)
+        #expect(notices(commitment(name: "Miete", dueInDays: -1)).isEmpty)
     }
 
     @Test("Fällig heute/morgen formuliert exakt")

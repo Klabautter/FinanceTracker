@@ -78,7 +78,7 @@ final class PlanFlowUITests: XCTestCase {
         wait(for: [restored], timeout: 8)
     }
 
-    func testOpenPaymentAndWhatIf() {
+    func testOpenPayment() {
         let app = openPlan()
         let forecast = app.buttons["home-forecast-info"]
         let original = forecast.label
@@ -101,13 +101,6 @@ final class PlanFlowUITests: XCTestCase {
         capture("Open", app)
         tap(payment)
         tap(app.navigationBars["Bearbeiten"].buttons["Abbrechen"].firstMatch)
-        tap(forecast)
-        tap(app.buttons["dashboard-what-if"].firstMatch)
-        let toggle = app.switches.firstMatch
-        tap(toggle)
-        XCTAssertTrue(app.buttons["Zurücksetzen"].firstMatch.waitForExistence(timeout: 5))
-        capture("WhatIf", app)
-        tap(app.navigationBars["Was wäre, wenn …"].buttons["Fertig"].firstMatch)
         XCTAssertTrue(forecast.waitForExistence(timeout: 5))
         XCTAssertEqual(planned, forecast.label)
         XCTAssertTrue(payment.exists)

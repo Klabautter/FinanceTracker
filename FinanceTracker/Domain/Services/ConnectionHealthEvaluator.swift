@@ -88,8 +88,6 @@ struct ConnectionHealthEvaluator: Sendable {
         }
     }
 
-    var bannerTitle: String { String(localized: "Zugang läuft ab") }
-
     func bannerMessage(for attentionConnections: [Connection], now: Date = Date(), calendar: Calendar = .current) -> String? {
         guard !attentionConnections.isEmpty else { return nil }
         let soonest = attentionConnections.compactMap { connection -> Int? in

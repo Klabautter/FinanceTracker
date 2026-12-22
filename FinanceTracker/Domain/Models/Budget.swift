@@ -29,11 +29,8 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
     /// Archive ohne diesen Wert zulässig.
     var createdAt: Date?
 
-    /// P2 Sparziel (Sinking-Fund-Ziel): optionaler Zielbetrag + Zieldatum.
-    /// Kein Parallelmodell (#11/#30): accumulate-Budgets + RecurringCommitment
-    /// bleiben die Mechanik; diese Felder sind nur die Zielmarke. Währung ist
-    /// immer `currency` des Budgets (#19/#35: keine Währungs-Mischung).
-    /// `nil` = kein Sparziel.
+    /// Sparziel aus älteren Versionen: lässt sich nicht mehr setzen, bleibt
+    /// aber in Datenbank, Backup und Sync erhalten.
     var targetAmount: Decimal?
     var targetDate: Date?
 
@@ -125,12 +122,6 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
         try values.encodeIfPresent(targetDate, forKey: .targetDate)
         try values.encode(updatedAt, forKey: .updatedAt)
     }
-
-    /// Sparziel gesetzt (Zielbetrag > 0 erforderlich; Datum optional).
-    var hasSavingsGoal: Bool {
-        if let targetAmount, targetAmount > 0 { return true }
-        return false
-    }
 }
 
 /// Budget-Zeitraum (#97). Salary-Cycle ist vorbereitet und wird mit
@@ -157,9 +148,6 @@ struct BudgetFormEdit: Sendable {
     var categoryIDs: Set<UUID>
     var rolloverAccumulate: Bool
     var periodPolicy: BudgetPeriodPolicy
-    /// P2 Sparziel (optional, gleiche Währung wie das Budget).
-    var targetAmount: Decimal?
-    var targetDate: Date?
 
     /// §32 Option B: Currency eines existierenden Budgets bleibt NICHT still
     /// auf Base Currency überschrieben (keine stille Mutation). Nur neue
@@ -182,16 +170,6 @@ struct BudgetFormEdit: Sendable {
         }
         budget.categoryIDs = categoryIDs
         budget.rolloverPolicy = rolloverAccumulate ? .accumulate : .reset
-        // P2 Sparziel: nur positive Zielbeträge übernehmen; ungültige
-        // Eingaben werden als "kein Ziel" gespeichert (kein stiller Fallback
-        // auf 0: 0 ist kein gültiges Ziel).
-        if let targetAmount, targetAmount > 0 {
-            budget.targetAmount = targetAmount
-            budget.targetDate = targetDate
-        } else {
-            budget.targetAmount = nil
-            budget.targetDate = nil
-        }
         return budget
     }
 }

@@ -63,7 +63,6 @@ struct Prio2StateAndSheetsTests {
         #expect(model.snapshot == fresh.snapshot)
         // Gesamtstand und Reichweite gibt es nur im laufenden Monat.
         #expect(model.liquidity == nil)
-        #expect(model.runway == nil)
         #expect(model.loadGeneration >= 2)
     }
 
@@ -230,31 +229,6 @@ struct Prio2StateAndSheetsTests {
             == AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id)
         #expect(AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id
             != AnalyticsSheet.merchantDetail(name: "Aldi", scope: scope).id)
-    }
-
-    // MARK: - Split: Ladefehler vs. Eingabefehler
-
-    @Test("Split: Eingabefehler ist kein Ladefehler, Laden endet geladen")
-    func splitValidationIsSeparateFromLoad() async throws {
-        let dependencies = try makeDependencies()
-        let transaction = Transaction(
-            accountID: UUID(), source: .manual, status: .booked, kind: .purchase,
-            amount: Money(amount: -50, currency: .eur), bookedAt: Date(), rawDescription: "Einkauf"
-        )
-        try await dependencies.transactionRepository.upsert([transaction])
-        let model = TransactionSplitEditorModel(parent: transaction, dependencies: dependencies)
-        #expect(model.loadState == .idle)
-        #expect(!model.canSave)
-
-        await model.load()
-        #expect(model.loadState == .loaded)
-        let lineID = try #require(model.lines.first?.id)
-
-        model.setAmountText("abc", for: lineID)
-        #expect(model.validationMessage != nil)
-        #expect(model.actionError == nil)
-        #expect(model.loadState == .loaded)
-        #expect(ScreenState(load: model.loadState, hasContent: !model.lines.isEmpty) == .content)
     }
 
     // MARK: - Hilfen

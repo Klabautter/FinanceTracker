@@ -126,16 +126,6 @@
         }
       }
     },
-    "%@ (auf Dauer gerechnet)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ (calculated for the long run)"
-          }
-        }
-      }
-    },
     "%@ (zählt nicht in Auswertungen)" : {
       "localizations" : {
         "de" : {
@@ -264,22 +254,6 @@
         }
       }
     },
-    "%@ fehlen noch." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ fehlen noch."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ still to go."
-          }
-        }
-      }
-    },
     "%@ freigeben" : {
       "localizations" : {
         "de" : {
@@ -292,16 +266,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grant Access to %@"
-          }
-        }
-      }
-    },
-    "%@ gegenüber dem Plan" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ compared with the plan"
           }
         }
       }
@@ -1512,22 +1476,6 @@
         }
       }
     },
-    "%lld Min" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Min"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld min"
-          }
-        }
-      }
-    },
     "%lld Prozent" : {
       "localizations" : {
         "de" : {
@@ -1550,54 +1498,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld percent, %lld percent expected by today"
-          }
-        }
-      }
-    },
-    "%lld Std" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Std"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld hr"
-          }
-        }
-      }
-    },
-    "%lld T" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld T"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld d"
-          }
-        }
-      }
-    },
-    "%lld T %lld Std" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld T %lld Std"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld d %lld hr"
           }
         }
       }
@@ -1636,38 +1536,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "%lld Transaktion" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Transaktion"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld transaction"
-          }
-        }
-      }
-    },
-    "%lld Transaktion wurde" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Transaktion wurde"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld transaction was"
           }
         }
       }
@@ -1919,34 +1787,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld transactions use this category. They will be moved to “Uncategorized”."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld Transaktionen wurden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Transaktionen wurden"
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transaction was"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld transactions were"
                 }
               }
             }
@@ -2448,22 +2288,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+%@"
-          }
-        }
-      }
-    },
-    "0 Std" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0 Std"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "0 hr"
           }
         }
       }
@@ -5311,6 +5135,26 @@
         }
       }
     },
+    "Backup exportieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Backup"
+          }
+        }
+      }
+    },
+    "Backup exportieren …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Backup…"
+          }
+        }
+      }
+    },
     "Backup gespeichert: %@" : {
       "localizations" : {
         "de" : {
@@ -5339,26 +5183,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Backup could not be created: %@"
-          }
-        }
-      }
-    },
-    "Backup mit Passwort exportieren …" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export Backup with Password…"
-          }
-        }
-      }
-    },
-    "Backup schützen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protect Backup"
           }
         }
       }
@@ -5395,6 +5219,16 @@
         }
       }
     },
+    "Backup wird erstellt …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating backup…"
+          }
+        }
+      }
+    },
     "Backup wird geöffnet …" : {
       "localizations" : {
         "en" : {
@@ -5417,16 +5251,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Processing backup…"
-          }
-        }
-      }
-    },
-    "Backup wird verschlüsselt …" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encrypting backup…"
           }
         }
       }
@@ -6416,22 +6240,6 @@
         }
       }
     },
-    "Benötigt / Monat" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Benötigt / Monat"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Needed / Month"
-          }
-        }
-      }
-    },
     "Berechnet die Vorschau für das gewählte Konto neu." : {
       "localizations" : {
         "en" : {
@@ -6728,22 +6536,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Amount as text from the Wallet automation, e.g. €12.50."
-          }
-        }
-      }
-    },
-    "Betrag der Split-Position" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Betrag der Split-Position"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split item amount"
           }
         }
       }
@@ -7382,38 +7174,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please enter a valid positive amount."
-          }
-        }
-      }
-    },
-    "Bitte für jede Position einen gültigen Betrag eingeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte für jede Position einen gültigen Betrag eingeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please enter a valid amount for each item."
-          }
-        }
-      }
-    },
-    "Bitte für jede Position einen gültigen positiven Betrag eingeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte für jede Position einen gültigen positiven Betrag eingeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please enter a valid positive amount for each item."
           }
         }
       }
@@ -8245,26 +8005,6 @@
         }
       }
     },
-    "Dann drüber" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Then over"
-          }
-        }
-      }
-    },
-    "Dann frei" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Then left"
-          }
-        }
-      }
-    },
     "Dann verfügbar" : {
       "localizations" : {
         "en" : {
@@ -8303,6 +8043,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The backup doesn't contain all receipts. Restoring requires a complete backup."
+          }
+        }
+      }
+    },
+    "Das Backup ist kleiner. Nach einer Wiederherstellung fehlen die Belegdateien." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup is smaller. Receipt files will be missing after a restore."
           }
         }
       }
@@ -8763,22 +8513,6 @@
         }
       }
     },
-    "Daten exportieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Daten exportieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export Data"
-          }
-        }
-      }
-    },
     "Daten hinzufügen" : {
       "localizations" : {
         "de" : {
@@ -8827,22 +8561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Data backup without receipt files"
-          }
-        }
-      }
-    },
-    "Datenbackup ohne Belege exportieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Datenbackup ohne Belege exportieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export Data Backup Without Receipts"
           }
         }
       }
@@ -9557,22 +9275,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The payment plan couldn’t be deleted."
-          }
-        }
-      }
-    },
-    "Der Zahlungsplan konnte nicht gespeichert werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Zahlungsplan konnte nicht gespeichert werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The payment plan couldn’t be saved."
           }
         }
       }
@@ -10571,16 +10273,6 @@
         }
       }
     },
-    "Die Split-Positionen ersetzen die ursprüngliche Transaktion in Budgets und Analysen." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The split lines replace the original transaction in budgets and analytics."
-          }
-        }
-      }
-    },
     "Die Tags konnten nicht gespeichert werden." : {
       "localizations" : {
         "de" : {
@@ -11133,22 +10825,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This transaction no longer exists."
-          }
-        }
-      }
-    },
-    "Diese Transaktion in Positionen splitten" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Transaktion in Positionen splitten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split this transaction into items"
           }
         }
       }
@@ -13164,6 +12840,16 @@
         }
       }
     },
+    "Fotos und Dateien an deinen Buchungen kommen mit ins Backup." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and files attached to your transactions are included in the backup."
+          }
+        }
+      }
+    },
     "Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“." : {
       "localizations" : {
         "de" : {
@@ -14044,22 +13730,6 @@
         }
       }
     },
-    "Gespart" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gespart"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved"
-          }
-        }
-      }
-    },
     "Gespeichertes Datums- und Zahlenformat ändern" : {
       "localizations" : {
         "en" : {
@@ -14626,38 +14296,6 @@
         }
       }
     },
-    "Hinweise aus lokalen Daten aktualisieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hinweise aus lokalen Daten aktualisieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update alerts from local data"
-          }
-        }
-      }
-    },
-    "Hinweise jetzt aktualisieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hinweise jetzt aktualisieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update Alerts Now"
-          }
-        }
-      }
-    },
     "Hinweise konnten nicht aktualisiert werden." : {
       "localizations" : {
         "de" : {
@@ -15170,22 +14808,6 @@
         }
       }
     },
-    "Im Takt des Monats" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Takt des Monats"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On pace for the month"
-          }
-        }
-      }
-    },
     "Im Zeitraum und den gewählten Konten wurde noch nichts gefunden." : {
       "localizations" : {
         "de" : {
@@ -15430,22 +15052,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In development builds, the app doesn't check for updates."
-          }
-        }
-      }
-    },
-    "In Positionen splitten" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In Positionen splitten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split into Items"
           }
         }
       }
@@ -15862,22 +15468,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit or delete category"
-          }
-        }
-      }
-    },
-    "Kategorie der Split-Position" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kategorie der Split-Position"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Category of the split line"
           }
         }
       }
@@ -18002,22 +17592,6 @@
         }
       }
     },
-    "Langsamer als der Monat" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Langsamer als der Monat"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slower than the month"
-          }
-        }
-      }
-    },
     "Lastschrift" : {
       "localizations" : {
         "de" : {
@@ -18946,6 +18520,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "With a merchant, the app matches later payments reliably. Without one, only the exact amount counts, at most five days before or after the due date."
+          }
+        }
+      }
+    },
+    "Mit Passwort verschlüsseln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypt with password"
           }
         }
       }
@@ -20209,22 +19793,6 @@
         }
       }
     },
-    "Noch kein Verlauf vorhanden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch kein Verlauf vorhanden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No history yet."
-          }
-        }
-      }
-    },
     "Noch keine Ausgaben in diesem Monat." : {
       "localizations" : {
         "de" : {
@@ -20635,16 +20203,6 @@
         }
       }
     },
-    "Nur Backups mit Passwort sind verschlüsselt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only backups with a password are encrypted."
-          }
-        }
-      }
-    },
     "Nur Kontostand übernehmen" : {
       "localizations" : {
         "de" : {
@@ -20731,16 +20289,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change Only This Transaction"
-          }
-        }
-      }
-    },
-    "Nur zur Vorschau. Der Plan bleibt unverändert." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Preview only. Your plan stays the same."
           }
         }
       }
@@ -20919,64 +20467,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without receipts the backup is smaller, but receipt files are missing after a restore."
-          }
-        }
-      }
-    },
-    "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Transaktionen und Kontokennungen; mit Passwort ist es verschlüsselt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without receipts the backup is smaller; receipt files are then missing after a restore. A backup contains all transactions and account identifiers; with a password it is encrypted."
-          }
-        }
-      }
-    },
-    "Ohne Einnahmen reicht das weniger als einen Monat" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne Einnahmen reicht das weniger als einen Monat"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without income, this lasts less than a month"
-          }
-        }
-      }
-    },
-    "Ohne Einnahmen reicht das über 3 Jahre" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne Einnahmen reicht das über 3 Jahre"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without income, this lasts more than 3 years"
-          }
-        }
-      }
-    },
-    "Ohne Einnahmen reicht das ≈ %@ Monate" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne Einnahmen reicht das ≈ %@ Monate"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Without income, this lasts ≈ %@ months"
           }
         }
       }
@@ -21472,54 +20962,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Planning Remainder"
-          }
-        }
-      }
-    },
-    "Position" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Position"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Line Item"
-          }
-        }
-      }
-    },
-    "Position hinzufügen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Position hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Line Item"
-          }
-        }
-      }
-    },
-    "Positionen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Positionen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Line Items"
           }
         }
       }
@@ -22246,22 +21688,6 @@
         }
       }
     },
-    "Rest" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rest"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remaining"
-          }
-        }
-      }
-    },
     "Rest in nächsten Monat übertragen" : {
       "localizations" : {
         "de" : {
@@ -22835,22 +22261,6 @@
         }
       }
     },
-    "Schneller als der Monat" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schneller als der Monat"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faster than the month"
-          }
-        }
-      }
-    },
     "Schnellfilter" : {
       "localizations" : {
         "en" : {
@@ -23315,64 +22725,6 @@
         }
       }
     },
-    "Sparziel" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sparziel"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Savings Goal"
-          }
-        }
-      }
-    },
-    "Sparziel %lld Prozent erreicht" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sparziel %lld Prozent erreicht"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Savings goal %lld percent reached"
-          }
-        }
-      }
-    },
-    "Sparziel (optional)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sparziel (optional)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Savings Goal (Optional)"
-          }
-        }
-      }
-    },
-    "Sparziele nutzen Rücklagen-Budgets: Was übrig ist, zählt als gespart." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Savings goals use reserve budgets: what is left counts as saved."
-          }
-        }
-      }
-    },
     "Speichern" : {
       "localizations" : {
         "de" : {
@@ -23447,22 +22799,6 @@
         }
       }
     },
-    "Speichern fehlgeschlagen. Die bisherigen Split-Positionen wurden beibehalten." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speichern fehlgeschlagen. Die bisherigen Split-Positionen wurden beibehalten."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saving failed. The previous split items were kept."
-          }
-        }
-      }
-    },
     "Speichern und prüfen" : {
       "localizations" : {
         "de" : {
@@ -23495,38 +22831,6 @@
         }
       }
     },
-    "Split" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split"
-          }
-        }
-      }
-    },
-    "Split bearbeiten" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split bearbeiten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit Split"
-          }
-        }
-      }
-    },
     "Split-Beträge müssen größer als 0 sein." : {
       "localizations" : {
         "de" : {
@@ -23539,22 +22843,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Split amounts must be greater than 0."
-          }
-        }
-      }
-    },
-    "Split-Daten konnten nicht geladen werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split-Daten konnten nicht geladen werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split data couldn’t be loaded."
           }
         }
       }
@@ -23597,42 +22885,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Splits don’t add up to the transaction amount."
-          }
-        }
-      }
-    },
-    "Splits erneut laden" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reload splits"
-          }
-        }
-      }
-    },
-    "Splits konnten nicht geladen werden." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Splits couldn't be loaded."
-          }
-        }
-      }
-    },
-    "Splitten" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Splitten"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Split"
           }
         }
       }
@@ -24447,22 +23699,6 @@
         }
       }
     },
-    "Tag %lld von %lld" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tag %lld von %lld"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Day %lld of %lld"
-          }
-        }
-      }
-    },
     "Tag anlegen" : {
       "localizations" : {
         "en" : {
@@ -24885,16 +24121,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Date Scheduled"
-          }
-        }
-      }
-    },
-    "Testbetrag für %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trial amount for %@"
           }
         }
       }
@@ -26290,6 +25516,16 @@
         }
       }
     },
+    "Unverschlüsselt: Wer die Datei hat, kann alle Transaktionen und Kontokennungen lesen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not encrypted: Anyone with the file can read all transactions and account identifiers."
+          }
+        }
+      }
+    },
     "Updates" : {
       "comment" : "Settings-Sektion: App-Updates",
       "localizations" : {
@@ -26715,22 +25951,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Visa Credit Card"
-          }
-        }
-      }
-    },
-    "Vollständiges Backup exportieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vollständiges Backup exportieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export Full Backup"
           }
         }
       }
@@ -27285,16 +26505,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "What is left of the amount in your plan."
-          }
-        }
-      }
-    },
-    "Was wäre, wenn …" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What if …"
           }
         }
       }
@@ -28569,38 +27779,6 @@
         }
       }
     },
-    "Ziel" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ziel"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goal"
-          }
-        }
-      }
-    },
-    "Ziel erreicht." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ziel erreicht."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goal reached."
-          }
-        }
-      }
-    },
     "Ziel-Konto" : {
       "localizations" : {
         "de" : {
@@ -28613,48 +27791,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Destination Account"
-          }
-        }
-      }
-    },
-    "Zielbetrag" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Target amount"
-          }
-        }
-      }
-    },
-    "Zieldatum" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zieldatum"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Target Date"
-          }
-        }
-      }
-    },
-    "Zieldatum setzen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zieldatum setzen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set Target Date"
           }
         }
       }
@@ -28783,22 +27919,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Renew access: %@. You can do this under Accounts."
-          }
-        }
-      }
-    },
-    "Zugang läuft ab" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zugang läuft ab"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Access Expiring"
           }
         }
       }

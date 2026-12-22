@@ -14,7 +14,6 @@ struct BentoDashboardContent: View {
     let onOpenTransaction: (Transaction.ID) -> Void
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var showsCalculation = false
-    @State private var showsWhatIf = false
     @State private var showsPlanAmount = false
     var onOpenDay: (Date) -> Void
     var scrollsContent = true
@@ -512,8 +511,7 @@ struct BentoDashboardContent: View {
         }
     }
 
-    /// Rechenweg und „Was wäre, wenn“ zum Plan.
-    @ViewBuilder
+    /// Rechenweg zum Plan.
     private func forecastDetails(_ plan: SpendingPlan) -> some View {
         DisclosureGroup(isExpanded: $showsCalculation) {
             VStack(spacing: 6) {
@@ -530,89 +528,6 @@ struct BentoDashboardContent: View {
                 .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
         }
-        if !model.whatIfCandidates.isEmpty {
-            whatIfDisclosure(base: plan)
-        }
-    }
-
-    /// „Was wäre, wenn": anstehende Zahlungspläne testweise abwählen oder
-    /// ihren Betrag ändern und den neuen freien Betrag und die Reichweite
-    /// sofort sehen. Nichts wird gespeichert.
-    private func whatIfDisclosure(base: SpendingPlan) -> some View {
-        DisclosureGroup(isExpanded: $showsWhatIf) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(model.whatIfCandidates) { commitment in
-                    // Betragsfeld neben dem Häkchen, nicht in dessen Beschriftung:
-                    // Ein Klick ins Feld soll den Plan nicht abwählen.
-                    HStack(spacing: AppSpacing.s) {
-                        Toggle(isOn: Binding(
-                            get: { !model.whatIfExcludedCommitmentIDs.contains(commitment.id) },
-                            set: { included in
-                                if included {
-                                    model.whatIfExcludedCommitmentIDs.remove(commitment.id)
-                                } else {
-                                    model.whatIfExcludedCommitmentIDs.insert(commitment.id)
-                                }
-                            }
-                        )) {
-                            Text(commitment.name).lineLimit(1)
-                        }
-                        #if os(macOS)
-                        .toggleStyle(.checkbox)
-                        #endif
-                        Spacer(minLength: AppSpacing.s)
-                        // Leer = Betrag des Plans; eine Zahl rechnet testweise damit.
-                        TextField(
-                            "Betrag",
-                            text: Binding(
-                                get: { model.whatIfAmountTexts[commitment.id] ?? "" },
-                                set: { model.whatIfAmountTexts[commitment.id] = $0 }
-                            ),
-                            prompt: Text(DecimalInputField.display(commitment.expectedAmount))
-                        )
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .frame(width: 84)
-                        .foregroundStyle(model.whatIfAmountIsInvalid(for: commitment.id) ? AppPalette.critical : .primary)
-                        .disabled(model.whatIfExcludedCommitmentIDs.contains(commitment.id))
-                        .accessibilityLabel(Text("Testbetrag für \(commitment.name)"))
-                        Text(commitment.direction == .expense ? "Ausgabe" : "Einnahme")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 58, alignment: .leading)
-                    }
-                    .font(AppTypography.metadata)
-                }
-                if let whatIf = model.whatIfPlan, let free = whatIf.free {
-                    Divider()
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(free < 0 ? "Dann drüber" : "Dann frei").font(AppTypography.metadata.weight(.semibold))
-                        Spacer(minLength: AppSpacing.m)
-                        Text(amountString(abs(free)))
-                            .font(.callout.weight(.semibold))
-                            .monospacedDigit()
-                    }
-                    Text(String(localized: "\(amountString(free - (base.free ?? 0))) gegenüber dem Plan"))
-                        .font(AppTypography.compactMetadata)
-                        .foregroundStyle(.secondary)
-                    if let whatIfRunway = model.whatIfRunway,
-                       let runwayText = LiquidityPresentation.runwayText(whatIfRunway) {
-                        Text(String(localized: "\(runwayText) (auf Dauer gerechnet)"))
-                            .font(AppTypography.compactMetadata)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("dashboard-what-if-runway")
-                    }
-                    Button("Zurücksetzen") { model.resetWhatIf() }
-                        .controlSize(.small)
-                }
-            }
-            .padding(.top, AppSpacing.s)
-        } label: {
-            Text("Was wäre, wenn …")
-                .font(AppTypography.metadata)
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityIdentifier("dashboard-what-if")
     }
 
     private func calculationRow(_ label: LocalizedStringKey, _ amount: Decimal) -> some View {

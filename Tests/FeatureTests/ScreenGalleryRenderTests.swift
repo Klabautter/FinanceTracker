@@ -175,12 +175,11 @@ struct ScreenGalleryRenderTests {
             var dialogs: [(String, AnyView, CGSize)] = [
                 ("add-transaction", AnyView(AddTransactionSheet(dependencies: dependencies, onSaved: {})), CGSize(width: 560, height: 640)),
                 ("transaction-detail", AnyView(TransactionDetailSheet(transactionID: transaction.id, dependencies: dependencies)), CGSize(width: 640, height: 820)),
-                ("transaction-split", AnyView(TransactionSplitSheet(parent: transaction, dependencies: dependencies, onSaved: {})), CGSize(width: 560, height: 600)),
                 ("review-queue", AnyView(ReviewQueueView(dependencies: dependencies)), CGSize(width: 820, height: 640)),
                 ("command-palette", AnyView(CommandPaletteView(dependencies: dependencies, reviewCount: 3, onSelect: { _ in })), CGSize(width: 640, height: 520)),
                 ("settings", AnyView(SettingsView(dependencies: dependencies)), CGSize(width: 680, height: 720)),
                 ("storage-error", AnyView(StorageRecoveryView(message: rareScreenStorageMessage, retryAction: {})), CGSize(width: 900, height: 560)),
-                ("backup-password", AnyView(BackupPasswordSheet(request: .export, errorMessage: nil, onExport: { _, _ in }, onUnlock: { _ in })), CGSize(width: 420, height: 280)),
+                ("backup-password", AnyView(BackupSheet(request: .export, errorMessage: nil, onExport: { _, _ in }, onUnlock: { _ in })), CGSize(width: 420, height: 280)),
                 ("import-running", AnyView(Form { ImportProgressRow(progress: .reading, cancel: {}); ImportProgressRow(progress: .pdf(page: 3, total: 8, ocr: false), cancel: {}) }.financeFormStyle()), CGSize(width: 560, height: 200)),
                 ("add-data-source", AnyView(AddDataSourceView(dependencies: dependencies, onDismiss: {})), CGSize(width: 620, height: 600)),
                 ("bank-connect", AnyView(BankConnectView(dependencies: dependencies, onDone: {})), CGSize(width: 640, height: 720)),

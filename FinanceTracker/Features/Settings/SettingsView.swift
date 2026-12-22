@@ -28,11 +28,11 @@ struct SettingsView: View {
     /// WP30 (§210): Große Exporte zeigen Fortschritt statt stiller Blockade.
     @State private var showsBackupImporter = false
     @State private var showsRestoreConfirmation = false
-    /// Passwort-Dialog für ein geschütztes Backup (Export oder Öffnen).
-    @State private var passwordRequest: BackupPasswordRequest?
-    /// Das verschlüsselte Backup ist fertig; der Speichern-Dialog folgt,
-    /// sobald der Passwort-Dialog geschlossen ist.
-    @State private var exportsAfterPasswordSheet = false
+    /// Dialog zum Erstellen eines Backups oder Öffnen eines geschützten.
+    @State private var backupRequest: BackupSheetRequest?
+    /// Das Backup ist fertig; der Speichern-Dialog folgt, sobald der
+    /// Backup-Dialog geschlossen ist.
+    @State private var exportsAfterBackupSheet = false
     init(dependencies: Dependencies, onShowAccounts: (() -> Void)? = nil, updatesContent: AnyView? = nil) {
         self.dependencies = dependencies
         self.onShowAccounts = onShowAccounts
@@ -58,7 +58,7 @@ struct SettingsView: View {
                 Task {
                     await model.prepareRestore(from: url)
                     if let locked = model.lockedRestore {
-                        passwordRequest = .restore(fileName: locked.fileName)
+                        backupRequest = .restore(fileName: locked.fileName)
                     } else {
                         showsRestoreConfirmation = model.preparedRestore != nil
                     }
@@ -66,18 +66,18 @@ struct SettingsView: View {
             case .failure(let error): exportErrorMessage = error.localizedDescription
             }
         }
-        .sheet(item: $passwordRequest, onDismiss: {
+        .sheet(item: $backupRequest, onDismiss: {
             // Erst jetzt: Ein Dateidialog oder Hinweis über einem Sheet, das
             // sich gerade schließt, erscheint auf macOS nicht.
-            if exportsAfterPasswordSheet {
-                exportsAfterPasswordSheet = false
+            if exportsAfterBackupSheet {
+                exportsAfterBackupSheet = false
                 showsBackupExporter = backupDocument != nil
             }
             // Ohne Passwort geschlossen: das wartende Backup verwerfen.
             model.cancelLockedRestore()
             showsRestoreConfirmation = model.preparedRestore != nil
         }) { request in
-            BackupPasswordSheet(
+            BackupSheet(
                 request: request,
                 errorMessage: model.restorePasswordError,
                 onExport: { password, includeAttachments in
@@ -85,15 +85,15 @@ struct SettingsView: View {
                     backupDocument = await model.prepareBackupExport(
                         includeAttachments: includeAttachments, password: password
                     )
-                    exportsAfterPasswordSheet = backupDocument != nil
-                    passwordRequest = nil
+                    exportsAfterBackupSheet = backupDocument != nil
+                    backupRequest = nil
                 },
                 onUnlock: { password in
                     if await model.unlockRestore(password: password) {
-                        passwordRequest = nil
+                        backupRequest = nil
                     } else if model.lockedRestore == nil {
                         // Kein Passwortfehler: die Meldung steht im Abschnitt „Daten".
-                        passwordRequest = nil
+                        backupRequest = nil
                     }
                 }
             )
@@ -383,42 +383,19 @@ struct SettingsView: View {
             iCloudSyncSection
 
             settingsSection(String(localized: "Daten & Export", comment: "Settings-Sektion: Daten und Export")) {
-                Menu {
-                    Button("Transaktionen als CSV exportieren", systemImage: "square.and.arrow.up") {
+                Button("Transaktionen als CSV exportieren", systemImage: "square.and.arrow.up") {
                     Task {
                         exportSuccessMessage = nil
                         exportDocument = await model.prepareCSVExport()
                         showsCSVExporter = exportDocument != nil
                     }
                 }
-                    .disabled(model.isBusyWithData)
+                .disabled(model.isBusyWithData)
                 .accessibilityLabel("Alle Transaktionen als CSV-Datei exportieren")
-                    Button("Vollständiges Backup exportieren", systemImage: "archivebox") {
-                    Task {
-                        exportSuccessMessage = nil
-                        backupDocument = await model.prepareBackupExport()
-                        showsBackupExporter = backupDocument != nil
-                    }
-                }
-                    .disabled(model.isBusyWithData)
-                    Button("Datenbackup ohne Belege exportieren", systemImage: "archivebox") {
-                    Task {
-                        exportSuccessMessage = nil
-                        backupDocument = await model.prepareBackupExport(includeAttachments: false)
-                        showsBackupExporter = backupDocument != nil
-                    }
-                }
-                    .disabled(model.isBusyWithData)
-                    Button("Backup mit Passwort exportieren …", systemImage: "lock") {
-                        passwordRequest = .export
-                    }
-                    .disabled(model.isBusyWithData)
-                } label: {
-                    Label("Daten exportieren", systemImage: "square.and.arrow.up")
+                Button("Backup exportieren …", systemImage: "archivebox") {
+                    backupRequest = .export
                 }
                 .disabled(model.isBusyWithData)
-                Text(Self.showsLongExplanations ? String(localized: "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Transaktionen und Kontokennungen; mit Passwort ist es verschlüsselt.") : String(localized: "Nur Backups mit Passwort sind verschlüsselt."))
-                    .font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                 Button("Backup wiederherstellen …", systemImage: "arrow.counterclockwise") {
                     showsBackupImporter = true
                 }
@@ -585,16 +562,6 @@ struct SettingsView: View {
                     .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
                 #endif
-
-                if model.notificationsEnabled {
-                    Button {
-                        Task { await model.refreshLocalNotifications() }
-                    } label: {
-                        Label("Hinweise jetzt aktualisieren", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(model.isUpdatingNotifications)
-                    .accessibilityLabel("Hinweise aus lokalen Daten aktualisieren")
-                }
 
                 if let notificationMessage = model.notificationMessage {
                     Label(notificationMessage, systemImage: "info.circle")

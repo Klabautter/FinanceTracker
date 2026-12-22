@@ -540,7 +540,7 @@ struct IOSHomeView: View {
     }
 }
 
-/// Rechenweg des Plans, „Was wäre, wenn“ und Umrechnungshinweis. Der
+/// Rechenweg des Plans und Umrechnungshinweis. Der
 /// Plan-Tab zeigt alles, die Übersicht nur den Umrechnungshinweis.
 struct ForecastDetailsSheet: View {
     let model: DashboardModel
@@ -587,9 +587,6 @@ struct ForecastDetailsSheet: View {
                     if let excluded = SpendingPlanPresentation.excluded(plan) {
                         Text(excluded).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                     }
-                    if !model.whatIfCandidates.isEmpty, !privacyState.hidesAmounts {
-                        whatIfSection
-                    }
                 }
                 if let snapshot {
                     Section {
@@ -613,7 +610,6 @@ struct ForecastDetailsSheet: View {
             }
         }
         .presentationDetents(includesForecast ? [.fraction(0.66), .large] : [.medium, .large])
-        .onDisappear { if includesForecast { model.resetWhatIf() } }
     }
 
     @ViewBuilder
@@ -662,81 +658,6 @@ struct ForecastDetailsSheet: View {
         }
         // Platz für das native Aufklappsymbol auch bei reinen Summenzeilen.
         .padding(.trailing, alignsWithDisclosure ? 20 : 0)
-    }
-
-    /// Anstehende Zahlungen testweise abwählen oder ändern; nichts wird gespeichert.
-    private var whatIfSection: some View {
-        Section {
-            NavigationLink("Was wäre, wenn …") {
-                Form {
-                    if !privacyState.hidesAmounts, let base = model.plan {
-                        Section {
-                            ForEach(model.whatIfCandidates) { commitment in
-                                scenarioRow(commitment)
-                            }
-                        } header: {
-                            Text(BudgetOverviewPresentation.periodRange(base.period.interval))
-                        }
-                        Section {
-                            let scenario = model.whatIfPlan
-                            let free = (scenario ?? base).free ?? 0
-                            row(free < 0 ? "Dann drüber" : "Dann frei", abs(free), alignsWithDisclosure: false)
-                                .fontWeight(.semibold)
-                            if scenario != nil {
-                                Button("Zurücksetzen") { model.resetWhatIf() }
-                            }
-                        } footer: {
-                            Text("Nur zur Vorschau. Der Plan bleibt unverändert.")
-                        }
-                    }
-                }
-                .financeFormStyle()
-                .navigationTitle("Was wäre, wenn …")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Fertig") { dismiss() }
-                    }
-                }
-            }
-            .accessibilityIdentifier("dashboard-what-if")
-        }
-    }
-
-    private func scenarioRow(_ commitment: RecurringCommitment) -> some View {
-        HStack(spacing: AppSpacing.s) {
-            Text(commitment.name)
-            Spacer(minLength: 0)
-            TextField(
-                "Betrag",
-                text: Binding(
-                    get: { model.whatIfAmountTexts[commitment.id] ?? "" },
-                    set: { model.whatIfAmountTexts[commitment.id] = $0 }
-                ),
-                prompt: Text(DecimalInputField.display(commitment.expectedAmount))
-            )
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .monospacedDigit()
-            .frame(width: 92)
-            .foregroundStyle(model.whatIfAmountIsInvalid(for: commitment.id) ? AppPalette.critical : .primary)
-            .disabled(model.whatIfExcludedCommitmentIDs.contains(commitment.id))
-            .accessibilityLabel(Text("Testbetrag für \(commitment.name)"))
-            Text(verbatim: DecimalInputField.currencySymbol(commitment.currency))
-                .foregroundStyle(.secondary)
-            Toggle(commitment.name, isOn: Binding(
-                get: { !model.whatIfExcludedCommitmentIDs.contains(commitment.id) },
-                set: { included in
-                    if included {
-                        model.whatIfExcludedCommitmentIDs.remove(commitment.id)
-                    } else {
-                        model.whatIfExcludedCommitmentIDs.insert(commitment.id)
-                    }
-                }
-            ))
-            .labelsHidden()
-            .fixedSize()
-        }
     }
 }
 #endif

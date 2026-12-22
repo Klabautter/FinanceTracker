@@ -9,9 +9,10 @@ import UserNotifications
 protocol LocalNotificationScheduling: Sendable {
     /// Fragt die System-Freigabe an (nur nach explizitem Opt-in aufgerufen).
     func requestAuthorization() async -> Bool
-    /// Plant die übergebenen Hinweise (ersetzt gleiche IDs, kein Rescheduling
-    /// ohne erneuten lokalen Aufruf; kein Hintergrund-Sync, #15).
-    func schedule(_ notifications: [PendingLocalNotification]) async
+    /// Ersetzt alles Eingeplante durch die übergebenen Hinweise und stellt
+    /// Hinweise ohne Zeitpunkt sofort zu. Bereits Zugestelltes bleibt.
+    func replaceScheduled(with notifications: [PendingLocalNotification]) async
+    /// Nimmt Eingeplantes und Zugestelltes zurück.
     func clearAll() async
 }
 
@@ -29,10 +30,12 @@ struct LocalNotificationService: LocalNotificationScheduling, Sendable {
         }
     }
 
-    func schedule(_ notifications: [PendingLocalNotification]) async {
-        guard !notifications.isEmpty else { return }
+    func replaceScheduled(with notifications: [PendingLocalNotification]) async {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: notifications.map(\.id))
+        // Nur Terminierte: Ein gerade zugestellter Hinweis ohne Zeitpunkt darf
+        // nicht verloren gehen.
+        let scheduled = await center.pendingNotificationRequests().filter { $0.trigger != nil }
+        center.removePendingNotificationRequests(withIdentifiers: scheduled.map(\.identifier))
         for notification in notifications {
             let content = UNMutableNotificationContent()
             content.title = notification.title
@@ -55,16 +58,6 @@ struct LocalNotificationService: LocalNotificationScheduling, Sendable {
             )
             try? await center.add(request)
         }
-    }
-
-    /// Plant nur die Ablauf-Erinnerungen neu (alte mit demselben Präfix
-    /// fallen weg), ohne andere Hinweise erneut zuzustellen.
-    func replaceConsentReminders(_ reminders: [PendingLocalNotification]) async {
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests()
-        let stale = pending.map(\.identifier).filter { $0.hasPrefix(NotificationScheduler.consentReminderIDPrefix) }
-        center.removePendingNotificationRequests(withIdentifiers: stale)
-        await schedule(reminders)
     }
 
     func clearAll() async {

@@ -315,35 +315,6 @@ final class FixkostenModel {
         }
     }
 
-    func createManualCommitment(
-        name: String,
-        direction: RecurringCommitment.Direction,
-        cadence: RecurringCommitment.Cadence,
-        amount: Decimal,
-        categoryID: UUID?
-    ) async {
-        let commitment = RecurringCommitment(
-            name: name,
-            direction: direction,
-            cadence: cadence,
-            amountPolicy: .fixed,
-            expectedAmount: amount,
-            currency: dependencies.baseCurrency,
-            categoryID: categoryID,
-            nextExpectedDate: nil,
-            status: .active,
-            origin: .manual
-        )
-        do {
-            try await dependencies.recurringCommitmentRepository.upsert([commitment])
-            dependencies.changeTracker.markChanged()
-            actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
-            await load()
-        } catch {
-            actionError = String(localized: "Der Zahlungsplan konnte nicht gespeichert werden.")
-        }
-    }
-
     func delete(_ commitment: RecurringCommitment) async {
         do {
             try await dependencies.recurringCommitmentRepository.delete(id: commitment.id)
@@ -473,12 +444,6 @@ final class FixkostenModel {
     private func markDismissed(_ key: String) {
         dismissedKeys.insert(key)
         dependencies.userDefaults.set(Array(dismissedKeys), forKey: dismissedDefaultsKey)
-    }
-
-    private func currentMonthQuery() -> TransactionQuery {
-        var query = TransactionQuery()
-        query.dateInterval = currentMonthInterval()
-        return query
     }
 
     private func currentMonthInterval() -> DateInterval {

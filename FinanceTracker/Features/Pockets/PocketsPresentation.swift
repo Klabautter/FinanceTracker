@@ -158,27 +158,6 @@ struct PocketTransactionRow: Identifiable, Hashable, Sendable {
     var isExcluded: Bool { overrideDecision == .exclude }
 }
 
-enum PocketCandidateFilter {
-    static func filter(
-        _ rows: [PocketTransactionRow],
-        searchText: String,
-        accountID: UUID?
-    ) -> [PocketTransactionRow] {
-        let needle = searchText
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-
-        return rows.filter { row in
-            if let accountID, row.transaction.accountID != accountID { return false }
-            guard !needle.isEmpty else { return true }
-            let haystack = [row.merchant, row.account, row.category, row.transaction.rawDescription ?? ""]
-                .joined(separator: " ")
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            return haystack.localizedCaseInsensitiveContains(needle)
-        }
-    }
-}
-
 struct PocketCurrencySummaryPresentation: Identifiable, Hashable, Sendable {
     let currency: CurrencyCode
     let spending: Decimal

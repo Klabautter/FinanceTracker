@@ -126,8 +126,7 @@ struct SpendingPlan: Sendable, Equatable {
     var freePerDay: Decimal? { free.map { $0 / Decimal(daysRemaining) } }
 }
 
-/// Eingaben des Plans, um ihn mit Änderungen erneut zu rechnen (eigener
-/// Betrag, „Was wäre, wenn …").
+/// Eingaben des Plans, um ihn mit einem eigenen Betrag erneut zu rechnen.
 struct SpendingPlanInputs: Sendable {
     /// Effektive Buchungen mindestens ab dem Beginn des Gehaltszyklus.
     let transactions: [Transaction]
@@ -153,7 +152,7 @@ struct SpendingPlanInputs: Sendable {
             calendar: calendar,
             now: now
         )
-        let forecast = forecast(for: period, scenario: ForecastWhatIfScenario())
+        let forecast = forecast(for: period)
         if let ownAmount, ownAmount.currency == baseCurrency, ownAmount.amount > 0 {
             return SpendingPlan(period: period, forecast: forecast, basis: .ownAmount, amount: ownAmount.amount)
         }
@@ -171,31 +170,18 @@ struct SpendingPlanInputs: Sendable {
             incomeID: nil
         )
         return SpendingPlan(
-            period: month, forecast: self.forecast(for: month, scenario: ForecastWhatIfScenario()), basis: nil, amount: nil
+            period: month, forecast: self.forecast(for: month), basis: nil, amount: nil
         )
     }
 
-    /// Derselbe Plan (Zeitraum, Grundlage, eigener Betrag) mit testweise
-    /// geänderten Zahlungsplänen.
-    func plan(_ base: SpendingPlan, applying scenario: ForecastWhatIfScenario) -> SpendingPlan {
-        let forecast = forecast(for: base.period, scenario: scenario)
-        return SpendingPlan(
-            period: base.period,
-            forecast: forecast,
-            basis: base.basis,
-            amount: base.basis == .income ? forecast.totalIncome : base.amount
-        )
-    }
-
-    private func forecast(for period: SpendingPlanPeriod, scenario: ForecastWhatIfScenario) -> ForecastSnapshot {
+    private func forecast(for period: SpendingPlanPeriod) -> ForecastSnapshot {
         ForecastService().forecast(
             period: period.interval,
             transactions: transactions,
-            commitments: commitments.filter { !scenario.paused.contains($0.id) },
+            commitments: commitments,
             explicitOccurrences: explicitOccurrences,
             latestOccurrences: latestOccurrences,
             incomeStartingPeriod: period.incomeID,
-            amounts: scenario.amounts.filter { $0.value > 0 },
             baseCurrency: baseCurrency,
             calendar: calendar,
             now: now,

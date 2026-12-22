@@ -144,39 +144,6 @@ struct RecurringPlanRow: View {
     }
 }
 
-/// Erkannte, noch nicht übernommene Zahlung (Plan-Tab): dieselbe Zeile wie
-/// ein Eintrag, der Turnus statt eines Termins, der Betrag zurückgenommen.
-struct RecurringSuggestionRow: View {
-    let series: RecurringSeries
-    let category: Category?
-    @Environment(PrivacyPresentationState.self) private var privacyState
-
-    var body: some View {
-        HStack(spacing: AppSpacing.m) {
-            InitialMark(name: series.displayName, color: category?.colorToken.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(series.displayName)
-                    .font(AppTypography.rowTitle)
-                    .lineLimit(1)
-                Text(series.cadence.displayName)
-                    .font(AppTypography.rowMeta)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .layoutPriority(1)
-            Spacer(minLength: AppSpacing.s)
-            Text(PrivacyAwareMoney.string(Money(amount: series.medianAmount, currency: series.currency), privacy: privacyState))
-                .amountStyle()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Erkannte Wiederkehrende als Stapel prüfen (iPhone): vor dem Übernehmen
 /// sieht man Betrag, Turnus, letzten Termin und wählt die Kategorie.
 /// Ausgeblendete lassen sich zurückholen.
