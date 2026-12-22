@@ -1,17 +1,5 @@
 import Foundation
 
-enum CategoryColorToken: String, Codable, Sendable, CaseIterable {
-    case blue
-    case green
-    case orange
-    case purple
-    case red
-    case teal
-    case yellow
-    case indigo
-    case gray
-}
-
 struct Category: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
     var name: String

@@ -17,7 +17,7 @@ final class AddTransactionModel {
             switch self {
             case .expense: String(localized: "Ausgabe")
             case .income: String(localized: "Einnahme")
-            case .transfer: String(localized: "Transfer")
+            case .transfer: String(localized: "Umbuchung")
             }
         }
     }
@@ -49,6 +49,7 @@ final class AddTransactionModel {
     private let manualExternalID = "manual-\(UUID().uuidString)"
 
     private(set) var accounts: [Account] = []
+    private(set) var accountColors = AccountColors()
     private(set) var leafCategories: [Category] = []
     /// Regeln + Branchenwörter für den Kategorie-Vorschlag beim Tippen.
     private var compiledRules: CategoryRuleEngine.CompiledRules?
@@ -190,7 +191,9 @@ final class AddTransactionModel {
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let tagsTask = dependencies.tagRepository.tags()
 
-            accounts = try await accountsTask
+            let allAccounts = try await accountsTask
+            accountColors = AccountColors(allAccounts)
+            accounts = allAccounts
                 .filter(\.isActive)
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             let all = try await categoriesTask
@@ -383,12 +386,12 @@ final class AddTransactionModel {
             return false
         }
         guard fromAccount.currency == toAccount.currency else {
-            actionError = String(localized: "Transfers zwischen unterschiedlichen Währungen benötigen eine explizite Umrechnung.")
+            actionError = String(localized: "Umbuchungen zwischen unterschiedlichen Währungen benötigen eine explizite Umrechnung.")
             return false
         }
 
         let groupBase = "\(manualExternalID)-transfer"
-        let merchant = "Transfer"
+        let merchant = "Umbuchung"
 
         func makeTxn(id: UUID, accountID: UUID, signed: Decimal, suffix: String) -> Transaction {
             Transaction(
@@ -423,7 +426,7 @@ final class AddTransactionModel {
             dependencies.changeTracker.markChanged()
             return true
         } catch {
-            actionError = String(localized: "Transfer konnte nicht gespeichert werden.")
+            actionError = String(localized: "Umbuchung konnte nicht gespeichert werden.")
             return false
         }
     }

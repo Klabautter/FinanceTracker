@@ -56,7 +56,7 @@ struct GroupExpenseSectionView: View {
             .accessibilityIdentifier("group-expense-header")
 
             Text("Wer schuldet dir etwas von dieser Ausgabe?")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
 
             switch ScreenState(load: model.loadState, hasContent: !model.shares.isEmpty) {
@@ -101,7 +101,7 @@ struct GroupExpenseSectionView: View {
 
             if let bookingNotice {
                 InlineNotice(message: bookingNotice, tone: .positive)
-                    .accessibilityLabel("Ausgleich gebucht: \(bookingNotice)")
+                    .accessibilityLabel("Ausgleich erfasst: \(bookingNotice)")
             }
 
             // Fehler beim Nachladen trotz vorhandener Anteile, oder beim
@@ -115,7 +115,7 @@ struct GroupExpenseSectionView: View {
             if let removed = model.lastRemovedShare {
                 HStack(spacing: AppSpacing.s) {
                     Text("Anteil von \(removed.owedBy) an \(removed.paidBy) gelöscht")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                     Button("Rückgängig") { Task { await model.undoDeleteShare() } }
                         .controlSize(.small)
@@ -151,25 +151,25 @@ struct GroupExpenseSectionView: View {
             )
         }
         .confirmationDialog(
-            "Ausgleich als Transfer buchen?",
+            "Ausgleich als Umbuchung erfassen?",
             isPresented: Binding(
                 get: { pendingTransfer != nil },
                 set: { if !$0 { pendingTransfer = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Transfer buchen") {
+            Button("Umbuchung erfassen") {
                 guard let transfer = pendingTransfer else { return }
                 pendingTransfer = nil
                 Task {
                     let ok = await model.bookSettlement(transfer)
                     if ok {
                         let amount = MoneyFormatter.decimalString(transfer.amount, currency: transfer.currency)
-                        bookingNotice = String(localized: "\(transfer.from) → \(transfer.to): \(amount) als manuelle Umbuchung angelegt.")
+                        bookingNotice = String(localized: "\(transfer.from) → \(transfer.to): \(amount) als manuelle Umbuchung erfasst.")
                     }
                 }
             }
-            .accessibilityLabel("Ausgleich als manuellen Transfer buchen")
+            .accessibilityLabel("Ausgleich als manuelle Umbuchung erfassen")
             Button("Abbrechen", role: .cancel) {
                 pendingTransfer = nil
             }
@@ -207,7 +207,7 @@ struct GroupExpenseSectionView: View {
                         }
                     )) {
                         Text("Erledigt")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                     }
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -251,13 +251,13 @@ struct GroupExpenseSectionView: View {
                 .accessibilityAddTraits(.isHeader)
             if model.sortedCurrencies.isEmpty {
                 Text("Keine offenen Anteile.")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(model.sortedCurrencies, id: \.rawValue) { currency in
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Salden (\(currency.rawValue))")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         let entries = (model.balances[currency] ?? [:]).sorted { $0.key < $1.key }
                         ForEach(entries, id: \.key) { person, balance in
@@ -292,8 +292,8 @@ struct GroupExpenseSectionView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             if model.transfers.isEmpty {
-                Text("Alles ausgeglichen, kein Transfer nötig.")
-                    .font(.caption)
+                Text("Alles ausgeglichen, keine Umbuchung nötig.")
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Kein Ausgleich nötig")
             } else {
@@ -309,11 +309,11 @@ struct GroupExpenseSectionView: View {
                             Text("Transaktionskonto").tag(transaction.accountID)
                         }
                         ForEach(model.availableAccounts) { account in
-                            Text(account.name).tag(account.id)
+                            ColorMenuLabel(title: account.name, token: model.accountColors[account.id]).tag(account.id)
                         }
                     }
                     .pickerStyle(.menu)
-                    .accessibilityLabel("Zielkonto für die Ausgleichsbuchung")
+                    .accessibilityLabel("Zielkonto für den Ausgleich")
                     .accessibilityIdentifier("group-expense-settlement-account")
                 }
                 ForEach(Array(model.transfers.enumerated()), id: \.offset) { _, transfer in
@@ -330,7 +330,7 @@ struct GroupExpenseSectionView: View {
                             .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: AppSpacing.s)
-                        Button("Als Transfer buchen") {
+                        Button("Als Umbuchung erfassen") {
                             pendingTransfer = transfer
                         }
                         .secondaryActionStyle()
@@ -363,7 +363,7 @@ struct GroupExpenseSectionView: View {
             currency: transfer.currency,
             privacy: privacyState
         )
-        return String(localized: "Ausgleich \(transfer.from) an \(transfer.to) über \(amount) als manuellen Transfer buchen")
+        return String(localized: "Ausgleich \(transfer.from) an \(transfer.to) über \(amount) als manuelle Umbuchung erfassen")
     }
 }
 
@@ -409,7 +409,7 @@ private struct GroupExpenseAddShareSheet: View {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Bezahlt von")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                     TextField("z. B. Ich", text: $paidBy)
                         .textFieldStyle(.roundedBorder)
@@ -418,7 +418,7 @@ private struct GroupExpenseAddShareSheet: View {
                 }
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Schuldet den Anteil")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                     TextField("z. B. Mara", text: $owedBy)
                         .textFieldStyle(.roundedBorder)
@@ -428,7 +428,7 @@ private struct GroupExpenseAddShareSheet: View {
                 HStack(spacing: AppSpacing.m) {
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Anteil")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         TextField("0,00", text: $amountText)
                             #if os(iOS)
@@ -442,7 +442,7 @@ private struct GroupExpenseAddShareSheet: View {
                     }
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Währung")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         Picker("Währung", selection: $currency) {
                             ForEach(Self.offeredCurrencies, id: \.rawValue) { code in

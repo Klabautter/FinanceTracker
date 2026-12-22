@@ -100,13 +100,6 @@ struct PlanningSummaryHero: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var progressTone: AppTone {
-        guard let progress else { return .neutral }
-        if progress > 1 { return .critical }
-        if progress >= 0.85 { return .warning }
-        return .onTrack
-    }
-
     private var primaryMetric: some View {
         VStack(alignment: .leading, spacing: AppSpacing.s) {
             Text(title).eyebrowStyle()
@@ -125,12 +118,12 @@ struct PlanningSummaryHero: View {
 
             if let progress {
                 HStack(spacing: AppSpacing.m) {
-                    FinanceProgressBar(fraction: progress, tone: progressTone, height: 8)
+                    FinanceProgressBar(fraction: progress, height: 8, fillColor: progress > 1 ? AppPalette.critical : AppPalette.spent)
                         .frame(maxWidth: 420)
                     Text("\(Int((progress * 100).rounded())) %")
-                        .font(.caption.weight(.semibold))
+                        .font(AppTypography.metadata.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(progressTone.foregroundColor)
+                        .foregroundStyle(progress > 1 ? AppPalette.critical : Color.secondary)
                 }
                 .padding(.top, 2)
                 .accessibilityElement(children: .ignore)

@@ -81,7 +81,7 @@ struct CategoryDrilldownSheet: View {
                 case .empty:
                     EmptyStateView(
                         title: String(localized: "Keine Transaktionen"),
-                        message: model.kind == .cashflow ? String(localized: "Keine Buchungen, die zum Saldo beitragen.") : String(localized: "Für „\(categoryName)“ wurden im ausgewählten Zeitraum keine Ausgaben gefunden."),
+                        message: model.kind == .cashflow ? String(localized: "Keine Transaktionen, die zum Saldo beitragen.") : String(localized: "Für „\(categoryName)“ wurden im ausgewählten Zeitraum keine Ausgaben gefunden."),
                         systemImage: "tray"
                     )
                 case .content:
@@ -162,6 +162,7 @@ struct CategoryDrilldownSheet: View {
                     }
                 }
             }
+            .untitledSection()
             transactionRows
         }
         .financeFormStyle()
@@ -177,14 +178,14 @@ struct CategoryDrilldownSheet: View {
                     transactionLabel(txn)
                     if let original = model.rowAmounts(for: txn)?.originalAmount {
                         Text(PrivacyAwareMoney.signed(original, privacy: privacyState))
-                            .font(.caption.monospacedDigit())
+                            .font(AppTypography.metadata.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(original, privacy: privacyState, signed: true))
                     }
                     if model.hasSplitPortion(txn.id) {
                         Text("Kategorieanteil der aufgeteilten Transaktion")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -226,10 +227,10 @@ struct CategoryDrilldownSheet: View {
             let detail = [date, model.kind == .cashflow ? category?.name : nil].compactMap { $0 }.joined(separator: " · ")
             TransactionRowView(transaction: displayed, category: category, detail: .text(detail), showsDate: false)
         } else {
-            TransactionRowView(transaction: displayed, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+            TransactionRowView(transaction: displayed, category: nil, detail: .description, markCategory: model.category)
         }
         #else
-        TransactionRowView(transaction: displayed, category: nil, detail: .description, markColor: model.category?.colorToken.pastel)
+        TransactionRowView(transaction: displayed, category: nil, detail: .description, markCategory: model.category)
         #endif
     }
 }

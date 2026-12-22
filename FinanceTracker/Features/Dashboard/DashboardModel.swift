@@ -71,7 +71,7 @@ final class DashboardModel {
     private(set) var recentTransactions: [Transaction] = []
     private(set) var categoriesByID: [UUID: Category] = [:]
     /// WP13 (§97-99): Globale Review-Kennzahl aus der leichten Projection:
-    /// „N Transaktionen prüfen" heißt wirklich N insgesamt.
+    /// „N zu prüfen" heißt wirklich N insgesamt.
     private(set) var reviewSummary = ReviewSummary(
         uncategorizedCount: 0,
         unknownMerchantCount: 0,
@@ -90,21 +90,19 @@ final class DashboardModel {
         }.prefix(3))
     }
     /// iPhone-Übersicht, Hinweise: höchstens drei Dinge, die Aufmerksamkeit
-    /// brauchen. Überfällige Zahlungen zuerst, dann Budgets über Plan, dann
-    /// Auffälligkeiten. Jeder Hinweis lässt sich ausblenden; im Normalfall
+    /// brauchen. Überfällige Zahlungen zuerst, dann überzogene Budgets, dann
+    /// Auffälligkeiten. Eine bloße Hochrechnung steht nur beim Budget. Jeder Hinweis lässt sich ausblenden; im Normalfall
     /// ist die Liste leer, statt Nullen anzuzeigen.
     var homeHighlights: [HomeHighlight] {
         var items: [HomeHighlight] = []
         for occurrence in upcomingOccurrences where overdueOccurrenceIDs.contains(occurrence.id) {
             items.append(.overdue(occurrence))
         }
-        let pressured = budgetProgresses
+        let overspent = budgetProgresses
             .map { BudgetOverviewRow($0) }
-            .filter { $0.status != .onTrack }
-            .sorted { $0.status > $1.status }
-        items += pressured.map { .budget($0) }
-        // „Budget läuft aus“ steht schon als Budget-Hinweis da.
-        items += insights.filter { $0.kind != .budgetRunsOut }.map { .insight($0) }
+            .filter { $0.status == .over }
+        items += overspent.map { .budget($0) }
+        items += insights.map { .insight($0) }
         return Array(items.filter { !dismissedHighlightIDs.contains($0.id) }.prefix(Self.homeHighlightLimit))
     }
 
@@ -281,6 +279,8 @@ final class DashboardModel {
     private(set) var lastImportBatch: ImportBatch?
     private(set) var dashboardInterval: DateInterval?
     private(set) var hasAnyTransactions = false
+    /// Nur für den ersten Start: Ein Konto ist da, aber noch keine Transaktion.
+    private(set) var hasAccounts = false
     /// Angezeigter Monat relativ zum laufenden: 0 = aktueller Monat,
     /// negative Werte = vergangene Monate. Zukunft ist nicht wählbar.
     private(set) var monthOffset = 0
@@ -547,6 +547,7 @@ final class DashboardModel {
             }
             let newLastImportBatch = try await latestBatchTask
             let newHasAnyTransactions = try await transactionCountTask > 0
+            let newHasAccounts = newHasAnyTransactions ? true : try await !dependencies.accountRepository.accounts().isEmpty
 
             // Der Loader liefert dieselbe bereits annotierte History, aus der
             // auch Current/Previous/Charts berechnet wurden. Damit entfallen
@@ -576,7 +577,7 @@ final class DashboardModel {
                 activeCommitments = []
                 hasCompleteBudgetData = false
                 newBudgetProgresses = []
-                newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Die verfügbare Monatssumme wird deshalb nicht geschätzt.")
+                newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
             }
 
             // Roadmap #120–127 / WP7: Plan („Noch frei“) und Termine.
@@ -649,7 +650,7 @@ final class DashboardModel {
             } catch {
                 newPlan = nil
                 if newPlanningDataWarning == nil {
-                    newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Die verfügbare Monatssumme wird deshalb nicht geschätzt.")
+                    newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
                 }
             }
 
@@ -664,6 +665,7 @@ final class DashboardModel {
             // Werten, und die Seite würde mehrfach neu umbrechen.
             lastImportBatch = newLastImportBatch
             hasAnyTransactions = newHasAnyTransactions
+            hasAccounts = newHasAccounts
             fxSnapshot = newFXSnapshot
             budgetProgresses = newBudgetProgresses
             planningDataWarning = newPlanningDataWarning
@@ -698,13 +700,12 @@ final class DashboardModel {
             recentTransactions = result.recentTransactions
             if isCurrentMonth {
                 let dismissed = Set(dependencies.userDefaults.stringArray(forKey: Self.dismissedInsightsKey) ?? [])
-                let detectionInput = (historyTxns, Array(newCommitmentsByID.values), newBudgetProgresses)
+                let detectionInput = (historyTxns, Array(newCommitmentsByID.values))
                 let detectionCalendar = calendar
                 let detected = await Task.detached(priority: .userInitiated) {
                     SpendingInsightDetector().detect(
                         transactions: detectionInput.0,
                         commitments: detectionInput.1,
-                        budgetProgresses: detectionInput.2,
                         now: now,
                         calendar: detectionCalendar
                     )

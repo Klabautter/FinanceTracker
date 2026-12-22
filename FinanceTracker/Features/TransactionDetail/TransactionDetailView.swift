@@ -63,6 +63,7 @@ struct TransactionDetailView: View {
                     category: model.category(for: txn),
                     assignableCategories: model.assignableCategories,
                     accountName: model.accountLabelsByID[txn.accountID] ?? model.account(for: txn)?.name,
+                    accountColor: model.accountColors[txn.accountID],
                     allTags: model.allTags,
                     onAssignCategory: { categoryID, rememberMerchant in
                         Task { await model.assignCategory(txn, to: categoryID, rememberMerchant: rememberMerchant) }

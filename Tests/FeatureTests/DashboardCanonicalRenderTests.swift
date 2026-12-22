@@ -41,6 +41,7 @@ struct DashboardCanonicalRenderTests {
                         snapshot: snapshot,
                         onOpenCategory: { _ in },
                         onOpenReviewQueue: {},
+                        onOpenImportIssues: { _ in },
                         onOpenTransaction: { _ in },
                         onOpenDay: { _ in },
                         scrollsContent: false

@@ -57,8 +57,8 @@ struct DayBookingsSheet: View {
             ErrorStateView(message: message) { Task { await model.load() } }
         case .empty:
             EmptyStateView(
-                title: String(localized: "Keine Buchungen"),
-                message: String(localized: "Für diesen Tag liegen keine Buchungen vor."),
+                title: String(localized: "Keine Transaktionen"),
+                message: String(localized: "Für diesen Tag liegen keine Transaktionen vor."),
                 systemImage: "calendar"
             )
         case .content:

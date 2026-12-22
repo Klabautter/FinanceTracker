@@ -221,7 +221,7 @@ struct SettingsView: View {
                 }
                 if baseCurrency != model.baseCurrency.rawValue {
                     Text("Summen, Budgets und Prognose rechnen ab dem nächsten Start der App in \(baseCurrency). Konten behalten ihre Währung.")
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(AppPalette.warning)
                 }
                 HStack {
@@ -285,16 +285,16 @@ struct SettingsView: View {
                     Picker("Abhebungen gutschreiben", selection: $model.cashWithdrawalTargetAccountID) {
                         Text("Aus").tag(UUID?.none)
                         ForEach(model.cashAccounts) { account in
-                            Text(account.name).tag(UUID?.some(account.id))
+                            ColorMenuLabel(title: account.name, token: model.accountColors[account.id]).tag(UUID?.some(account.id))
                         }
                     }
                     .disabled(model.cashAccounts.isEmpty)
                     .accessibilityLabel("Bargeldkonto für automatische Abhebungen")
                 }
                 (model.cashAccounts.isEmpty
-                    ? Text("Lege unter Konten ein Bargeldkonto an, dann kann die App Abhebungen am Geldautomaten automatisch als Umbuchung dorthin verbuchen.")
+                    ? Text("Lege unter Konten ein Bargeldkonto an, dann kann die App Abhebungen am Geldautomaten automatisch als Umbuchung dorthin erfassen.")
                     : Text("Gilt für Abhebungen aus Bank-Sync und Datei-Import."))
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
             }
 
@@ -307,7 +307,7 @@ struct SettingsView: View {
                             Label("Konten", systemImage: "building.columns")
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
@@ -326,7 +326,7 @@ struct SettingsView: View {
                             Label("Konten und Verbindungen", systemImage: "building.columns")
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
@@ -348,7 +348,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-automatic-bank-sync")
                 #if os(macOS)
                 Text("Beim Öffnen der App und danach etwa alle sechs Stunden, solange sie läuft.")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
                 #endif
             }
@@ -407,7 +407,7 @@ struct SettingsView: View {
                     }
                 }
                     .disabled(model.isBusyWithData)
-                    Button("Backup mit Passwort exportieren…", systemImage: "lock") {
+                    Button("Backup mit Passwort exportieren …", systemImage: "lock") {
                         passwordRequest = .export
                     }
                     .disabled(model.isBusyWithData)
@@ -416,17 +416,17 @@ struct SettingsView: View {
                 }
                 .disabled(model.isBusyWithData)
                 Text(Self.showsLongExplanations ? String(localized: "Ohne Belege ist das Backup kleiner, Belegdateien fehlen dann nach einer Wiederherstellung. Ein Backup enthält alle Transaktionen und Kontokennungen; mit Passwort ist es verschlüsselt.") : String(localized: "Nur Backups mit Passwort sind verschlüsselt."))
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Backup wiederherstellen…", systemImage: "arrow.counterclockwise") {
+                    .font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
+                Button("Backup wiederherstellen …", systemImage: "arrow.counterclockwise") {
                     showsBackupImporter = true
                 }
                 .disabled(model.isBusyWithData || dependencies.backupRestoreService == nil)
                 .accessibilityLabel("Backup-Datei auswählen und vor der Wiederherstellung prüfen")
                 if model.isBusyWithData {
-                    ProgressView(model.isRestoring ? String(localized: "Backup wird verarbeitet…") : String(localized: "Export wird erstellt…"))
+                    ProgressView(model.isRestoring ? String(localized: "Backup wird verarbeitet …") : String(localized: "Export wird erstellt …"))
                 }
                 if let message = model.dataMessage {
-                    Text(message).font(.footnote).textSelection(.enabled)
+                    Text(message).font(AppTypography.sectionSubtitle).textSelection(.enabled)
                     #if os(macOS)
                     if let safetyURL = model.lastSafetyBackupURL {
                         Button("Sicherheitskopie im Finder zeigen") {
@@ -439,7 +439,7 @@ struct SettingsView: View {
 
                 if let exportSuccessMessage {
                     Label(exportSuccessMessage, systemImage: "checkmark.circle")
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(AppPalette.positive)
                         .accessibilityIdentifier("settings-export-success")
                 }
@@ -452,7 +452,7 @@ struct SettingsView: View {
                 Button(role: .destructive) {
                     confirmsDeleteAll = true
                 } label: {
-                    Label("Alle Daten löschen…", systemImage: "trash")
+                    Label("Alle Daten löschen …", systemImage: "trash")
                         .foregroundStyle(AppPalette.critical)
                 }
                 .disabled(model.isBusyWithData)
@@ -470,7 +470,7 @@ struct SettingsView: View {
                 // die echten Daten, die UI muss das erklären.
                 if privacyState.hidesAmounts {
                     Label(PrivacyAwareMoney.exportContainsRealAmountsHint, systemImage: "info.circle")
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -494,7 +494,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings-icloud-sync-toggle")
 
             Text(Self.showsLongExplanations ? String(localized: "Hält Mac und iPhone über deinen privaten iCloud-Speicher synchron. Alle Transaktionen und Belege werden vor dem Senden auf dem Gerät mit AES-256-GCM verschlüsselt; der Schlüssel liegt ausschließlich in deinem iCloud-Schlüsselbund.") : String(localized: "Hält Mac und iPhone verschlüsselt synchron."))
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(.secondary)
 
             if coordinator.isEnabled {
@@ -532,7 +532,7 @@ struct SettingsView: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Synchronisiere verschlüsselt …")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
             }
         case .idle(let lastSyncedAt):
@@ -541,20 +541,20 @@ struct SettingsView: View {
                     String(localized: "Zuletzt synchronisiert: \(lastSyncedAt.formatted(date: .abbreviated, time: .shortened))"),
                     systemImage: "checkmark.icloud"
                 )
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(AppPalette.positive)
             } else {
                 Label("Bereit für den ersten Abgleich", systemImage: "icloud")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
             }
         case .unavailable(let reason):
             Label(reason, systemImage: "icloud.slash")
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(AppPalette.warning)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.icloud")
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(AppPalette.critical)
         }
     }
@@ -576,8 +576,8 @@ struct SettingsView: View {
                 if model.isUpdatingNotifications {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Mitteilungen werden eingerichtet…")
-                            .font(.footnote)
+                        Text("Mitteilungen werden eingerichtet …")
+                            .font(AppTypography.sectionSubtitle)
                             .foregroundStyle(.secondary)
                     }
                     .accessibilityLabel("Mitteilungen werden eingerichtet")
@@ -585,7 +585,7 @@ struct SettingsView: View {
 
                 #if os(macOS)
                 Text("Erhalte Hinweise zu Budgets, fälligen Zahlungen und Bankverbindungen.")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
                 #endif
 
@@ -601,7 +601,7 @@ struct SettingsView: View {
 
                 if let notificationMessage = model.notificationMessage {
                     Label(notificationMessage, systemImage: "info.circle")
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Hinweis zu Mitteilungen: \(notificationMessage)")
                 }
@@ -616,7 +616,8 @@ struct SettingsView: View {
     ) -> some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: AppSpacing.s) {
-            Text(title).eyebrowStyle()
+            Text(title).font(AppTypography.sectionTitle)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.leading, AppSpacing.xs)
             VStack(alignment: .leading, spacing: AppSpacing.m, content: content)
                 .financeCard(padding: AppSpacing.l)

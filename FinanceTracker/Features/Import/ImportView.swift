@@ -162,7 +162,7 @@ struct ImportView: View {
                     set: { model.selectTargetAccount($0) }
                 )) {
                     ForEach(model.accounts) { account in
-                        Text(accountTitle(account)).tag(Optional(account.id))
+                        ColorMenuLabel(title: accountTitle(account), token: model.accountColors[account.id]).tag(Optional(account.id))
                     }
                 }
                 .accessibilityLabel("Zielkonto für den Import wählen")
@@ -174,12 +174,20 @@ struct ImportView: View {
                     }
                 }
             }
+            .untitledSection()
         }
     }
 
     private func accountTitle(_ account: Account) -> String {
         [account.name, account.hasExternalIdentifier ? account.presentationIdentifier : nil, account.currency.rawValue]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func accountValue(_ title: String, id: UUID) -> some View {
+        HStack(spacing: AppSpacing.s) {
+            ColorDot(token: model.accountColors[id])
+            Text(title).multilineTextAlignment(.trailing)
+        }
     }
 
     @ViewBuilder
@@ -189,27 +197,22 @@ struct ImportView: View {
         if model.accounts.count > 1 {
             Menu {
                 ForEach(model.accounts) { option in
-                    Button {
-                        Task { await model.changePreviewTarget(to: option.id) }
-                    } label: {
-                        if option.id == target {
-                            Label(accountTitle(option), systemImage: "checkmark")
-                        } else {
-                            Text(accountTitle(option))
-                        }
+                    Toggle(isOn: Binding(
+                        get: { option.id == target },
+                        set: { _ in Task { await model.changePreviewTarget(to: option.id) } }
+                    )) {
+                        ColorMenuLabel(title: accountTitle(option), token: model.accountColors[option.id])
                     }
                 }
             } label: {
-                LabeledContent("Zielkonto") {
-                    Text(title).multilineTextAlignment(.trailing)
-                }
+                LabeledContent("Zielkonto") { accountValue(title, id: target) }
             }
             .accessibilityLabel("Zielkonto ändern")
             .accessibilityValue(title)
             .accessibilityHint("Berechnet die Vorschau für das gewählte Konto neu.")
             .accessibilityIdentifier("import-change-target")
         } else {
-            LabeledContent("Zielkonto", value: title)
+            LabeledContent("Zielkonto") { accountValue(title, id: target) }
         }
     }
 
@@ -242,11 +245,11 @@ struct ImportView: View {
             case .preparing(let progress):
                 ImportProgressRow(progress: progress, cancel: model.cancelPreparation)
             case .savingAccount:
-                ProgressView("Konto wird gespeichert…")
+                ImportBusyRow("Konto wird gespeichert …")
             case .committing:
-                ProgressView("Änderungen werden gespeichert…")
+                ImportBusyRow("Änderungen werden gespeichert …")
             case .rollingBack:
-                ProgressView("Import wird rückgängig gemacht…")
+                ImportBusyRow("Import wird rückgängig gemacht …")
 
             case .choosingColumns:
                 Text("Mehrere Spalten kommen infrage. Wähle die passenden Spalten für die Vorschau.")
@@ -269,7 +272,7 @@ struct ImportView: View {
                 }
 
             default:
-                selectFileButton(title: "Neue Datei auswählen…")
+                selectFileButton(title: "Neue Datei auswählen …")
             }
         } header: {
             switch model.phase {
@@ -296,7 +299,7 @@ struct ImportView: View {
                     Text("CSV, Excel oder PDF").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                selectFileButton(title: "Datei auswählen…").primaryActionStyle()
+                selectFileButton(title: "Datei auswählen …").primaryActionStyle()
                     .keyboardShortcut("i", modifiers: [.command])
             }
             .padding(AppSpacing.m)
@@ -307,13 +310,13 @@ struct ImportView: View {
                                   style: StrokeStyle(lineWidth: isDropTarget ? 2 : 1, dash: [5, 4]))
             }
             #else
-            selectFileButton(title: "Datei auswählen…").primaryActionStyle()
+            selectFileButton(title: "Datei auswählen …").primaryActionStyle()
                 .keyboardShortcut("i", modifiers: [.command])
             Text("CSV, Excel oder PDF").font(.subheadline).foregroundStyle(.secondary)
             #endif
             Label("Die Datei wird auf diesem Gerät gelesen. Du prüfst die Vorschau vor dem Speichern.",
                   systemImage: "lock")
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -466,7 +469,7 @@ struct ImportView: View {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(prepared.crossSourceDuplicates, id: \.self) { issue in
                                 Text(issue.displayMessage)
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -484,18 +487,18 @@ struct ImportView: View {
             if !prepared.crossSourceHints.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                     Label(
-                        "\(prepared.crossSourceHints.count) mögliche Doppelbuchungen aus anderer Quelle (kein automatischer Abgleich)",
+                        "\(prepared.crossSourceHints.count) mögliche doppelte Transaktionen aus anderer Quelle (kein automatischer Abgleich)",
                         systemImage: "arrow.triangle.2.circlepath"
                     )
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(AppPalette.warning)
-                    .accessibilityLabel("Mögliche Doppelbuchungen aus anderer Quelle zur Prüfung")
+                    .accessibilityLabel("Mögliche doppelte Transaktionen aus anderer Quelle zur Prüfung")
 
-                    DisclosureGroup("Betroffene Buchungen anzeigen") {
+                    DisclosureGroup("Betroffene Transaktionen anzeigen") {
                         LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
                             ForEach(prepared.crossSourceHints, id: \.self) { hint in
                                 Text(hint.displayMessage)
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -518,7 +521,7 @@ struct ImportView: View {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(prepared.issues, id: \.self) { issue in
                                 Text(issue.displayMessage)
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -539,7 +542,7 @@ struct ImportView: View {
                 confirmationActions(prepared)
             } else {
                 if prepared.failedCount == 0 && !prepared.requiresFormatChoice {
-                    Label("Keine neuen Buchungen für dieses Konto", systemImage: "checkmark.circle")
+                    Label("Keine neuen Transaktionen für dieses Konto", systemImage: "checkmark.circle")
                         .font(.callout.weight(.medium))
                 }
                 selectFileButton(title: "Andere Datei")
@@ -634,7 +637,7 @@ struct ImportView: View {
                 Divider()
             }
             if transactions.count > 3 {
-                Button("Alle \(transactions.count) Buchungen prüfen") {
+                Button("Alle \(transactions.count) Transaktionen prüfen") {
                     activeSheet = .transactions(transactions, title: title, change: changeDescription)
                 }
                 .accessibilityIdentifier("import-preview-all")
@@ -659,14 +662,14 @@ struct ImportView: View {
             .font(.callout)
             if let value = txn.originalAmount, let currency = txn.originalCurrency {
                 LabeledContent("Originalbetrag") { MoneyText(money: Money(amount: value, currency: currency)) }
-                    .font(.caption)
+                    .font(AppTypography.metadata)
             }
             if let cashback = txn.cashbackAmount, let currency = txn.cashbackCurrency {
                 LabeledContent("Cashback") { MoneyText(money: Money(amount: cashback, currency: currency), signed: true) }
-                    .font(.caption)
+                    .font(AppTypography.metadata)
             }
             Text(previewSubtitle(txn, changeDescription: change))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppTypography.metadata).foregroundStyle(.secondary)
         }
         .padding(.vertical, AppSpacing.xs)
         .accessibilityElement(children: .combine)
@@ -683,8 +686,8 @@ struct ImportView: View {
                         value: "\(PrivacyAwareMoney.string(balance.amount, privacy: privacyState)) · \(AppDateFormatter.day(balance.asOf))"
                     )
                 }
-                if let accountName = model.lastCompletedAccountName {
-                    LabeledContent("Konto", value: accountName)
+                if let account = model.lastCompletedAccount {
+                    LabeledContent("Konto") { accountValue(account.name, id: account.id) }
                 }
                 if let earliest = result.earliestTransactionDate, let latest = result.latestTransactionDate {
                     let rangeText = Calendar.current.isDate(earliest, inSameDayAs: latest)
@@ -727,7 +730,7 @@ struct ImportView: View {
                     DisclosureGroup("Alle Zeilenhinweise anzeigen", isExpanded: $showsAllIssues) {
                         ForEach(model.lastCommittedIssues, id: \.self) { issue in
                             Text(issue.displayMessage)
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -753,6 +756,7 @@ struct ImportView: View {
                         .accessibilityLabel("Dieselbe Datei erneut vorbereiten")
                 }
             }
+            .untitledSection()
         default:
             EmptyView()
         }
@@ -796,10 +800,10 @@ struct ImportView: View {
                     .truncationMode(.middle)
                 Text([AppDateFormatter.day(batch.completedAt), batch.fileName == nil ? nil : source]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption.monospacedDigit())
+                    .font(AppTypography.metadata.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Text(summaryLine(for: batch))
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(batch.failedCount > 0 ? AppPalette.warning : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if batch.failedCount > 0 {
@@ -859,13 +863,14 @@ struct ImportView: View {
         Section {
             DisclosureGroup("Unterstützte Formate") {
                 Text("CSV, Excel und PDF mit Buchungsdatum und Betrag oder getrennten Soll- und Haben-Spalten. Scans werden lokal erkannt. Prüfe die Vorschau vor dem Speichern.")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
-                Text("Erkannte Duplikate werden übersprungen. Prüfe bei Überschneidungen mit einem Bankabruf auch die Hinweise zu möglichen Doppelbuchungen.")
-                    .font(.footnote)
+                Text("Erkannte Duplikate werden übersprungen. Prüfe bei Überschneidungen mit einem Bankabruf auch die Hinweise zu möglichen doppelten Transaktionen.")
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
             }
         }
+        .untitledSection()
     }
 }
 
@@ -887,7 +892,7 @@ struct DecimalSeparatorQuestion: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(AppPalette.warning)
             Text("Die Auswahl gilt für dieses Konto und Tabellenformat.")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: AppSpacing.s) {
@@ -922,7 +927,7 @@ private struct UnknownTypesSection: View {
             .foregroundStyle(AppPalette.warning)
 
             Text("Bis du sie zuordnest, zählen Abgänge als Ausgabe und Zugänge als Einnahme. Die Zuordnung gilt für künftige Importe in dieses Konto.")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 

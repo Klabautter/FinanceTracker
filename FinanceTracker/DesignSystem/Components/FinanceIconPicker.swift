@@ -76,9 +76,8 @@ struct FinanceIconPicker: View {
                     .frame(width: 20)
                     .accessibilityHidden(true)
                 selectedEntry.map { Text($0.label) } ?? Text("Symbol wählen")
-                Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2)
+                    .font(AppTypography.compactMetadata)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
@@ -90,6 +89,7 @@ struct FinanceIconPicker: View {
         #else
         .buttonStyle(.bordered)
         #endif
+        .fixedSize()
         .accessibilityLabel("Symbol wählen: \(selectedEntry?.label ?? String(localized: "kein Symbol"))")
         .popover(isPresented: $showsCatalog, arrowEdge: .bottom) {
             catalogPopover
@@ -139,7 +139,7 @@ struct FinanceIconPicker: View {
                                     .font(.title3)
                                     .frame(height: 24)
                                 Text(entry.label)
-                                    .font(.caption2)
+                                    .font(AppTypography.compactMetadata)
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
@@ -159,7 +159,7 @@ struct FinanceIconPicker: View {
 
             if filtered.isEmpty {
                 Text("Kein Symbol gefunden.")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .padding(12)
             }

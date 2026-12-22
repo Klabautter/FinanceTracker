@@ -40,7 +40,10 @@ final class CommandPaletteModel {
     private let dependencies: Dependencies
     private let privacyState: PrivacyPresentationState
 
-    private(set) var accounts: [Account] = []
+    private(set) var accounts: [Account] = [] {
+        didSet { accountColors = AccountColors(accounts) }
+    }
+    private(set) var accountColors = AccountColors()
     private(set) var categories: [Category] = []
     private(set) var tags: [Tag] = []
 
@@ -71,8 +74,8 @@ final class CommandPaletteModel {
     func reviewQueueEntry(openCount: Int?) -> Entry {
         Entry(
             id: "review-queue",
-            title: String(localized: "Prüfen"),
-            subtitle: openCount.map { String(localized: "\($0) offen") } ?? String(localized: "Prüfliste öffnen"),
+            title: String(localized: "Prüfliste"),
+            subtitle: openCount.map { String(localized: "\($0) zu prüfen") } ?? String(localized: "Transaktionen prüfen"),
             kind: .reviewQueue
         )
     }

@@ -52,7 +52,7 @@ final class TagsModel {
             dependencies.changeTracker.markChanged()
             await load()
         } catch {
-            actionError = String(localized: "Tag konnte nicht erstellt werden.")
+            actionError = String(localized: "Tag konnte nicht angelegt werden.")
         }
     }
 

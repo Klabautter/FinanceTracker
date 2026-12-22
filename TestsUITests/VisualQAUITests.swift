@@ -202,7 +202,7 @@ final class VisualQAUITests: XCTestCase {
             // Segmente reagieren im macOS-UI-Test zuverlässig nur auf einen
             // Klick in ihre Mitte, nicht auf die Accessibility-Aktion.
             suggestionsTab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-            let dismiss = app.buttons["Nicht anzeigen"].firstMatch
+            let dismiss = app.buttons["Ausblenden"].firstMatch
             XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "Demo-Daten liefern keinen Vorschlag")
             settle()
             capture(app, name: "states-suggestions")

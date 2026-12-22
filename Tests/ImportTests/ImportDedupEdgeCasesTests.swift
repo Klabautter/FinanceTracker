@@ -470,7 +470,7 @@ struct ImportDedupEdgeCasesTests {
         )
         #expect(result.summaryMessage.contains("\(ImportResult.duplicateLabel): 2"))
         #expect(result.summaryMessage.contains("Importiert: 1"))
-        #expect(result.summaryMessage.contains("Aktualisiert (Pending→Booked): 1"))
+        #expect(result.summaryMessage.contains("Aktualisiert (Vorgemerkt → Gebucht): 1"))
         #expect(result.summaryMessage.contains("Fehlgeschlagen: 1"))
 
         let replayed = ImportResult(

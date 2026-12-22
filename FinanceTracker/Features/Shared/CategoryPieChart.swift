@@ -50,7 +50,7 @@ struct CategoryPieChart: View {
                     ?? CGRect(origin: .zero, size: geometry.size)
                 VStack(spacing: 0) {
                     Text("Gesamt")
-                        .font(.caption2)
+                        .font(AppTypography.compactMetadata)
                         .foregroundStyle(.secondary)
                     Text(amountText(totalAmount))
                         .font(.callout.weight(.semibold))

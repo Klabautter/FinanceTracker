@@ -720,7 +720,7 @@ final class ReviewQueueModel {
                     categoryID: categoryID,
                     existingRules: existingRules
                 ) else {
-                    actionError = String(localized: "Für diesen Händler kann keine sichere Merkregel erstellt werden.")
+                    actionError = String(localized: "Für diesen Händler kann keine sichere Merkregel angelegt werden.")
                     applyAssignedCategories([updated.id: categoryID])
                     markLocallyChanged()
                     return undoChange
@@ -891,13 +891,13 @@ final class ReviewQueueModel {
 
             try await dependencies.transactionRepository.upsert(updates)
             try await dependencies.transactionAnnotationRepository.upsert(annotations)
-            registerUndo(undoChange, name: String(localized: "Transfer bestätigen"))
+            registerUndo(undoChange, name: String(localized: "Umbuchung bestätigen"))
             let affectedIDs = Set(updates.map(\.id))
             items.removeAll { affectedIDs.contains($0.transaction.id) }
             actionError = nil
             markLocallyChanged()
         } catch {
-            actionError = String(localized: "Der Transfer konnte nicht gespeichert werden. Die Transaktionen bleiben unverändert.")
+            actionError = String(localized: "Die Umbuchung konnte nicht gespeichert werden. Die Transaktionen bleiben unverändert.")
         }
     }
 

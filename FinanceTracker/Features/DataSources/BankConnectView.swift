@@ -49,8 +49,8 @@ struct BankConnectView: View {
             #if os(iOS)
             .navigationTitle(headerText?.title ?? "")
             .navigationBarTitleDisplayMode(.inline)
-            .background(AppPalette.canvas.ignoresSafeArea())
             #endif
+            .background(AppPalette.canvas.ignoresSafeArea())
             .onReceive(NotificationCenter.default.publisher(for: .financeTrackerOpenURL)) { notification in
                 guard let url = notification.object as? URL else { return }
                 Task { await model.handleIncomingURL(url) }
@@ -63,14 +63,15 @@ struct BankConnectView: View {
                 #if os(iOS)
                 // Der Titel steht in der Navigationsleiste; hier nur der
                 // erklärende Satz, auf derselben Arbeitsfläche wie der Inhalt.
-                Text(header.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, AppLayout.pageHorizontalPadding + 4)
-                    .padding(.top, AppSpacing.xs)
-                    .padding(.bottom, AppSpacing.xs)
+                if let subtitle = header.subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                        .padding(.vertical, AppSpacing.xs)
+                }
                 #else
                 PageHeader(header.title, subtitle: header.subtitle)
                     .padding(.horizontal, AppSpacing.xl)
@@ -88,7 +89,7 @@ struct BankConnectView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text("Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +99,7 @@ struct BankConnectView: View {
             case .connecting:
                 VStack(spacing: AppSpacing.l) {
                     ProgressView()
-                    Text("Verbindung wird vorbereitet…")
+                    Text("Verbindung wird vorbereitet …")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -107,7 +108,7 @@ struct BankConnectView: View {
             case .checking:
                 VStack(spacing: AppSpacing.l) {
                     ProgressView()
-                    Text("Verbindung wird geprüft…")
+                    Text("Verbindung wird geprüft …")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -168,22 +169,24 @@ struct BankConnectView: View {
     private var credentialDeletionMessage: String {
         let banks = model.banksUsingCredentials
         let affected = banks.isEmpty
-            ? String(localized: "Danach kann die App keine Umsätze mehr abrufen")
-            : String(localized: "Danach kann die App bei keiner Bank mehr Umsätze abrufen (\(ListFormatter.localizedString(byJoining: banks)))")
+            ? String(localized: "Danach kann die App keine Transaktionen mehr abrufen")
+            : String(localized: "Danach kann die App bei keiner Bank mehr Transaktionen abrufen (\(ListFormatter.localizedString(byJoining: banks)))")
         return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
     }
 
     // MARK: - Consent-Health (P1, PSD2 read-only)
 
     /// Überschrift je Schritt; die Erfolgsseite trägt ihre eigene.
-    private var headerText: (title: String, subtitle: String)? {
+    private var headerText: (title: String, subtitle: String?)? {
         switch model.phase {
         case .credentials where model.isLoadingStoredCredentials:
             (String(localized: "Bankkonto verbinden"), String(localized: "Einmalig: deine eigene Enable-Banking-Anwendung einrichten."))
         case .credentials:
             (String(localized: "Bankkonto verbinden"), String(localized: "Einmalig: deine eigene Enable-Banking-Anwendung einrichten."))
-        case .institutions, .connecting, .checking, .failed:
+        case .institutions:
             (String(localized: "Bankkonto verbinden"), String(localized: "Wähle deine Bank."))
+        case .connecting, .checking, .failed:
+            (String(localized: "Bankkonto verbinden"), nil)
         case .codeExchange(_, let institutionName, _):
             model.renewalPurpose == .reauthorize
                 ? (String(localized: "\(institutionName) neu autorisieren"), String(localized: "Verlängert den Lesezugriff auf die volle Dauer, die deine Bank erlaubt."))
@@ -207,6 +210,7 @@ struct BankConnectView: View {
                 }
                 .accessibilityLabel("Bankverbindungen werden geladen")
             }
+            .untitledSection()
         } else if let error = model.connectionsLoadState.failureMessage {
             Section {
                 HStack(spacing: AppSpacing.s) {
@@ -220,19 +224,21 @@ struct BankConnectView: View {
                     .accessibilityLabel("Bankverbindungen erneut laden")
                 }
             }
+            .untitledSection()
         } else if !model.connections.isEmpty {
             if let actionError = model.connectionsActionError {
                 Section {
                     Label(actionError, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(AppPalette.warning)
                 }
+                .untitledSection()
             }
             Section {
                 if model.showsConsentBanner, let banner = model.consentBannerMessage {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Freigabe läuft bald ab").fontWeight(.semibold)
-                            Text(banner).font(.caption)
+                            Text(banner).font(AppTypography.metadata)
                         }
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -274,7 +280,7 @@ struct BankConnectView: View {
                         .fontWeight(.medium)
                         .lineLimit(1)
                     Text("\(lastSync) · \(expiry)")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: AppSpacing.s)
@@ -288,7 +294,7 @@ struct BankConnectView: View {
 
             if let issue, let issueMessage {
                 Label(issueMessage, systemImage: issue == .blocked ? "xmark.octagon.fill" : "exclamationmark.circle.fill")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(issue == .blocked ? AppPalette.critical : AppPalette.warning)
                     .accessibilityLabel("Hinweis für \(connection.displayName): \(issueMessage)")
             }
@@ -301,17 +307,17 @@ struct BankConnectView: View {
                     || dependencies.bankSyncCoordinator.isSyncing(connection) {
                     ProgressView()
                         .controlSize(.small)
-                        .accessibilityLabel("Umsätze von \(connection.displayName) werden abgerufen")
+                        .accessibilityLabel("Transaktionen von \(connection.displayName) werden abgerufen")
                 } else {
                     if connection.provider == .enablebanking {
                         Button {
                             Task { await model.requestOlderTransactions(for: connection) }
                         } label: {
-                            Label("Ältere Umsätze …", systemImage: "clock.arrow.circlepath")
+                            Label("Ältere Transaktionen …", systemImage: "clock.arrow.circlepath")
                         }
                         .controlSize(.small)
                         .help("Meldet dich erneut bei der Bank an und fragt einen längeren Zeitraum ab.")
-                        .accessibilityLabel("Ältere Umsätze von \(connection.displayName) anfragen")
+                        .accessibilityLabel("Ältere Transaktionen von \(connection.displayName) anfragen")
                         .accessibilityIdentifier("consent-older-\(connection.id.uuidString)")
                     }
                     Button(role: .destructive) {
@@ -327,7 +333,7 @@ struct BankConnectView: View {
                         Label("Jetzt abrufen", systemImage: "arrow.clockwise")
                     }
                     .controlSize(.small)
-                    .accessibilityLabel("Umsätze von \(connection.displayName) jetzt abrufen")
+                    .accessibilityLabel("Transaktionen von \(connection.displayName) jetzt abrufen")
                     .accessibilityIdentifier("consent-renew-\(connection.id.uuidString)")
                     .applyReconnectStyle(needsReconnect)
                 }
@@ -363,16 +369,17 @@ struct BankConnectView: View {
                     copyRow("Als Terms-URL eintragen", terms)
                 } else {
                     Text("Für Privacy- und Terms-URL verlangt Enable Banking je einen Link: Verlinke die Seiten PRIVACY und TERMS aus dem Repository der App. Als Datenschutz-E-Mail trägst du deine eigene Adresse ein.")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 Text("Nach „Register“ lädt dein Browser den privaten Schlüssel als .pem-Datei herunter. Ihr Dateiname ist die Application ID.")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 Link(destination: BankConnectModel.controlPanelURL) {
                     Label("Control Panel öffnen", systemImage: "arrow.up.right.square")
                 }
             }
+            .untitledSection()
 
             Section {
                 setupStep(
@@ -381,6 +388,7 @@ struct BankConnectView: View {
                     "Klicke bei der neuen Anwendung auf „Activate by linking accounts“ und gib bei deiner Bank alle Konten frei, die die App sehen soll. Ohne Vertrag mit Enable Banking sind nur diese verknüpften Konten abrufbar."
                 )
             }
+            .untitledSection()
 
             Section {
                 setupStep(3, "Schlüssel laden", "Wähle die heruntergeladene .pem-Datei oder ziehe sie hierher.", done: model.privateKeyInputIsValid)
@@ -392,7 +400,7 @@ struct BankConnectView: View {
                     }
                     if let message = model.keyFileMessage {
                         Label(message, systemImage: model.keyFileLoaded ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(model.keyFileLoaded ? AppPalette.positive : AppPalette.warning)
                     }
                 }
@@ -424,6 +432,7 @@ struct BankConnectView: View {
                     .padding(.top, AppSpacing.xs)
                 }
             }
+            .untitledSection()
 
             Section {
                 setupStep(
@@ -444,6 +453,7 @@ struct BankConnectView: View {
                         .font(.callout)
                 }
             }
+            .untitledSection()
 
             Section {
                 Button(role: .destructive) {
@@ -452,6 +462,7 @@ struct BankConnectView: View {
                     Label(credentialDeletionTitle, systemImage: "key.slash")
                 }
             }
+            .untitledSection()
         }
         .financeFormStyle()
         // Die heruntergeladene .pem-Datei direkt hineinziehen.
@@ -487,7 +498,7 @@ struct BankConnectView: View {
             Group {
                 if done {
                     Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
+                        .font(AppTypography.metadata.weight(.bold))
                 } else {
                     Text("\(number)")
                         .font(.callout.weight(.bold))
@@ -516,7 +527,7 @@ struct BankConnectView: View {
         HStack(spacing: AppSpacing.s) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 Text(value)
                     .font(.system(.callout, design: .monospaced))
@@ -559,7 +570,7 @@ struct BankConnectView: View {
         if model.isCheckingApplication {
             HStack(spacing: AppSpacing.s) {
                 ProgressView().controlSize(.small)
-                Text("Anwendung wird geprüft…")
+                Text("Anwendung wird geprüft …")
             }
             .accessibilityLabel("Anwendung wird geprüft")
         } else if let info = model.applicationInfo {
@@ -571,7 +582,7 @@ struct BankConnectView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(info.name).fontWeight(.medium)
                     Text("\(BankConnectModel.environmentLabel(info.environment)) · \(info.isActive ? String(localized: "aktiv") : String(localized: "inaktiv")) · \(info.countries.isEmpty ? String(localized: "Länder unbekannt") : info.countries.joined(separator: ", "))")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -582,14 +593,14 @@ struct BankConnectView: View {
             .accessibilityElement(children: .combine)
             ForEach(model.applicationWarnings, id: \.self) { warning in
                 Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.warning)
             }
             if ready {
             }
         } else if let message = model.applicationCheckMessage {
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(AppPalette.warning)
             Button("Erneut prüfen") { Task { await model.checkApplication() } }
                 .controlSize(.small)
@@ -625,14 +636,14 @@ struct BankConnectView: View {
                         Text("Neue Bank? Zuerst bei Enable Banking verknüpfen")
                             .fontWeight(.medium)
                         Text("1. Im Control Panel bei deiner bestehenden Anwendung unten Land und Bank wählen und „Link“ klicken. Keine neue Anwendung anlegen.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         Text("2. Danach die Bank hier auswählen. Ohne Schritt 1 klappt die Anmeldung, es kommen aber keine Konten an.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         Link(destination: BankConnectModel.controlPanelURL) {
                             Label("Control Panel öffnen", systemImage: "arrow.up.right.square")
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                         }
                     }
                 } icon: {
@@ -642,6 +653,7 @@ struct BankConnectView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("bank-connect-link-first-hint")
             }
+            .untitledSection()
 
             Section {
                 bankSearchField
@@ -668,6 +680,7 @@ struct BankConnectView: View {
                     .padding(.top, AppSpacing.xs)
                 }
             }
+            .untitledSection()
         }
         .financeFormStyle()
     }
@@ -822,13 +835,13 @@ struct BankConnectView: View {
                         .lineLimit(1)
                     if connected {
                         Text("Bereits verbunden. Erneut auswählen gibt neu frei")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                    .font(AppTypography.metadata.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
@@ -842,9 +855,9 @@ struct BankConnectView: View {
     private var stepOneHint: LocalizedStringResource {
         switch model.renewalPurpose {
         case .olderTransactions:
-            "Ältere Umsätze gibt es meist nur direkt nach einer frischen Anmeldung."
+            "Ältere Transaktionen gibt es meist nur direkt nach einer frischen Anmeldung."
         case .reauthorize:
-            "Zum Verlängern reicht „Standard der Bank“. Ein längerer Zeitraum holt zusätzlich ältere Umsätze nach."
+            "Zum Verlängern reicht „Standard der Bank“. Ein längerer Zeitraum holt zusätzlich ältere Transaktionen nach."
         case nil:
             "Mehr als etwa 90 Tage liefern nicht alle Banken."
         }
@@ -858,13 +871,14 @@ struct BankConnectView: View {
                     "Zeitraum wählen",
                     stepOneHint
                 )
-                Picker("Umsätze laden ab", selection: $model.historyRange) {
+                Picker("Transaktionen laden ab", selection: $model.historyRange) {
                     ForEach(BankConnectModel.HistoryRange.allCases) { range in
                         Text(range.title).tag(range)
                     }
                 }
                 .accessibilityIdentifier("bank-history-range")
             }
+            .untitledSection()
 
             Section {
                 setupStep(2, "Bei \(institutionName) anmelden", "Im Browser öffnet sich deine Bank. Melde dich an und gib die Konten frei.")
@@ -877,6 +891,7 @@ struct BankConnectView: View {
                     .primaryActionStyle()
                 }
             }
+            .untitledSection()
 
             Section {
                 if model.usesAppRedirect {
@@ -909,6 +924,7 @@ struct BankConnectView: View {
                         || model.redirectURLInput == "https://enablebanking.com/redirect"
                 )
             }
+            .untitledSection()
 
             if model.renewalPurpose == nil {
                 Section {
@@ -920,6 +936,7 @@ struct BankConnectView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Zurück zur Bankauswahl")
                 }
+                .untitledSection()
             }
         }
         .financeFormStyle()
@@ -1029,7 +1046,7 @@ struct BankConnectView: View {
     }
 
     private func failedView(_ message: String) -> some View {
-        ErrorStateView(message: message) {
+        ErrorStateView(message: message, fallbackTitle: String(localized: "Verbindung nicht hergestellt")) {
             Task { await model.retryAfterFailure() }
         }
     }

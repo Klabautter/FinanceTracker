@@ -35,7 +35,7 @@ struct MonthSummary: Sendable {
     @MainActor
     var availableText: String {
         guard let plan, let free = plan.free else {
-            return String(localized: "Im Plan ist kein Betrag verfügbar. Lege dort einen fest oder trage dein Gehalt ein.")
+            return String(localized: "Im Plan ist kein Betrag eingetragen. Lege dort einen fest oder trage dein Gehalt ein.")
         }
         let amount = formatted(abs(free))
         let answer = if free < 0 {
@@ -193,7 +193,7 @@ struct RecordWalletPaymentIntent: AppIntent {
         case .processed(.ignoredNotification):
             return .result(dialog: "Mitteilung enthält keinen Karteneinkauf und wurde ignoriert.")
         case .unknownCard(let title):
-            return .result(dialog: "„\(title)“ ist noch keinem Konto zugeordnet. Öffne FinanceTracker unter Einstellungen, Apple Pay. Danach wird die Zahlung gebucht.")
+            return .result(dialog: "„\(title)“ ist noch keinem Konto zugeordnet. Öffne FinanceTracker unter Einstellungen, Apple Pay. Danach wird die Zahlung erfasst.")
         }
     }
 }
@@ -216,7 +216,7 @@ struct MonthSpendingIntent: AppIntent {
 }
 
 struct AvailableUntilMonthEndIntent: AppIntent {
-    static let title: LocalizedStringResource = "Noch verfügbar"
+    static let title: LocalizedStringResource = "Noch frei"
     static let description = IntentDescription("Sagt, wie viel von deinem Betrag im Plan noch frei ist.")
 
     @Dependency private var dependencies: AppDependencies
@@ -238,8 +238,13 @@ struct FinanceShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: AvailableUntilMonthEndIntent(),
-            phrases: ["Wie viel ist in \(.applicationName) noch verfügbar", "Verfügbar bis Monatsende in \(.applicationName)"],
-            shortTitle: "Noch verfügbar",
+            phrases: [
+                "Wie viel ist in \(.applicationName) noch frei",
+                // Bisherige Sätze bleiben gültig, damit gelernte Siri-Aufrufe weiter funktionieren.
+                "Wie viel ist in \(.applicationName) noch verfügbar",
+                "Verfügbar bis Monatsende in \(.applicationName)"
+            ],
+            shortTitle: "Noch frei",
             systemImageName: "calendar"
         )
     }

@@ -99,7 +99,7 @@ struct CommandPaletteView: View {
                         }
                         if questionAnswer.hiddenCount > 0 {
                             Text("und \(questionAnswer.hiddenCount) weitere Transaktionen")
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -266,7 +266,7 @@ struct CommandPaletteView: View {
                         .font(.callout.weight(.medium))
                     if let subtitle = entry.subtitle, subtitle != String(localized: "Bereich") {
                         Text(subtitle)
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -274,7 +274,7 @@ struct CommandPaletteView: View {
                 // Das Return-Symbol zeigt, welchen Treffer die Eingabetaste öffnet.
                 if isHighlighted {
                     Image(systemName: "return")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -294,12 +294,15 @@ struct CommandPaletteView: View {
         case .section(let section): (section.systemImage, AppPalette.brand)
         case .reviewQueue: ("checklist", AppPalette.warning)
         case .settings: ("gearshape", Color.secondary)
-        case .account: ("building.columns", AppPalette.information)
+        case .account(let account): ("building.columns", (model?.accountColors[account.id] ?? .gray).color)
         case .category(let category): (category.systemIconName, category.colorToken.color)
         case .tag(let tag): ("tag.fill", tag.colorToken.color)
         case .transaction(let transaction):
-            (transaction.amount.amount > 0 ? "arrow.down.left" : "arrow.up.right",
-             transaction.amount.amount > 0 ? AppPalette.positive : Color.secondary)
+            if let category = model?.categories.first(where: { $0.id == transaction.categoryID }) {
+                (category.systemIconName, category.colorToken.color)
+            } else {
+                ("tag", Color.secondary)
+            }
         }
     }
 }

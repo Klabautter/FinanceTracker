@@ -22,7 +22,7 @@ struct PocketTransactionPicker: View {
             Group {
                 switch model.candidatesScreenState {
                 case .loading:
-                    LoadingStateView(label: String(localized: "Lade verfügbare Transaktionen…"))
+                    LoadingStateView(label: String(localized: "Lade verfügbare Transaktionen …"))
                 case .failed(let message):
                     ErrorStateView(message: message) {
                         Task { await model.retryCandidates() }
@@ -32,7 +32,7 @@ struct PocketTransactionPicker: View {
                         title: isFiltered ? String(localized: "Keine Treffer") : String(localized: "Keine Transaktionen verfügbar"),
                         message: isFiltered
                             ? String(localized: "Ändere die Suche oder das Konto. Transaktionen, die schon in der Sammlung sind, stehen hier nicht.")
-                            : String(localized: "Alle vorhandenen Transaktionen liegen bereits im automatischen Scope oder wurden hinzugefügt."),
+                            : String(localized: "Alle vorhandenen Transaktionen sind bereits automatisch zugeordnet oder wurden hinzugefügt."),
                         systemImage: isFiltered ? "magnifyingglass" : "checkmark.circle"
                     )
                 case .content:
@@ -41,19 +41,11 @@ struct PocketTransactionPicker: View {
                             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                                 Text(row.merchant).fontWeight(.medium)
                                 Text("\(AppDateFormatter.day(row.date)) · \(row.account) · \(row.category)")
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Text(PrivacyAwareMoney.signed(row.transaction.amount, privacy: privacyState))
-                                .monospacedDigit()
-                                .accessibilityLabel(
-                                    PrivacyAwareMoney.accessibilityLabel(
-                                        row.transaction.amount,
-                                        privacy: privacyState,
-                                        signed: true
-                                    )
-                                )
+                            MoneyText(money: row.transaction.amount, signed: true)
                             Button("Hinzufügen") {
                                 Task {
                                     await model.include(row.transaction)
@@ -90,10 +82,15 @@ struct PocketTransactionPicker: View {
                 }
                 ToolbarItem {
                     Menu {
-                        Button("Alle Konten") { accountID = nil }
-                        ForEach(model.accounts) { account in
-                            Button(account.name) { accountID = account.id }
+                        Picker("Konto", selection: $accountID) {
+                            Text("Alle Konten").tag(UUID?.none)
+                            ForEach(model.accounts) { account in
+                                ColorMenuLabel(title: account.name, token: model.accountColors[account.id])
+                                    .tag(UUID?.some(account.id))
+                            }
                         }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     } label: {
                         Label(
                             accountID.flatMap { id in model.accounts.first { $0.id == id }?.name } ?? String(localized: "Alle Konten"),

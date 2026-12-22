@@ -48,7 +48,7 @@ struct ImportResult: Sendable, Equatable {
     var summaryMessage: String {
         var parts = [String(localized: "Importiert: \(importedCount)")]
         if updatedCount > cancelledPendingCount {
-            parts.append(String(localized: "Aktualisiert (Pending→Booked): \(updatedCount - cancelledPendingCount)"))
+            parts.append(String(localized: "Aktualisiert (Vorgemerkt → Gebucht): \(updatedCount - cancelledPendingCount)"))
         }
         if cancelledPendingCount > 0 {
             parts.append(String(localized: "Vormerkungen storniert: \(cancelledPendingCount)"))
@@ -806,7 +806,7 @@ struct ImportPipeline: Sendable {
 
             if var corrected = replay?.dateCorrections[rowOffset] {
                 if let collision = existingByFingerprint[fingerprint], collision.id != corrected.id {
-                    throw ImportError.unsupportedFormat(reason: String(localized: "Das korrigierte Buchungsdatum passt zu einer weiteren Buchung. Bitte prüfe den Auszug."))
+                    throw ImportError.unsupportedFormat(reason: String(localized: "Das korrigierte Buchungsdatum passt zu einer weiteren Transaktion. Bitte prüfe den Auszug."))
                 }
                 mutations.append(ImportMutation(transactionID: corrected.id, kind: .updated,
                                                 previousSnapshot: TransactionSnapshot(transaction: corrected)))

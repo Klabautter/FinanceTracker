@@ -12,7 +12,10 @@ final class PocketsModel {
     private let effectiveResolver = EffectiveTransactionResolver()
 
     private(set) var items: [PocketListItem] = []
-    private(set) var accounts: [Account] = []
+    private(set) var accounts: [Account] = [] {
+        didSet { accountColors = AccountColors(accounts) }
+    }
+    private(set) var accountColors = AccountColors()
     private(set) var categories: [Category] = []
     private(set) var excludedTransactionsByCollectionID: [UUID: [Transaction]] = [:]
     private(set) var overridesByCollectionID: [UUID: [TransactionCollectionOverride]] = [:]
@@ -490,6 +493,8 @@ final class PocketsModel {
             transaction: transaction,
             accountName: accountNamesByID[transaction.accountID] ?? String(localized: "Unbekanntes Konto"),
             categoryName: transaction.categoryID.flatMap { categoryNamesByID[$0] } ?? String(localized: "Ohne Kategorie"),
+            accountColor: accountColors[transaction.accountID],
+            assignedCategory: categories.first { $0.id == transaction.categoryID },
             overrideDecision: decision
         )
     }

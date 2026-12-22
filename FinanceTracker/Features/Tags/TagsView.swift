@@ -7,14 +7,12 @@ struct TagChip: View {
     var body: some View {
         HStack(spacing: 4) {
             if showsColorDot {
-                Circle()
-                    .fill(tag.colorToken.color)
-                    .frame(width: 7, height: 7)
+                ColorDot(token: tag.colorToken.categoryToken)
             }
             Text(tag.name)
                 .lineLimit(1)
         }
-        .font(.caption)
+        .font(AppTypography.metadata)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(Capsule().fill(AppFill.tinted(tag.colorToken.color)))
@@ -48,8 +46,7 @@ struct TagsView: View {
             } else {
                 scrollContent
                     .workspaceHeading(
-                        String(localized: "Tags"),
-                        eyebrow: String(localized: "Organisation")
+                        String(localized: "Tags")
                     )
                     .workspaceNavigationTitle(String(localized: "Tags"))
             }
@@ -80,10 +77,10 @@ struct TagsView: View {
                                 .onSubmit { createTag() }
                                 .accessibilityLabel("Name des neuen Tags")
                                 .frame(maxWidth: 320)
-                            Button("Erstellen", systemImage: "plus") { createTag() }
+                            Button("Anlegen", systemImage: "plus") { createTag() }
                                 .primaryActionStyle()
                                 .disabled(newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                .accessibilityLabel("Tag erstellen")
+                                .accessibilityLabel("Tag anlegen")
                         }
                         ColorSwatchPicker(
                             tokens: TagColorToken.allCases,
@@ -110,7 +107,7 @@ struct TagsView: View {
                     case .failed(let errorMessage):
                         loadFailureNotice(errorMessage)
                     case .empty:
-                        Text("Noch keine Tags. Erstelle deinen ersten Tag oben.")
+                        Text("Noch keine Tags. Lege deinen ersten Tag oben an.")
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("screen-ready-tags")
                     case .content:
@@ -162,24 +159,21 @@ struct TagsView: View {
             Spacer()
             let count = model.usageCount(for: tag.id)
             (count == 1 ? Text("1 Transaktion") : Text("\(count) Transaktionen"))
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
 
             Menu {
                 Menu("Farbe") {
                     ForEach(TagColorToken.allCases, id: \.self) { token in
-                        Button {
-                            var updated = tag
-                            updated.colorToken = token
-                            Task { await model.update(updated) }
-                        } label: {
-                            HStack {
-                                Circle().fill(token.color).frame(width: 10, height: 10)
-                                Text(token.localizedName)
-                                if tag.colorToken == token {
-                                    Image(systemName: "checkmark")
-                                }
+                        Toggle(isOn: Binding(
+                            get: { tag.colorToken == token },
+                            set: { _ in
+                                var updated = tag
+                                updated.colorToken = token
+                                Task { await model.update(updated) }
                             }
+                        )) {
+                            ColorMenuLabel(title: token.localizedName, token: token.categoryToken)
                         }
                     }
                 }

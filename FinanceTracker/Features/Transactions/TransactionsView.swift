@@ -269,8 +269,7 @@ private struct MacTransactionsContent: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeader(
-                String(localized: "Transaktionen"),
-                eyebrow: String(localized: "Alltag")
+                String(localized: "Transaktionen")
             ) {
                 Button { activeSheet = .reviewQueue } label: {
                     HStack(spacing: 6) {
@@ -300,7 +299,7 @@ private struct MacTransactionsContent: View {
         .workspaceCanvas()
         if let scope = model.inheritedAnalyticsScope {
             HStack {
-                Text(scope.summary).font(.caption).foregroundStyle(.secondary)
+                Text(scope.summary).font(AppTypography.metadata).foregroundStyle(.secondary)
                 Spacer()
                 Button("Analysefilter entfernen") { model.setMonthFilter(nil) }
                     .accessibilityIdentifier("transactions-clear-analytics-scope")
@@ -490,7 +489,7 @@ private struct MacTransactionsContent: View {
 
     private var reviewButtonTitle: String {
         guard let reviewCount, reviewCount > 0 else { return String(localized: "Prüfliste") }
-        return String(localized: "Prüfen · \(reviewCount)")
+        return String(localized: "\(reviewCount) zu prüfen")
     }
 
     private var reviewAccessibilityLabel: String {
@@ -634,14 +633,14 @@ private struct MacTransactionsContent: View {
             Picker("Kategorie", selection: $model.filterCategoryID) {
                 Text("Alle Kategorien").tag(UUID?.none)
                 ForEach(model.filterableCategories) { category in
-                    Text(category.name).tag(UUID?.some(category.id))
+                    CategoryMenuLabel(category: category).tag(UUID?.some(category.id))
                 }
             }
             tagFilterMenu
             Picker("Konto", selection: $model.filterAccountID) {
                 Text("Alle Konten").tag(UUID?.none)
                 ForEach(model.filterableAccounts, id: \.id) { account in
-                    Text(account.label).tag(UUID?.some(account.id))
+                    ColorMenuLabel(title: account.label, token: model.accountColors[account.id]).tag(UUID?.some(account.id))
                 }
             }
             Picker("Zeitraum", selection: $model.filterPeriod) {
@@ -675,20 +674,17 @@ private struct MacTransactionsContent: View {
     private var tagFilterMenu: some View {
         Menu {
             ForEach(model.allTags) { tag in
-                Button {
-                    if model.filterTagIDs.contains(tag.id) {
-                        model.filterTagIDs.remove(tag.id)
-                    } else {
-                        model.filterTagIDs.insert(tag.id)
-                    }
-                } label: {
-                    HStack {
-                        Circle().fill(tag.colorToken.color).frame(width: 8, height: 8)
-                        Text(tag.name)
-                        if model.filterTagIDs.contains(tag.id) {
-                            Image(systemName: "checkmark")
+                Toggle(isOn: Binding(
+                    get: { model.filterTagIDs.contains(tag.id) },
+                    set: { selected in
+                        if selected {
+                            model.filterTagIDs.insert(tag.id)
+                        } else {
+                            model.filterTagIDs.remove(tag.id)
                         }
                     }
+                )) {
+                    ColorMenuLabel(title: tag.name, token: tag.colorToken.categoryToken)
                 }
             }
             if !model.filterTagIDs.isEmpty {
@@ -778,7 +774,7 @@ private struct MacTransactionsTable: View {
                 (model.canLoadMore
                     ? Text("\(model.visibleTransactions.count) angezeigt · weitere Transaktionen verfügbar")
                     : Text("\(model.visibleTransactions.count) angezeigt"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppTypography.metadata).foregroundStyle(.secondary)
                 Spacer()
                 if model.canLoadMore {
                     Button("Weitere laden") {
@@ -822,7 +818,7 @@ private struct MacTransactionsTable: View {
                     .layoutPriority(1)
                 if let note = txn.note, !note.isEmpty {
                     Text(note)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -836,10 +832,17 @@ private struct MacTransactionsTable: View {
     private func accountCell(_ txn: Transaction) -> some View {
         withTransactionContextMenu(
             txn,
-            Text(model.accountLabelsByID[txn.accountID] ?? "–")
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            HStack(spacing: 6) {
+                if let label = model.accountLabelsByID[txn.accountID] {
+                    ColorDot(token: model.accountColors[txn.accountID])
+                    Text(label)
+                } else {
+                    Text(verbatim: "–")
+                }
+            }
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
         )
     }
 
@@ -850,20 +853,7 @@ private struct MacTransactionsTable: View {
         let category = model.category(for: txn)
         return withTransactionContextMenu(
             txn,
-            HStack(spacing: 6) {
-                if let category {
-                    IconTile(systemName: category.systemIconName, color: category.colorToken.color, size: 20)
-                    Text(category.name)
-                } else {
-                    Text(Category.uncategorizedDisplayName)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            // Gleiche Zeilenhöhe mit und ohne Kategorie-Symbol.
-            .frame(minHeight: 20)
-            .font(.callout)
-            .lineLimit(1)
-            .help(category?.name ?? Category.uncategorizedDisplayName)
+            CategoryCell(category: category)
         )
     }
 
@@ -886,7 +876,7 @@ private struct MacTransactionsTable: View {
                             .fixedSize()
                         Image(systemName: pending ? "clock" : "xmark")
                     }
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 }
@@ -920,16 +910,22 @@ private struct MacTransactionsTable: View {
                 ForEach(model.parentCategories) { parent in
                     let children = model.categories.filter { $0.parentID == parent.id }
                     if children.isEmpty {
-                        Button(parent.name) {
+                        Button {
                             Task { await model.changeCategory(txn, to: parent.id) }
+                        } label: {
+                            CategoryMenuLabel(category: parent)
                         }
                     } else {
-                        Menu(parent.name) {
+                        Menu {
                             ForEach(children) { child in
-                                Button(child.name) {
+                                Button {
                                     Task { await model.changeCategory(txn, to: child.id) }
+                                } label: {
+                                    CategoryMenuLabel(category: child)
                                 }
                             }
+                        } label: {
+                            CategoryMenuLabel(category: parent)
                         }
                     }
                 }
@@ -940,15 +936,11 @@ private struct MacTransactionsTable: View {
                     Text("Noch keine Tags")
                 }
                 ForEach(model.allTags) { tag in
-                    Button {
-                        Task { await model.toggleTag(tag.id, on: txn) }
-                    } label: {
-                        HStack {
-                            Text(tag.name)
-                            if (txn.tagIDs ?? []).contains(tag.id) {
-                                Image(systemName: "checkmark")
-                            }
-                        }
+                    Toggle(isOn: Binding(
+                        get: { (txn.tagIDs ?? []).contains(tag.id) },
+                        set: { _ in Task { await model.toggleTag(tag.id, on: txn) } }
+                    )) {
+                        ColorMenuLabel(title: tag.name, token: tag.colorToken.categoryToken)
                     }
                 }
             }
@@ -990,7 +982,7 @@ private struct MacTransactionsTable: View {
         case .purchase: String(localized: "Ausgabe")
         case .income: String(localized: "Einnahme")
         case .refund: String(localized: "Erstattung")
-        case .transfer: String(localized: "Transfer")
+        case .transfer: String(localized: "Umbuchung")
         case .fee, .cashback, .unknown: kind.displayName
         }
     }
@@ -1007,7 +999,11 @@ private struct MacTransactionsTable: View {
             } else {
                 Menu("Als Abhebung gutschreiben") {
                     ForEach(targets) { cash in
-                        Button(cash.name) { Task { await model.mirrorCashWithdrawal(txn, into: cash) } }
+                        Button {
+                            Task { await model.mirrorCashWithdrawal(txn, into: cash) }
+                        } label: {
+                            ColorMenuLabel(title: cash.name, token: model.accountColors[cash.id])
+                        }
                     }
                 }
             }
@@ -1159,7 +1155,7 @@ private struct TransactionInspectorPane: View {
             }
 
             Text("Bulk-Aktionen (Kategorie, Tags, Prüfstatus) findest du in der Toolbar.")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1237,10 +1233,9 @@ private struct MobileTransactionsContent: View {
                     TransactionDetailSheet(transactionID: id, dependencies: dependencies)
                 }
             }
-            // Klassischer großer Titel: Er wandert beim Scrollen in die
-            // Leiste. `.inlineLarge` blieb bei dieser Liste dauerhaft groß.
+            // Wie in Plan und Analyse: groß und linksbündig in der Leiste.
             .navigationTitle(isSearchTab ? String(localized: "Suche") : String(localized: "Transaktionen"))
-            .toolbarTitleDisplayMode(.large)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .task(id: model.dataRevision) {
                 await model.refresh()
                 consumePendingRoute()
@@ -1271,7 +1266,7 @@ private struct MobileTransactionsContent: View {
     private var mobileContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let scope = model.inheritedAnalyticsScope {
-                Text(scope.summary).font(.caption).foregroundStyle(.secondary)
+                Text(scope.summary).font(AppTypography.metadata).foregroundStyle(.secondary)
                     .padding(.horizontal, AppLayout.pageHorizontalPadding)
                 Button("Analysefilter entfernen") { model.setMonthFilter(nil) }
                     .padding(.horizontal, AppLayout.pageHorizontalPadding)
@@ -1405,9 +1400,9 @@ private struct MobileTransactionsContent: View {
                     activeSheet = .reviewQueue
                 } label: {
                     if let reviewCount, reviewCount > 0 {
-                        Label("Prüfen (\(reviewCount))", systemImage: "checkmark.circle")
+                        Label("\(reviewCount) zu prüfen", systemImage: "checkmark.circle")
                     } else {
-                        Label("Prüfen", systemImage: "checkmark.circle")
+                        Label("Prüfliste", systemImage: "checkmark.circle")
                     }
                 }
                 .accessibilityLabel(reviewCount.map { String(localized: "Prüfliste öffnen, \($0) offen") } ?? String(localized: "Prüfliste öffnen"))
@@ -1582,39 +1577,35 @@ private struct MobileTransactionsContent: View {
                 .padding(.vertical, 4)
                 .listRowSeparator(.hidden)
             }
+            .untitledSection()
             .listSectionSeparator(.hidden)
         }
     }
 
     /// Jeder gesetzte Filter als Chip mit Kreuz; der Kategoriefilter trägt
-    /// die Farbe der Kategorie.
+    /// die Farbe der Kategorie, ebenso Konto und Tag die ihre.
     private var filterChips: some View {
         FlowLayout(spacing: 6) {
             ForEach(model.activeFilters, id: \.self) { filter in
                 let title = model.title(for: filter)
-                let category = filterCategory(filter)
+                let token = model.colorToken(for: filter)
                 Button { model.clearFilter(filter) } label: {
                     HStack(spacing: 4) {
-                        if let category { CategoryDot(category: category) }
+                        if let token { ColorDot(token: token) }
                         Text(title)
                         Image(systemName: "xmark")
-                            .font(.caption2.weight(.bold))
+                            .font(AppTypography.compactMetadata.weight(.bold))
                     }
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill((category?.colorToken.pastel ?? Color.accentColor).opacity(0.2)))
-                    .foregroundStyle(category == nil ? Color.accentColor : Color.primary)
+                    .background(Capsule().fill((token?.color ?? Color.accentColor).opacity(0.2)))
+                    .foregroundStyle(token == nil ? Color.accentColor : Color.primary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Filter entfernen: \(title)"))
             }
         }
-    }
-
-    private func filterCategory(_ filter: TransactionActiveFilter) -> Category? {
-        guard case .category(let id) = filter else { return nil }
-        return model.categoriesByID[id]
     }
 
     /// Such-Tab ohne Eingabe: Abkürzungen statt einer Anleitung.
@@ -1707,7 +1698,7 @@ private struct MobileTransactionsContent: View {
         .fixedSize()
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule().fill(CategoryColorToken.areaColor(for: category).opacity(0.2)))
+        .background(Capsule().fill(CategoryColorToken.color(for: category).opacity(0.2)))
     }
 
     private func suggestionChip(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -1754,8 +1745,10 @@ private struct MobileTransactionsContent: View {
             Menu {
                 // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
                 ForEach(model.assignableCategories) { category in
-                    Button(category.name) {
+                    Button {
                         Task { await model.changeCategory(txn, to: category.id) }
+                    } label: {
+                        CategoryMenuLabel(category: category)
                     }
                 }
                 Divider()
@@ -1781,7 +1774,7 @@ private struct MobileTransactionsContent: View {
                 Text("Ohne Kategorie").tag(UUID?.none)
                 // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
                 ForEach(model.assignableCategories) { category in
-                    Text(category.name).tag(UUID?.some(category.id))
+                    CategoryMenuLabel(category: category).tag(UUID?.some(category.id))
                 }
             }
             Divider()
@@ -1871,7 +1864,7 @@ private struct MobileTransactionsFilterSheet: View {
                     Picker("Kategorie", selection: $model.filterCategoryID) {
                         Text("Alle Kategorien").tag(UUID?.none)
                         ForEach(model.filterableCategories) { category in
-                            Text(category.name).tag(UUID?.some(category.id))
+                            CategoryMenuLabel(category: category).tag(UUID?.some(category.id))
                         }
                     }
                 }
@@ -1879,7 +1872,7 @@ private struct MobileTransactionsFilterSheet: View {
                     Picker("Konto", selection: $model.filterAccountID) {
                         Text("Alle Konten").tag(UUID?.none)
                         ForEach(model.filterableAccounts, id: \.id) { account in
-                            Text(account.label).tag(UUID?.some(account.id))
+                            ColorMenuLabel(title: account.label, token: model.accountColors[account.id]).tag(UUID?.some(account.id))
                         }
                     }
                     Picker("Zeitraum", selection: $model.filterPeriod) {
@@ -1920,7 +1913,7 @@ private struct MobileTransactionsFilterSheet: View {
                                 }
                             } label: {
                                 HStack {
-                                    Circle().fill(tag.colorToken.color).frame(width: 8, height: 8)
+                                    ColorDot(token: tag.colorToken.categoryToken)
                                     Text(tag.name)
                                     Spacer()
                                     if model.filterTagIDs.contains(tag.id) {

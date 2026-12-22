@@ -18,7 +18,7 @@ struct ChartHoverTooltip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(AppTypography.metadata.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             ForEach(rows) { row in
@@ -30,11 +30,11 @@ struct ChartHoverTooltip: View {
                             .accessibilityHidden(true)
                     }
                     Text(row.label)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .lineLimit(1)
                     Spacer(minLength: AppSpacing.s)
                     Text(row.value)
-                        .font(.caption.monospacedDigit().weight(.medium))
+                        .font(AppTypography.metadata.monospacedDigit().weight(.medium))
                 }
             }
         }

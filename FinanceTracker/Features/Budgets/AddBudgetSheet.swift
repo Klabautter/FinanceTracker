@@ -39,20 +39,22 @@ struct AddBudgetSheet: View {
     var body: some View {
         AdaptiveSheet(title: editing == nil ? String(localized: "Neues Budget") : String(localized: "Budget bearbeiten")) {
             Form {
-                Section("Budget") {
-                    TextField("Name (z. B. Lebensmittel)", text: $model.name)
-                        .accessibilityLabel("Name")
+                Section {
+                    LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Lebensmittel"), text: $model.name)
 
                     // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe;
                     // er zeigt das gewählte Symbol selbst.
-                    FinanceIconPicker(selection: $model.iconInput)
+                    LabeledContent("Symbol") {
+                        FinanceIconPicker(selection: $model.iconInput)
+                    }
 
-                    DecimalInputField(title: model.limitTitle, rowLabel: model.limitTitle, value: $model.amount)
+                    DecimalInputField(title: model.limitTitle, currency: dependencies.baseCurrency, value: $model.amount)
                 }
+                .untitledSection()
 
                 Section("Kategorien") {
                     if model.loadState.isLoading || model.loadState == .idle {
-                        Text("Lade Kategorien…").foregroundStyle(.secondary)
+                        Text("Lade Kategorien …").foregroundStyle(.secondary)
                     } else if model.leafCategories.isEmpty && model.loadState == .loaded {
                         Text("Noch keine Ausgabenkategorien. Lege unten eine an.").foregroundStyle(.secondary)
                     } else {
@@ -64,9 +66,7 @@ struct AddBudgetSheet: View {
                                     HStack(spacing: 8) {
                                         Image(systemName: model.selectedCategoryIDs.contains(category.id) ? "checkmark.circle.fill" : "circle")
                                             .foregroundStyle(model.selectedCategoryIDs.contains(category.id) ? Color.accentColor : Color.secondary)
-                                        #if os(iOS)
                                         CategoryDot(category: category)
-                                        #endif
                                         Text(category.name)
                                             .foregroundStyle(.primary)
                                             .lineLimit(2)
@@ -83,7 +83,7 @@ struct AddBudgetSheet: View {
                     }
                     if !model.legacyCategoryIDs.isEmpty {
                         Text("Diese bisherigen Kategorien sind nicht mehr direkt zuweisbar. Du kannst sie entfernen und durch Unterkategorien ersetzen.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         ForEach(model.legacyCategoryIDs.sorted { $0.uuidString < $1.uuidString }, id: \.self) { id in
                             HStack {
@@ -102,17 +102,6 @@ struct AddBudgetSheet: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Neue Kategorie anlegen und für dieses Budget auswählen")
                 }
-                .sheet(isPresented: $createsCategory) {
-                    CategoryEditorSheet(
-                        dependencies: dependencies,
-                        editing: nil,
-                        onSaved: {},
-                        onCreated: { category in
-                            model.adoptCreatedCategory(category)
-                        },
-                        suggestedName: model.name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : model.name
-                    )
-                }
 
                 Section("Zeitraum") {
                     Picker("Zeitraum", selection: $model.useSalaryCycle) {
@@ -123,8 +112,8 @@ struct AddBudgetSheet: View {
 
                     if model.useSalaryCycle {
                         if model.incomeCommitments.isEmpty {
-                            Text("Keine Fix-Einnahmen vorhanden. Erfasse zuerst dein Gehalt unter „Wiederkehrend“.")
-                                .font(.caption)
+                            Text("Keine Fix-Einnahmen vorhanden. Lege zuerst einen Zahlungsplan für dein Gehalt unter „Wiederkehrend“ an.")
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(AppPalette.critical)
                         } else {
                             Picker("Einkommen", selection: $model.salaryIncomeID) {
@@ -140,9 +129,10 @@ struct AddBudgetSheet: View {
                 Section {
                     Toggle("Rest in nächsten Monat übertragen", isOn: $model.rolloverAccumulate)
                 }
+                .untitledSection()
 
                 Section {
-                    DecimalInputField(title: String(localized: "Zielbetrag (z. B. 1200)"), value: $model.targetAmount)
+                    DecimalInputField(title: String(localized: "Zielbetrag"), currency: dependencies.baseCurrency, value: $model.targetAmount)
                     Toggle("Zieldatum setzen", isOn: $model.hasTargetDate)
                     if model.hasTargetDate {
                         DatePicker("Zieldatum", selection: $model.targetDate, displayedComponents: .date)
@@ -150,7 +140,7 @@ struct AddBudgetSheet: View {
                 } header: {
                     Text("Sparziel (optional)")
                 } footer: {
-                    Text("Sparziele nutzen Rücklagen-Budgets: Der verbleibende Rest zählt als Gespartes.")
+                    Text("Sparziele nutzen Rücklagen-Budgets: Was übrig ist, zählt als gespart.")
                 }
 
                 if let errorMessage = model.loadState.failureMessage ?? model.actionError {
@@ -159,6 +149,17 @@ struct AddBudgetSheet: View {
                 }
             }
             .financeFormStyle()
+            .sheet(isPresented: $createsCategory) {
+                CategoryEditorSheet(
+                    dependencies: dependencies,
+                    editing: nil,
+                    onSaved: {},
+                    onCreated: { category in
+                        model.adoptCreatedCategory(category)
+                    },
+                    suggestedName: model.name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : model.name
+                )
+            }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

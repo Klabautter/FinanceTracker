@@ -319,7 +319,7 @@ struct PDFStatementImportTests {
     func rejectsPDFWithoutTable() {
         let data = Self.makePDF(pages: [[Text(string: "Nur ein Brief ohne Tabelle", x: 74, top: 100)]])
         #expect(throws: ImportError.unsupportedFormat(
-            reason: "Im PDF wurde keine Umsatztabelle mit Datum und Betrag gefunden."
+            reason: "Im PDF wurde keine Transaktionstabelle mit Datum und Betrag gefunden."
         )) {
             try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "brief.pdf", data: data))
         }

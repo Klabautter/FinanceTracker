@@ -222,11 +222,11 @@ struct CategoryAreaColorTests {
     @Test func categoryKeepsItsOwnToneNextToDuplicates() {
         let groceries = Category(name: "Lebensmittel", systemIconName: "cart", colorToken: .green)
         let garden = Category(name: "Garten", systemIconName: "leaf", colorToken: .green)
-        #expect(CategoryColorToken.areaToken(for: groceries) == .green)
-        #expect(CategoryColorToken.areaToken(for: garden) == CategoryColorToken.areaToken(for: groceries))
+        #expect(CategoryColorToken.token(for: groceries) == .green)
+        #expect(CategoryColorToken.token(for: garden) == CategoryColorToken.token(for: groceries))
     }
 
     @Test func missingCategoryIsGray() {
-        #expect(CategoryColorToken.areaToken(for: nil) == .gray)
+        #expect(CategoryColorToken.token(for: nil) == .gray)
     }
 }

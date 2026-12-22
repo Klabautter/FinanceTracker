@@ -185,7 +185,11 @@ struct DataIntegrityRoadmapTests {
         #expect(DecimalInputField.parse("1,500", locale: english) == 1500)
         #expect(DecimalInputField.parse("1.500", locale: english) == Decimal(string: "1.5"))
         #expect(DecimalInputField.parse("12-3", locale: german) == nil)
-        #expect(DecimalInputField.editText(Decimal(string: "1500.5")!, locale: german) == "1500,5")
+        #expect(DecimalInputField.editText(Decimal(string: "1500.5")!, locale: german) == "1500,50")
+        #expect(DecimalInputField.editText(985, locale: german) == "985,00")
+        // Das Echo erscheint nur, wenn die Eingabe anders verstanden wurde.
+        #expect(!DecimalInputField.needsEcho("23,40", locale: german))
+        #expect(DecimalInputField.needsEcho("1.500", locale: german))
     }
 
     // MARK: - CSV ohne erkennbaren Dezimaltrenner

@@ -96,8 +96,7 @@ struct FixkostenView: View {
         .workspaceNavigationTitle(String(localized: "Wiederkehrend"))
         .workspaceHeading(
             String(localized: "Wiederkehrend"),
-            subtitle: String(localized: "Fixkosten, Abos und geplante Einnahmen"),
-            eyebrow: String(localized: "Planung")
+            subtitle: String(localized: "Fixkosten, Abos und geplante Einnahmen")
         )
         .workspaceCanvas()
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
@@ -111,9 +110,9 @@ struct FixkostenView: View {
                 Button {
                     activeSheet = .create
                 } label: {
-                    Label("Neuer Eintrag", systemImage: "plus")
+                    Label("Neuer Zahlungsplan", systemImage: "plus")
                 }
-                .accessibilityLabel("Zahlungsplan oder wiederkehrende Einnahme erfassen")
+                .accessibilityLabel("Neuen Zahlungsplan anlegen")
                 .help("Neuen Zahlungsplan anlegen")
             }
             #if os(macOS)
@@ -220,7 +219,7 @@ struct FixkostenView: View {
                     if model.upcomingWithin30Days.isEmpty {
                         EmptyStateView(
                             title: String(localized: "Keine offenen Termine"),
-                            message: String(localized: "In den nächsten 30 Tagen ist nichts fällig. Alle Einträge findest du unter Zahlungspläne."),
+                            message: String(localized: "In den nächsten 30 Tagen ist nichts fällig. Alles Weitere findest du unter Zahlungspläne."),
                             systemImage: "calendar.badge.checkmark"
                         )
                         .frame(height: 280)
@@ -289,7 +288,7 @@ struct FixkostenView: View {
                 .id(row.id)
         } else {
             ContentUnavailableView(
-                "Kein Eintrag ausgewählt",
+                "Kein Zahlungsplan ausgewählt",
                 systemImage: "sidebar.right",
                 description: Text("Wähle eine Zeile aus, um Details zu sehen.")
             )
@@ -347,11 +346,7 @@ struct FixkostenView: View {
 
     private func nameCell(_ row: FixkostenOverviewRow) -> some View {
         HStack(spacing: AppSpacing.s) {
-            IconTile(
-                systemName: row.direction == .income ? "arrow.down.left" : "arrow.up.right",
-                color: row.direction == .income ? AppPalette.positive : AppPalette.critical,
-                size: 24
-            )
+            CategoryAvatar(category: model.category(for: row.commitment), isPlannedIncome: row.direction == .income, size: 24)
             Text(row.name)
                 .fontWeight(.medium)
                 .lineLimit(1)
@@ -361,13 +356,8 @@ struct FixkostenView: View {
     }
 
     private func amountCell(_ row: FixkostenOverviewRow) -> some View {
-        Text(PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState))
-            .monospacedDigit()
-            .foregroundStyle(row.direction == .income ? AppPalette.positive : Color.primary)
+        MoneyText(money: Money(amount: row.signedAmount, currency: row.currency), signed: true)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityLabel(
-                PrivacyAwareMoney.accessibilityLabel(row.signedAmount, currency: row.currency, privacy: privacyState)
-            )
     }
 
     private func statusBadge(_ row: FixkostenOverviewRow) -> some View {
@@ -387,7 +377,7 @@ struct FixkostenView: View {
             Section {
                 PlainDetailHero(
                     label: "\(row.name) · \(row.commitment.cadence.displayName)",
-                    amount: PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState),
+                    amount: PrivacyAwareMoney.signed(Money(amount: row.signedAmount, currency: row.currency), privacy: privacyState),
                     amountTint: row.direction == .income && !privacyState.hidesAmounts ? AppPalette.positive : .primary,
                     status: row.statusTitle,
                     statusSystemImage: row.status.systemImage,
@@ -396,28 +386,29 @@ struct FixkostenView: View {
                 )
                 .listRowSeparator(.hidden)
             }
+            .untitledSection()
             #else
             Section {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    Label(
-                        row.name,
-                        systemImage: row.direction == .income ? "arrow.down.circle.fill" : "arrow.up.circle.fill"
-                    )
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(row.direction == .income ? AppPalette.positive : .primary)
-                    Text(PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState))
-                        .font(.title2.monospacedDigit())
+                    HStack(spacing: AppSpacing.s) {
+                        CategoryAvatar(category: model.category(for: row.commitment), isPlannedIncome: row.direction == .income)
+                        Text(row.name)
+                            .font(.title3.weight(.semibold))
+                    }
+                    MoneyText(money: Money(amount: row.signedAmount, currency: row.currency), signed: true)
+                        .font(.title2)
                     Label(row.statusTitle, systemImage: row.status.systemImage)
                         .foregroundStyle(row.status.color)
                 }
                 .padding(.vertical, AppSpacing.xs)
             }
+            .untitledSection()
             #endif
             Section("Planung") {
                 LabeledContent("Nächster Termin", value: row.nextDate.map { AppDateFormatter.weekdayDay($0) } ?? String(localized: "Nicht geplant"))
                 if row.nextDate == nil && row.commitment.status == .active {
                     Text("Ohne nächsten Termin erscheint diese Zahlung nicht in der Vorschau.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(AppTypography.metadata).foregroundStyle(.secondary)
                     Button("Termin festlegen") { activeSheet = .edit(row.commitment) }
                         .accessibilityIdentifier("recurring-set-date")
                 }
@@ -432,15 +423,7 @@ struct FixkostenView: View {
                 LabeledContent("Betragsart", value: row.commitment.amountPolicy.displayName)
                 LabeledContent("Kategorie") {
                     if let category = model.category(for: row.commitment) {
-                        #if os(iOS)
-                        HStack(spacing: AppSpacing.s) {
-                            CategoryDot(category: category)
-                            Text(category.name)
-                        }
-                        #else
-                        Label(category.name, systemImage: category.systemIconName)
-                            .foregroundStyle(category.colorToken.color)
-                        #endif
+                        CategoryCell(category: category)
                     } else {
                         Text(Category.uncategorizedDisplayName).foregroundStyle(.secondary)
                     }
@@ -459,6 +442,7 @@ struct FixkostenView: View {
                     Text("Löschen").foregroundStyle(AppPalette.critical)
                 }
             }
+            .untitledSection()
             #if os(iOS)
             .listSectionSeparator(.hidden)
             #endif
@@ -492,6 +476,7 @@ struct FixkostenView: View {
                         .plainListRow()
                 }
             }
+            .untitledSection()
             // Immer da, auch ohne neue: Man soll sehen, wo Erkanntes landet.
             Section {
                 Button {
@@ -504,13 +489,14 @@ struct FixkostenView: View {
                 .plainListRow()
                 .accessibilityIdentifier("recurring-suggestions-review")
             }
+            .untitledSection()
             ForEach(FixkostenPresentation.mobileGroups(rows: rows, upcoming: model.upcomingWithin30Days), id: \.group) { group, items in
                 Section {
                     if group == .thisWeek || group == .later {
                         let sections = FixkostenPresentation.daySections(for: items)
                         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                             Text(section.title())
-                                .font(.footnote.weight(.semibold))
+                                .font(AppTypography.sectionSubtitle.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .padding(.top, index == 0 ? AppSpacing.xs : AppSpacing.m)
                                 .padding(.bottom, 2)
@@ -593,7 +579,7 @@ struct FixkostenView: View {
         switch model.suggestions.count {
         case 0: model.hiddenSuggestions.isEmpty
             ? String(localized: "Vorschläge")
-            : String(localized: "Ignorierte Vorschläge")
+            : String(localized: "Ausgeblendete Vorschläge")
         case 1: String(localized: "1 Vorschlag prüfen")
         default: String(localized: "\(model.suggestions.count) Vorschläge prüfen")
         }
@@ -603,14 +589,15 @@ struct FixkostenView: View {
     private var emptyList: some View {
         EmptyStateView(
             title: String(localized: "Noch keine Zahlungspläne"),
-            message: String(localized: "Erfasse wiederkehrende Beträge wie Miete, Abos oder Gehalt. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor."),
+            message: String(localized: "Lege Zahlungspläne für Miete, Abos oder Gehalt an. Regelmäßige Ausgaben erkennt die App auch selbst und schlägt sie hier vor."),
             systemImage: "calendar.badge.plus"
         ) {
-            Button("Ersten Eintrag hinzufügen") { activeSheet = .create }
+            Button("Ersten Zahlungsplan anlegen") { activeSheet = .create }
                 .primaryActionStyle()
         }
     }
 
+    #if os(macOS)
     private var summaryBar: some View {
         PlanningSummaryHero(
             title: String(localized: "Pro Monat"),
@@ -620,9 +607,7 @@ struct FixkostenView: View {
             metrics: recurringSummaryMetrics,
             notice: recurringCurrencyNotice
         )
-        #if os(macOS)
         .padding(.horizontal, AppLayout.pageHorizontalPadding)
-        #endif
         .accessibilityLabel("Monatlicher Überblick")
     }
 
@@ -643,55 +628,24 @@ struct FixkostenView: View {
         ]
     }
 
-    private var upcomingPayments: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Als Nächstes")
-                    .font(.headline)
-                Spacer()
-                Text("kommende 30 Tage")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 0) {
-                    ForEach(Array(model.upcomingWithin30Days.prefix(3).enumerated()), id: \.element.id) { index, entry in
-                        if index > 0 {
-                            Divider()
-                                .frame(height: 42)
-                                .padding(.horizontal, AppSpacing.m)
-                        }
-                        upcomingPaymentButton(entry)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    ForEach(model.upcomingWithin30Days.prefix(3)) { entry in
-                        upcomingPaymentButton(entry)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, AppSpacing.l)
-        .padding(.vertical, AppSpacing.m)
-        .accessibilityElement(children: .contain)
-    }
-
     private func upcomingPaymentButton(_ entry: FixkostenModel.UpcomingEntry) -> some View {
         Button {
             openUpcoming(entry)
         } label: {
             HStack(spacing: AppSpacing.m) {
                 DateBadge(date: entry.scheduledDate)
+                CategoryAvatar(
+                    category: model.category(for: entry.commitment),
+                    isPlannedIncome: entry.commitment.direction == .income,
+                    size: 30
+                )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.commitment.name)
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                     Text(upcomingSubtitle(entry))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(entry.isOverdue ? AnyShapeStyle(AppPalette.warning) : AnyShapeStyle(.secondary))
                         .lineLimit(2)
                 }
@@ -705,15 +659,11 @@ struct FixkostenView: View {
                 .font(AppTypography.amount.monospacedDigit())
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(entry.commitment.direction == .income ? AppPalette.positive : Color.primary)
-                #if os(macOS)
-                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
-                #endif
+                .foregroundStyle(entry.commitment.direction == .income && !privacyState.hidesAmounts ? AppPalette.positive : Color.primary)
+                Image(systemName: "chevron.right").font(AppTypography.compactMetadata.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.vertical, 8)
-            #if os(macOS)
             .padding(.horizontal, 8)
-            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -732,12 +682,7 @@ struct FixkostenView: View {
         if entry.isOverdue {
             return String(localized: "Überfällig seit \(date) · \(cadence) · \(direction)")
         }
-        #if os(iOS)
-        // Vorzeichen und Farbe des Betrags zeigen die Richtung bereits.
-        return "\(date) · \(cadence)"
-        #else
         return "\(date) · \(cadence) · \(direction)"
-        #endif
     }
 
     private func upcomingAccessibilityLabel(_ entry: FixkostenModel.UpcomingEntry) -> String {
@@ -755,16 +700,12 @@ struct FixkostenView: View {
     }
 
     private func openUpcoming(_ entry: FixkostenModel.UpcomingEntry) {
-        #if os(macOS)
         selectedCommitmentID = entry.commitment.id
         showsInspector = true
-        #else
-        pushedCommitmentID = entry.commitment.id
-        #endif
     }
 
     private var filterBar: some View {
-        FilterBar(searchText: $searchText, searchPrompt: String(localized: "Einträge suchen")) {
+        FilterBar(searchText: $searchText, searchPrompt: String(localized: "Zahlungspläne suchen")) {
             Picker(selection: $filter) {
                 ForEach(FixkostenOverviewFilter.allCases) { filter in
                     Text(filter.title).tag(filter)
@@ -772,12 +713,8 @@ struct FixkostenView: View {
             } label: {
                 Label("Status: \(filter.title)", systemImage: "line.3.horizontal.decrease")
             }
-            #if os(macOS)
             .pickerStyle(.segmented)
             .labelsHidden()
-            #else
-            .pickerStyle(.menu)
-            #endif
             .accessibilityLabel("Zahlungspläne filtern")
         }
     }
@@ -801,11 +738,6 @@ struct FixkostenView: View {
         .accessibilityIdentifier("recurring-workspace")
     }
 
-    @ViewBuilder
-    private var suggestionBanner: some View {
-        if let series = model.suggestions.first { suggestionRow(series) }
-    }
-
     /// Ausgeblendete Vorschläge bleiben erreichbar: Wer „Nicht anzeigen“
     /// versehentlich geklickt hat, holt sie hier zurück.
     @ViewBuilder
@@ -816,11 +748,12 @@ struct FixkostenView: View {
                     ForEach(Array(model.hiddenSuggestions.enumerated()), id: \.element.id) { index, series in
                         if index > 0 { Divider() }
                         HStack(spacing: AppSpacing.s) {
+                            CategoryAvatar(category: model.category(for: series), size: 30)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(series.displayName)
                                     .lineLimit(1)
                                 Text("\(FixkostenPresentation.suggestionSubtitle(cadence: series.cadence.displayName, occurrenceCount: series.occurrences.count)) · \(model.accountLabel(for: series))")
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(2)
                             }
@@ -858,15 +791,14 @@ struct FixkostenView: View {
     }
 
     private func suggestionRow(_ series: RecurringSeries) -> some View {
-        #if os(macOS)
         HStack(spacing: AppSpacing.s) {
-            IconTile(systemName: "sparkles", color: AppPalette.brand, size: 30)
+            CategoryAvatar(category: model.category(for: series), size: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(series.displayName)
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Text("\(FixkostenPresentation.suggestionSubtitle(cadence: series.cadence.displayName, occurrenceCount: series.occurrences.count)) · \(model.accountLabel(for: series))")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -878,7 +810,7 @@ struct FixkostenView: View {
             .secondaryActionStyle()
             .controlSize(.small)
             .accessibilityLabel("Vorschlag \(series.displayName) bestätigen")
-            Button("Nicht anzeigen") {
+            Button("Ausblenden") {
                 Task { await model.dismissSuggestion(series) }
             }
             .buttonStyle(.borderless)
@@ -889,92 +821,6 @@ struct FixkostenView: View {
         .padding(.vertical, AppSpacing.s)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Vorschlag für \(series.displayName)")
-        #else
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            HStack(spacing: AppSpacing.s) {
-                IconTile(systemName: "sparkles", color: AppPalette.brand, size: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(series.displayName)
-                        .fontWeight(.medium)
-                        .lineLimit(1)
-                    Text("\(FixkostenPresentation.suggestionSubtitle(cadence: series.cadence.displayName, occurrenceCount: series.occurrences.count)) · \(model.accountLabel(for: series))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: AppSpacing.s)
-                MoneyText(money: Money(amount: series.medianAmount, currency: series.currency))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            HStack(spacing: AppSpacing.s) {
-                Button("Bestätigen") {
-                    Task { await model.confirmSuggestion(series, categoryID: series.categoryID) }
-                }
-                .secondaryActionStyle()
-                .controlSize(.small)
-                .accessibilityLabel("Vorschlag \(series.displayName) bestätigen")
-                Button("Nicht anzeigen") {
-                    Task { await model.dismissSuggestion(series) }
-                }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .accessibilityLabel("Vorschlag \(series.displayName) ausblenden")
-            }
-            .padding(.leading, 30 + AppSpacing.s)
-        }
-        .padding(.horizontal, AppSpacing.m)
-        .padding(.vertical, AppSpacing.s)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Vorschlag für \(series.displayName)")
-        #endif
-    }
-
-    private func commitmentRow(_ row: FixkostenOverviewRow) -> some View {
-        HStack(spacing: AppSpacing.m) {
-            IconTile(systemName: row.status.tileSymbol, color: row.status.color, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                // Der Status steht rechts unter dem Betrag: zu dritt passt die
-                // Zeile auf dem iPhone nicht in eine Zeile.
-                Text("\(row.commitment.cadence.displayName) · \(row.nextDate.map { AppDateFormatter.day($0) } ?? String(localized: "kein Termin"))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if model.orphanedCommitmentIDs.contains(row.id) {
-                    Label("Konto nicht mehr vorhanden: Zahlungen werden nicht erkannt", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(AppPalette.warning)
-                }
-            }
-            .layoutPriority(1)
-            Spacer(minLength: AppSpacing.s)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(PrivacyAwareMoney.decimalString(row.signedAmount, currency: row.currency, privacy: privacyState))
-                    .font(AppTypography.amount.monospacedDigit())
-                    .foregroundStyle(row.direction == .income ? AppPalette.positive : .primary)
-                Text(row.statusTitle)
-                    .font(.caption)
-                    .foregroundStyle(row.status.color)
-            }
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .padding(.vertical, 2)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(commitmentAccessibilityLabel(row))
-    }
-
-    private func commitmentAccessibilityLabel(_ row: FixkostenOverviewRow) -> String {
-        let amount = PrivacyAwareMoney.accessibilityLabel(row.signedAmount, currency: row.currency, privacy: privacyState)
-        let cadence = row.commitment.cadence.displayName
-        let status = row.statusTitle
-        return model.orphanedCommitmentIDs.contains(row.id)
-            ? String(localized: "\(row.name), \(amount), \(cadence), \(status), Konto nicht mehr vorhanden")
-            : "\(row.name), \(amount), \(cadence), \(status)"
     }
 
     private func formattedSummaryAmount(_ amount: Decimal) -> String {
@@ -990,6 +836,7 @@ struct FixkostenView: View {
         let currencies = model.summary.foreignCurrencies.map(\.rawValue).joined(separator: ", ")
         return String(localized: "Fremdwährungen (\(currencies)) werden getrennt ausgewiesen.")
     }
+    #endif
 }
 
 enum FixkostenOverviewFilter: String, CaseIterable, Identifiable, Sendable {
@@ -1026,16 +873,6 @@ enum FixkostenOverviewStatus: Int, Comparable, Sendable {
         case .partial: "circle.lefthalf.filled"
         case .paid: "checkmark.circle.fill"
         case .paused: "pause.circle.fill"
-        }
-    }
-
-    /// Symbol ohne eigenen Kreis, für die runde Symbolkachel einer Zeile.
-    var tileSymbol: String {
-        switch self {
-        case .open: "calendar"
-        case .partial: "circle.lefthalf.filled"
-        case .paid: "checkmark"
-        case .paused: "pause.fill"
         }
     }
 
@@ -1144,8 +981,8 @@ struct FixkostenCreateSheet: View {
         AdaptiveSheet(title: FixkostenPresentation.creationTitle(for: model.direction)) {
             Form {
                 Section {
-                    TextField("Name (z. B. Miete, Spotify)", text: $model.name)
-                    DecimalInputField(title: String(localized: "Betrag (z. B. 10,99)"), value: $model.amount)
+                    LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Miete"), text: $model.name)
+                    DecimalInputField(title: String(localized: "Betrag"), currency: dependencies.baseCurrency, value: $model.amount)
                     Picker("Richtung", selection: $model.direction) {
                         ForEach(RecurringCommitment.Direction.allCases, id: \.self) { direction in
                             Text(direction.displayName).tag(direction)
@@ -1170,9 +1007,8 @@ struct FixkostenCreateSheet: View {
                         categories: model.leafCategories,
                         dependencies: dependencies
                     )
-                } header: {
-                    model.direction == .expense ? Text("Zahlungsplan") : Text("Wiederkehrende Einnahme")
                 }
+                .untitledSection()
 
                 Section {
                     Picker("Händler", selection: $model.merchantKey) {
@@ -1183,8 +1019,9 @@ struct FixkostenCreateSheet: View {
                     }
                     .accessibilityIdentifier("fixkosten-create-merchant")
                 } footer: {
-                    Text("Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt eine Transaktion mit gleichem Betrag als bezahlt.")
+                    Text("Mit Händler ordnet die App spätere Zahlungen sicher zu. Ohne Händler zählt nur derselbe Betrag, höchstens fünf Tage vor oder nach dem Termin.")
                 }
+                .untitledSection()
 
                 if let errorMessage = model.actionError {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")

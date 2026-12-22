@@ -26,8 +26,12 @@ final class TransactionsModel {
     private(set) var categories: [Category] = []
     private(set) var categoriesByID: [UUID: Category] = [:]
     private(set) var accountsByID: [UUID: Account] = [:] {
-        didSet { accountLabelsByID = Self.accountLabels(for: accountsByID) }
+        didSet {
+            accountLabelsByID = Self.accountLabels(for: accountsByID)
+            accountColors = AccountColors(accountIDs: accountsByID.keys)
+        }
     }
+    private(set) var accountColors = AccountColors()
     /// Anzeigename je Konto; gleichnamige Konten erhalten ihre Kennung als
     /// Zusatz, damit sie in der Tabelle unterscheidbar bleiben.
     private(set) var accountLabelsByID: [UUID: String] = [:]

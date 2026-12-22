@@ -63,10 +63,10 @@ enum BalanceStatementText {
             if parsedSummaries.allSatisfy({ $0.incoming == 0 && $0.outgoing == 0 && $0.opening == $0.ending }) {
                 return Projection(rows: [columns], firstLines: [])
             }
-            throw failure(String(localized: "Der Auszug nennt eine Kontoübersicht, enthält aber keine lesbaren Buchungszeilen."))
+            throw failure(String(localized: "Der Auszug nennt eine Kontoübersicht, enthält aber keine lesbaren Transaktionen."))
         }
         guard !summaries.isEmpty else {
-            throw failure(String(localized: "Der Auszug nennt keinen Anfangs- und Endsaldo. Ohne ihn lässt sich nicht sicher bestimmen, ob eine Buchung Eingang oder Ausgang ist."))
+            throw failure(String(localized: "Der Auszug nennt keinen Anfangs- und Endsaldo. Ohne ihn lässt sich nicht sicher bestimmen, ob eine Transaktion Eingang oder Ausgang ist."))
         }
 
         var parsed = try records.map { try parse($0, hasType: hasType) }
@@ -102,9 +102,9 @@ enum BalanceStatementText {
         }
         guard results.count == 1, let signed = results.first else {
             if results.isEmpty {
-                throw failure(String(localized: "Die Buchungen ergeben mit dem laufenden Saldo nicht die Kontoübersicht (Anfangssaldo, Ein- und Ausgänge, Endsaldo). Möglicherweise fehlen Zeilen."))
+                throw failure(String(localized: "Die Transaktionen ergeben mit dem laufenden Saldo nicht die Kontoübersicht (Anfangssaldo, Ein- und Ausgänge, Endsaldo). Möglicherweise fehlen Zeilen."))
             }
-            throw failure(String(localized: "Mehrere Kontoübersichten passen zum laufenden Saldo. Die Richtung der Buchungen ist unklar."))
+            throw failure(String(localized: "Mehrere Kontoübersichten passen zum laufenden Saldo. Die Richtung der Transaktionen ist unklar."))
         }
 
         let dateFormatter = DateFormatter()
@@ -649,18 +649,18 @@ enum BalanceStatementText {
     }
 
     private static var mixedCurrencies: ImportError {
-        failure(String(localized: "Die Währungen in der Saldoübersicht stimmen nicht überein. Bitte exportiere jede Währung einzeln."))
+        failure(String(localized: "Die Währungen in der Kontoübersicht stimmen nicht überein. Bitte exportiere jede Währung einzeln."))
     }
 
     private static func missingAmount(_ line: Int) -> ImportError {
-        failure(String(localized: "Eine Buchung (Textzeile \(line)) hat keinen eindeutigen Betrag mit Saldo."))
+        failure(String(localized: "Eine Transaktion (Textzeile \(line)) hat keinen eindeutigen Betrag mit Saldo."))
     }
 
     private static func ambiguousYear(_ line: Int) -> ImportError {
-        failure(String(localized: "Bei einer Buchung (Textzeile \(line)) ist das Buchungsjahr nicht eindeutig."))
+        failure(String(localized: "Bei einer Transaktion (Textzeile \(line)) ist das Buchungsjahr nicht eindeutig."))
     }
 
     private static func invalidDate(_ line: Int) -> ImportError {
-        failure(String(localized: "Bei einer Buchung (Textzeile \(line)) ist das Datum ungültig."))
+        failure(String(localized: "Bei einer Transaktion (Textzeile \(line)) ist das Datum ungültig."))
     }
 }

@@ -35,7 +35,7 @@ struct FixkostenDetailSheet: View {
     #if os(iOS)
     private static let assignActionFont = Font.body
     #else
-    private static let assignActionFont = Font.caption
+    private static let assignActionFont = AppTypography.metadata
     #endif
 
     /// iPhone: Neben Schließen und „Speichern“ passt nur ein kurzer Titel;
@@ -52,17 +52,9 @@ struct FixkostenDetailSheet: View {
         AdaptiveSheet(title: sheetTitle) {
             Form {
                 Section {
-                    #if os(iOS)
-                    LabeledContent(String(localized: "Name")) {
-                        TextField("Name", text: $model.name)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    #else
-                    TextField("Name", text: $model.name)
-                    #endif
+                    LabeledTextField(title: String(localized: "Name"), text: $model.name)
                     DecimalInputField(
                         title: String(localized: "Betrag"),
-                        rowLabel: String(localized: "Betrag"),
                         currency: model.commitment.currency,
                         value: $model.amount
                     )
@@ -91,9 +83,8 @@ struct FixkostenDetailSheet: View {
                         categories: model.leafCategories,
                         dependencies: dependencies
                     )
-                } header: {
-                    model.direction == .expense ? Text("Zahlungsplan") : Text("Wiederkehrende Einnahme")
                 }
+                .untitledSection()
 
                 Section {
                     Toggle("Pausiert", isOn: Binding(
@@ -105,12 +96,13 @@ struct FixkostenDetailSheet: View {
                             }
                         }
                     ))
-                    .accessibilityLabel("Wiederkehrenden Eintrag pausieren oder aktivieren")
+                    .accessibilityLabel("Zahlungsplan pausieren oder aktivieren")
                     .accessibilityIdentifier("recurring-detail-pause")
                     .disabled(model.isUpdatingStatus)
                 } footer: {
                     Text("Pausieren wird sofort gespeichert.")
                 }
+                .untitledSection()
 
                 Section("Letzte Zahlungen") {
                     if model.paidTransactions.isEmpty {
@@ -120,12 +112,12 @@ struct FixkostenDetailSheet: View {
                         ForEach(model.paidTransactions.prefix(5)) { txn in
                             HStack {
                                 Text(AppDateFormatter.day(txn.displayDate))
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                 Text(txn.effectiveMerchantName)
                                     .lineLimit(1)
                                 Spacer()
-                                MoneyText(money: Money(amount: abs(txn.amount.amount), currency: txn.amount.currency))
+                                MoneyText(money: txn.amount, signed: true)
                                     .font(.callout.monospacedDigit())
                                 // WP5: Explizite Zuordnungen sind entfernbar;
                                 // danach greift Heuristik-Fallback bzw. offen.
@@ -150,20 +142,20 @@ struct FixkostenDetailSheet: View {
                             } label: {
                                 HStack {
                                     Text(AppDateFormatter.day(txn.displayDate))
-                                        .font(.caption)
+                                        .font(AppTypography.metadata)
                                         .foregroundStyle(.secondary)
                                     Text(txn.effectiveMerchantName)
                                         .lineLimit(1)
                                     Spacer()
                                     MoneyText(money: txn.amount, signed: true)
-                                        .font(.caption.monospacedDigit())
+                                        .font(AppTypography.metadata.monospacedDigit())
                                 }
                             }
                         }
                         Button("Zuordnen abbrechen") { model.showsAssignList = false }
                             .font(Self.assignActionFont)
                     } else {
-                        Button("Transaktion manuell zuordnen…") {
+                        Button("Transaktion manuell zuordnen …") {
                             model.showsAssignList = true
                         }
                         .font(Self.assignActionFont)
@@ -180,6 +172,7 @@ struct FixkostenDetailSheet: View {
                         showsDeleteConfirmation = true
                     }
                 }
+                .untitledSection()
             }
             .financeFormStyle()
             #if os(iOS)
@@ -205,8 +198,8 @@ struct FixkostenDetailSheet: View {
                 }
             }
             .deletionDialog(
-                "Wiederkehrenden Eintrag löschen?",
-                message: Text("Der Eintrag und seine Zuordnungen zu Transaktionen werden entfernt."),
+                "Zahlungsplan löschen?",
+                message: Text("Die Zuordnungen zu Transaktionen werden ebenfalls entfernt."),
                 destructiveTitle: "Endgültig löschen",
                 isPresented: $showsDeleteConfirmation
             ) {

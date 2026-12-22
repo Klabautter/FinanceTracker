@@ -173,7 +173,7 @@ struct FixkostenTests {
     @Test("Manuelles Commitment ohne merchantKey passt nur über den Betrag")
     func manualWithoutKeyNoHeuristic() {
         // Der Name ist keine Identity: ohne merchantKey zählt nur ein fester
-        // Betrag (2 % Toleranz), nie der gleich klingende Händlername.
+        // Betrag auf den Cent, nie der gleich klingende Händlername.
         let manual = RecurringCommitment(
             name: "Netflix",
             merchantKey: nil,
@@ -187,6 +187,44 @@ struct FixkostenTests {
         let sameName = txn(merchant: "NETFLIX", amount: -Decimal(string: "17.99")!)
         #expect(RecurringPaymentMatcher.matchingTransactions(for: manual, in: [sameAmount]).count == 1)
         #expect(RecurringPaymentMatcher.matchingTransactions(for: manual, in: [sameName]).isEmpty)
+    }
+
+    @Test("Ohne Händler zählt nur derselbe Betrag, höchstens fünf Tage neben dem Termin")
+    func manualWithoutKeyNeedsExactAmountAndDate() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        func day(_ month: Int, _ day: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
+        }
+        func commitment(_ cadence: RecurringCommitment.Cadence) throws -> RecurringCommitment {
+            RecurringCommitment(
+                name: "Zahnarzt", merchantKey: nil, direction: .expense, cadence: cadence,
+                amountPolicy: .fixed, expectedAmount: 80, currency: .eur,
+                nextExpectedDate: try day(3, 28)
+            )
+        }
+        func matches(_ amount: String, _ date: Date, cadence: RecurringCommitment.Cadence = .monthly) throws -> Bool {
+            let transaction = Transaction(
+                accountID: UUID(), source: .demo, externalID: UUID().uuidString, status: .booked, kind: .purchase,
+                amount: Money(amount: try #require(Decimal(string: amount)), currency: .eur),
+                bookedAt: date, rawDescription: "MARKT", rawMerchantName: "MARKT"
+            )
+            return try !RecurringPaymentMatcher
+                .matchingTransactions(for: commitment(cadence), in: [transaction], calendar: calendar).isEmpty
+        }
+        #expect(try matches("-80", day(3, 28)))
+        #expect(try !matches("-79.93", day(3, 28)))
+        #expect(try matches("-80", day(3, 23)))
+        #expect(try !matches("-80", day(3, 22)))
+        #expect(try matches("-80", day(4, 2)))
+        #expect(try !matches("-80", day(4, 3)))
+        // Frühere und spätere Termine derselben Reihe zählen ebenso.
+        #expect(try matches("-80", day(1, 30)))
+        #expect(try matches("-80", day(6, 26)))
+        #expect(try !matches("-80", day(4, 28), cadence: .quarterly))
+        #expect(try matches("-80", day(6, 28), cadence: .quarterly))
+        #expect(try matches("-80", day(4, 6), cadence: .weekly))
+        #expect(try !matches("-80", day(4, 7), cadence: .weekly))
     }
 
     @Test("Leerer/Whitespace-merchantKey wird nicht als Identity genutzt")

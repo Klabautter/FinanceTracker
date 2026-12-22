@@ -225,10 +225,12 @@ struct AccountsModelTests {
         ])
         #expect(model.hiddenListRows.map(\.summary.account.name) == ["Reserve"])
 
-        // Ausgeblendetes Konto (Index 1) verschiebt Index von USD-Konto (Index 2) nicht;
-        // negativer Stand und nicht enthaltene Konten haben keinen Share-Index.
-        #expect(model.listRows.map(\.shareIndex) == [0, 2, nil, nil, nil, nil])
-        #expect(model.hiddenListRows.map(\.shareIndex) == [1])
+        // Jedes Konto trägt seine feste Farbe, auch ausgeblendet, negativ
+        // oder nicht im Anteilsbalken; bis acht Konten sind sie verschieden.
+        let rows = model.listRows + model.hiddenListRows
+        #expect(rows.allSatisfy { $0.colorToken == model.accountColors[$0.summary.account.id] })
+        #expect(Set(rows.map(\.colorToken)).count == rows.count)
+        #expect(!rows.map(\.colorToken).contains(.gray))
 
         // Umrechnung nur bei Share.isConverted.
         #expect(model.listRows.map(\.converted) == [
@@ -271,7 +273,7 @@ struct AccountsModelTests {
         #expect(model.listRows.map(\.summary.account.name) == [
             "Franken", "Ausgeschlossen", "Bargeld", "Ausgeschlossen Leer"
         ])
-        #expect(model.listRows.map(\.shareIndex) == [nil, nil, nil, nil])
+        #expect(Set(model.listRows.map(\.colorToken)).count == 4)
         #expect(model.listRows.map(\.isUnconvertible) == [true, false, false, false])
         #expect(model.listRows.map(\.isExcluded) == [false, true, false, true])
         #expect(model.listRows[0].sourceText == "Aus Anfangsbestand")
@@ -296,7 +298,7 @@ struct AccountsModelTests {
         #expect(model.listRows.count == 1)
         #expect(model.hiddenListRows.count == 1)
         for row in model.listRows + model.hiddenListRows {
-            #expect(row.shareIndex == nil)
+            #expect(row.colorToken != .gray)
             #expect(row.converted == nil)
             #expect(!row.isUnconvertible)
             #expect(!row.isExcluded)

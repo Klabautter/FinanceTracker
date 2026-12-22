@@ -174,7 +174,7 @@ struct MerchantDetailSheet: View {
             Group {
                 switch ScreenState(load: model.loadState, hasContent: model.total != nil) {
                 case .loading:
-                    LoadingStateView(label: String(localized: "Händler im gewählten Analysebereich laden…"))
+                    LoadingStateView(label: String(localized: "Händler im gewählten Analysebereich laden …"))
                 case .failed(let message):
                     ErrorStateView(message: message) {
                         Task { await model.load() }
@@ -218,6 +218,7 @@ struct MerchantDetailSheet: View {
                     )
                 ])
             }
+            .untitledSection()
             #else
             Section("Analysebereich") {
                 Label(model.scope.summary, systemImage: "line.3.horizontal.decrease.circle")
@@ -252,7 +253,7 @@ struct MerchantDetailSheet: View {
                         "Beträge in \(model.convertedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")) wurden zum Referenzkurs in \(model.currency.rawValue) umgerechnet.",
                         systemImage: "arrow.left.arrow.right.circle"
                     )
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 }
                 if !model.excludedCurrencies.isEmpty {
@@ -260,13 +261,14 @@ struct MerchantDetailSheet: View {
                         "Beträge in \(model.excludedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")) sind nicht in der Summe enthalten (kein Referenzkurs).",
                         systemImage: "info.circle"
                     )
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.warning)
                 }
                 if model.fxSnapshot != nil {
                     FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.isLoading)
                 }
             }
+            .untitledSection()
 
             Section("Transaktionen") {
                 if model.transactions.isEmpty {
@@ -308,7 +310,7 @@ struct MerchantDetailSheet: View {
                 Text(transaction.effectiveMerchantName)
                     .lineLimit(1)
                 Text("\(AppDateFormatter.day(transaction.displayDate)) · \(transaction.source.displayName)")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.m)
@@ -332,7 +334,7 @@ struct MerchantDetailSheet: View {
     private func originalAmountCaption(_ amount: Money?) -> some View {
         if let amount {
             Text(transactionAmountText(amount))
-                .font(.caption.monospacedDigit())
+                .font(AppTypography.metadata.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }

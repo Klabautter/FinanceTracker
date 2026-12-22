@@ -41,7 +41,7 @@ struct ManualTransactionPresenter: ViewModifier {
                 }
             } message: { transaction in
                 model.isTransferPairLeg(transaction)
-                    ? Text("„\(transaction.effectiveMerchantName)“ und die zugehörige Gegenbuchung des Transfers werden entfernt.")
+                    ? Text("„\(transaction.effectiveMerchantName)“ und die zugehörige Gegenbuchung der Umbuchung werden entfernt.")
                     : Text("„\(transaction.effectiveMerchantName)“ wird entfernt. Angehängte Belege werden mitgelöscht.")
             }
             .alert(

@@ -37,8 +37,7 @@ struct RuleBuilderSheet: View {
                         selection: $model.selectedCategoryID,
                         categories: model.categories,
                         dependencies: dependencies,
-                        noneTitle: String(localized: "Bitte auswählen"),
-                        showsIcons: true
+                        noneTitle: String(localized: "Bitte auswählen")
                     )
                 }
 
@@ -46,7 +45,7 @@ struct RuleBuilderSheet: View {
                     if model.isPreviewLoading {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Prüfe Treffer…")
+                            Text("Prüfe Treffer …")
                         }
                     } else if let preview = model.preview {
                         (preview.totalCount == 1
@@ -62,17 +61,17 @@ struct RuleBuilderSheet: View {
                                 MoneyText(money: txn.amount, signed: true)
                                     .font(.callout.monospacedDigit())
                             }
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                         }
 
                         if preview.totalCount > preview.samples.count {
                             Text("… und \(preview.totalCount - preview.samples.count) weitere")
-                                .font(.caption2)
+                                .font(AppTypography.compactMetadata)
                                 .foregroundStyle(.secondary)
                         }
                     } else {
                         Text("Wert eingeben, um Treffer zu sehen.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }

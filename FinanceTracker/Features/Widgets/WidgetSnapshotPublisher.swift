@@ -25,7 +25,8 @@ enum WidgetSnapshotPublisher {
                 systemIconName: progress.budget.systemIconName,
                 spent: progress.spent,
                 limit: progress.effectiveLimit,
-                currency: progress.currency.rawValue
+                currency: progress.currency.rawValue,
+                colorToken: progress.budget.leadCategory(in: model.categoriesByID)?.colorToken.rawValue
             )
         }
         return WidgetSnapshot(

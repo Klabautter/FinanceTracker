@@ -1,15 +1,13 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#elseif os(iOS)
+#if os(iOS)
 import UIKit
 #endif
 
 // MARK: - Palette
 
 /// Klare, ruhige Oberfläche mit eindeutiger Finanzsemantik: Grün heißt
-/// Einnahme/Plus, Rot heißt Ausgabe/Minus/Überschreitung, Orange heißt
-/// Achtung. Interaktion folgt der Akzentfarbe aus den macOS-Einstellungen.
+/// Einnahme, Rot heißt über Budget oder im Minus, Ocker heißt Achtung,
+/// Ausgaben bleiben schwarz. Interaktion folgt der Akzentfarbe aus den macOS-Einstellungen.
 /// Jede Farbe ist adaptiv (hell/dunkel) und wird ausschließlich hier definiert.
 enum AppPalette {
     #if os(iOS)
@@ -44,178 +42,31 @@ enum AppPalette {
         highContrastLightAlpha: 0.35, highContrastDarkAlpha: 0.45
     )
 
-    #if os(iOS)
-    // iPhone (ruhige Sprache): eine gedämpfte Akzentfarbe aus der Familie
-    // der Pastelltöne statt System-Blau, und weichere Signalfarben. Der
-    // globale Akzent (Links, Schalter, Systemknöpfe) kommt aus dem
-    // Farb-Asset `CalmAccent` mit denselben Werten.
-    static let brand = Color(AppPaletteValues.calmAccent)
-
-    static let positive = Color(AppPaletteValues.calmPositive)
-    static let critical = Color(AppPaletteValues.calmCritical)
-    static let warning = Color(AppPaletteValues.calmWarning)
-    static let information = Color(AppPaletteValues.calmAccent)
-    #else
-    /// Interaktion folgt der System-Akzentfarbe.
-    static let brand = Color.accentColor
-
+    // Farben der Daten: auf Mac und iPhone derselbe Ton. Nur Bedienelemente
+    // unterscheiden sich, siehe `brand`.
     static let positive = Color(AppPaletteValues.positive)
     static let critical = Color(AppPaletteValues.critical)
     static let warning = Color(AppPaletteValues.warning)
-    static let information = Color(AppPaletteValues.information)
+    static let information = Color(AppPaletteValues.accent)
+    /// „Ausgegeben“: Kurve, Plan-Balken und Budget ohne Kategorie.
+    static let spent = Color(AppPaletteValues.accent)
+    /// Sammlungen haben keine eigene Farbe: überall dasselbe Blau.
+    static let collection = CategoryColorToken.blue.color
+
+    #if os(iOS)
+    /// Bedienelemente. Der globale Akzent (Links, Schalter, Systemknöpfe)
+    /// kommt aus dem Farb-Asset `CalmAccent` mit denselben Werten.
+    static let brand = Color(AppPaletteValues.accent)
+    #else
+    /// Bedienelemente folgen der System-Akzentfarbe.
+    static let brand = Color.accentColor
     #endif
 
-    /// Diagramme: Einnahmen grün, Ausgaben rot: Gewinn/Verlust auf einen Blick.
-    static let chartIncome = positive
-    static let chartExpense = critical
+    /// Diagramme: Einnahmen grün, Ausgaben rot, weicher als die Textfarben.
+    static let chartIncome = Color(AppPaletteValues.chartIncome)
+    static let chartExpense = Color(AppPaletteValues.chartExpense)
     static let chartForecast = Color(AppPaletteValues.chartForecast)
 }
-
-/// Die Hex-Werte der Palette, getrennt von den SwiftUI-Farben, damit ein
-/// Test den Kontrast nachrechnen kann (`PaletteContrastTests`). Farben, die
-/// als Text stehen (Beträge, Hinweise), halten auf jeder Fläche WCAG AA
-/// (4,5 : 1), Diagrammlinien 3 : 1 auf Karte und Arbeitsfläche.
-enum AppPaletteValues {
-    struct Pair: Sendable, Equatable {
-        let light: UInt32
-        let dark: UInt32
-    }
-
-    static let canvas = Pair(light: 0xF4F4F6, dark: 0x161618)
-    static let card = Pair(light: 0xFFFFFF, dark: 0x212124)
-    static let sunken = Pair(light: 0xEEEEF1, dark: 0x2A2A2D)
-    static let raised = Pair(light: 0xF7F7F9, dark: 0x28282B)
-
-    static let positive = Pair(light: 0x137A3A, dark: 0x34D17A)
-    static let critical = Pair(light: 0xC92A2D, dark: 0xFF6161)
-    static let warning = Pair(light: 0xA65400, dark: 0xFFAD33)
-    static let information = Pair(light: 0x2A63DB, dark: 0x6AA5FF)
-    static let chartForecast = Pair(light: 0x85858F, dark: 0x76767E)
-
-    // iPhone: gedämpfter Akzent und etwas weichere Signalfarben (Grün,
-    // Rot, Ocker), die trotzdem sofort als solche erkennbar sind. Als Text halten sie AA auf den iPhone-Flächen
-    // (`PaletteContrastTests`).
-    static let calmAccent = Pair(light: 0x2F68C4, dark: 0x7FB0FF)
-    static let calmPositive = Pair(light: 0x1F7A4A, dark: 0x4FCF8B)
-    static let calmCritical = Pair(light: 0xC43D3F, dark: 0xFF8A82)
-    static let calmWarning = Pair(light: 0x935A0C, dark: 0xF2B04D)
-
-    /// iPhone-Flächen: Seite, angehobene Kleinfläche, Sheet.
-    static let calmSurfaces: [(name: String, value: Pair)] = [
-        ("page", Pair(light: 0xFFFFFF, dark: 0x000000)),
-        ("raised", Pair(light: 0xF2F2F7, dark: 0x1C1C1E)),
-        ("sheet", Pair(light: 0xFFFFFF, dark: 0x2C2C2E))
-    ]
-    static let calmTextColors: [(name: String, value: Pair)] = [
-        ("accent", calmAccent), ("positive", calmPositive), ("critical", calmCritical), ("warning", calmWarning)
-    ]
-
-    /// Flächen, auf denen Text in einer Signalfarbe stehen kann.
-    static let surfaces: [(name: String, value: Pair)] = [
-        ("canvas", canvas), ("card", card), ("sunken", sunken), ("raised", raised)
-    ]
-    /// Farben, die als Text verwendet werden.
-    static let textColors: [(name: String, value: Pair)] = [
-        ("positive", positive), ("critical", critical), ("warning", warning), ("information", information)
-    ]
-
-    /// Deckkraft einer adaptiven Farbe für Erscheinungsbild und „Kontrast
-    /// erhöhen“; macOS und iOS wählen sie identisch. Ohne eigenen
-    /// Hochkontrast-Wert gilt die normale Deckkraft.
-    static func alpha(
-        isDark: Bool, isHighContrast: Bool,
-        light: Double, dark: Double,
-        highContrastLight: Double?, highContrastDark: Double?
-    ) -> Double {
-        if isDark {
-            return isHighContrast ? highContrastDark ?? dark : dark
-        }
-        return isHighContrast ? highContrastLight ?? light : light
-    }
-
-    /// Kontrastverhältnis zweier sRGB-Farben nach WCAG 2.1 (1 … 21).
-    static func contrast(_ first: UInt32, _ second: UInt32) -> Double {
-        func luminance(_ hex: UInt32) -> Double {
-            func channel(_ value: UInt32) -> Double {
-                let scaled = Double(value) / 255
-                return scaled <= 0.04045 ? scaled / 12.92 : pow((scaled + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * channel((hex >> 16) & 0xFF) + 0.7152 * channel((hex >> 8) & 0xFF) + 0.0722 * channel(hex & 0xFF)
-        }
-        let lighter = max(luminance(first), luminance(second))
-        let darker = min(luminance(first), luminance(second))
-        return (lighter + 0.05) / (darker + 0.05)
-    }
-}
-
-extension Color {
-    init(_ pair: AppPaletteValues.Pair) {
-        self.init(light: pair.light, dark: pair.dark)
-    }
-
-    /// Adaptive Farbe aus zwei Hex-Werten.
-    /// `highContrast…Alpha`: Deckkraft bei „Kontrast erhöhen" (Bedienungs-
-    /// hilfen); ohne Angabe wie im normalen Modus.
-    init(
-        light: UInt32, lightAlpha: Double = 1, dark: UInt32, darkAlpha: Double = 1,
-        highContrastLightAlpha: Double? = nil, highContrastDarkAlpha: Double? = nil
-    ) {
-        #if os(macOS)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [
-                .aqua, .darkAqua, .vibrantDark,
-                .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark
-            ])
-            let isDark = [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark].contains(match)
-            let isHighContrast = [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark].contains(match)
-            let alpha = AppPaletteValues.alpha(
-                isDark: isDark, isHighContrast: isHighContrast,
-                light: lightAlpha, dark: darkAlpha,
-                highContrastLight: highContrastLightAlpha, highContrastDark: highContrastDarkAlpha
-            )
-            return NSColor(hex: isDark ? dark : light, alpha: alpha)
-        })
-        #elseif os(iOS)
-        self.init(uiColor: UIColor { traits in
-            let isDark = traits.userInterfaceStyle == .dark
-            // Wie auf dem Mac: „Kontrast erhöhen" macht Haarlinien kräftiger.
-            let isHighContrast = traits.accessibilityContrast == .high
-            let alpha = AppPaletteValues.alpha(
-                isDark: isDark, isHighContrast: isHighContrast,
-                light: lightAlpha, dark: darkAlpha,
-                highContrastLight: highContrastLightAlpha, highContrastDark: highContrastDarkAlpha
-            )
-            return UIColor(hex: isDark ? dark : light, alpha: alpha)
-        })
-        #else
-        self.init(.sRGB, red: Double((light >> 16) & 0xFF) / 255, green: Double((light >> 8) & 0xFF) / 255, blue: Double(light & 0xFF) / 255, opacity: lightAlpha)
-        #endif
-    }
-}
-
-#if os(macOS)
-private extension NSColor {
-    convenience init(hex: UInt32, alpha: Double) {
-        self.init(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: alpha
-        )
-    }
-}
-#elseif os(iOS)
-private extension UIColor {
-    convenience init(hex: UInt32, alpha: Double) {
-        self.init(
-            red: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: alpha
-        )
-    }
-}
-#endif
 
 // MARK: - Geometry
 
@@ -308,13 +159,23 @@ enum AppTypography {
     /// Leseseiten und Detailseiten gleich gegliedert sind.
     static let sectionTitle = Font.title3.weight(.bold)
     static let sectionSubtitle = Font.footnote
+    static let metadata = Font.caption
+    static let compactMetadata = Font.caption2
+    /// Achsenbeschriftung kleiner Diagramme. Nie kleiner als `caption2`,
+    /// damit sie lesbar bleibt und mit Dynamic Type wächst.
+    static let chartAxis = Font.system(.caption2, weight: .medium)
     static let eyebrow = Font.caption.weight(.medium)
     static let amount = Font.callout.weight(.medium)
     static let rowMetric = Font.callout.weight(.semibold)
     #else
     static let sectionTitle = Font.system(size: 13, weight: .semibold)
-    static let sectionSubtitle = Font.caption
-    static let eyebrow = Font.system(size: 10.5, weight: .medium)
+    /// Kleinste Schrift auf dem Mac: 11 pt. `caption`, `caption2` und
+    /// `footnote` sind dort nur 10 pt groß.
+    static let sectionSubtitle = Font.subheadline
+    static let metadata = Font.subheadline
+    static let compactMetadata = Font.subheadline
+    static let chartAxis = Font.system(.subheadline, weight: .medium)
+    static let eyebrow = Font.system(size: 11, weight: .medium)
     static let amount = Font.system(size: 13, weight: .medium)
     /// Betrag in einer Kontozeile.
     static let rowMetric = Font.system(size: 16, weight: .semibold)
@@ -348,13 +209,8 @@ enum AppTypography {
     static let label = Font.subheadline.weight(.medium)
     static let body = Font.body
     static let supporting = Font.callout
-    static let metadata = Font.caption
-    static let compactMetadata = Font.caption2
     /// Große Symbole in Zustandsseiten (Erfolg, leer, Bank-Anmeldung).
     static let stateSymbol = Font.system(size: 48)
-    /// Achsenbeschriftung kleiner Diagramme. Nie kleiner als `caption2`,
-    /// damit sie lesbar bleibt und auf iOS mit Dynamic Type wächst.
-    static let chartAxis = Font.system(.caption2, weight: .medium)
     /// Schrittnummer in Einrichtungs-Abläufen.
     static let stepNumber = Font.system(size: 11, weight: .medium).monospacedDigit()
 }
@@ -379,27 +235,6 @@ enum AppTone: String, CaseIterable, Sendable {
         case .critical: AppPalette.critical
         case .information: AppPalette.information
         }
-    }
-
-    /// Fortschritt im Plan (Budgets): auf iOS ruhig im Akzent statt Grün,
-    /// damit nur Abweichungen (Orange, Rot) Aufmerksamkeit ziehen.
-    static var onTrack: AppTone {
-        #if os(iOS)
-        .accent
-        #else
-        .positive
-        #endif
-    }
-
-    /// Farbe einer Kennzahl. Auf iOS bleiben positive Summen neutral: Das
-    /// Vorzeichen trägt die Bedeutung, Grün ist Geldeingängen in Listen
-    /// vorbehalten, Rot und Orange echten Warnungen.
-    var metricColor: Color {
-        #if os(iOS)
-        self == .positive ? .primary : foregroundColor
-        #else
-        foregroundColor
-        #endif
     }
 
     /// Farbe für Flächen/Balken: `neutral` wird hier zum Markenakzent statt
@@ -476,6 +311,65 @@ private struct AppSurfaceModifier: ViewModifier {
     }
 }
 
+#if os(macOS)
+/// Natives gruppiertes Formular mit weißen Karten wie auf den Seiten statt
+/// der grauen Systemkästen; Textfelder sind als Felder zu erkennen.
+/// `listRowBackground` wirkt im gruppierten Mac-Formular nicht: Jede Zeile
+/// trägt deshalb ihre Fläche selbst, der Abschnitt schneidet sie rund zu.
+private struct CardFormStyle: FormStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Form {
+            ForEach(sections: configuration.content) { section in
+                if section.containerValues.isUntitledSection {
+                    Section { rows(section) } footer: { footer(section) }
+                } else {
+                    Section { rows(section) } header: { section.header } footer: { footer(section) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .textFieldStyle(.roundedBorder)
+    }
+
+    private func rows(_ section: SectionConfiguration) -> some View {
+        let first = section.content.first?.id
+        return ForEach(section.content) { row in
+            row
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    // Reicht über den Zeilenabstand hinaus bis zum Kartenrand.
+                    AppPalette.card
+                        .padding(.horizontal, -40)
+                        .padding(.vertical, -20)
+                }
+                .overlay(alignment: .top) {
+                    // Die Fläche verdeckt die Trennlinie des Systems.
+                    if row.id != first {
+                        Divider().offset(y: -10.5)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ section: SectionConfiguration) -> some View {
+        if !section.footer.isEmpty { section.footer }
+    }
+}
+#endif
+
+extension ContainerValues {
+    @Entry var isUntitledSection = false
+}
+
+extension View {
+    /// Abschnitt ohne Überschrift: `CardFormStyle` kann das nicht selbst
+    /// erkennen und hielte sonst Platz für eine Überschrift frei.
+    func untitledSection() -> some View {
+        containerValue(\.isUntitledSection, true)
+    }
+}
+
 #if os(iOS)
 /// `Form` ohne gruppierte Kästen: dieselben Zeilen und Bedienelemente in
 /// einer freien Liste. `listStyle(.plain)` allein wirkt nur auf `List`,
@@ -545,7 +439,7 @@ extension View {
             .contentMargins(.top, 8, for: .scrollContent)
         #else
         self
-            .formStyle(.grouped)
+            .formStyle(CardFormStyle())
             .scrollContentBackground(.hidden)
             .background(AppPalette.canvas)
         #endif

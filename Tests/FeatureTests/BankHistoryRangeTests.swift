@@ -27,16 +27,16 @@ struct BankHistoryRangeTests {
     func notices() {
         let delivered = day(2026, 7, 28)
         #expect(BankConnectModel.historyNotice(requestedStart: nil, earliestDelivered: delivered)
-            == "Umsätze ab \(AppDateFormatter.day(delivered)) geladen.")
+            == "Transaktionen ab \(AppDateFormatter.day(delivered)) geladen.")
         #expect(BankConnectModel.historyNotice(requestedStart: day(2026, 7, 10), earliestDelivered: delivered)
-            == "Umsätze ab \(AppDateFormatter.day(delivered)) geladen.")
+            == "Transaktionen ab \(AppDateFormatter.day(delivered)) geladen.")
 
         let requested = day(2025, 10, 20)
         let truncated = BankConnectModel.historyNotice(requestedStart: requested, earliestDelivered: delivered)
-        #expect(truncated?.hasPrefix("Angefragt ab \(AppDateFormatter.day(requested)), die Bank hat Umsätze ab \(AppDateFormatter.day(delivered)) geliefert.") == true)
+        #expect(truncated?.hasPrefix("Angefragt ab \(AppDateFormatter.day(requested)), die Bank hat Transaktionen ab \(AppDateFormatter.day(delivered)) geliefert.") == true)
 
         #expect(BankConnectModel.historyNotice(requestedStart: requested, earliestDelivered: nil)
-            == "Die Bank hat für diesen Zeitraum keine Umsätze geliefert.")
+            == "Die Bank hat für diesen Zeitraum keine Transaktionen geliefert.")
         #expect(BankConnectModel.historyNotice(requestedStart: nil, earliestDelivered: nil) == nil)
     }
 }

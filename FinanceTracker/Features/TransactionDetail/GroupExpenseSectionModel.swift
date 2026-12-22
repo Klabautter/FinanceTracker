@@ -33,7 +33,10 @@ final class GroupExpenseSectionModel {
     /// Wählbare Zielkonten für den Ausgleich (#15: manuell, kein
     /// Auto-Versand). Best-effort geladen, bleibt bei Fehlern leer und
     /// der Ausgleich fällt auf das Transaktionskonto zurück.
-    private(set) var availableAccounts: [Account] = []
+    private(set) var availableAccounts: [Account] = [] {
+        didSet { accountColors = AccountColors(availableAccounts) }
+    }
+    private(set) var accountColors = AccountColors()
     /// Explizit gewähltes Ausgleichs-Zielkonto (nil = Transaktionskonto).
     var settlementAccountID: UUID?
     /// Der zuletzt gelöschte Anteil: bis zur nächsten Löschung zurückholbar.
@@ -257,7 +260,7 @@ final class GroupExpenseSectionModel {
             changeTracker.markChanged()
             return true
         } catch {
-            actionError = String(localized: "Ausgleich konnte nicht als Transfer gebucht werden.")
+            actionError = String(localized: "Ausgleich konnte nicht als Umbuchung erfasst werden.")
             return false
         }
     }

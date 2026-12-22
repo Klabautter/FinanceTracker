@@ -168,19 +168,19 @@ final class BankConnectModel {
 
     nonisolated static func historyNotice(requestedStart: Date?, earliestDelivered: Date?) -> String? {
         guard let earliestDelivered else {
-            return requestedStart == nil ? nil : String(localized: "Die Bank hat für diesen Zeitraum keine Umsätze geliefert.")
+            return requestedStart == nil ? nil : String(localized: "Die Bank hat für diesen Zeitraum keine Transaktionen geliefert.")
         }
         let delivered = AppDateFormatter.day(earliestDelivered)
         guard let requestedStart else {
-            return String(localized: "Umsätze ab \(delivered) geladen.")
+            return String(localized: "Transaktionen ab \(delivered) geladen.")
         }
         // Ein Monat Spielraum: Ein Konto ohne Umsätze in den ersten Wochen
         // des Zeitraums ist keine Kürzung durch die Bank.
         let tolerance: TimeInterval = 31 * 24 * 60 * 60
         if earliestDelivered.timeIntervalSince(requestedStart) > tolerance {
-            return String(localized: "Angefragt ab \(AppDateFormatter.day(requestedStart)), die Bank hat Umsätze ab \(delivered) geliefert. Ältere Monate kannst du per Datei-Import ergänzen.")
+            return String(localized: "Angefragt ab \(AppDateFormatter.day(requestedStart)), die Bank hat Transaktionen ab \(delivered) geliefert. Ältere Monate kannst du per Datei-Import ergänzen.")
         }
-        return String(localized: "Umsätze ab \(delivered) geladen.")
+        return String(localized: "Transaktionen ab \(delivered) geladen.")
     }
 
     /// Für eine bestehende Verbindung ältere Umsätze holen: Das geht nur mit

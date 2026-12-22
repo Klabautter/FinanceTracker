@@ -113,7 +113,7 @@ struct AccountsView: View {
             }
         }
         .workspaceNavigationTitle(String(localized: "Konten"))
-        .workspaceHeading(String(localized: "Konten"), eyebrow: String(localized: "Alltag"))
+        .workspaceHeading(String(localized: "Konten"))
         .workspaceCanvas()
         .reloadWhenVisible(revision: model.dataRevision) {
             await model.load()
@@ -198,7 +198,7 @@ struct AccountsView: View {
                 accountDetail(account, isPushed: false)
             #if os(iOS)
             case .liquidityDetails(let overview):
-                MobileLiquiditySheet(overview: overview)
+                MobileLiquiditySheet(overview: overview, colors: model.accountColors)
             #endif
             }
         }
@@ -321,7 +321,7 @@ struct AccountsView: View {
             #if os(iOS)
             DisclosureGroup(isExpanded: $showsDisconnectedAccounts) {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    Text(note).font(.footnote).foregroundStyle(.secondary)
+                    Text(note).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                     ForEach(model.disconnectedAccounts) { disconnectedRow(for: $0) }
                 }
                 .padding(.top, AppSpacing.s)
@@ -416,7 +416,7 @@ struct AccountsView: View {
                         // Auch das Verhältnis der Konten bleibt verborgen.
                         Capsule().fill(AppFill.track).frame(height: 8)
                     } else {
-                        LiquidityShareBar(overview: liquidity, height: 8)
+                        LiquidityShareBar(overview: liquidity, colors: model.accountColors, height: 8)
                     }
                 }
                 .frame(minHeight: 44)
@@ -512,7 +512,7 @@ struct AccountsView: View {
                 row(for: item)
                 if item.id != rows.last?.id {
                     Divider()
-                        .padding(.leading, 6 + AccountDot.size + AppSpacing.m)
+                        .padding(.leading, 6 + ColorDot.size + AppSpacing.m)
                         .padding(.trailing, 6)
                 }
             }
@@ -536,7 +536,7 @@ struct AccountsView: View {
     }
 
     private var accountDivider: some View {
-        Divider().padding(.leading, 52)
+        Divider().padding(.leading, 28)
     }
 
     private func liquidityHero(_ liquidity: LiquidityOverview) -> some View {
@@ -554,7 +554,7 @@ struct AccountsView: View {
                 let note = liquidityNote(liquidity)
                 if !note.isEmpty {
                     Text(note)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("accounts-liquidity-omitted")
@@ -565,7 +565,7 @@ struct AccountsView: View {
                 Capsule().fill(AppFill.track).frame(height: 8)
                     .accessibilityHidden(true)
             } else {
-                LiquidityShareBar(overview: liquidity)
+                LiquidityShareBar(overview: liquidity, colors: model.accountColors)
                     .help(LiquidityPresentation.shareText(liquidity))
             }
         }
@@ -636,16 +636,16 @@ struct AccountsView: View {
                     }
                     if model.connectionHasNoAccounts(connection) {
                         Text("Die Bank ist bei Enable Banking nicht verknüpft. Im Control Panel „Konten verknüpfen“ wählen, dann neu verbinden.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(AppPalette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let last = connection.lastSuccessfulSyncAt {
                         Text("Zuletzt aktualisiert: \(AppDateFormatter.relativeAge(last))")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     } else {
                         Text("Noch nie synchronisiert")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -677,13 +677,13 @@ struct AccountsView: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Verbindung aktualisieren")
-                    .help("Umsätze dieser Verbindung jetzt abrufen")
+                    .help("Transaktionen dieser Verbindung jetzt abrufen")
                     Menu {
                         if connection.provider == .enablebanking {
                             Button("Neu autorisieren …") {
                                 activeSheet = .renewal(connection, .reauthorize)
                             }
-                            Button("Ältere Umsätze anfragen …") {
+                            Button("Ältere Transaktionen anfragen …") {
                                 activeSheet = .renewal(connection, .olderTransactions)
                             }
                         }
@@ -701,7 +701,7 @@ struct AccountsView: View {
             }
             if let warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.warning)
             }
         }
@@ -714,8 +714,11 @@ struct AccountsView: View {
         // ist kein Kontostand.
         VStack(alignment: .leading, spacing: 2) {
             PlainAdaptiveRow {
-                Text(summary.account.name.trimmingCharacters(in: .whitespaces))
-                    .font(AppTypography.rowTitle)
+                HStack(spacing: MobileAccountDot.spacing) {
+                    ColorDot(token: model.accountColors[summary.id])
+                    Text(summary.account.name.trimmingCharacters(in: .whitespaces))
+                        .font(AppTypography.rowTitle)
+                }
             } trailing: {
                 deleteDisconnectedButton(for: summary)
             }
@@ -725,7 +728,7 @@ struct AccountsView: View {
                     .monospacedDigit()
                     .accessibilityLabel("Summe der Transaktionen: \(PrivacyAwareMoney.accessibilityLabel(summary.netMovement, privacy: privacyState, signed: true))")
             }
-            .font(.footnote)
+            .font(AppTypography.sectionSubtitle)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -733,18 +736,22 @@ struct AccountsView: View {
         .padding(.vertical, AppSpacing.s)
         #else
         HStack(spacing: AppSpacing.m) {
-            IconTile(systemName: summary.account.type.systemImage, color: .gray, size: 36)
+            ColorDot(token: model.accountColors[summary.id])
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name.trimmingCharacters(in: .whitespaces))
                     .fontWeight(.medium)
                 Text(disconnectedSubtitle(summary))
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.s)
-            MoneyText(money: summary.netMovement, signed: true)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            // Die Summe ist kein Kontostand und heißt deshalb auch nicht so.
+            VStack(alignment: .trailing, spacing: AppSpacing.xs) {
+                MoneyText(money: summary.netMovement, signed: true, tintsNegative: true)
+                Text("Summe der Transaktionen")
+                    .font(AppTypography.metadata)
+                    .foregroundStyle(.secondary)
+            }
             deleteDisconnectedButton(for: summary)
                 .controlSize(.small)
         }
@@ -761,7 +768,7 @@ struct AccountsView: View {
     }
 
     private func deleteDisconnectedButton(for summary: AccountSummary) -> some View {
-        Button("Löschen…", role: .destructive) {
+        Button("Löschen …", role: .destructive) {
             accountPendingDeletion = summary
         }
         .accessibilityLabel("Getrenntes Konto \(summary.account.name) mit \(summary.transactionCount) Transaktionen löschen")
@@ -833,24 +840,24 @@ struct AccountsView: View {
     private func accountRowContent(_ row: AccountListRow) -> some View {
         let summary = row.summary
         return HStack(spacing: AppSpacing.m) {
-            AccountDot(shareIndex: row.shareIndex)
+            ColorDot(token: row.colorToken)
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(summary.account.name)
                     .fontWeight(.medium)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(Self.accountSubtitle(summary))
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 ForEach(row.currencyWarnings, id: \.self) { warning in
                     Text(warning)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(AppPalette.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if row.isExcluded {
                     Text("Nicht im Gesamtstand")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -863,7 +870,7 @@ struct AccountsView: View {
                         .monospacedDigit()
                         .foregroundStyle(balance.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : Color.primary)
                     Text(accountBalanceHint(row))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
@@ -879,7 +886,7 @@ struct AccountsView: View {
                     .hidden()
             }
             Image(systemName: "chevron.right")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
@@ -898,28 +905,9 @@ private extension AccountListRow {
         }
         if !summary.foreignCurrencies.isEmpty {
             let codes = summary.foreignCurrencies.map(\.rawValue).sorted().joined(separator: ", ")
-            warnings.append(String(localized: "Ohne Buchungen in \(codes)"))
+            warnings.append(String(localized: "Ohne Transaktionen in \(codes)"))
         }
         return warnings
-    }
-}
-
-/// Farbpunkt passend zum Anteilsbalken.
-private struct AccountDot: View {
-    static let size: CGFloat = 10
-
-    /// `nil`: nicht im Balken (negativ, ohne Stand, nicht gezählt).
-    let shareIndex: Int?
-    @Environment(PrivacyPresentationState.self) private var privacyState
-
-    var body: some View {
-        // Verborgene Beträge: Grau für alle, sonst verriete die Farbe,
-        // welche Konten im Minus sind.
-        let index = privacyState.hidesAmounts ? nil : shareIndex
-        Circle()
-            .fill(index.map { LiquidityPresentation.color(at: $0) } ?? Color.secondary.opacity(0.4))
-            .frame(width: Self.size, height: Self.size)
-            .accessibilityHidden(true)
     }
 }
 
@@ -943,17 +931,16 @@ private extension AccountListRow {
     }
 }
 
-/// Farbpunkt passend zum Anteilsbalken, mittig zur ersten Textzeile.
+/// Farbpunkt des Kontos, mittig zur ersten Textzeile.
 private struct MobileAccountDot: View {
     static let spacing: CGFloat = 10
-    static let indent = AccountDot.size + spacing
+    static let indent = ColorDot.size + spacing
 
-    /// `nil`: nicht im Balken (negativ, ohne Stand, nicht gezählt).
-    let shareIndex: Int?
+    let token: CategoryColorToken
     @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 22
 
     var body: some View {
-        AccountDot(shareIndex: shareIndex)
+        ColorDot(token: token)
             .frame(height: lineHeight)
     }
 }
@@ -961,7 +948,7 @@ private struct MobileAccountDot: View {
 private struct MobileRowChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.footnote.weight(.semibold))
+            .font(AppTypography.sectionSubtitle.weight(.semibold))
             .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
     }
@@ -986,7 +973,7 @@ private struct MobileAccountRowContent: View {
     var body: some View {
         HStack(spacing: AppSpacing.s) {
             HStack(alignment: .top, spacing: MobileAccountDot.spacing) {
-                MobileAccountDot(shareIndex: row.shareIndex)
+                MobileAccountDot(token: row.colorToken)
                 VStack(alignment: .leading, spacing: 2) {
                     PlainAdaptiveRow {
                         Text(row.summary.account.name)
@@ -1007,12 +994,12 @@ private struct MobileAccountRowContent: View {
                                 Text(convertedText).monospacedDigit()
                             }
                         }
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(.secondary)
                     }
                     ForEach(row.currencyWarnings, id: \.self) { warning in
                         Text(warning)
-                            .font(.footnote)
+                            .font(AppTypography.sectionSubtitle)
                             .foregroundStyle(AppPalette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1030,23 +1017,25 @@ private struct MobileUnknownBalanceContent: View {
     let row: AccountListRow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(row.summary.account.name)
-                    .font(AppTypography.rowTitle)
-                    .foregroundStyle(.primary)
-                MobileRowChevron()
+        HStack(alignment: .top, spacing: MobileAccountDot.spacing) {
+            MobileAccountDot(token: row.colorToken)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(row.summary.account.name)
+                        .font(AppTypography.rowTitle)
+                        .foregroundStyle(.primary)
+                    MobileRowChevron()
+                }
+                Text(
+                    [row.identifierText, String(localized: "Kein Kontostand"), row.exclusionText]
+                        .compactMap { $0 }
+                        .joined(separator: " · ")
+                )
+                .font(AppTypography.sectionSubtitle)
+                .foregroundStyle(.secondary)
             }
-            Text(
-                [row.identifierText, String(localized: "Kein Kontostand"), row.exclusionText]
-                    .compactMap { $0 }
-                    .joined(separator: " · ")
-            )
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.leading)
-        .padding(.leading, MobileAccountDot.indent)
     }
 }
 
@@ -1054,6 +1043,7 @@ private struct MobileUnknownBalanceContent: View {
 /// was fehlt oder umgerechnet ist.
 private struct MobileLiquiditySheet: View {
     let overview: LiquidityOverview
+    let colors: AccountColors
     @Environment(PrivacyPresentationState.self) private var privacyState
     @Environment(\.dismiss) private var dismiss
 
@@ -1080,7 +1070,7 @@ private struct MobileLiquiditySheet: View {
                         }
                         ForEach(Array(overview.shares.enumerated()), id: \.element.id) { index, share in
                             if index == positive.count, index > 0 { Divider() }
-                            LiquidityLegendRow(share: share, index: index)
+                            LiquidityLegendRow(share: share, token: colors[share.id])
                         }
                         Divider()
                         PlainAdaptiveRow {
@@ -1126,7 +1116,8 @@ private struct AccountBalanceSheet: View {
             Form {
                 Section {
                     DecimalInputField(
-                        title: String(localized: "Kontostand in \(account.currency.rawValue) (z. B. 120)"),
+                        title: String(localized: "Kontostand"),
+                        currency: account.currency,
                         value: $balance
                     )
                     .accessibilityIdentifier("account-balance-input")
@@ -1135,6 +1126,7 @@ private struct AccountBalanceSheet: View {
                 } footer: {
                     Text("Transaktionen dieses Tages sind enthalten, spätere verändern den Stand.")
                 }
+                .untitledSection()
             }
             .financeFormStyle()
             .toolbar {

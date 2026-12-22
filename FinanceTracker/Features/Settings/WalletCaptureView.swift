@@ -44,7 +44,7 @@ struct WalletCaptureView: View {
         }
         .deletionDialog(
             "Protokoll leeren?",
-            message: Text("Buchungen und Kartenzuordnung bleiben. Zahlungen, die noch auf ein Konto warten, gehen verloren."),
+            message: Text("Transaktionen und Kartenzuordnung bleiben. Zahlungen, die noch auf ein Konto warten, gehen verloren."),
             destructiveTitle: "Leeren",
             isPresented: $confirmsClear
         ) {
@@ -56,7 +56,7 @@ struct WalletCaptureView: View {
         Form {
             if let message = model.loadState.failureMessage ?? model.actionError {
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
+                    .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(AppPalette.critical)
             }
             if !model.cards.isEmpty {
@@ -68,7 +68,7 @@ struct WalletCaptureView: View {
                         )) {
                             Text("Konto wählen").tag(UUID?.none)
                             ForEach(model.accounts) { account in
-                                Text(account.name).tag(UUID?.some(account.id))
+                                ColorMenuLabel(title: account.name, token: model.accountColors[account.id]).tag(UUID?.some(account.id))
                             }
                         }
                         .disabled(model.isAssigning)
@@ -84,7 +84,7 @@ struct WalletCaptureView: View {
                     row(entry)
                 }
                 if !model.entries.isEmpty {
-                    Button("Protokoll leeren…", role: .destructive) { confirmsClear = true }
+                    Button("Protokoll leeren …", role: .destructive) { confirmsClear = true }
                         .foregroundStyle(AppPalette.critical)
                         .accessibilityIdentifier("wallet-capture-clear")
                 }
@@ -106,11 +106,11 @@ struct WalletCaptureView: View {
                     .multilineTextAlignment(.trailing)
             }
             Text(entry.statusText)
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(entry.needsAttention ? AppPalette.warning : .secondary)
             Text([entry.receivedAt.formatted(date: .abbreviated, time: .standard), entry.cardTitle]
                 .compactMap(\.self).joined(separator: " · "))
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)

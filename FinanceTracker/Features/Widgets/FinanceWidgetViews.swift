@@ -1,9 +1,4 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#elseif os(iOS)
-import UIKit
-#endif
 
 /// Inhalte der Widgets (Roadmap 10.4). Reine SwiftUI-Ansichten ohne
 /// WidgetKit, damit App-Tests sie rendern können; die Widget-Erweiterung
@@ -34,54 +29,15 @@ enum WidgetFormatting {
 extension WidgetSnapshot.BudgetLine {
     /// Ausgaben über dem Limit (nicht nur rechnerisch über 100 % bei Limit 0).
     var isOverBudget: Bool { spent > limit }
-}
 
-/// Signalfarben der Widgets. Dieselben kontrastgeprüften Hex-Werte wie
-/// `AppPaletteValues` (`PaletteContrastTests`); hier dupliziert, weil die
-/// Widget-Erweiterung die Design-Tokens nicht mitkompiliert. Ein Test
-/// (`Prio2DesignAndA11yTests`) hält beide Stellen gleich.
-enum WidgetPalette {
-    struct Pair: Equatable, Sendable {
-        let light: UInt32
-        let dark: UInt32
+    /// Wie in der App: die Farbe der Kategorie, sonst das Blau von
+    /// „Ausgegeben“ (auch bei einem Stand ohne `colorToken`).
+    var colorValues: AppPaletteValues.Pair {
+        colorToken.flatMap(CategoryColorToken.init(rawValue:))?.values ?? AppPaletteValues.accent
     }
 
-    #if os(iOS)
-    static let positiveValues = Pair(light: 0x1F7A4A, dark: 0x4FCF8B)
-    static let criticalValues = Pair(light: 0xC43D3F, dark: 0xFF8A82)
-    static let warningValues = Pair(light: 0x935A0C, dark: 0xF2B04D)
-    #else
-    static let positiveValues = Pair(light: 0x137A3A, dark: 0x34D17A)
-    static let criticalValues = Pair(light: 0xC92A2D, dark: 0xFF6161)
-    static let warningValues = Pair(light: 0xA65400, dark: 0xFFAD33)
-    #endif
-
-    static let positive = adaptive(positiveValues)
-    static let critical = adaptive(criticalValues)
-    static let warning = adaptive(warningValues)
-
-    private static func adaptive(_ pair: Pair) -> Color {
-        #if os(macOS)
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(cgColor: cgColor(isDark ? pair.dark : pair.light)) ?? .labelColor
-        })
-        #elseif os(iOS)
-        Color(uiColor: UIColor { traits in
-            UIColor(cgColor: cgColor(traits.userInterfaceStyle == .dark ? pair.dark : pair.light))
-        })
-        #else
-        Color(cgColor: cgColor(pair.light))
-        #endif
-    }
-
-    private static func cgColor(_ hex: UInt32) -> CGColor {
-        CGColor(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: 1
-        )
+    var barColorValues: AppPaletteValues.Pair {
+        isOverBudget ? AppPaletteValues.critical : colorValues
     }
 }
 
@@ -91,7 +47,7 @@ struct AvailableWidgetContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Verfügbar", systemImage: "calendar")
+            Label("Frei", systemImage: "calendar")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if let snapshot {
@@ -113,12 +69,12 @@ struct AvailableWidgetContent: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text("Im Plan ist kein Betrag verfügbar.")
+                    Text("Im Plan ist kein Betrag eingetragen.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text("Ausgaben \(WidgetFormatting.amount(snapshot.monthSpending, currency: snapshot.currency, hidden: snapshot.hidesAmounts))")
+                Text("Ausgegeben \(WidgetFormatting.amount(snapshot.monthSpending, currency: snapshot.currency, hidden: snapshot.hidesAmounts))")
                     .font(.caption.monospacedDigit())
                     .lineLimit(1)
                 Text(snapshot.updatedAt, style: .relative)
@@ -176,7 +132,11 @@ struct WidgetBudgetRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Label(line.name, systemImage: line.systemIconName)
+                Label {
+                    Text(line.name)
+                } icon: {
+                    Image(systemName: line.systemIconName).foregroundStyle(Color(line.colorValues))
+                }
                     .font(.caption)
                     .lineLimit(1)
                 Spacer()
@@ -184,7 +144,7 @@ struct WidgetBudgetRow: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            WidgetProgressBar(fraction: line.fraction)
+            WidgetProgressBar(line: line)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.name)
@@ -192,18 +152,18 @@ struct WidgetBudgetRow: View {
     }
 }
 
-/// Schlichter Fortschrittsbalken: rot über dem Limit, orange ab 85 %.
+/// Schlichter Fortschrittsbalken in Kategoriefarbe, rot nur über dem Limit.
 /// Für VoiceOver ausgeblendet; die Zeile nennt „überschritten“ als Text.
 struct WidgetProgressBar: View {
-    let fraction: Double
+    let line: WidgetSnapshot.BudgetLine
 
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.secondary.opacity(0.2))
                 Capsule()
-                    .fill(fraction > 1 ? WidgetPalette.critical : fraction >= 0.85 ? WidgetPalette.warning : WidgetPalette.positive)
-                    .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+                    .fill(Color(line.barColorValues))
+                    .frame(width: proxy.size.width * min(max(line.fraction, 0), 1))
             }
         }
         .frame(height: 5)

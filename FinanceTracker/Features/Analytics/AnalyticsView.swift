@@ -19,14 +19,8 @@ struct AnalyticsFilterControls: View {
 
         Menu {
             ForEach(model.availableAccounts) { account in
-                Button {
-                    toggle(&model.filterAccountIDs, account.id)
-                    model.filtersChanged()
-                } label: {
-                    Label(
-                        account.name,
-                        systemImage: model.filterAccountIDs.contains(account.id) ? "checkmark" : "circle"
-                    )
+                Toggle(isOn: selection(\.filterAccountIDs, account.id)) {
+                    ColorMenuLabel(title: account.name, token: model.accountColors[account.id])
                 }
                 .accessibilityIdentifier("analytics-account-\(account.id)")
             }
@@ -48,14 +42,8 @@ struct AnalyticsFilterControls: View {
 
         Menu {
             ForEach(model.parentCategoriesForFilter) { category in
-                Button {
-                    toggle(&model.filterCategoryIDs, category.id)
-                    model.filtersChanged()
-                } label: {
-                    Label(
-                        category.name,
-                        systemImage: model.filterCategoryIDs.contains(category.id) ? "checkmark" : "circle"
-                    )
+                Toggle(isOn: selection(\.filterCategoryIDs, category.id)) {
+                    CategoryMenuLabel(category: category)
                 }
             }
         } label: {
@@ -115,12 +103,18 @@ struct AnalyticsFilterControls: View {
         }
     }
 
-    private func toggle(_ set: inout Set<UUID>, _ id: UUID) {
-        if set.contains(id) {
-            set.remove(id)
-        } else {
-            set.insert(id)
-        }
+    private func selection(_ filter: ReferenceWritableKeyPath<AnalyticsModel, Set<UUID>>, _ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { model[keyPath: filter].contains(id) },
+            set: { isSelected in
+                if isSelected {
+                    model[keyPath: filter].insert(id)
+                } else {
+                    model[keyPath: filter].remove(id)
+                }
+                model.filtersChanged()
+            }
+        )
     }
 }
 
@@ -166,8 +160,7 @@ struct AnalyticsView: View {
             VStack(spacing: 0) {
                     PageHeader(
                         String(localized: "Analyse"),
-                        subtitle: model.scope?.summary,
-                        eyebrow: String(localized: "Alltag")
+                        subtitle: model.scope?.summary
                     ) {
                         // Filter direkt in der Kopfzeile: Zeitraum mit einem
                         // Klick wechseln statt über ein Sheet.
@@ -192,7 +185,6 @@ struct AnalyticsView: View {
             }
             #else
             content
-                .navigationBarTitleDisplayMode(.inline)
                 .workspaceToolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -241,7 +233,7 @@ struct AnalyticsView: View {
             }
         case .bookings(let scope, let interval):
             CategoryDrilldownSheet(
-                categoryIDs: [], categoryName: String(localized: "Buchungen"),
+                categoryIDs: [], categoryName: String(localized: "Transaktionen"),
                 dateInterval: interval, currency: model.currency, dependencies: dependencies,
                 scope: scope, kind: .cashflow, converter: model.fxSnapshot?.converter
             )
@@ -416,7 +408,7 @@ struct AnalyticsView: View {
 
     private var plainCategorySection: some View {
         let items = model.categoryPieItems
-        let colors = pastelColors(for: items)
+        let colors = items.map(categoryColor)
         let total = categoryTotal
         let shareMode = showsPercentages && !privacyState.hidesAmounts
         return VStack(alignment: .leading, spacing: AppSpacing.s) {
@@ -462,7 +454,7 @@ struct AnalyticsView: View {
                                         .contentTransition(.numericText())
                                 }
                                 Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                    .font(AppTypography.sectionSubtitle.weight(.semibold)).foregroundStyle(.tertiary)
                             }
                             .foregroundStyle(.primary)
                             .frame(minHeight: 44)
@@ -474,24 +466,15 @@ struct AnalyticsView: View {
                         .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
                     }
                 }
-                Text("Netto nach Erstattungen und Cashback").font(.footnote).foregroundStyle(.secondary)
+                Text("Netto nach Erstattungen und Cashback").font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
             }
-        }
-    }
-
-    /// Dieselbe Farbe wie überall sonst: die der Kategorie; „Ohne
-    /// Kategorie“ und „Weitere“ grau.
-    private func pastelColors(for items: [CategoryTotal]) -> [Color] {
-        items.map { item in
-            guard !item.isRemainder, let id = item.categoryID else { return CategoryColorToken.gray.pastel }
-            return CategoryColorToken.areaColor(for: model.availableCategories.first { $0.id == id })
         }
     }
 
     private var plainMerchantSection: some View {
         let merchants = model.topMerchants
         return VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            PlainSectionHeader(String(localized: "Top-Händler"))
+            PlainSectionHeader(String(localized: "Größte Händler"))
             if merchants.isEmpty {
                 Text("In diesem Zeitraum gab es keine Ausgaben.")
                     .font(.body)
@@ -502,9 +485,7 @@ struct AnalyticsView: View {
                         openMerchantDetail(merchant.name)
                     } label: {
                         HStack(spacing: AppSpacing.m) {
-                            InitialMark(name: merchant.name, color: merchant.categoryID.flatMap { id in
-                                model.availableCategories.first { $0.id == id }?.colorToken.pastel
-                            })
+                            InitialMark(name: merchant.name, color: category(merchant.categoryID)?.colorToken.color)
                             Text(merchant.name)
                                 .font(AppTypography.rowTitle)
                                 .foregroundStyle(.primary)
@@ -538,7 +519,7 @@ struct AnalyticsView: View {
             // AGENTS #37: eine Regel für Spinner, Fehlerseite, leer, Inhalt.
             switch ScreenState(load: model.loadState, hasContent: model.snapshot != nil) {
             case .loading:
-                LoadingStateView(label: String(localized: "Analyse für den gewählten Bereich laden…"))
+                LoadingStateView(label: String(localized: "Analyse für den gewählten Bereich laden …"))
             case .failed(let errorMessage):
                 ErrorStateView(message: errorMessage) {
                     Task { await model.load() }
@@ -625,30 +606,17 @@ struct AnalyticsView: View {
     private func summaryMetrics(for snapshot: AnalyticsSnapshot) -> [MetricStripItem] {
         var metrics = baseSummaryMetrics(for: snapshot)
         // Cashback steht als eigene Kennzahl daneben, er ist in keiner der
-        // drei Summen verrechnet. iPhone: nur, wenn es welchen gibt.
-        #if os(iOS)
-        guard !snapshot.cashbackTotals.isEmpty else { return metrics }
-        #endif
+        // drei Summen verrechnet.
         metrics.append(CashbackPresentation.metric(snapshot.cashbackTotals, baseCurrency: model.currency, privacy: privacyState))
         return metrics
     }
 
     private func baseSummaryMetrics(for snapshot: AnalyticsSnapshot) -> [MetricStripItem] {
         [
-            MetricStripItem(label: String(localized: "Einnahmen"), value: PrivacyAwareMoney.signedTotal(snapshot.totalIncome, kind: .income, currency: model.currency, privacy: privacyState), tone: snapshot.totalIncome == 0 ? .neutral : .positive, accessibilityValue: accessibleAmount(snapshot.totalIncome)),
-            MetricStripItem(label: String(localized: "Ausgaben"), value: PrivacyAwareMoney.signedTotal(snapshot.totalSpending, kind: .expense, currency: model.currency, privacy: privacyState), caption: model.spendingDeltaText ?? String(localized: "netto nach Erstattungen"), tone: Self.spendingTone(snapshot.totalSpending), accessibilityValue: accessibleAmount(snapshot.totalSpending)),
-            MetricStripItem(label: String(localized: "Saldo"), value: PrivacyAwareMoney.signedTotal(snapshot.netCashflow, kind: .balance, currency: model.currency, privacy: privacyState), tone: snapshot.netCashflow < 0 ? .critical : (snapshot.netCashflow == 0 ? .neutral : .positive), accessibilityValue: accessibleAmount(snapshot.netCashflow))
+            MetricStripItem(label: String(localized: "Einnahmen"), value: PrivacyAwareMoney.signedTotal(snapshot.totalIncome, kind: .income, currency: model.currency, privacy: privacyState), tone: snapshot.totalIncome == 0 || privacyState.hidesAmounts ? .neutral : .positive, accessibilityValue: accessibleAmount(snapshot.totalIncome)),
+            MetricStripItem(label: String(localized: "Ausgegeben"), value: amountText(snapshot.totalSpending), caption: model.spendingDeltaText ?? String(localized: "netto nach Erstattungen"), accessibilityValue: accessibleAmount(snapshot.totalSpending)),
+            MetricStripItem(label: String(localized: "Saldo"), value: PrivacyAwareMoney.signedTotal(snapshot.netCashflow, kind: .balance, currency: model.currency, privacy: privacyState), tone: snapshot.netCashflow < 0 && !privacyState.hidesAmounts ? .critical : .neutral, accessibilityValue: accessibleAmount(snapshot.netCashflow))
         ]
-    }
-
-    /// Ausgaben sind der Normalfall und auf dem iPhone nicht rot; das
-    /// Vorzeichen sagt genug.
-    private static func spendingTone(_ spending: Decimal) -> AppTone {
-        #if os(iOS)
-        .neutral
-        #else
-        spending == 0 ? .neutral : .critical
-        #endif
     }
 
     private var categoryPie: some View {
@@ -665,11 +633,7 @@ struct AnalyticsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                #if os(macOS)
                 .frame(width: 140)
-                #else
-                .frame(width: 96)
-                #endif
                 .accessibilityLabel("Kategorie-Werte anzeigen")
                 .accessibilityValue(showsPercentages ? Text("Anteil in Prozent") : Text("Betrag in \(model.currency.rawValue)"))
         }
@@ -685,16 +649,6 @@ struct AnalyticsView: View {
                 )
                 .frame(height: 200)
             } else {
-                #if os(iOS)
-                // iPhone: ein einziger Anteilsbalken wie bei Apple Card statt
-                // eines Donuts mit zehn Farben; die Liste darunter bleibt ruhig.
-                VStack(alignment: .leading, spacing: AppSpacing.l) {
-                    CategoryShareBar(slices: model.categoryPieItems.map { item in
-                        CategoryPieSlice(id: item.id, name: item.name, amount: item.amount, color: categoryColor(for: item))
-                    })
-                    categoryRanking
-                }
-                #else
                 // Produkt-Wunsch 29.08.2026: Donut-Pie mit Hover-Tooltip
                 // (exakter Betrag + Anteil) neben der Rangliste.
                 ViewThatFits(in: .horizontal) {
@@ -708,7 +662,6 @@ struct AnalyticsView: View {
                         categoryRanking
                     }
                 }
-                #endif
             }
     }
 
@@ -756,7 +709,7 @@ struct AnalyticsView: View {
                         ZStack(alignment: .leading) {
                             Capsule().fill(AppFill.track)
                             Capsule()
-                                .fill(rankingBarColor(for: item))
+                                .fill(categoryColor(for: item))
                                 .frame(width: max(4, proxy.size.width * ratio(item.amount, maximum: maximum)))
                         }
                     }
@@ -777,29 +730,21 @@ struct AnalyticsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Balken der Rangliste: auf dem iPhone einfarbig (die Kategorienfarbe
-    /// steht schon im Symbol und im Anteilsbalken).
-    private func rankingBarColor(for item: CategoryTotal) -> Color {
-        #if os(iOS)
-        AppPalette.brand.opacity(0.55)
-        #else
-        categoryColor(for: item)
-        #endif
+    /// Dieselbe Farbe wie überall sonst: die der Kategorie; „Ohne
+    /// Kategorie“ und „Weitere“ grau.
+    private func categoryColor(for item: CategoryTotal) -> Color {
+        CategoryColorToken.color(for: item.isRemainder ? nil : category(item.categoryID))
     }
 
-    private func categoryColor(for item: CategoryTotal) -> Color {
-        guard let categoryID = item.categoryID,
-              let category = model.availableCategories.first(where: { $0.id == categoryID }) else {
-            return .gray
-        }
-        return category.colorToken.color
+    private func category(_ id: UUID?) -> Category? {
+        id.flatMap { id in model.availableCategories.first { $0.id == id } }
     }
 
     private func categoryIcon(for item: CategoryTotal) -> String {
         if item.isRemainder { return "square.grid.2x2" }
         guard let categoryID = item.categoryID,
               let category = model.availableCategories.first(where: { $0.id == categoryID }) else {
-            return "questionmark"
+            return "tag"
         }
         return category.systemIconName
     }
@@ -827,7 +772,7 @@ struct AnalyticsView: View {
     /// Roadmap #90: Merchant-Klick öffnet das Merchant-Detail.
     private func topMerchantsSection() -> some View {
         PageSection(
-            String(localized: "Top-Händler")
+            String(localized: "Größte Händler")
         ) {
             let merchants = model.topMerchants
             if merchants.isEmpty {
@@ -839,22 +784,13 @@ struct AnalyticsView: View {
                 .frame(height: 120)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(merchants.enumerated()), id: \.element.id) { index, merchant in
+                    ForEach(merchants) { merchant in
                         Button {
                             openMerchantDetail(merchant.name)
                         } label: {
                             HStack(spacing: AppSpacing.m) {
-                                #if os(iOS)
-                                // iPhone: Händler-Monogramm wie in den Listen;
-                                // die Reihenfolge zeigt schon den Rang.
-                                MerchantAvatar(merchantName: merchant.name, categorySymbol: nil, size: 30)
-                                #else
-                                Text("\(index + 1)")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 26, height: 26)
-                                    .background(Circle().fill(AppFill.subtle))
-                                #endif
+                                // Die Reihenfolge zeigt schon den Rang.
+                                CategoryAvatar(category: category(merchant.categoryID), size: 26)
                                 Text(merchant.name)
                                     .font(.callout.weight(.medium))
                                     .lineLimit(1)
@@ -863,7 +799,7 @@ struct AnalyticsView: View {
                                     .font(AppTypography.amount)
                                     .monospacedDigit()
                                 Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
+                                    .font(AppTypography.compactMetadata.weight(.semibold))
                                     .foregroundStyle(.tertiary)
                             }
                             .padding(.vertical, 7)

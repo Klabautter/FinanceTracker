@@ -18,9 +18,9 @@ struct TransactionRowView: View {
     var showsDate = true
     /// Gegenwert des Originals, wenn diese Liste in Basiswährung summiert.
     var convertedAmount: Money?
-    /// iPhone: Farbe des Anfangsbuchstabens, wenn `category` bewusst fehlt
-    /// (Liste einer einzelnen Kategorie).
-    var markColor: Color?
+    /// Kategorie für Symbol und Farbe, wenn `category` bewusst fehlt (Liste
+    /// einer einzelnen Kategorie).
+    var markCategory: Category?
     @Environment(PrivacyPresentationState.self) private var privacyState
     #if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,7 +36,7 @@ struct TransactionRowView: View {
 
     #if os(iOS)
     /// iPhone: eine Zeile für jede Buchungsliste. Anfangsbuchstabe in der
-    /// Pastellfarbe der Kategorie, Händler und eine Metazeile, Betrag
+    /// Farbe der Kategorie, Händler und eine Metazeile, Betrag
     /// rechts. Abweichende Status stehen als Text unter dem Betrag. Bei barrierefreien
     /// Schriftgrößen steht der Betrag unter dem Namen, Name und Metazeile
     /// dürfen umbrechen, statt abgeschnitten zu werden.
@@ -54,7 +54,7 @@ struct TransactionRowView: View {
 
     private var compactIOSBody: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
-            InitialMark(name: transaction.effectiveMerchantName, color: markColor ?? category?.colorToken.pastel)
+            InitialMark(name: transaction.effectiveMerchantName, color: (markCategory ?? category)?.colorToken.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(transaction.effectiveMerchantName)
                     .font(AppTypography.rowTitle)
@@ -75,7 +75,7 @@ struct TransactionRowView: View {
 
     private var stackedIOSBody: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
-            InitialMark(name: transaction.effectiveMerchantName, color: markColor ?? category?.colorToken.pastel)
+            InitialMark(name: transaction.effectiveMerchantName, color: (markCategory ?? category)?.colorToken.color)
             VStack(alignment: .leading, spacing: 4) {
                 Text(transaction.effectiveMerchantName)
                     .font(AppTypography.rowTitle)
@@ -98,7 +98,7 @@ struct TransactionRowView: View {
                 .foregroundStyle(amountColor)
             if transaction.status != .booked {
                 Text(transaction.status.displayName)
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
             conversionLine
@@ -141,12 +141,7 @@ struct TransactionRowView: View {
 
     private var macBody: some View {
         HStack(spacing: AppSpacing.m) {
-            MerchantAvatar(
-                merchantName: transaction.effectiveMerchantName,
-                categorySymbol: category?.systemIconName,
-                categoryColor: category?.colorToken.color,
-                size: 36
-            )
+            CategoryAvatar(category: markCategory ?? category, size: 36)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(transaction.effectiveMerchantName)
@@ -154,7 +149,7 @@ struct TransactionRowView: View {
                     .lineLimit(1)
                 if let detailText {
                     Text(detailText)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -182,7 +177,7 @@ struct TransactionRowView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -197,7 +192,7 @@ struct TransactionRowView: View {
     @ViewBuilder private var conversionLine: some View {
         if let convertedAmount {
             Text("Umgerechnet \(PrivacyAwareMoney.signed(convertedAmount, privacy: privacyState))")
-                .font(.caption.monospacedDigit())
+                .font(AppTypography.metadata.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }

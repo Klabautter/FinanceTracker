@@ -79,7 +79,7 @@ final class AppBootstrapper {
             case .failure(let error):
                 Self.logger.error("Lokale Datenbank konnte nicht geöffnet werden: \(String(reflecting: error), privacy: .private)")
                 // Die Überschrift nennt das Problem schon; hier steht, was hilft.
-                self.state = .failed(String(localized: "Versuche es erneut. Hilft das nicht, beende die App und öffne sie neu."))
+                self.state = .failed(String(localized: "Daten konnten nicht geöffnet werden. Es wurde nichts gelöscht oder verändert. Hilft ein neuer Versuch nicht, öffne die App neu."))
             }
         }
     }
@@ -90,15 +90,7 @@ struct StorageRecoveryView: View {
     let retryAction: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Lokale Daten konnten nicht geöffnet werden", systemImage: "externaldrive.badge.exclamationmark")
-        } description: {
-            Text("\(message)\n\nFinanceTracker hat keine Daten gelöscht oder verändert.")
-        } actions: {
-            Button("Erneut versuchen", action: retryAction)
-                .primaryActionStyle()
-                .controlSize(.large)
-        }
+        ErrorStateView(message: message, retryAction: retryAction)
         // Dieselbe Arbeitsfläche wie die übrige App statt Weiß.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppPalette.canvas.ignoresSafeArea())

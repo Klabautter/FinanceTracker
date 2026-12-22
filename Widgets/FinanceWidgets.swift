@@ -31,7 +31,7 @@ struct AvailableWidget: Widget {
             AvailableWidgetContent(snapshot: entry.snapshot)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Verfügbar")
+        .configurationDisplayName("Frei")
         .description("Was von deinem Betrag im Plan noch frei ist.")
         .supportedFamilies([.systemSmall])
     }
@@ -65,9 +65,9 @@ extension WidgetSnapshot {
         monthSpending: 1_240,
         availableUntilMonthEnd: 860,
         budgets: [
-            .init(id: UUID(), name: "Lebensmittel", systemIconName: "cart", spent: 310, limit: 400, currency: "EUR"),
-            .init(id: UUID(), name: "Restaurants", systemIconName: "fork.knife", spent: 140, limit: 120, currency: "EUR"),
-            .init(id: UUID(), name: "Freizeit", systemIconName: "figure.walk", spent: 60, limit: 150, currency: "EUR")
+            .init(id: UUID(), name: "Lebensmittel", systemIconName: "cart", spent: 310, limit: 400, currency: "EUR", colorToken: "green"),
+            .init(id: UUID(), name: "Restaurants", systemIconName: "fork.knife", spent: 140, limit: 120, currency: "EUR", colorToken: "orange"),
+            .init(id: UUID(), name: "Freizeit", systemIconName: "figure.walk", spent: 60, limit: 150, currency: "EUR", colorToken: "purple")
         ],
         hidesAmounts: false
     )

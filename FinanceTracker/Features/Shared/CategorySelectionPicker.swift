@@ -10,7 +10,6 @@ struct CategorySelectionPicker: View {
     let dependencies: any HasCategoryRepository
     /// Eintrag für „keine Kategorie"; `nil` blendet ihn aus.
     var noneTitle: String? = Category.uncategorizedDisplayName
-    var showsIcons = false
     /// Vorbelegung des Namens im Editor (z. B. der Händler).
     var suggestedName: String? = nil
     /// Damit der Aufrufer seine Kategorieliste neu laden kann.
@@ -53,12 +52,7 @@ struct CategorySelectionPicker: View {
                     .disabled(true)
             }
             ForEach(available) { category in
-                if showsIcons {
-                    Label(category.name, systemImage: category.systemIconName)
-                        .tag(UUID?.some(category.id))
-                } else {
-                    Text(category.name).tag(UUID?.some(category.id))
-                }
+                CategoryMenuLabel(category: category).tag(UUID?.some(category.id))
             }
             Divider()
             Label("Neue Kategorie …", systemImage: "plus")

@@ -16,6 +16,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var spent: Decimal
         var limit: Decimal
         var currency: String
+        /// Farbname der Kategorie (`CategoryColorToken`). Später ergänzt und
+        /// optional, damit ältere Stände lesbar bleiben.
+        var colorToken: String?
 
         var fraction: Double {
             guard limit > 0 else { return 0 }

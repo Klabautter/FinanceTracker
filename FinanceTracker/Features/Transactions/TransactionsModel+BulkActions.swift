@@ -52,7 +52,7 @@ extension TransactionsModel {
         let count = request.targets.count
         var message = String(localized: "\(count) manuell erfasste Transaktionen werden entfernt. Angehängte Belege werden mitgelöscht.")
         if request.selectedCount > count {
-            message += " " + String(localized: "Bankbuchungen in der Auswahl bleiben erhalten.")
+            message += " " + String(localized: "Transaktionen der Bank in der Auswahl bleiben erhalten.")
         }
         return message
     }

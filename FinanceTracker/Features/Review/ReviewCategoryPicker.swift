@@ -181,7 +181,7 @@ struct ReviewCategoryPicker: View {
 
                 Spacer(minLength: AppSpacing.s)
 
-                ReviewAmount(entry: entry)
+                MoneyText(money: entry.transaction.amount, signed: true)
                     .font(.subheadline.weight(.medium))
             }
             .accessibilityElement(children: .combine)
@@ -236,8 +236,8 @@ struct ReviewCategoryPicker: View {
                     .truncationMode(.tail)
 
                 if similarCount > 1 {
-                    Text("Gilt für \(similarCount) offene Buchungen")
-                        .font(.caption)
+                    Text("Gilt für \(similarCount) offene Transaktionen")
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -293,7 +293,7 @@ struct ReviewCategoryPicker: View {
 
                     if let parentPath = row.disambiguatedParentPath {
                         Text(parentPath)
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -304,7 +304,7 @@ struct ReviewCategoryPicker: View {
 
                 if row.isSuggested {
                     Text("Vorschlag")
-                        .font(.footnote)
+                        .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -409,15 +409,15 @@ struct ReviewCategoryPicker: View {
         case .merchant:
             String(localized: "Ordnet die Kategorie zu und merkt sie für diesen Händler.")
         case .transactionOnly:
-            String(localized: "Ordnet die Kategorie dieser Buchung zu.")
+            String(localized: "Ordnet die Kategorie dieser Transaktion zu.")
         }
     }
 
     private var rememberAccessibilityHint: String {
         if similarCount > 1 {
-            String(localized: "Gilt auch für alle \(similarCount) offenen Buchungen dieses Händlers und künftige Buchungen.")
+            String(localized: "Gilt auch für alle \(similarCount) offenen Transaktionen dieses Händlers und künftige Transaktionen.")
         } else {
-            String(localized: "Merkt die Kategorie für künftige Buchungen dieses Händlers.")
+            String(localized: "Merkt die Kategorie für künftige Transaktionen dieses Händlers.")
         }
     }
 }

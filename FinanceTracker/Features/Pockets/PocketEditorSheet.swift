@@ -25,13 +25,15 @@ struct PocketEditorSheet: View {
     var body: some View {
         AdaptiveSheet(title: editing == nil ? String(localized: "Neue Sammlung") : String(localized: "Sammlung bearbeiten")) {
             Form {
-                Section("Sammlung") {
-                    TextField("Name", text: $input.name, prompt: Text("z. B. Urlaub in Italien"))
-                        .accessibilityLabel("Name")
+                Section {
+                    LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Urlaub in Italien"), text: $input.name)
                         .accessibilityIdentifier("pocket-name-field")
                     // Der Picker zeigt das gewählte Symbol selbst.
-                    FinanceIconPicker(selection: $input.systemIconName)
+                    LabeledContent("Symbol") {
+                        FinanceIconPicker(selection: $input.systemIconName)
+                    }
                 }
+                .untitledSection()
 
                 Section("Zeitraum") {
                     DatePicker("Von", selection: $input.startDateInclusive, displayedComponents: .date)
@@ -60,11 +62,11 @@ struct PocketEditorSheet: View {
                                         Text(account.hasExternalIdentifier
                                              ? "\(account.type.displayName) · \(account.currency.rawValue) · \(account.presentationIdentifier)"
                                              : "\(account.type.displayName) · \(account.currency.rawValue)")
-                                            .font(.caption)
+                                            .font(AppTypography.metadata)
                                             .foregroundStyle(.secondary)
                                     }
                                 } icon: {
-                                    Image(systemName: account.type.systemImage)
+                                    ColorDot(token: model.accountColors[account.id])
                                 }
                             }
                             // Der Schalter selbst trug keinen Namen.
@@ -79,12 +81,14 @@ struct PocketEditorSheet: View {
                         systemImage: "wand.and.stars"
                     )
                 }
+                .untitledSection()
 
                 if let message = actionError ?? validationError?.message {
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)
                     }
+                    .untitledSection()
                 }
             }
             .financeFormStyle()

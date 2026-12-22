@@ -36,7 +36,7 @@ struct SpendingPaceChart: View {
             ForEach(pace.current) { point in
                 AreaMark(x: .value("Tag", point.day), y: .value("Betrag", double(point.cumulative)))
                     .foregroundStyle(LinearGradient(
-                        colors: [AppPalette.brand.opacity(compact ? 0.28 : 0.22), AppPalette.brand.opacity(0)],
+                        colors: [AppPalette.spent.opacity(compact ? 0.28 : 0.22), AppPalette.spent.opacity(0)],
                         startPoint: .top, endPoint: .bottom
                     ))
                     .interpolationMethod(.monotone)
@@ -45,13 +45,13 @@ struct SpendingPaceChart: View {
                     y: .value("Betrag", double(point.cumulative)),
                     series: .value("Reihe", "Dieser Monat")
                 )
-                .foregroundStyle(AppPalette.brand)
+                .foregroundStyle(AppPalette.spent)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .interpolationMethod(.monotone)
             }
             if let point = selection?.point ?? pace.current.last {
                 PointMark(x: .value("Tag", point.day), y: .value("Betrag", double(point.cumulative)))
-                    .foregroundStyle(AppPalette.brand)
+                    .foregroundStyle(AppPalette.spent)
                     .symbolSize(60)
             }
             if let selection {
@@ -67,7 +67,7 @@ struct SpendingPaceChart: View {
                     if let day = value.as(Int.self) {
                         // iPhone: leiser, ohne Gitter unter der freien Kurve.
                         if compact {
-                            Text("\(day).").font(.caption2)
+                            Text("\(day).").font(AppTypography.compactMetadata)
                         } else {
                             Text("\(day).")
                         }
@@ -123,14 +123,14 @@ struct SpendingPaceChart: View {
         let current = PrivacyAwareMoney.decimalString(day.point.cumulative, currency: day.currency, privacy: privacy)
         return PlainAdaptiveRow {
             Text("Bis \(date) · \(current)")
-                .foregroundStyle(AppPalette.brand)
+                .foregroundStyle(AppPalette.spent)
         } trailing: {
             if let previous = day.previous {
                 Text("Vormonat \(PrivacyAwareMoney.decimalString(previous, currency: day.currency, privacy: privacy))")
                     .foregroundStyle(.secondary)
             }
         }
-        .font(.caption)
+        .font(AppTypography.metadata)
         .monospacedDigit()
         .accessibilityHidden(true)
     }
@@ -222,17 +222,17 @@ struct PaceDayFooter<Legend: View>: View {
         let date = day.date.formatted(.dateTime.day().month(.abbreviated))
         return VStack(alignment: .leading, spacing: 2) {
             if count == 0 {
-                Text("\(date) · Keine Buchungen")
+                Text("\(date) · Keine Transaktionen")
                     .foregroundStyle(.secondary)
             } else {
                 HStack(spacing: AppSpacing.xs) {
-                    (count == 1 ? Text("1 Buchung am \(date)") : Text("\(count) Buchungen am \(date)"))
+                    (count == 1 ? Text("1 Transaktion am \(date)") : Text("\(count) Transaktionen am \(date)"))
                         .fontWeight(.medium)
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                        .font(AppTypography.metadata.weight(.semibold))
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(AppPalette.brand)
+                .foregroundStyle(AppPalette.spent)
                 if !day.bookings.spending.isEmpty {
                     Text(day.spendingText(privacy: privacy))
                         .monospacedDigit()
@@ -254,6 +254,6 @@ extension DashboardModel.Day {
         let amount = PrivacyAwareMoney.decimalString(abs(point.daily), currency: currency, privacy: privacy)
         return point.daily < 0
             ? String(localized: "\(amount) mehr erstattet als ausgegeben")
-            : String(localized: "Nettoausgaben \(amount)")
+            : String(localized: "Ausgegeben \(amount)")
     }
 }

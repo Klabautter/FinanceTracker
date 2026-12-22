@@ -66,7 +66,7 @@ struct BankSyncRunSummary: Equatable, Sendable {
 
         if !recentlySynced.isEmpty {
             let names = recentlySynced.map(\.connectionName).formatted(.list(type: .and))
-            parts.append(String(localized: "Eben erst abgerufen, deshalb geschont: \(names). Neue Umsätze kommen beim nächsten Abruf."))
+            parts.append(String(localized: "Eben erst abgerufen, deshalb geschont: \(names). Neue Transaktionen kommen beim nächsten Abruf."))
         }
         if let oldest = limitedButCurrent.map(\.lastSyncAt).min() {
             let names = limitedButCurrent.map(\.connectionName).formatted(.list(type: .and))

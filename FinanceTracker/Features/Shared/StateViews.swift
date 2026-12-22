@@ -5,6 +5,7 @@ struct EmptyStateView<Actions: View>: View {
     let message: String
     let systemImage: String
     var tint: Color = AppPalette.brand
+    var titleIdentifier = ""
     private let actions: Actions
 
     init(
@@ -12,12 +13,14 @@ struct EmptyStateView<Actions: View>: View {
         message: String,
         systemImage: String,
         tint: Color = AppPalette.brand,
+        titleIdentifier: String = "",
         @ViewBuilder actions: () -> Actions
     ) {
         self.title = title
         self.message = message
         self.systemImage = systemImage
         self.tint = tint
+        self.titleIdentifier = titleIdentifier
         self.actions = actions()
     }
 
@@ -38,6 +41,7 @@ struct EmptyStateView<Actions: View>: View {
             Text(title)
                 .font(AppTypography.groupTitle)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(titleIdentifier)
             if !message.isEmpty {
                 Text(message)
                     .font(.body)
@@ -70,6 +74,8 @@ struct EmptyStateView<Actions: View>: View {
             Text(title)
                 .font(.system(.title3).weight(.semibold))
                 .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(titleIdentifier)
             if !message.isEmpty {
                 Text(message)
                     .font(AppTypography.supporting)
@@ -93,66 +99,67 @@ struct EmptyStateView<Actions: View>: View {
 }
 
 extension EmptyStateView where Actions == EmptyView {
-    init(title: String, message: String, systemImage: String, tint: Color = AppPalette.brand) {
-        self.init(title: title, message: message, systemImage: systemImage, tint: tint) { EmptyView() }
+    init(title: String, message: String, systemImage: String, tint: Color = AppPalette.brand, titleIdentifier: String = "") {
+        self.init(title: title, message: message, systemImage: systemImage, tint: tint, titleIdentifier: titleIdentifier) { EmptyView() }
     }
 }
 
+/// Trennt eine Fehlermeldung in Überschrift und Erklärung: Der erste Satz
+/// sagt, was nicht ging, der Rest steht darunter. Eine Meldung ohne kurzen
+/// ersten Satz bekommt die allgemeine Überschrift.
+struct ErrorStateText: Equatable {
+    let title: String
+    let detail: String?
+
+    init(message: String, fallbackTitle: String) {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        var sentenceEnd: String.Index?
+        // Ein Satz endet vor einem Großbuchstaben. Mindestens drei Zeichen
+        // vor dem Punkt schließen „z. B.“ und „d. h.“ aus.
+        for match in text.matches(of: /[^\s.]{3,}([.!?])\s+(?=[\p{Lu}„])/) {
+            sentenceEnd = match.output.1.startIndex
+            break
+        }
+        let first = sentenceEnd.map { String(text[..<$0]) }
+            ?? (text.hasSuffix(".") ? String(text.dropLast()) : text)
+        guard !first.isEmpty, first.count <= Self.longestTitle, !first.contains(where: \.isNewline) else {
+            title = fallbackTitle
+            detail = text.isEmpty ? nil : text
+            return
+        }
+        title = first
+        let rest = sentenceEnd.map { text[text.index(after: $0)...].trimmingCharacters(in: .whitespaces) } ?? ""
+        detail = rest.isEmpty ? nil : rest
+    }
+
+    private static let longestTitle = 80
+}
+
+/// Fehlerseite. Dieselbe Form wie der Leerzustand; die Überschrift sagt
+/// direkt, was nicht ging.
 struct ErrorStateView: View {
     let message: String
+    var fallbackTitle = String(localized: "Das hat nicht geklappt")
     var retryAction: (() -> Void)?
 
     var body: some View {
-        #if os(iOS)
-        // iPhone: dieselbe ruhige Form wie der Leerzustand.
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            Text("Etwas ist schiefgelaufen")
-                .font(AppTypography.groupTitle)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let retryAction {
-                Button(action: retryAction) {
-                    PlainLinkLabel(title: String(localized: "Erneut versuchen"))
-                }
-                .buttonStyle(.plain)
-                .padding(.top, AppSpacing.s)
-            }
-        }
-        .padding(.horizontal, AppLayout.pageHorizontalPadding)
-        .padding(.top, AppSpacing.l)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        #else
-        centeredBody
-        #endif
-    }
-
-    private var centeredBody: some View {
-        VStack(spacing: AppSpacing.m) {
-            IconTile(systemName: "exclamationmark.triangle.fill", color: AppPalette.critical, size: 56)
-            Text("Etwas ist schiefgelaufen")
-                .font(.system(.title3, design: .rounded).weight(.bold))
-            Text(message)
-                .font(AppTypography.supporting)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-                .fixedSize(horizontal: false, vertical: true)
+        let text = ErrorStateText(message: message, fallbackTitle: fallbackTitle)
+        EmptyStateView(
+            title: text.title,
+            message: text.detail ?? "",
+            systemImage: "exclamationmark.triangle.fill",
+            tint: AppPalette.critical
+        ) {
             if let retryAction {
                 Button("Erneut versuchen", action: retryAction)
                     .primaryActionStyle()
-                    .padding(.top, AppSpacing.xs)
             }
         }
-        .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct LoadingStateView: View {
-    var label: String = String(localized: "Lade Daten…")
+    var label: String = String(localized: "Lade Daten …")
     /// Kurze Ladevorgänge zeigen keinen Spinner: er erscheint erst nach
     /// dieser Zeit, sonst flackert jeder Bereichswechsel.
     var delay: Duration = LoadingStateView.defaultDelay
@@ -250,8 +257,8 @@ struct FXRateStatusView: View {
             if isLoading, snapshot == nil {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Kurse werden geladen…")
-                        .font(.caption)
+                    Text("Kurse werden geladen …")
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityLabel("Wechselkurse werden geladen")
@@ -260,13 +267,13 @@ struct FXRateStatusView: View {
                 let text = FXRateStatusPresentation.text(for: snapshot, detailed: detailed)
                 VStack(alignment: .leading, spacing: 3) {
                     Label(text, systemImage: FXRateStatusPresentation.systemImage(for: snapshot))
-                        .font(.caption.weight(warning ? .medium : .regular))
+                        .font(AppTypography.metadata.weight(warning ? .medium : .regular))
                         .foregroundStyle(warning ? AppPalette.warning : Color.secondary)
                         .accessibilityLabel("Wechselkurs-Status: \(text)")
                         .help(FXRateStatusPresentation.explanation)
                     if detailed {
                         Text(FXRateStatusPresentation.explanation)
-                            .font(.caption2)
+                            .font(AppTypography.compactMetadata)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -301,16 +308,25 @@ struct CurrencyConversionNotice: View {
             : String(localized: "\(count) Transaktionen in \(currencies) wurden zum Referenzkurs in \(baseCurrency.rawValue) umgerechnet.")
     }
 
+    /// Nur gewöhnlich Umgerechnetes: „USD“ oder „CHF, USD“; sonst `nil`.
+    var ordinaryConversion: String? {
+        guard !needsAttention, snapshot.convertedForeignTransactionCount > 0 else { return nil }
+        return snapshot.convertedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")
+    }
+
+    /// Anzahl, Währungen und Kursstand der gewöhnlichen Umrechnung.
+    var explanation: [String] {
+        [convertedText, fxSnapshot.map { FXRateStatusPresentation.text(for: $0, detailed: false) }].compactMap { $0 }
+    }
+
     var body: some View {
-        if !needsAttention, snapshot.convertedForeignTransactionCount > 0 {
-            let currencies = snapshot.convertedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")
-            let status = fxSnapshot.map { FXRateStatusPresentation.text(for: $0, detailed: false) }
+        if let currencies = ordinaryConversion {
             Label(String(localized: "Enthält umgerechnete Beträge in \(currencies)"), systemImage: "arrow.left.arrow.right.circle")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help([convertedText, status].compactMap { $0 }.joined(separator: "\n"))
-                .accessibilityLabel([convertedText, status].compactMap { $0 }.joined(separator: " "))
+                .help(explanation.joined(separator: "\n"))
+                .accessibilityLabel(explanation.joined(separator: " "))
         } else if snapshot.convertedForeignTransactionCount > 0 || snapshot.excludedForeignTransactionCount > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 if snapshot.excludedForeignTransactionCount > 0 {
@@ -322,7 +338,7 @@ struct CurrencyConversionNotice: View {
                             : String(localized: "\(count) Transaktionen in \(currencies) sind nicht in den Summen enthalten (kein Referenzkurs)."),
                         systemImage: "info.circle"
                     )
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.warning)
                 }
                 if snapshot.convertedForeignTransactionCount > 0 {
@@ -334,7 +350,7 @@ struct CurrencyConversionNotice: View {
                             : String(localized: "\(count) Transaktionen in \(currencies) wurden zum Referenzkurs in \(baseCurrency.rawValue) umgerechnet."),
                         systemImage: "arrow.left.arrow.right.circle"
                     )
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 }
                 FXRateStatusView(snapshot: fxSnapshot, isLoading: fxIsLoading)

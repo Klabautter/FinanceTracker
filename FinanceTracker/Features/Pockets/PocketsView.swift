@@ -40,7 +40,7 @@ struct PocketsView: View {
         Group {
             switch ScreenState(load: model.loadState, hasContent: !model.items.isEmpty) {
             case .loading:
-                LoadingStateView(label: String(localized: "Lade Sammlungen…"))
+                LoadingStateView(label: String(localized: "Lade Sammlungen …"))
             case .failed(let errorMessage):
                 ErrorStateView(message: errorMessage) {
                     Task { await model.load() }
@@ -59,8 +59,7 @@ struct PocketsView: View {
         .workspaceNavigationTitle(String(localized: "Sammlungen"))
         .workspaceHeading(
             String(localized: "Sammlungen"),
-            subtitle: String(localized: "Reisen, Projekte und gemeinsame Ausgaben zusammenfassen"),
-            eyebrow: String(localized: "Organisation")
+            subtitle: String(localized: "Reisen, Projekte und gemeinsame Ausgaben zusammenfassen")
         )
         .workspaceCanvas()
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -141,14 +140,14 @@ struct PocketsView: View {
             systemImage: "square.stack.3d.up.fill"
         ) {
             if model.activeAccounts.isEmpty {
-                Button("Konto hinzufügen") { activeSheet = .addDataSource }
+                Button("Konto anlegen") { activeSheet = .addDataSource }
                     .primaryActionStyle()
                     .accessibilityIdentifier("collections-add-account")
                 Text("Für eine Sammlung brauchst du zuerst ein aktives Konto oder eine Karte.")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             } else {
-                Button("Erste Sammlung erstellen") { activeSheet = .create }
+                Button("Erste Sammlung anlegen") { activeSheet = .create }
                     .primaryActionStyle()
             }
         }
@@ -270,21 +269,21 @@ struct PocketsView: View {
 
     private func pocketListRow(_ item: PocketListItem) -> some View {
         HStack(spacing: AppSpacing.s) {
-            IconTile(systemName: item.collection.systemIconName, color: AppPalette.brand, size: 30)
+            IconTile(systemName: item.collection.systemIconName, color: AppPalette.collection, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.collection.name)
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Text("\(periodText(item.collection)) · \(pocketAccountCountText(item.collection.accountIDs.count))")
-                    .font(.caption2)
+                    .font(AppTypography.compactMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 HStack(spacing: 4) {
-                    netSummaryText(item)
+                    spendingSummaryText(item)
                         .monospacedDigit()
                     Text("· \(item.snapshot.transactions.count) Transaktionen")
                 }
-                    .font(.caption2)
+                    .font(AppTypography.compactMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -296,14 +295,14 @@ struct PocketsView: View {
         .accessibilityLabel("Sammlung \(item.collection.name), \(periodText(item.collection))")
     }
 
-    /// Kompakte Netto-Zeile: alle Währungen inline (z. B. „1.234,56 € · -20,00 $“).
-    private func netSummaryText(_ item: PocketListItem) -> Text {
-        let summaries = PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)
+    /// Was ausgegeben wurde, wie am iPhone: alle Währungen in einer Zeile.
+    private func spendingSummaryText(_ item: PocketListItem) -> Text {
+        let summaries = item.snapshot.currencySummaries.filter { $0.spending != 0 }
         guard !summaries.isEmpty else {
             return Text("Keine Beträge").foregroundStyle(.tertiary)
         }
         let parts = summaries.map { summary in
-            "\(PrivacyAwareMoney.decimalString(summary.netCashflow, currency: summary.currency, privacy: privacyState)) \(summary.currency.rawValue)"
+            PrivacyAwareMoney.decimalString(summary.spending, currency: summary.currency, privacy: privacyState)
         }
         return Text(parts.joined(separator: " · "))
     }
@@ -448,12 +447,12 @@ private struct PocketMacDetail: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: AppSpacing.m) {
-            IconTile(systemName: item.collection.systemIconName, color: AppPalette.brand, size: 40)
+            IconTile(systemName: item.collection.systemIconName, color: AppPalette.collection, size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.collection.name)
                     .font(.title3.weight(.bold))
                 Label(item.status.title, systemImage: item.status.systemImage)
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -511,7 +510,7 @@ private struct PocketMacDetail: View {
                 // Eine Sammlung über Zeitraum und Konten nimmt auch Gehalt
                 // und Erstattungen mit; das soll niemand für Reisekosten halten.
                 Label("Enthält Einnahmen aus dem Zeitraum. Nicht passende Transaktionen über das Menü der Zeile ausschließen.", systemImage: "info.circle")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("pocket-income-hint")
@@ -524,7 +523,7 @@ private struct PocketMacDetail: View {
                 )
                 Label("Nur Ansicht", systemImage: "eye")
             }
-            .font(.caption)
+            .font(AppTypography.metadata)
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -544,29 +543,27 @@ private struct PocketMacDetail: View {
     private func currencySummary(_ summary: PocketCurrencySummaryPresentation) -> some View {
         HStack(alignment: .bottom, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Netto · \(summary.currency.rawValue)")
+                Text("Saldo")
                     .eyebrowStyle()
                 Text(PrivacyAwareMoney.signedTotal(summary.netCashflow, kind: .balance, currency: summary.currency, privacy: privacyState))
                     .font(AppTypography.largeMetric.monospacedDigit())
-                    .foregroundStyle(
-                        privacyState.hidesAmounts || summary.netCashflow == 0
-                            ? Color.primary
-                            : (summary.netCashflow > 0 ? AppPalette.positive : AppPalette.critical)
-                    )
+                    .foregroundStyle(!privacyState.hidesAmounts && summary.netCashflow < 0 ? AppPalette.critical : Color.primary)
             }
-            metric(String(localized: "Einnahmen"), value: summary.income, kind: .income, currency: summary.currency)
-            metric(String(localized: "Ausgaben"), value: summary.spending, kind: .expense, currency: summary.currency)
+            metric(String(localized: "Einnahmen"), value: summary.income, isIncome: true, currency: summary.currency)
+            metric(String(localized: "Ausgegeben"), value: summary.spending, isIncome: false, currency: summary.currency)
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func metric(_ title: String, value: Decimal, kind: PrivacyAwareMoney.SignedKind, currency: CurrencyCode) -> some View {
+    private func metric(_ title: String, value: Decimal, isIncome: Bool, currency: CurrencyCode) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .eyebrowStyle()
-            Text(PrivacyAwareMoney.signedTotal(value, kind: kind, currency: currency, privacy: privacyState))
+            Text(isIncome
+                 ? PrivacyAwareMoney.signedTotal(value, kind: .income, currency: currency, privacy: privacyState)
+                 : PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState))
                 .font(AppTypography.compactMetric.monospacedDigit())
-                .foregroundStyle(value == 0 || privacyState.hidesAmounts ? Color.primary : (kind == .income ? AppPalette.positive : AppPalette.critical))
+                .foregroundStyle(isIncome && value != 0 && !privacyState.hidesAmounts ? AppPalette.positive : Color.primary)
                 .accessibilityLabel(
                     "\(title), \(PrivacyAwareMoney.accessibilityLabel(value, currency: currency, privacy: privacyState))"
                 )
@@ -615,7 +612,7 @@ private struct PocketMacDetail: View {
                         Text(row.merchant).fontWeight(.medium)
                         if row.isManuallyAdded {
                             Text("Manuell")
-                                .font(.caption2.weight(.medium))
+                                .font(AppTypography.compactMetadata.weight(.medium))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 2)
                                 .background(AppFill.tinted(.tint), in: Capsule())
@@ -628,26 +625,21 @@ private struct PocketMacDetail: View {
             // weglassen, damit der Betrag nie aus dem Bild rutscht.
             if tableWidth >= Self.accountColumnMinTableWidth {
                 TableColumn("Konto", value: \.account) { row in
-                    Text(row.account).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        ColorDot(token: row.accountColor)
+                        Text(row.account).foregroundStyle(.secondary)
+                    }
                 }
                 .width(min: 60, ideal: 110, max: 200)
             }
             if tableWidth >= Self.categoryColumnMinTableWidth {
                 TableColumn("Kategorie", value: \.category) { row in
-                    Text(row.category).foregroundStyle(.secondary)
+                    CategoryCell(category: row.assignedCategory)
                 }
                 .width(min: 80, ideal: 120, max: 220)
             }
             TableColumn("Betrag", value: \.amount) { row in
-                Text(PrivacyAwareMoney.signed(row.transaction.amount, privacy: privacyState))
-                    .monospacedDigit()
-                    .accessibilityLabel(
-                        PrivacyAwareMoney.accessibilityLabel(
-                            row.transaction.amount,
-                            privacy: privacyState,
-                            signed: true
-                        )
-                    )
+                MoneyText(money: row.transaction.amount, signed: true)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 96, ideal: 104, max: 160)
@@ -735,6 +727,7 @@ private struct PocketMobileDetail: View {
                             }
                         }
                     }
+                    .untitledSection()
                     Section("Transaktionen") {
                         if model.selectedRows.isEmpty {
                             Text("Im Zeitraum und den gewählten Konten wurde noch nichts gefunden.")
@@ -773,6 +766,7 @@ private struct PocketMobileDetail: View {
                             Text("Sammlung löschen").foregroundStyle(AppPalette.critical)
                         }
                     }
+                    .untitledSection()
                 }
                 .financeFormStyle()
                 .navigationTitle(item.collection.name)
@@ -809,7 +803,7 @@ private struct PocketMobileDetail: View {
             : row.account
         return TransactionRowView(
             transaction: row.transaction,
-            category: model.categories.first { $0.id == row.transaction.categoryID },
+            category: row.assignedCategory,
             detail: .text(detail)
         )
     }
@@ -826,7 +820,7 @@ struct PocketPlanRow: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.m) {
-            InitialMark(name: item.collection.name, color: CategoryColorToken.blue.pastel)
+            InitialMark(name: item.collection.name, color: AppPalette.collection)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.collection.name)
                     .font(AppTypography.rowTitle)

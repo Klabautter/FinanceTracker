@@ -3,17 +3,6 @@ import SwiftUI
 /// Gemeinsame Darstellung des Gesamtstands für Übersicht und Konten-Seite.
 @MainActor
 enum LiquidityPresentation {
-    private static let palette: [CategoryColorToken] = [.blue, .green, .orange, .purple, .teal, .indigo, .yellow, .red]
-
-    static func color(at index: Int) -> Color {
-        #if os(iOS)
-        // iPhone: Pastelltöne wie in allen Anteilsbalken.
-        palette[index % palette.count].pastel
-        #else
-        palette[index % palette.count].color
-        #endif
-    }
-
     /// „Ohne Einnahmen reicht das ≈ 4,2 Monate", ohne Ausgaben `nil`.
     static func runwayText(_ runway: LiquidityRunway) -> String? {
         guard let months = runway.months else { return nil }
@@ -106,17 +95,18 @@ enum LiquidityPresentation {
 /// Anteile der Konten am Guthaben als ein durchgehender Balken.
 struct LiquidityShareBar: View {
     let overview: LiquidityOverview
+    let colors: AccountColors
     var height: CGFloat = 8
 
     var body: some View {
         GeometryReader { proxy in
-            let segments = overview.shares.enumerated().filter { $0.element.fraction > 0 }
+            let segments = overview.shares.filter { $0.fraction > 0 }
             let spacing: CGFloat = 2
             let available = max(0, proxy.size.width - spacing * CGFloat(max(0, segments.count - 1)))
             HStack(spacing: spacing) {
-                ForEach(segments, id: \.element.id) { index, share in
+                ForEach(segments) { share in
                     Capsule()
-                        .fill(LiquidityPresentation.color(at: index))
+                        .fill(colors[share.id].color)
                         .frame(width: max(height, available * share.fraction))
                 }
             }
@@ -140,7 +130,7 @@ struct LiquidityNotes: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(notes, id: \.self) { note in
                     Text(note)
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -152,15 +142,13 @@ struct LiquidityNotes: View {
 /// Konto mit Farbpunkt, Stand und Anteil.
 struct LiquidityLegendRow: View {
     let share: LiquidityOverview.Share
-    let index: Int
+    let token: CategoryColorToken
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
         PlainAdaptiveRow {
             HStack(spacing: AppSpacing.s) {
-                Circle()
-                    .fill(share.fraction > 0 ? LiquidityPresentation.color(at: index) : Color.secondary.opacity(0.4))
-                    .frame(width: 8, height: 8)
+                ColorDot(token: token)
                 Text(share.summary.account.name)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -169,13 +157,13 @@ struct LiquidityLegendRow: View {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
                 if share.fraction > 0, !privacyState.hidesAmounts {
                     Text(share.fraction.formatted(.percent.precision(.fractionLength(0))))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 if share.isConverted, !privacyState.hidesAmounts {
                     Text("≈ \(PrivacyAwareMoney.string(share.converted, privacy: privacyState))")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }

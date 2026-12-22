@@ -132,6 +132,6 @@ enum CardActivityTable {
     }
 
     private static var invalidCountervalue: ImportError {
-        .unsupportedFormat(reason: String(localized: "Der Gegenwert passt nicht eindeutig zur Buchung. Bitte prüfe Betrag und Währung."))
+        .unsupportedFormat(reason: String(localized: "Der Gegenwert passt nicht eindeutig zur Transaktion. Bitte prüfe Betrag und Währung."))
     }
 }

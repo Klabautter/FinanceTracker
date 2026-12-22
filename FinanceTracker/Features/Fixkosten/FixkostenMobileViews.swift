@@ -82,7 +82,7 @@ struct RecurringPlanRow: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.m) {
-            InitialMark(name: commitment.name, color: isSettled ? nil : (category?.colorToken.pastel ?? (isIncome ? CategoryColorToken.green.pastel : nil)))
+            InitialMark(name: commitment.name, color: CategoryColorToken.planToken(category: category, direction: commitment.direction)?.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(commitment.name)
                     .font(AppTypography.rowTitle)
@@ -91,7 +91,7 @@ struct RecurringPlanRow: View {
                 if let meta {
                     Text(meta)
                         .font(AppTypography.rowMeta)
-                        .foregroundStyle(group == .overdue ? AppPalette.critical : Color.secondary)
+                        .foregroundStyle(group == .overdue ? AppPalette.warning : Color.secondary)
                         .lineLimit(1)
                 }
             }
@@ -99,7 +99,7 @@ struct RecurringPlanRow: View {
             Spacer(minLength: AppSpacing.s)
             if group == .done {
                 Image(systemName: "checkmark")
-                    .font(.footnote.weight(.semibold))
+                    .font(AppTypography.sectionSubtitle.weight(.semibold))
                     .foregroundStyle(AppPalette.positive)
                     .accessibilityHidden(true)
             }
@@ -153,7 +153,7 @@ struct RecurringSuggestionRow: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.m) {
-            InitialMark(name: series.displayName, color: category?.colorToken.pastel)
+            InitialMark(name: series.displayName, color: category?.colorToken.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(series.displayName)
                     .font(AppTypography.rowTitle)
@@ -213,7 +213,7 @@ struct RecurringSuggestionReviewSheet: View {
                         VStack(alignment: .leading, spacing: AppSpacing.s) {
                             Text("Keine neuen Vorschläge")
                                 .font(AppTypography.groupTitle)
-                            Text("Ab drei Zahlungen in gleichem Abstand schlägt die App einen Eintrag vor.")
+                            Text("Ab drei Zahlungen in gleichem Abstand schlägt die App einen Zahlungsplan vor.")
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -222,7 +222,7 @@ struct RecurringSuggestionReviewSheet: View {
                     }
                 }
                 if !model.hiddenSuggestions.isEmpty {
-                    Section("Ignoriert") {
+                    Section("Ausgeblendete Vorschläge") {
                         ForEach(model.hiddenSuggestions) { series in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -272,7 +272,7 @@ struct RecurringSuggestionReviewSheet: View {
                     Button {
                         categoryChoice[series.id] = option.id
                     } label: {
-                        Label(option.name, systemImage: option.systemIconName)
+                        CategoryMenuLabel(category: option)
                     }
                 }
             } label: {
@@ -281,9 +281,9 @@ struct RecurringSuggestionReviewSheet: View {
                         CategoryDot(category: category)
                         Text(category.name).foregroundStyle(Color(uiColor: .label))
                     } else {
-                        Text("Kategorie wählen").foregroundStyle(Color.accentColor)
+                        Text("Kategorie wählen").foregroundStyle(AppPalette.brand)
                     }
-                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.up.chevron.down").font(AppTypography.metadata).foregroundStyle(.tertiary)
                 }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 12)
@@ -295,7 +295,7 @@ struct RecurringSuggestionReviewSheet: View {
                 Button {
                     Task { await model.dismissSuggestion(series) }
                 } label: {
-                    Text("Ignorieren").frame(maxWidth: .infinity)
+                    Text("Ausblenden").frame(maxWidth: .infinity)
                 }
                 .secondaryActionStyle()
                 Button {

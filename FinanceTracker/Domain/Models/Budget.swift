@@ -226,3 +226,17 @@ struct BudgetProgress: Identifiable, Hashable, Sendable {
 
     var id: UUID { budget.id }
 }
+
+extension Budget {
+    /// Die Kategorie, deren Farbe das Budget überall trägt: bei mehreren die
+    /// alphabetisch erste. `categoryIDs` selbst hat keine feste Reihenfolge.
+    func leadCategory(in categoriesByID: [UUID: Category]) -> Category? {
+        categoryIDs.compactMap { categoriesByID[$0] }.min { lhs, rhs in
+            switch lhs.name.localizedCaseInsensitiveCompare(rhs.name) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: lhs.id.uuidString < rhs.id.uuidString
+            }
+        }
+    }
+}

@@ -72,11 +72,11 @@ struct UpdateSettingsSection: View {
             }
             .disabled(!updateChecker.canCheck)
             Text("Einmal am Tag prüft die App, ob es eine neue Version gibt.")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
         } else {
             Text("In Entwicklungs-Builds sucht die App nicht nach Updates.")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
         }
     }

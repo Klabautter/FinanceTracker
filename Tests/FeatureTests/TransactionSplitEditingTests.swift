@@ -38,8 +38,8 @@ struct TransactionSplitEditingTests {
             locale: Locale(identifier: "en_US")
         )
 
-        #expect(german == "1234,5")
-        #expect(english == "1234.5")
+        #expect(german == "1234,50")
+        #expect(english == "1234.50")
         #expect(!german.contains("€"))
         #expect(TransactionSplitEditorModel.parseAmountText(german) == value)
         #expect(TransactionSplitEditorModel.parseAmountText(english) == value)
@@ -160,6 +160,6 @@ struct TransactionSplitEditingTests {
             Issue.record("Expected failed state")
             return
         }
-        #expect(!message.contains("gelöscht"))
+        #expect(ErrorStateText(message: message, fallbackTitle: "").detail != nil)
     }
 }

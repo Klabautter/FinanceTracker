@@ -144,6 +144,8 @@ struct PocketTransactionRow: Identifiable, Hashable, Sendable {
     let transaction: Transaction
     let accountName: String
     let categoryName: String
+    var accountColor: CategoryColorToken = .gray
+    var assignedCategory: Category?
     let overrideDecision: TransactionCollectionOverrideDecision?
 
     var id: UUID { transaction.id }

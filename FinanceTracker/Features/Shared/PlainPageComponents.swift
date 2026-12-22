@@ -88,7 +88,7 @@ struct PlainSectionAction: View {
 }
 
 /// Das Zeilen-Zeichen aller iPhone-Listen: der Anfangsbuchstabe in der
-/// Pastellfarbe der Kategorie, ohne Kreis und ohne Symbol. Ohne Kategorie
+/// Farbe der Kategorie, ohne Kreis und ohne Symbol. Ohne Kategorie
 /// grau. Die Breite wächst mit der Schriftgröße, damit der Buchstabe bei
 /// großer Schrift nicht abgeschnitten wird.
 struct InitialMark: View {
@@ -97,11 +97,17 @@ struct InitialMark: View {
     @ScaledMetric(relativeTo: .title3) private var width: CGFloat = 23
 
     var body: some View {
-        Text(MerchantBrand.initial(of: name))
+        Text(Self.initial(of: name))
             .font(.title3.weight(.bold))
             .foregroundStyle(color ?? Color.secondary.opacity(0.5))
             .frame(width: width, alignment: .leading)
             .accessibilityHidden(true)
+    }
+
+    /// Erster Buchstabe oder erste Ziffer des Namens.
+    nonisolated static func initial(of name: String) -> String {
+        guard let first = name.first(where: { $0.isLetter || $0.isNumber }) else { return "?" }
+        return String(first).uppercased()
     }
 }
 
@@ -111,9 +117,19 @@ struct CategoryDot: View {
     let category: Category?
 
     var body: some View {
+        ColorDot(token: .token(for: category))
+    }
+}
+
+/// Farbpunkt neben einem Namen (Konto, Kategorie, Tag).
+struct ColorDot: View {
+    static let size: CGFloat = 10
+    let token: CategoryColorToken
+
+    var body: some View {
         Circle()
-            .fill(CategoryColorToken.areaColor(for: category))
-            .frame(width: 10, height: 10)
+            .fill(token.color)
+            .frame(width: Self.size, height: Self.size)
             .accessibilityHidden(true)
     }
 }
@@ -127,7 +143,7 @@ struct PlainLinkLabel: View {
         HStack(spacing: 4) {
             Text(title)
             Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
+                .font(AppTypography.sectionSubtitle.weight(.semibold))
         }
         .font(.body.weight(.medium))
         .foregroundStyle(color)
@@ -273,7 +289,7 @@ struct PlainFactStrip: View {
                 ForEach(facts) { fact in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(fact.label)
-                            .font(.footnote)
+                            .font(AppTypography.sectionSubtitle)
                             .foregroundStyle(.secondary)
                         Text(fact.value)
                             .font(AppTypography.metric)

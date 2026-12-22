@@ -322,7 +322,7 @@ private struct RubberBand: View, Animatable {
     private static let thickness: CGFloat = 3
     private static let thinnest: CGFloat = 0.27
     /// Ein Pastellton aus der Kategoriepalette.
-    private static let tone = CategoryColorToken.blue.pastel
+    private static let tone = CategoryColorToken.blue.color
 
     nonisolated var animatableData: AnimatablePair<
         AnimatablePair<CGFloat, CGFloat>,

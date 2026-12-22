@@ -12,6 +12,7 @@ struct TransactionFactsContent: View {
     let category: Category?
     let assignableCategories: [Category]
     let accountName: String?
+    let accountColor: CategoryColorToken
     let allTags: [Tag]
 
     var onAssignCategory: (UUID?, Bool) -> Void
@@ -50,14 +51,14 @@ struct TransactionFactsContent: View {
                             : String(localized: "Kommt von einem eigenen Konto, das nicht in der App ist. Zählt als Einnahme, bis du das Konto hinzufügst. Dann wird die Umbuchung verknüpft."),
                         systemImage: "arrow.left.arrow.right"
                     )
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, AppSpacing.s)
                 }
                 if let accountName {
                     cardDivider
-                    factRow("Konto", accountName)
+                    factRow("Konto", accountName, dot: accountColor)
                 }
                 cardDivider
                 factRow("Typ", txn.kind.displayName)
@@ -167,7 +168,7 @@ struct TransactionFactsContent: View {
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text(fingerprint.prefix(16) + "…")
-                                .font(.caption.monospaced())
+                                .font(AppTypography.metadata.monospaced())
                                 .accessibilityLabel("Fingerprint der Transaktion")
                         }
                         .padding(.vertical, 8)
@@ -213,7 +214,7 @@ struct TransactionFactsContent: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .font(.caption.weight(.medium))
+                .font(AppTypography.metadata.weight(.medium))
                 .labelStyle(.titleAndIcon)
             }
         }
@@ -225,11 +226,7 @@ struct TransactionFactsContent: View {
     #else
     private var header: some View {
         HStack(alignment: .center, spacing: AppSpacing.m) {
-            IconTile(
-                systemName: category?.systemIconName ?? "questionmark",
-                color: category?.colorToken.color ?? .gray,
-                size: 46
-            )
+            CategoryAvatar(category: category, size: 46)
             VStack(alignment: .leading, spacing: 2) {
                 Text(txn.effectiveMerchantName)
                     .font(.title3.weight(.semibold))
@@ -273,16 +270,19 @@ struct TransactionFactsContent: View {
         #endif
     }
 
-    private func factRow(_ label: LocalizedStringKey, _ value: String, valueColor: Color = .primary) -> some View {
-        HStack(alignment: .top, spacing: AppSpacing.m) {
+    private func factRow(_ label: LocalizedStringKey, _ value: String, valueColor: Color = .primary, dot: CategoryColorToken? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.m) {
             Text(label)
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer(minLength: AppSpacing.s)
-            Text(value)
-                .font(.callout)
-                .foregroundStyle(valueColor)
-                .multilineTextAlignment(.trailing)
+            HStack(spacing: AppSpacing.s) {
+                if let dot { ColorDot(token: dot) }
+                Text(value)
+                    .font(.callout)
+                    .foregroundStyle(valueColor)
+                    .multilineTextAlignment(.trailing)
+            }
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,7 +303,7 @@ struct TransactionFactsContent: View {
                 Button {
                     onAssignCategory(category.id, remembersMerchant)
                 } label: {
-                    Label(category.name, systemImage: category.systemIconName)
+                    CategoryMenuLabel(category: category)
                 }
             }
         }
@@ -324,19 +324,17 @@ struct TransactionFactsContent: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: AppSpacing.s)
                 if let category {
-                    Circle()
-                        .fill(category.colorToken.pastel)
-                        .frame(width: 10, height: 10)
+                    CategoryDot(category: category)
                     Text(category.name)
                         .font(.callout)
                         .foregroundStyle(.primary)
                 } else {
                     Text("Kategorie wählen")
                         .font(.callout)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppPalette.brand)
                 }
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.footnote.weight(.semibold))
+                    .font(AppTypography.sectionSubtitle.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
             .padding(.vertical, 8)
@@ -361,14 +359,14 @@ struct TransactionFactsContent: View {
             } label: {
                 HStack(spacing: 6) {
                     if let category {
-                        IconTile(systemName: category.systemIconName, color: category.colorToken.color, size: 20)
-                        Text(category.name)
+                        // Menüs färben gewöhnliche Symbole um.
+                        CategoryMenuLabel(category: category)
                     } else {
                         Text("Kategorie wählen")
-                            .foregroundStyle(AppPalette.warning)
+                            .foregroundStyle(AppPalette.brand)
                     }
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
+                        .font(AppTypography.compactMetadata)
                         .foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
@@ -415,15 +413,15 @@ struct TransactionFactsContent: View {
                             onToggleTag(tag.id)
                         } label: {
                             HStack(spacing: 5) {
-                                Circle().fill(tag.colorToken.color).frame(width: 7, height: 7)
+                                ColorDot(token: tag.colorToken.categoryToken)
                                 Text(tag.name)
                                 if isAssigned {
                                     Image(systemName: "checkmark")
-                                        .font(.caption2.weight(.bold))
+                                        .font(AppTypography.compactMetadata.weight(.bold))
                                 }
                             }
                             .font(.callout)
-                            .foregroundStyle(isAssigned ? tag.colorToken.color : Color.primary)
+                            .foregroundStyle(.primary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Capsule().fill(isAssigned ? AppFill.tinted(tag.colorToken.color) : AppFill.subtle))
@@ -442,7 +440,7 @@ struct TransactionFactsContent: View {
 
     private func statusText(for status: TransactionStatus) -> some View {
         Text(status.displayName)
-            .font(.caption.weight(.medium))
+            .font(AppTypography.metadata.weight(.medium))
             .foregroundStyle(.secondary)
     }
 }

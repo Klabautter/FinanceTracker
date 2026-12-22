@@ -12,7 +12,7 @@ enum SpendingPlanPresentation {
         }
         if plan.isOverAmount {
             return plan.open > 0
-                ? String(localized: "Mit offenen Zahlungen darüber")
+                ? String(localized: "Mit offenen Zahlungen drüber")
                 : String(localized: "Mehr ausgegeben als geplant")
         }
         switch plan.period.kind {
@@ -59,7 +59,7 @@ enum SpendingPlanPresentation {
         let open = money(plan.open, currency: currency, privacy: privacy)
         let rest = money(headline(plan), currency: currency, privacy: privacy)
         return plan.isOverAmount
-            ? String(localized: "\(spent), \(open) offen, \(rest) darüber")
+            ? String(localized: "\(spent), \(open) offen, \(rest) drüber")
             : String(localized: "\(spent), \(open) offen, \(rest) frei")
     }
 }
@@ -124,8 +124,8 @@ struct SpendingPlanUsage: View {
         GeometryReader { proxy in
             // Verborgene Beträge verraten auch ihr Verhältnis nicht.
             let parts = privacyState.hidesAmounts ? [(Decimal(1), AppFill.track)] : [
-                (max(0, plan.spent), AppPalette.brand),
-                (plan.open, AppPalette.brand.opacity(0.4)),
+                (max(0, plan.spent), AppPalette.spent),
+                (plan.open, AppPalette.spent.opacity(0.4)),
                 (max(0, plan.free ?? 0), AppFill.track)
             ].filter { $0.0 > 0 }
             let total = parts.reduce(Decimal(0)) { $0 + $1.0 }
@@ -174,7 +174,7 @@ struct SpendingPlanAmountSheet: View {
                     }
                     if let actionError = model.actionError {
                         Label(actionError, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(AppPalette.critical)
                             .accessibilityIdentifier("plan-amount-error")
                     } else {
@@ -183,6 +183,7 @@ struct SpendingPlanAmountSheet: View {
                 } footer: {
                     Text("Gilt, bis du ihn änderst. Ohne eigenen Betrag zählt dein eingetragenes Gehalt.")
                 }
+                .untitledSection()
                 if model.ownPlanAmount != nil {
                     Section {
                         Button("Betrag entfernen", role: .destructive) {
@@ -191,6 +192,7 @@ struct SpendingPlanAmountSheet: View {
                         }
                         .accessibilityIdentifier("plan-amount-remove")
                     }
+                    .untitledSection()
                 }
             }
             .financeFormStyle()

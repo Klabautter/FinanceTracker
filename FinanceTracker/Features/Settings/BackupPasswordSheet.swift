@@ -42,39 +42,46 @@ struct BackupPasswordSheet: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.m) {
+                    explanationText
+                    fields
+                }
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.vertical, AppSpacing.m)
+            }
+            .background(AppPalette.canvas.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    SheetCancelButton { dismiss() }
+                        .disabled(isWorking)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isWorking {
+                        ProgressView()
+                            .accessibilityLabel(workingLabel)
+                    } else {
+                        confirmButton
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(isWorking)
+        #else
         VStack(alignment: .leading, spacing: AppSpacing.m) {
-            Label(title, systemImage: isExport ? "lock" : "lock.open")
+            Text(title)
                 .font(.headline)
-            Text(explanation)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            SecureField("Passwort", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("backup-password")
-                .onSubmit { if !isExport { confirm() } }
-            if isExport {
-                SecureField("Passwort wiederholen", text: $repeated)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("backup-password-repeat")
-                    .onSubmit { confirm() }
-                Toggle("Belege einschließen", isOn: $includeAttachments)
-            }
-
-            if let message = visibleMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(AppPalette.critical)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("backup-password-error")
-            }
-
+            explanationText
+            fields
             HStack {
                 if isWorking {
                     ProgressView()
                         .controlSize(.small)
-                    Text(isExport ? "Backup wird verschlüsselt…" : "Backup wird geöffnet…")
+                    Text(workingLabel)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -82,29 +89,66 @@ struct BackupPasswordSheet: View {
                 Button("Abbrechen", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isWorking)
-                Button(isExport ? "Backup erstellen" : "Öffnen") { confirm() }
+                confirmButton
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!canConfirm)
-                    .accessibilityIdentifier("backup-password-confirm")
             }
         }
         .padding(AppSpacing.l)
-        #if os(macOS)
         .frame(width: 420)
-        #endif
+        .background(AppPalette.canvas.ignoresSafeArea())
         .interactiveDismissDisabled(isWorking)
+        #endif
+    }
+
+    private var explanationText: some View {
+        Text(explanation)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        SecureField("Passwort", text: $password)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityIdentifier("backup-password")
+            .onSubmit { if !isExport { confirm() } }
+        if isExport {
+            SecureField("Passwort wiederholen", text: $repeated)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("backup-password-repeat")
+                .onSubmit { confirm() }
+            Toggle("Belege einschließen", isOn: $includeAttachments)
+        }
+        if let message = visibleMessage {
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(AppPalette.critical)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("backup-password-error")
+        }
+    }
+
+    private var confirmButton: some View {
+        Button(isExport ? "Erstellen" : "Öffnen") { confirm() }
+            .disabled(!canConfirm)
+            .accessibilityIdentifier("backup-password-confirm")
+    }
+
+    private var workingLabel: String {
+        isExport ? String(localized: "Backup wird verschlüsselt …") : String(localized: "Backup wird geöffnet …")
     }
 
     private var title: String {
         switch request {
-        case .export: String(localized: "Backup mit Passwort schützen")
+        case .export: String(localized: "Backup schützen")
         case .restore(let fileName): String(localized: "Passwort für „\(fileName)“")
         }
     }
 
     private var explanation: String {
         isExport
-            ? String(localized: "Das Backup wird mit diesem Passwort verschlüsselt. Ohne das Passwort lässt es sich nicht wiederherstellen; die App speichert es nirgends und kann es nicht zurücksetzen.")
+            ? String(localized: "Ohne dieses Passwort lässt sich das Backup nicht öffnen. Die App speichert es nicht.")
             : String(localized: "Dieses Backup ist mit einem Passwort geschützt.")
     }
 

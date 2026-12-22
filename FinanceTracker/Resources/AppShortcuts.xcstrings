@@ -40,6 +40,16 @@
           }
         }
       }
+    },
+    "Wie viel ist in ${applicationName} noch frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How much is left in ${applicationName}"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

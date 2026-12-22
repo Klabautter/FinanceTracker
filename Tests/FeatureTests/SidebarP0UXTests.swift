@@ -57,12 +57,11 @@ struct SidebarP0UXTests {
         let entries = model.navigationEntries(reviewCount: 4)
         let titles = Set(entries.map(\.title))
         #expect(Set(AppSection.allCases.map(\.title)).isSubset(of: titles))
-        #expect(titles.contains("Prüfen"))
+        #expect(titles.contains("Prüfliste"))
         #expect(entries.contains { $0.kind == .settings && $0.title == "Einstellungen" })
         #expect(!titles.contains("Import"))
-        #expect(!titles.contains("Prüfliste"))
         let queueEntry = try #require(entries.first { $0.kind == .reviewQueue })
-        #expect(queueEntry.subtitle == "4 offen")
+        #expect(queueEntry.subtitle == "4 zu prüfen")
     }
 }
 

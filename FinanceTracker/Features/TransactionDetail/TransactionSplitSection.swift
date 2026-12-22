@@ -44,7 +44,7 @@ struct TransactionSplitSection: View {
                 Button("Split bearbeiten") {
                     showsSplitEditor = true
                 }
-                .font(.caption)
+                .font(AppTypography.metadata)
 
                 // Nachladen nach dem Speichern schlug fehl: Die angezeigten
                 // Positionen sind womöglich veraltet.

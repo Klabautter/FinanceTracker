@@ -4,8 +4,7 @@ import Foundation
 /// aktivem Konto mit Farbpunkt-Index, ggf. umgerechnetem Betrag und Herkunft.
 struct AccountListRow: Identifiable, Hashable, Sendable {
     let summary: AccountSummary
-    /// Originaler Index in `LiquidityOverview.shares` bei positivem Guthaben.
-    let shareIndex: Int?
+    let colorToken: CategoryColorToken
     /// Betrag in Basiswährung, nur wenn `LiquidityOverview.Share.isConverted`.
     let converted: Money?
     let isUnconvertible: Bool
@@ -34,6 +33,7 @@ final class AccountsModel {
     /// zählen weiter in allen Auswertungen mit, deshalb bleiben sie sichtbar
     /// und lassen sich hier samt Buchungen löschen.
     private(set) var disconnectedAccounts: [AccountSummary] = []
+    private(set) var accountColors = AccountColors()
 
     private(set) var connections: [Connection] = []
     /// Roh-Ergebnis von `LiquidityCalculator` über alle aktiven Konten;
@@ -50,7 +50,7 @@ final class AccountsModel {
         allListRows.filter { !$0.summary.account.isHiddenInList }
     }
 
-    /// Vom Nutzer ausgeblendete aktive Konten; `shareIndex` bleibt stabil.
+    /// Vom Nutzer ausgeblendete aktive Konten.
     var hiddenListRows: [AccountListRow] {
         allListRows.filter(\.summary.account.isHiddenInList)
     }
@@ -145,6 +145,7 @@ final class AccountsModel {
             // sondern in einem eigenen Abschnitt „Getrennte Konten".
             accounts = balances.active
             disconnectedAccounts = balances.inactive
+            accountColors = AccountColors((balances.active + balances.inactive).map(\.account))
             liquidityOverview = LiquidityCalculator(
                 baseCurrency: dependencies.baseCurrency,
                 converter: converter
@@ -315,14 +316,13 @@ final class AccountsModel {
         }
         func makeRow(
             _ summary: AccountSummary,
-            shareIndex: Int? = nil,
             converted: Money? = nil,
             isUnconvertible: Bool = false,
             isExcluded: Bool = false
         ) -> AccountListRow {
             AccountListRow(
                 summary: summary,
-                shareIndex: shareIndex,
+                colorToken: accountColors[summary.id],
                 converted: converted,
                 isUnconvertible: isUnconvertible,
                 isExcluded: isExcluded,
@@ -333,10 +333,9 @@ final class AccountsModel {
 
         var rows: [AccountListRow] = []
         rows.reserveCapacity(accounts.count)
-        for (index, share) in overview.shares.enumerated() {
+        for share in overview.shares {
             rows.append(makeRow(
                 share.summary,
-                shareIndex: share.fraction > 0 ? index : nil,
                 converted: share.isConverted ? share.converted : nil
             ))
         }

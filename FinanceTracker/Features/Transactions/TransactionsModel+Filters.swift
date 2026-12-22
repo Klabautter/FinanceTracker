@@ -55,6 +55,16 @@ extension TransactionsModel {
         }
     }
 
+    /// Farbe des gefilterten Dings; `nil`, wenn es keine hat (Zeitraum, Status).
+    func colorToken(for filter: TransactionActiveFilter) -> CategoryColorToken? {
+        switch filter {
+        case .category(let id): categoriesByID[id]?.colorToken
+        case .tag(let id): allTags.first { $0.id == id }?.colorToken.categoryToken
+        case .account(let id): accountColors[id]
+        case .status, .period: nil
+        }
+    }
+
     /// Kategorien für den Filter: die Hauptkategorien und, falls gerade eine
     /// Unterkategorie gefiltert ist (Schnellfilter der Suche), auch diese.
     /// Sonst zeigte die Auswahl nichts an.

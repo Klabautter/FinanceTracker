@@ -140,7 +140,7 @@ struct AdaptiveSheet<Content: View>: View {
                             VStack(spacing: 0) {
                                 Text(title).font(.headline).lineLimit(1)
                                 Text(subtitle)
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }

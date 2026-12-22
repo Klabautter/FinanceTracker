@@ -368,23 +368,21 @@ struct Prio4EvidenceFeatureTests {
         Dictionary(grouping: pixels, by: { $0 }).max { $0.value.count < $1.value.count }?.key
     }
 
-    @Test("G3: Der Fortschrittsbalken malt mit der kontrastgeprüften Widget-Palette")
-    func progressBarUsesWidgetPalette() throws {
-        let cases: [(fraction: Double, expected: WidgetPalette.Pair)] = [
-            (1.2, WidgetPalette.criticalValues),
-            (0.9, WidgetPalette.warningValues),
-            (0.5, WidgetPalette.positiveValues)
+    @Test("G3: Der Fortschrittsbalken malt in Kategoriefarbe, nur überschritten rot")
+    func progressBarUsesCategoryColor() throws {
+        let cases: [(spent: Decimal, expected: AppPaletteValues.Pair)] = [
+            (120, AppPaletteValues.critical),
+            (90, CategoryColorToken.purple.values),
+            (50, CategoryColorToken.purple.values)
         ]
         for testCase in cases {
-            // Nur der gefüllte Teil: Breite = Anteil, die Spur bleibt draußen.
-            let pixels = try renderedPixels(
-                of: WidgetProgressBar(fraction: testCase.fraction),
-                size: CGSize(width: 200, height: 5)
-            )
+            var line = budgetLine("G3", spent: testCase.spent, limit: 100)
+            line.colorToken = CategoryColorToken.purple.rawValue
+            let pixels = try renderedPixels(of: WidgetProgressBar(line: line), size: CGSize(width: 200, height: 5))
             let fill = try #require(dominantColor(of: pixels))
             #expect(
                 isClose(fill, testCase.expected.light),
-                "Balken bei \(testCase.fraction): \(String(fill, radix: 16)) statt \(String(testCase.expected.light, radix: 16))"
+                "Balken bei \(testCase.spent) %: \(String(fill, radix: 16)) statt \(String(testCase.expected.light, radix: 16))"
             )
         }
     }
@@ -395,12 +393,12 @@ struct Prio4EvidenceFeatureTests {
             of: AvailableWidgetContent(snapshot: widgetSnapshot(budgets: [], available: -250)),
             size: CGSize(width: 170, height: 170)
         )
-        #expect(!negative.contains { isClose($0, WidgetPalette.criticalValues.light) })
+        #expect(!negative.contains { isClose($0, AppPaletteValues.critical.light) })
         let positive = try renderedPixels(
             of: AvailableWidgetContent(snapshot: widgetSnapshot(budgets: [], available: 250)),
             size: CGSize(width: 170, height: 170)
         )
-        #expect(!positive.contains { isClose($0, WidgetPalette.criticalValues.light) })
+        #expect(!positive.contains { isClose($0, AppPaletteValues.critical.light) })
     }
     #endif
 }

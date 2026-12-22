@@ -409,4 +409,23 @@ struct FollowUpReloadTests {
         await model.refreshPlanIfNeeded()
         #expect(model.loadGeneration == 2)
     }
+
+    @Test("Fehlerseite: Der erste Satz wird zur Überschrift, der Rest zur Erklärung")
+    func errorStateText() {
+        func text(_ message: String) -> ErrorStateText { ErrorStateText(message: message, fallbackTitle: "Allgemein") }
+
+        #expect(text("Budgets konnten nicht geladen werden.").title == "Budgets konnten nicht geladen werden")
+        #expect(text("Budgets konnten nicht geladen werden.").detail == nil)
+        let two = text("Die Bank antwortet nicht. Versuche es später erneut.")
+        #expect(two.title == "Die Bank antwortet nicht")
+        #expect(two.detail == "Versuche es später erneut.")
+        // Abkürzungen beenden keinen Satz.
+        #expect(text("Ein Feld fehlt, z. B. Betrag oder Datum. Prüfe die Datei.").title == "Ein Feld fehlt, z. B. Betrag oder Datum")
+        // Ohne kurzen ersten Satz bleibt die Meldung ganz.
+        let long = String(repeating: "lang ", count: 30) + "Ende."
+        #expect(text(long).title == "Allgemein")
+        #expect(text(long).detail == long)
+        #expect(text("").title == "Allgemein")
+        #expect(text("").detail == nil)
+    }
 }

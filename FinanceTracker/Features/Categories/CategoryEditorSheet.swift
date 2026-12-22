@@ -32,15 +32,6 @@ struct CategoryEditorSheet: View {
         _model = State(initialValue: CategoryEditorModel(dependencies: dependencies, editing: editing))
     }
 
-    /// iPhone: die Farben so, wie Kategorien dort erscheinen.
-    private static func swatchColor(_ token: CategoryColorToken) -> Color {
-        #if os(iOS)
-        token.pastel
-        #else
-        token.color
-        #endif
-    }
-
     var body: some View {
         @Bindable var model = model
         AdaptiveSheet(title: editing == nil ? String(localized: "Neue Kategorie") : String(localized: "Kategorie bearbeiten")) {
@@ -54,33 +45,21 @@ struct CategoryEditorSheet: View {
                     }
                 case .empty, .content:
                     Form {
-                        Section("Name") {
-                            TextField("Kategoriename", text: $model.name)
+                        Section {
+                            LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Lebensmittel"), text: $model.name)
                                 .onSubmit { save() }
-                        }
-
-                        Section("Icon") {
                             // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe.
-                            HStack {
-                                #if os(iOS)
-                                // Vorschau so, wie die Kategorie in Listen erscheint.
-                                Circle()
-                                    .fill(model.colorToken.pastel)
-                                    .frame(width: 12, height: 12)
-                                #else
-                                Image(systemName: model.iconInput.isEmpty ? "tag" : model.iconInput)
-                                    .foregroundStyle(model.colorToken.color)
-                                    .frame(width: 28)
-                                #endif
+                            LabeledContent("Symbol") {
                                 FinanceIconPicker(selection: $model.iconInput)
                             }
                         }
+                        .untitledSection()
 
                         Section("Farbe") {
                             ColorSwatchPicker(
                                 tokens: CategoryColorToken.allCases,
                                 selection: $model.colorToken,
-                                color: Self.swatchColor,
+                                color: \.color,
                                 name: \.localizedName,
                                 size: 22
                             )
@@ -92,7 +71,7 @@ struct CategoryEditorSheet: View {
                             Picker("Übergeordnete Kategorie", selection: $model.parentID) {
                                 Text("Hauptkategorie").tag(UUID?.none)
                                 ForEach(model.parents.filter { $0.id != editing?.id }) { parent in
-                                    Text(parent.name).tag(UUID?.some(parent.id))
+                                    CategoryMenuLabel(category: parent).tag(UUID?.some(parent.id))
                                 }
                             }
                             .disabled(editing != nil && editing?.parentID == nil && model.hasChildren(editing?.id))
@@ -103,6 +82,7 @@ struct CategoryEditorSheet: View {
                                 Text("Unterkategorien sind diejenigen, die Transaktionen zugewiesen werden.")
                             }
                         }
+                        .untitledSection()
 
                         // Ladefehler und Speicher-/Eingabefehler getrennt
                         // (AGENTS #37), nie in einem Hinweis vermischt.

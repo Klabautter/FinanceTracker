@@ -28,7 +28,7 @@ struct SpendingInsightTests {
     func duplicateCharge() {
         let insights = SpendingInsightDetector().detect(
             transactions: [expense("FITNESS STUDIO", 39.90, date(11, 3)), expense("FITNESS STUDIO", 39.90, date(11, 4))],
-            commitments: [], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            commitments: [], now: date(11, 16), calendar: calendar
         )
         #expect(insights.map(\.kind) == [.possibleDuplicate])
     }
@@ -43,7 +43,7 @@ struct SpendingInsightTests {
             transactions: [expense("NETFLIX", Decimal(string: "13.99")!, date(9, 14)),
                            expense("NETFLIX", Decimal(string: "13.99")!, date(10, 14)),
                            expense("NETFLIX", Decimal(string: "14.99")!, date(11, 14))],
-            commitments: [netflix], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            commitments: [netflix], now: date(11, 16), calendar: calendar
         )
         #expect(insights.contains { $0.kind == .subscriptionPriceIncrease })
     }
@@ -54,23 +54,9 @@ struct SpendingInsightTests {
         rows.append(expense("REWE", 32, date(11, 10)))
         rows.append(expense("REWE", 180, date(11, 12)))
         let insights = SpendingInsightDetector().detect(
-            transactions: rows, commitments: [], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            transactions: rows, commitments: [], now: date(11, 16), calendar: calendar
         )
         #expect(insights.filter { $0.kind == .unusuallyHigh }.count == 1)
-    }
-
-    @Test("Budget läuft beim aktuellen Tempo vor Periodenende leer")
-    func budgetRunsOut() {
-        let budget = Budget(name: "Lebensmittel", amount: 300, categoryIDs: [])
-        let period = DateInterval(start: date(11, 1), end: date(12, 1))
-        // Krummer Betrag wie im echten Leben (lange Dezimalbrüche beim Teilen).
-        let fast = BudgetProgress(budget: budget, spent: Decimal(string: "240.07")!, currency: .eur, period: period)
-        let calm = BudgetProgress(budget: Budget(name: "Kino", amount: 300, categoryIDs: []), spent: 60, currency: .eur, period: period)
-        let insights = SpendingInsightDetector().detect(
-            transactions: [], commitments: [], budgetProgresses: [fast, calm], now: date(11, 16), calendar: calendar
-        )
-        #expect(insights.map(\.kind) == [.budgetRunsOut])
-        #expect(insights.first?.title.contains("Lebensmittel") == true)
     }
 
     @Test("Parallele Abbuchungen in Fremdwährung beim selben Händler melden keine Preiserhöhung")
@@ -98,7 +84,7 @@ struct SpendingInsightTests {
             usdCharge("26.21", origEUR: "23.00", 11, 8)
         ]
         let insights = SpendingInsightDetector().detect(
-            transactions: rows, commitments: [openAI], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            transactions: rows, commitments: [openAI], now: date(11, 16), calendar: calendar
         )
         #expect(!insights.contains { $0.kind == .subscriptionPriceIncrease })
     }
@@ -124,7 +110,7 @@ struct SpendingInsightTests {
             usdCharge("26.21", origEUR: "23.00", 11, 8)
         ]
         let insights = SpendingInsightDetector().detect(
-            transactions: rows, commitments: [openAI], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            transactions: rows, commitments: [openAI], now: date(11, 16), calendar: calendar
         )
         #expect(insights.contains { $0.kind == .subscriptionPriceIncrease })
     }
@@ -133,7 +119,7 @@ struct SpendingInsightTests {
     func quietMonth() {
         let rows = (1...5).map { expense("BÄCKER", 4, date(11, $0 * 3)) }
         let insights = SpendingInsightDetector().detect(
-            transactions: rows, commitments: [], budgetProgresses: [], now: date(11, 16), calendar: calendar
+            transactions: rows, commitments: [], now: date(11, 16), calendar: calendar
         )
         #expect(insights.isEmpty)
     }

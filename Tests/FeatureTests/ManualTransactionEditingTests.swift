@@ -78,7 +78,7 @@ struct ManualTransactionEditingTests {
         model.requestDeletion(ofSelection: selection)
         let request = try #require(model.selectionPendingDeletion)
         #expect(Set(request.targets.map(\.id)) == [first.id, second.id])
-        #expect(TransactionsModel.selectionDeletionMessage(request).contains("Bankbuchungen"))
+        #expect(TransactionsModel.selectionDeletionMessage(request).contains("Transaktionen der Bank"))
 
         await model.deleteManualTransactions(request.targets)
         #expect(model.transactions.map(\.id) == [bank.id])

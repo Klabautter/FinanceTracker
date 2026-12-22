@@ -81,7 +81,7 @@ struct IOSPlanView: View {
                         Button {
                             activeSheet = .addRecurring
                         } label: {
-                            Label("Wiederkehrender Eintrag", systemImage: "calendar.badge.plus")
+                            Label("Zahlungsplan", systemImage: "calendar.badge.plus")
                         }
                     } label: {
                         Label("Hinzufügen", systemImage: "plus")
@@ -263,7 +263,7 @@ struct IOSPlanView: View {
             SpendingPlanUsage(plan: plan, currency: dashboard.currency) { activeSheet = .amount }
                 .font(.subheadline)
             if let excluded = SpendingPlanPresentation.excluded(plan) {
-                Text(excluded).font(.footnote).foregroundStyle(.secondary)
+                Text(excluded).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
             }
         }
     }
@@ -337,7 +337,7 @@ struct IOSPlanView: View {
                 let rows = BudgetOverviewPresentation.attentionOrder(budgets.progresses.map { BudgetOverviewRow($0) })
                 ForEach(rows) { row in
                     NavigationLink(value: Route.budget(row.id)) {
-                        BudgetPlanRow(row: row, category: budgets.primaryCategory(for: row.progress), compact: true)
+                        BudgetPlanRow(row: row, category: budgets.leadCategory(for: row.progress), compact: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("budget-row-\(row.name)")
@@ -385,7 +385,7 @@ struct IOSPlanView: View {
                     Button {
                         activeSheet = .addRecurring
                     } label: {
-                        PlainLinkLabel(title: String(localized: "Ersten Eintrag anlegen"))
+                        PlainLinkLabel(title: String(localized: "Ersten Zahlungsplan anlegen"))
                     }
                     .buttonStyle(.plain)
                 }
@@ -400,7 +400,7 @@ struct IOSPlanView: View {
                 } else {
                     ForEach(schedule.upcoming) { section in
                         Text(section.title())
-                            .font(.footnote.weight(.semibold))
+                            .font(AppTypography.sectionSubtitle.weight(.semibold))
                             .foregroundStyle(section.isOverdue ? AppPalette.critical : .secondary)
                             .padding(.top, AppSpacing.xs)
                             .accessibilityAddTraits(.isHeader)
@@ -459,7 +459,7 @@ struct IOSPlanView: View {
                         } else {
                             Text("\(schedule.paidCount) erledigt")
                         }
-                        Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                        Image(systemName: "chevron.right").font(AppTypography.metadata.weight(.medium))
                     }
                     .foregroundStyle(.secondary)
                     .frame(minHeight: 44)
@@ -467,7 +467,7 @@ struct IOSPlanView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("plan-settled")
-                .accessibilityHint("Zeigt die zugehörigen Buchungen.")
+                .accessibilityHint("Zeigt die zugehörigen Transaktionen.")
             }
         }
         .font(.subheadline)

@@ -83,11 +83,11 @@ final class PlanFlowUITests: XCTestCase {
         let forecast = app.buttons["home-forecast-info"]
         let original = forecast.label
         tap(app.buttons["plan-add"])
-        tap(app.buttons["Wiederkehrender Eintrag"].firstMatch)
-        let name = app.textFields["Name (z. B. Miete, Spotify)"].firstMatch
+        tap(app.buttons["Zahlungsplan"].firstMatch)
+        let name = app.textFields["Name"].firstMatch
         tap(name)
         name.typeText("Strom")
-        let amount = app.textFields["Betrag (z. B. 10,99)"].firstMatch
+        let amount = app.textFields["Betrag"].firstMatch
         tap(amount)
         amount.typeText("80")
         tap(app.buttons["Speichern"].firstMatch)

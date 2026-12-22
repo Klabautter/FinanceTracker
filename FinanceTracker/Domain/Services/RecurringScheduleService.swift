@@ -87,6 +87,33 @@ struct RecurringScheduleService: Sendable {
         !occurrences(for: commitment, in: interval, calendar: calendar).isEmpty
     }
 
+    /// Ob `date` höchstens fünf Tage vor oder nach irgendeinem Termin liegt
+    /// (wöchentlich zwei, sonst wäre jeder Tag nah). Ohne geplanten Termin
+    /// gibt es nichts zu vergleichen: dann immer.
+    func isNearOccurrence(_ date: Date, of commitment: RecurringCommitment, calendar: Calendar) -> Bool {
+        guard let anchor = commitment.nextExpectedDate else { return true }
+        let day = calendar.startOfDay(for: date)
+        func distance(to occurrence: Date?) -> Int {
+            occurrence
+                .flatMap { calendar.dateComponents([.day], from: calendar.startOfDay(for: $0), to: day).day }
+                .map(abs) ?? .max
+        }
+        let period: Int
+        switch commitment.cadence {
+        case .weekly:
+            let days = distance(to: anchor)
+            return days != .max && min(days % 7, 7 - days % 7) <= 2
+        case .monthly: period = 1
+        case .quarterly: period = 3
+        case .yearly: period = 12
+        }
+        let months = calendar.dateComponents([.month], from: anchor, to: date).month ?? 0
+        let nearest = months / period
+        return (nearest - 1 ... nearest + 1).contains { step in
+            distance(to: advanced(byMonths: step * period, from: anchor, calendar: calendar)) <= 5
+        }
+    }
+
     /// Monthly-Equivalent-Divisor für Summen (WP6 nutzt diesen, um z. B.
     /// yearly → /12 zu normalisieren): monthlyEquivalent = amount ÷ divisor.
     /// Reine Mathematik, kein Datum.

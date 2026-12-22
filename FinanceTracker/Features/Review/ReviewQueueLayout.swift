@@ -11,7 +11,7 @@ struct ReviewQueueLayout {
             switch self {
             case .suggestions: count == 1 ? String(localized: "Vorschlag") : String(localized: "Vorschläge")
             case .categorize: String(localized: "Kategorie wählen")
-            case .transfers: String(localized: "Transfers prüfen")
+            case .transfers: String(localized: "Umbuchungen prüfen")
             case .foreignCurrency: String(localized: "Fremdwährung")
             case .merchant: String(localized: "Händler unbekannt")
             case .unconfirmed: String(localized: "Nicht bestätigt")
@@ -77,7 +77,7 @@ extension ReviewItem.Reason {
     var reviewLabel: String {
         switch self {
         case .uncategorized: String(localized: "Ohne Kategorie")
-        case .possibleTransfer: String(localized: "Möglicher Transfer")
+        case .possibleTransfer: String(localized: "Mögliche Umbuchung")
         case .foreignCurrency: String(localized: "Fremdwährung")
         case .unknownMerchant: String(localized: "Händler unbekannt")
         case .unconfirmedPending: String(localized: "Nicht bestätigt")

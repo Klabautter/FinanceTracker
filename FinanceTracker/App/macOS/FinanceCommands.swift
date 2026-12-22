@@ -210,7 +210,7 @@ struct FinanceCommands: Commands {
         }
 
         CommandGroup(after: .newItem) {
-            Button("Kontoauszug öffnen…") {
+            Button("Kontoauszug öffnen …") {
                 openStatement?.open()
             }
             .keyboardShortcut("o", modifiers: .command)

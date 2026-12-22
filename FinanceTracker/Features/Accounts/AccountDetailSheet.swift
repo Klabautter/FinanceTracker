@@ -132,6 +132,7 @@ struct AccountDetailSheet: View {
                         amountTint: result.amount < 0 && !privacyState.hidesAmounts ? AppPalette.critical : .primary
                     )
                 }
+                .untitledSection()
             }
             #endif
             Section("Konto") {
@@ -227,6 +228,7 @@ struct AccountDetailSheet: View {
                 } footer: {
                     Text("Importierte Transaktionen lassen sich danach erneut importieren.")
                 }
+                .untitledSection()
             }
 
             Section("Letzte Transaktionen") {

@@ -122,7 +122,10 @@ final class AnalyticsModel {
     private(set) var selectedMonth: Date?
     /// Auswertung je Monat aus `monthlyPoints`, auch für leere Monate.
     private var monthSnapshots: [Date: AnalyticsSnapshot] = [:]
-    private(set) var availableAccounts: [Account] = []
+    private(set) var availableAccounts: [Account] = [] {
+        didSet { accountColors = AccountColors(availableAccounts) }
+    }
+    private(set) var accountColors = AccountColors()
     private(set) var availableCategories: [Category] = []
     /// Laden der Analyse (AGENTS #37); diese Ansicht hat keine Aktionen.
     private(set) var loadState: LoadState = .idle

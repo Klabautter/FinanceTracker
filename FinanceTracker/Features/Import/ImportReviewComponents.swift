@@ -12,7 +12,7 @@ struct ImportColumnSheet: View {
                           systemImage: "tablecells") {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 if selection.headerless {
-                    Label("Keine Kopfzeile erkannt. Die erste Buchung wird mitgelesen.", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    Label("Keine Kopfzeile erkannt. Die erste Transaktion wird mitgelesen.", systemImage: "text.line.first.and.arrowtriangle.forward")
                         .font(.callout)
                 }
                 field("Buchungsdatum", $selection.mapping.dateColumn, id: "date")
@@ -166,31 +166,54 @@ struct ImportPreviewList<Row: View>: View {
     }
 }
 
+/// Laufender Schritt: Kreisel und Text in einer Zeile.
+struct ImportBusyRow: View {
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.s) {
+            ProgressView()
+                .controlSize(.small)
+            Text(title)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Fortschritt und „Abbrechen“ in einer Zeile.
 struct ImportProgressRow: View {
     let progress: ImportProgress
     let cancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            switch progress {
-            case .reading:
-                ProgressView("Datei wird gelesen…")
-            case .parsing:
-                ProgressView("Buchungen werden erkannt…")
-            case .pdf(let page, let total, let ocr):
-                ProgressView(value: Double(page - 1), total: Double(total)) {
-                    if ocr {
-                        Text("Lokale Texterkennung · Seite \(page) von \(total)")
-                    } else {
-                        Text("PDF wird gelesen · Seite \(page) von \(total)")
+        HStack(spacing: AppSpacing.m) {
+            Group {
+                switch progress {
+                case .reading:
+                    ImportBusyRow("Datei wird gelesen …")
+                case .parsing:
+                    ImportBusyRow("Transaktionen werden erkannt …")
+                case .pdf(let page, let total, let ocr):
+                    ProgressView(value: Double(page - 1), total: Double(total)) {
+                        if ocr {
+                            Text("Lokale Texterkennung · Seite \(page) von \(total)")
+                        } else {
+                            Text("PDF wird gelesen · Seite \(page) von \(total)")
+                        }
+                    }
+                case .matching(let done, let total):
+                    ProgressView(value: Double(done), total: Double(total)) {
+                        Text("Transaktionen abgleichen · \(done) von \(total)")
                     }
                 }
-            case .matching(let done, let total):
-                ProgressView(value: Double(done), total: Double(total)) {
-                    Text("Buchungen abgleichen · \(done) von \(total)")
-                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Abbrechen", action: cancel)
+                #if os(iOS)
+                .buttonStyle(.borderless)
+                #endif
                 .accessibilityIdentifier("import-cancel-preparation")
         }
     }
@@ -208,19 +231,19 @@ struct ImportPageReview: View {
                         Text("Seite \(page.id) · \(page.rowCount) Datensätze")
                             .font(.subheadline.weight(.medium))
                         Text(page.statusDescription)
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(page.needsReview ? AppPalette.warning : .secondary)
                         if page.expandedContent {
                             Text("Eingebettete PDF-Tabelle rekonstruiert")
-                                .font(.caption).foregroundStyle(AppPalette.warning)
+                                .font(AppTypography.metadata).foregroundStyle(AppPalette.warning)
                         }
                         if page.paginationMismatch {
                             Text("Seitennummer passt nicht zur Datei")
-                                .font(.caption).foregroundStyle(AppPalette.warning)
+                                .font(AppTypography.metadata).foregroundStyle(AppPalette.warning)
                         }
                         if page.usedOCR {
                             Text(page.lowConfidence ? "Texterkennung unsicher" : "Lokal per Texterkennung gelesen")
-                                .font(.caption).foregroundStyle(AppPalette.warning)
+                                .font(AppTypography.metadata).foregroundStyle(AppPalette.warning)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -228,7 +251,7 @@ struct ImportPageReview: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text("PDF-Seiten mit Buchungen · \(pages.filter { $0.rowCount > 0 }.count) von \(pages.count)")
+                Text("PDF-Seiten mit Transaktionen · \(pages.filter { $0.rowCount > 0 }.count) von \(pages.count)")
                 if pages.contains(where: \.paginationMismatch) {
                     Text("Die Seitenangaben passen nicht zur Datei. Bitte prüfe, ob Seiten fehlen oder vertauscht sind.")
                         .font(.callout).foregroundStyle(AppPalette.warning)
@@ -238,7 +261,7 @@ struct ImportPageReview: View {
                         .font(.callout).foregroundStyle(AppPalette.warning)
                 }
                 if pages.contains(where: { $0.status == .unclear || $0.status == .unreadable }) {
-                    Text("Auf mindestens einer Seite konnten keine Buchungen sicher erkannt werden. Die Vorschau kann unvollständig sein.")
+                    Text("Auf mindestens einer Seite konnten keine Transaktionen sicher erkannt werden. Die Vorschau kann unvollständig sein.")
                         .font(.callout).foregroundStyle(AppPalette.warning)
                 }
             }
@@ -250,12 +273,12 @@ struct ImportPageReview: View {
 private extension StatementPage {
     var statusDescription: String {
         switch status {
-        case .verifiedBalance: String(localized: "Buchungen mit der Saldoübersicht abgeglichen")
-        case .table: String(localized: "Umsatztabelle erkannt")
+        case .verifiedBalance: String(localized: "Transaktionen mit der Kontoübersicht abgeglichen")
+        case .table: String(localized: "Transaktionstabelle erkannt")
         case .inferred: String(localized: "Spalten ohne Überschrift aus dem Inhalt ermittelt")
         case .continuation: String(localized: "Fortsetzung der vorherigen Tabelle")
         case .blank: String(localized: "Leere Seite")
-        case .notes: String(localized: "Hinweisseite ohne erkannte Buchungen")
+        case .notes: String(localized: "Hinweisseite ohne erkannte Transaktionen")
         case .unclear: String(localized: "Keine eindeutige Tabelle erkannt")
         case .unreadable: String(localized: "Seite nicht lesbar")
         }
@@ -267,7 +290,7 @@ struct StatementTotalsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text("Gebuchte Umsätze der Datei · \(check.currency.rawValue)")
+            Text("Gebuchte Transaktionen der Datei · \(check.currency.rawValue)")
                 .font(.subheadline.weight(.medium))
             line("Eingänge", check.credit)
             line("Ausgänge", -check.debit)
@@ -279,7 +302,7 @@ struct StatementTotalsView: View {
                 line("Endstand", closing)
             }
             if check.needsReview {
-                Label("Buchungen und Kontostände stimmen nicht überein.", systemImage: "exclamationmark.triangle")
+                Label("Transaktionen und Kontostände stimmen nicht überein.", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(AppPalette.warning)
                 if let delta = check.difference, delta != 0 { line("Differenz", delta) }
             } else if check.difference != nil {
@@ -305,7 +328,7 @@ struct ImportDateQuestion: View {
             Label("Welches Datum ist „\(example)“?", systemImage: "calendar.badge.questionmark")
                 .font(.subheadline.weight(.medium))
             Text("Die Vorschau ist vorläufig. Die Auswahl wird für dieses Konto und Tabellenformat gespeichert.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppTypography.metadata).foregroundStyle(.secondary)
             ForEach(ImportDateOption.choices(for: example)) { option in
                 let day = option.day.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: .gmt))
                 Button(option.monthFirst ? String(localized: "Monat zuerst · \(day)") : String(localized: "Tag zuerst · \(day)")) {

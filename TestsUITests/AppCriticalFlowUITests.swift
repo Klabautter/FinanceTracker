@@ -160,7 +160,7 @@ final class AppCriticalFlowUITests: XCTestCase {
     func testStorageErrorLaunchShowsRecoveryScreen() {
         let app = launchApp(arguments: ["-ui-testing-error-storage"])
 
-        let recovery = app.staticTexts["Lokale Daten konnten nicht geöffnet werden"]
+        let recovery = app.staticTexts["Daten konnten nicht geöffnet werden"]
         assertExists(recovery, "Storage-Recovery-Screen bei -ui-testing-error-storage")
 
         let retryButton = app.buttons["Erneut versuchen"]
@@ -339,7 +339,7 @@ final class AppCriticalFlowUITests: XCTestCase {
 
         // macOS exponiert Toolbar-Buttons mit Symbol+Text als AXDescription
         // der accessibilityIdentifier ist der stabile Matcher.
-        let addButton = app.buttons["Budget hinzufügen"].firstMatch
+        let addButton = app.buttons["Budget anlegen"].firstMatch
         assertExists(addButton, "Budget hinzufügen Aktion")
         addButton.tap()
 

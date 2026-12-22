@@ -15,9 +15,8 @@ final class BudgetsModel {
     /// Kategorien für Symbolfarben (reine Darstellung).
     private(set) var categoriesByID: [UUID: Category] = [:]
 
-    /// Kategorie, deren Farbe ein Budget trägt (die erste zugeordnete).
-    func primaryCategory(for progress: BudgetProgress) -> Category? {
-        progress.budget.categoryIDs.first.flatMap { categoriesByID[$0] }
+    func leadCategory(for progress: BudgetProgress) -> Category? {
+        progress.budget.leadCategory(in: categoriesByID)
     }
     /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
     /// getrennt in `actionError`.

@@ -16,7 +16,7 @@ struct ReviewChipLabelTests {
 
         #expect(DashboardView.reviewQueueLabel(for: ReviewSummary(
             uncategorizedCount: 0, unknownMerchantCount: 1, transferCandidateCount: 2, foreignCurrencyCount: 0
-        )) == "2 mögliche Transfers · +1 weitere")
+        )) == "2 mögliche Umbuchungen · +1 weitere")
 
         #expect(DashboardView.reviewQueueLabel(for: ReviewSummary(
             uncategorizedCount: 0, unknownMerchantCount: 4, transferCandidateCount: 0, foreignCurrencyCount: 1

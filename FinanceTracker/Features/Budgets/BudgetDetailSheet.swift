@@ -22,9 +22,8 @@ struct BudgetDetailSheet: View {
         _model = State(initialValue: BudgetDetailModel(dependencies: dependencies))
     }
 
-    /// Dieselbe Einstufung wie Liste und Übersicht (Hochrechnung).
-    private var statusTone: AppTone {
-        BudgetOverviewRow(progress).status.tone
+    private var leadCategory: Category? {
+        progress.budget.leadCategory(in: Dictionary(uniqueKeysWithValues: model.categories.map { ($0.id, $0) }))
     }
 
     var body: some View {
@@ -36,20 +35,19 @@ struct BudgetDetailSheet: View {
                 let remaining = progress.effectiveLimit - progress.spent
                 let period = BudgetOverviewPresentation.periodRange(progress.period)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(remaining < 0 ? String(localized: "Über Budget · \(period)") : String(localized: "Noch übrig · \(period)"))
+                    Text(remaining < 0 ? String(localized: "Überschritten · \(period)") : String(localized: "Noch übrig · \(period)"))
                         .font(.body)
                         .foregroundStyle(.secondary)
                     HeroAmountText(value: abs(remaining), currency: progress.currency)
-                    FinanceProgressBar(
-                        fraction: progress.fraction,
-                        tone: .neutral,
+                    BudgetProgressBar(
+                        progress: progress,
+                        category: leadCategory,
                         height: 8,
-                        marker: BudgetOverviewPresentation.expectedFraction(for: progress),
-                        fillColor: remaining < 0 ? AppPalette.critical : (model.categories.first?.colorToken.pastel ?? AppPalette.brand)
+                        marker: BudgetOverviewPresentation.expectedFraction(for: progress)
                     )
                     .padding(.top, AppSpacing.s)
                     .padding(.bottom, AppSpacing.xs)
-                    .accessibilityLabel("Budgetverbrauch")
+                    .accessibilityLabel("Vom Budget ausgegeben")
                     Text(BudgetOverviewPresentation.usageLabel(spent: progress.spent, limit: progress.effectiveLimit) {
                         PrivacyAwareMoney.decimalString($0, currency: progress.currency, privacy: privacyState)
                     })
@@ -62,23 +60,23 @@ struct BudgetDetailSheet: View {
                 .padding(.vertical, 4)
                 .listRowSeparator(.hidden)
             }
+            .untitledSection()
             #else
             Section {
                 VStack(alignment: .leading, spacing: AppSpacing.s) {
                         HStack(spacing: AppSpacing.m) {
-                            IconTile(systemName: progress.budget.systemIconName, color: statusTone.foregroundColor, size: 36)
+                            IconTile(systemName: progress.budget.systemIconName, color: CategoryColorToken.budgetColor(category: leadCategory), size: 36)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(progress.budget.name)
                                     .font(.headline)
                                 Text(BudgetOverviewPresentation.periodRange(progress.period))
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                             }
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(PrivacyAwareMoney.decimalString(abs(progress.spent), currency: progress.currency, privacy: privacyState))
                                 .font(AppTypography.largeMetric.monospacedDigit())
-                                .foregroundStyle(progress.isOverBudget ? AppPalette.critical : .primary)
                             (progress.spent < 0
                                 ? Text("Netto gutgeschrieben")
                                 : Text("von \(PrivacyAwareMoney.decimalString(progress.effectiveLimit, currency: progress.currency, privacy: privacyState))"))
@@ -86,12 +84,12 @@ struct BudgetDetailSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         (progress.isOverBudget
-                             ? Text("\(PrivacyAwareMoney.decimalString(BudgetOverviewPresentation.variance(for: progress), currency: progress.currency, privacy: privacyState)) überschritten")
-                             : Text("\(PrivacyAwareMoney.decimalString(progress.remaining, currency: progress.currency, privacy: privacyState)) verbleibend"))
-                            .font(.caption)
+                             ? Text("\(PrivacyAwareMoney.decimalString(BudgetOverviewPresentation.variance(for: progress), currency: progress.currency, privacy: privacyState)) drüber")
+                             : Text("\(PrivacyAwareMoney.decimalString(progress.remaining, currency: progress.currency, privacy: privacyState)) übrig"))
+                            .font(AppTypography.metadata)
                             .foregroundStyle(progress.isOverBudget ? AppPalette.critical : .secondary)
-                        FinanceProgressBar(fraction: progress.fraction, tone: statusTone, height: 8)
-                            .accessibilityLabel("Budgetverbrauch")
+                        BudgetProgressBar(progress: progress, category: leadCategory, height: 8)
+                            .accessibilityLabel("Vom Budget ausgegeben")
                         if model.fxSnapshot != nil || model.fxIsLoading {
                             FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading)
                         }
@@ -104,6 +102,7 @@ struct BudgetDetailSheet: View {
                 }
                 .padding(.vertical, 4)
             }
+            .untitledSection()
 
             #endif
 
@@ -120,7 +119,7 @@ struct BudgetDetailSheet: View {
                     )
                     #endif
                     if model.isLoading {
-                        ProgressView("Kategorien werden geladen…")
+                        ProgressView("Kategorien werden geladen …")
                     } else if model.categories.isEmpty {
                         (progress.budget.categoryIDs.isEmpty && progress.budget.isSalaryCycle
                              ? Text("Alle Ausgabenkategorien")
@@ -143,9 +142,10 @@ struct BudgetDetailSheet: View {
             if progress.budget.rolloverPolicy == .accumulate {
                 Section {
                         Label("Rücklagen-Budget: Nicht ausgegebene Beträge werden übertragen.", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                 }
+                .untitledSection()
             }
 
             if let goal = savingsGoal {
@@ -162,7 +162,7 @@ struct BudgetDetailSheet: View {
                             value: PrivacyAwareMoney.decimalString(goal.target, currency: goal.currency, privacy: privacyState)
                         )
                     }
-                    FinanceProgressBar(fraction: goal.fraction, tone: goal.isReached ? .positive : .accent, height: 8)
+                    FinanceProgressBar(fraction: goal.fraction, height: 8, fillColor: goal.isReached ? AppPalette.positive : AppPalette.spent)
                         .accessibilityLabel("Sparziel \(Int(goal.fraction * 100)) Prozent erreicht")
                     if let targetDate = goal.targetDate {
                         LabeledContent("Zieldatum", value: AppDateFormatter.day(targetDate))
@@ -176,7 +176,7 @@ struct BudgetDetailSheet: View {
                     (goal.isReached
                         ? Text("Ziel erreicht.")
                         : Text("\(PrivacyAwareMoney.decimalString(goal.shortfall, currency: goal.currency, privacy: privacyState)) fehlen noch."))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -189,7 +189,7 @@ struct BudgetDetailSheet: View {
                             LabeledMetric(
                                 label: String(localized: "Prognose Periodenende"),
                                 value: PrivacyAwareMoney.decimalString(projection, currency: progress.currency, privacy: privacyState),
-                                valueColor: projection > progress.effectiveLimit ? AppPalette.critical : .primary
+                                valueColor: projection > progress.effectiveLimit ? AppPalette.warning : .primary
                             )
                             Spacer()
                         }
@@ -216,7 +216,7 @@ struct BudgetDetailSheet: View {
 
             Section("Beiträge dieser Periode") {
                     if model.isLoading {
-                        ProgressView("Beiträge werden geladen…")
+                        ProgressView("Beiträge werden geladen …")
                     } else if let loadErrorMessage = model.loadErrorMessage {
                         Label(loadErrorMessage, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)
@@ -234,8 +234,10 @@ struct BudgetDetailSheet: View {
                                 #if os(iOS)
                                 InitialMark(
                                     name: contribution.merchantName,
-                                    color: model.categories.first { $0.id == contribution.categoryID }?.colorToken.pastel
+                                    color: model.categories.first { $0.id == contribution.categoryID }?.colorToken.color
                                 )
+                                #else
+                                CategoryAvatar(category: model.categories.first { $0.id == contribution.categoryID }, size: 24)
                                 #endif
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(contribution.isSplitLine ? (contribution.note ?? String(localized: "Split-Position")) : contribution.merchantName)
@@ -248,7 +250,7 @@ struct BudgetDetailSheet: View {
                                             Text("· \(origin.rawValue) zum Referenzkurs")
                                         }
                                     }
-                                    .font(.caption)
+                                    .font(AppTypography.metadata)
                                     .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -261,7 +263,7 @@ struct BudgetDetailSheet: View {
                                 "50 von \(model.contributions.count) Beiträgen angezeigt. Die Budgetsumme berücksichtigt alle Beiträge.",
                                 systemImage: "info.circle"
                             )
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                         }
                     }
@@ -337,7 +339,7 @@ struct BudgetDetailSheet: View {
             cumulative.append((day, running))
         }
 
-        let lineColor = progress.isOverBudget ? AppPalette.critical : Color.accentColor
+        let lineColor = CategoryColorToken.budgetBarColor(category: leadCategory, isOverBudget: progress.isOverBudget)
         return Chart {
             ForEach(cumulative, id: \.day) { point in
                 AreaMark(
@@ -359,7 +361,7 @@ struct BudgetDetailSheet: View {
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .annotation(position: .top, alignment: .leading) {
                     Text("Limit")
-                        .font(.caption2)
+                        .font(AppTypography.compactMetadata)
                         .foregroundStyle(.secondary)
                 }
         }

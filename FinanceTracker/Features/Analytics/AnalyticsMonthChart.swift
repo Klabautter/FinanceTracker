@@ -28,8 +28,6 @@ struct AnalyticsMonthChart: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
 
-    private static let incomeColor = Color(light: 0x57B584, dark: 0x64C793)
-    private static let expenseColor = Color(light: 0xE77B7C, dark: 0xF08B8C)
     private static let chartHeight: CGFloat = 130
     private static let privacyPlaceholderValue: Double = 0.55
 
@@ -60,8 +58,8 @@ struct AnalyticsMonthChart: View {
 
     private var legend: some View {
         HStack(spacing: AppSpacing.m) {
-            legendItem(color: Self.incomeColor, title: String(localized: "Einnahmen"))
-            legendItem(color: Self.expenseColor, title: String(localized: "Ausgaben"))
+            legendItem(color: AppPalette.chartIncome, title: String(localized: "Einnahmen"))
+            legendItem(color: AppPalette.chartExpense, title: String(localized: "Ausgaben"))
         }
         .accessibilityHidden(true)
     }
@@ -72,7 +70,7 @@ struct AnalyticsMonthChart: View {
                 .fill(color)
                 .frame(width: 8, height: 8)
             Text(title)
-                .font(.footnote)
+                .font(AppTypography.sectionSubtitle)
                 .foregroundStyle(.secondary)
         }
     }
@@ -84,7 +82,7 @@ struct AnalyticsMonthChart: View {
                 onSelect(nil)
             } label: {
                 Text("Alle Monate")
-                    .font(.footnote.weight(.medium))
+                    .font(AppTypography.sectionSubtitle.weight(.medium))
                     .foregroundStyle(AppPalette.brand)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -107,10 +105,10 @@ struct AnalyticsMonthChart: View {
                 HStack(spacing: 3) {
                     Text("Monat wählen")
                     Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
+                        .font(AppTypography.compactMetadata.weight(.semibold))
                         .accessibilityHidden(true)
                 }
-                .font(.footnote.weight(.medium))
+                .font(AppTypography.sectionSubtitle.weight(.medium))
                 .foregroundStyle(AppPalette.brand)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -143,7 +141,7 @@ struct AnalyticsMonthChart: View {
                         y: .value("Betrag", incomeValue)
                     )
                     .position(by: .value("Art", BarSeries.income), axis: .horizontal, span: barSpan)
-                    .foregroundStyle(hidesAmounts ? AppFill.track : Self.incomeColor)
+                    .foregroundStyle(hidesAmounts ? AppFill.track : AppPalette.chartIncome)
                     .opacity(opacity)
                     .cornerRadius(3)
 
@@ -152,7 +150,7 @@ struct AnalyticsMonthChart: View {
                         y: .value("Betrag", spendingValue)
                     )
                     .position(by: .value("Art", BarSeries.spending), axis: .horizontal, span: barSpan)
-                    .foregroundStyle(hidesAmounts ? AppFill.track : Self.expenseColor)
+                    .foregroundStyle(hidesAmounts ? AppFill.track : AppPalette.chartExpense)
                     .opacity(opacity)
                     .cornerRadius(3)
                 }

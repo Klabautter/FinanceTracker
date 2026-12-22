@@ -58,7 +58,7 @@ struct ReviewQueueView: View {
                         ToolbarItem(placement: .principal) {
                             VStack(spacing: 0) {
                                 Text("Prüfliste").font(.headline)
-                                countLabel(layout).font(.caption)
+                                countLabel(layout).font(AppTypography.metadata)
                             }
                         }
                     }
@@ -114,16 +114,13 @@ struct ReviewQueueView: View {
             case .loading:
                 LoadingStateView()
             case .empty:
-                VStack(spacing: AppSpacing.m) {
-                    Image(systemName: "checkmark.circle")
-                        .font(.largeTitle)
-                        .foregroundStyle(AppPalette.positive)
-                        .accessibilityHidden(true)
-                    Text("Alles geprüft")
-                        .font(.title3.bold())
-                        .accessibilityIdentifier("review-complete")
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStateView(
+                    title: String(localized: "Alles geprüft"),
+                    message: "",
+                    systemImage: "checkmark.circle",
+                    tint: AppPalette.positive,
+                    titleIdentifier: "review-complete"
+                )
             case .content:
                 if let failure = model.loadState.failureMessage {
                     HStack {
@@ -213,13 +210,13 @@ struct ReviewQueueView: View {
 
     private func details(_ entry: ReviewQueueEntry) -> some View {
         let transaction = entry.transaction
-        return AdaptiveSheet(title: String(localized: "Buchung")) {
+        return AdaptiveSheet(title: String(localized: "Transaktion")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.m) {
                     PlainAdaptiveRow {
                         Text(transaction.effectiveMerchantName).font(.headline)
                     } trailing: {
-                        ReviewAmount(entry: entry).font(.headline)
+                        MoneyText(money: entry.transaction.amount, signed: true).font(.headline)
                     }
                     Text("\(AppDateFormatter.day(transaction.displayDate)) · \(model.accountName(for: transaction))")
                         .foregroundStyle(.secondary)
@@ -232,14 +229,14 @@ struct ReviewQueueView: View {
                     }
                     Text(entry.reasons.map(\.reviewLabel).joined(separator: " · ")).foregroundStyle(.secondary)
                     if let linkedID = entry.linkedTransactionID, let other = model.entries.first(where: { $0.id == linkedID }) {
-                        LabeledContent(model.accountName(for: other.transaction)) { ReviewAmount(entry: other) }
+                        LabeledContent(model.accountName(for: other.transaction)) { MoneyText(money: other.transaction.amount, signed: true) }
                     }
                     Divider()
                     if entry.reasons.contains(.uncategorized) {
                         Button("Kategorie wählen") { sheet = .category(entry) }
                     }
                     if entry.primaryAction == .confirmTransfer {
-                        Button("Transfer bestätigen") { sheet = nil; accept(entry) }
+                        Button("Umbuchung bestätigen") { sheet = nil; accept(entry) }
                     }
                     Button(entry.primaryAction == .complete ? "Prüfung abschließen" : "Ohne weitere Änderung abschließen") {
                         sheet = nil
@@ -292,7 +289,7 @@ struct ReviewQueueView: View {
             .disabled(!model.processingTransactionIDs.isEmpty || model.isAcceptingAllSuggestions)
             .accessibilityIdentifier("review-bulk")
             .confirmationDialog("Vorschläge aus dem Verlauf", isPresented: $confirmBulk, titleVisibility: .visible) {
-                Button("Nur diese \(count) Buchungen") { acceptBulk(.transactionOnly) }
+                Button("Nur diese \(count) Transaktionen") { acceptBulk(.transactionOnly) }
                 if model.bulkAcceptableEntries.allSatisfy({ model.canRememberMerchant(for: $0) }) {
                     Button("Auch für die Händler merken") { acceptBulk(.merchant) }
                 }
@@ -320,7 +317,7 @@ struct ReviewQueueView: View {
     private func actionTitle(_ row: Row) -> LocalizedStringKey {
         switch row.entry.primaryAction {
         case .categorize: row.suggestion == nil ? "Kategorie wählen" : "Übernehmen"
-        case .confirmTransfer: "Transfer bestätigen"
+        case .confirmTransfer: "Umbuchung bestätigen"
         case .complete: "Abschließen"
         }
     }
@@ -347,9 +344,9 @@ struct ReviewQueueView: View {
     private func metadata(_ row: Row) -> some View {
         Text("\(AppDateFormatter.relativeShortDay(row.date)) · \(model.accountName(for: row.entry.transaction))")
             #if os(iOS)
-            .font(.footnote)
+            .font(AppTypography.sectionSubtitle)
             #else
-            .font(.caption)
+            .font(AppTypography.metadata)
             #endif
             .foregroundStyle(.secondary)
     }
@@ -362,7 +359,7 @@ struct ReviewQueueView: View {
                 CategoryDot(category: category)
                 Text(category.name)
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
+                    .font(AppTypography.compactMetadata.weight(.semibold))
                     .foregroundStyle(AppPalette.brand)
             }
             #if os(iOS)
@@ -411,7 +408,7 @@ struct ReviewQueueView: View {
     private func mobileRow(_ row: Row) -> some View {
         let entry = row.entry
         return HStack(alignment: .top, spacing: AppSpacing.s) {
-            InitialMark(name: row.merchant, color: model.category(for: entry.transaction)?.colorToken.pastel)
+            InitialMark(name: row.merchant, color: model.category(for: entry.transaction)?.colorToken.color)
                 .frame(width: 24, alignment: .leading)
                 .padding(.top, 5)
                 .accessibilityHidden(true)
@@ -421,7 +418,7 @@ struct ReviewQueueView: View {
                         HStack(alignment: .top, spacing: AppSpacing.s) {
                             openRow(row, showAmount: false)
                             VStack(alignment: .trailing, spacing: -6) {
-                                ReviewAmount(entry: entry).font(.callout.weight(.semibold))
+                                MoneyText(money: entry.transaction.amount, signed: true).font(.callout.weight(.semibold))
                                 actionButton(row).buttonStyle(.plain)
                             }
                             .padding(.top, 4)
@@ -448,7 +445,7 @@ struct ReviewQueueView: View {
                     Text(row.merchant).font(.callout.weight(.medium)).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if showAmount {
-                        ReviewAmount(entry: row.entry)
+                        MoneyText(money: row.entry.transaction.amount, signed: true)
                             .font(.callout.weight(.semibold))
                             .layoutPriority(1)
                     }
@@ -457,12 +454,12 @@ struct ReviewQueueView: View {
                     metadata(row).multilineTextAlignment(.leading)
                     if row.section == .categorize {
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(AppTypography.metadata.bold()).foregroundStyle(.tertiary)
                     }
                 }
                 if !row.otherReasons.isEmpty {
                     Text(row.otherReasons.map(\.reviewLabel).joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(AppTypography.metadata).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -494,7 +491,7 @@ struct ReviewQueueView: View {
     #else
     private func reviewTable(_ layout: ReviewQueueLayout) -> some View {
         Table(layout.rows, selection: $selection) {
-            TableColumn("Buchung") { row in
+            TableColumn("Transaktion") { row in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.merchant).fontWeight(.medium).lineLimit(1)
                     metadata(row).lineLimit(1)
@@ -505,7 +502,7 @@ struct ReviewQueueView: View {
             }
             .width(min: 140, ideal: 174)
             TableColumn("Betrag") { row in
-                ReviewAmount(entry: row.entry)
+                MoneyText(money: row.entry.transaction.amount, signed: true)
                     .fontWeight(.medium)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -519,7 +516,7 @@ struct ReviewQueueView: View {
                     }
                     if !row.otherReasons.isEmpty {
                         Text(row.otherReasons.map(\.reviewLabel).joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(AppTypography.metadata).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -556,23 +553,4 @@ struct ReviewQueueView: View {
         }
     }
     #endif
-}
-
-/// Der ISO-Code macht bei Fremdwährungen auch mehrere Dollar-Währungen eindeutig.
-struct ReviewAmount: View {
-    let entry: ReviewQueueEntry
-    @Environment(PrivacyPresentationState.self) private var privacy
-
-    var body: some View {
-        let amount = entry.transaction.amount
-        if entry.reasons.contains(.foreignCurrency), !privacy.hidesAmounts {
-            let style = Decimal.FormatStyle.Currency(code: amount.currency.rawValue)
-                .presentation(.isoCode).sign(strategy: .always())
-            Text(amount.amount.formatted(style).replacingOccurrences(of: "-", with: MoneyFormatter.minusSign))
-                .monospacedDigit()
-                .foregroundStyle(amount.isPositive ? AppPalette.positive : Color.primary)
-        } else {
-            MoneyText(money: amount, signed: true)
-        }
-    }
 }

@@ -151,7 +151,7 @@ enum RecurringPaymentMatcher {
     /// Umbenennen eines Commitments darf das Matching nicht brechen.
     /// Commitments ohne merchantKey (reine Manuell-Erfassung) passen nur
     /// über einen festen Betrag: gleiche Richtung, Währung (und Konto, falls
-    /// gesetzt), Betrag auf 2 % genau. Ohne diesen Abgleich blieb ein
+    /// gesetzt), Betrag auf den Cent und nah am Termin. Ohne diesen Abgleich blieb ein
     /// manuelles Gehalt nach dem Eingang „erwartet" und die Prognose zählte
     /// es doppelt.
     static func matchingTransactions(
@@ -161,7 +161,7 @@ enum RecurringPaymentMatcher {
     ) -> [Transaction] {
         guard let rawKey = commitment.matchingMerchantKey?.trimmingCharacters(in: .whitespacesAndNewlines),
               !rawKey.isEmpty else {
-            return amountOnlyMatches(for: commitment, in: transactions)
+            return amountOnlyMatches(for: commitment, in: transactions, calendar: calendar)
         }
         let normalizedKey = CategoryRuleEngine.normalizedKey(rawKey)
         guard !normalizedKey.isEmpty else { return [] }
@@ -210,13 +210,16 @@ enum RecurringPaymentMatcher {
         }
     }
 
-    /// Abgleich ohne Händler: nur feste Beträge, enge Toleranz.
+    /// Abgleich ohne Händler: derselbe Betrag auf den Cent, nah an einem
+    /// Termin. Mit Toleranz hakte ein beliebiger Kauf über 79,93 € eine
+    /// Rechnung über 80 € ab, und „Frei“ zeigte zu viel.
     private static func amountOnlyMatches(
         for commitment: RecurringCommitment,
-        in transactions: [Transaction]
+        in transactions: [Transaction],
+        calendar: Calendar
     ) -> [Transaction] {
         guard commitment.amountPolicy == .fixed, commitment.expectedAmount > 0 else { return [] }
-        let tolerance = max(Decimal(string: "0.50")!, commitment.expectedAmount * Decimal(string: "0.02")!)
+        let schedule = RecurringScheduleService()
         let cashflowPolicy = CashflowPolicy.shared
         return transactions.filter { txn in
             guard commitment.matchingAccountID == nil || txn.accountID == commitment.matchingAccountID else { return false }
@@ -229,7 +232,9 @@ enum RecurringPaymentMatcher {
             default:
                 return false
             }
-            return abs(abs(txn.amount.amount) - commitment.expectedAmount) <= tolerance
+            guard abs(txn.amount.amount) == commitment.expectedAmount else { return false }
+            guard let date = txn.bookedAt ?? txn.authorizedAt else { return false }
+            return schedule.isNearOccurrence(date, of: commitment, calendar: calendar)
         }
     }
 

@@ -2,14 +2,13 @@ import Foundation
 
 /// Auffälligkeiten, die die App von sich aus nennt, statt nur Zahlen zu
 /// zeigen: ein Abo wurde teurer, eine Abbuchung kam doppelt, ein Betrag ist
-/// für den Händler ungewöhnlich hoch, ein Budget ist beim aktuellen Tempo vor
-/// Periodenende aufgebraucht. Alles lokal aus den vorhandenen Buchungen.
+/// für den Händler ungewöhnlich hoch. Alles lokal aus den vorhandenen
+/// Buchungen. Hochrechnungen stehen beim Budget selbst (`BudgetPace`).
 struct SpendingInsight: Identifiable, Hashable, Sendable {
     enum Kind: String, Sendable, Hashable {
         case subscriptionPriceIncrease
         case possibleDuplicate
         case unusuallyHigh
-        case budgetRunsOut
     }
 
     let kind: Kind
@@ -34,7 +33,6 @@ struct SpendingInsightDetector: Sendable {
     func detect(
         transactions: [Transaction],
         commitments: [RecurringCommitment],
-        budgetProgresses: [BudgetProgress],
         now: Date,
         calendar: Calendar = .current,
         limit: Int = 5
@@ -51,7 +49,6 @@ struct SpendingInsightDetector: Sendable {
         insights += priceIncreases(commitments: commitments, transactions: transactions, recentStart: recentStart, calendar: calendar)
         insights += duplicates(expenses: expenses, recentStart: recentStart, calendar: calendar)
         insights += unusual(expenses: expenses, recentStart: recentStart)
-        insights += budgetDepletion(budgetProgresses, now: now, calendar: calendar)
         return Array(insights.sorted { $0.weight != $1.weight ? $0.weight > $1.weight : $0.id < $1.id }.prefix(limit))
     }
 
@@ -177,38 +174,6 @@ struct SpendingInsightDetector: Sendable {
             }
         }
         return result
-    }
-
-    // MARK: - Budget läuft leer
-
-    private func budgetDepletion(_ progresses: [BudgetProgress], now: Date, calendar: Calendar) -> [SpendingInsight] {
-        progresses.compactMap { progress in
-            guard progress.effectiveLimit > 0, !progress.isOverBudget, progress.spent > 0,
-                  progress.period.contains(now) else { return nil }
-            let elapsed = max(1, calendar.dateComponents([.day], from: progress.period.start, to: now).day ?? 1)
-            let total = max(1, calendar.dateComponents([.day], from: progress.period.start, to: progress.period.end).day ?? 30)
-            // Erst ab einer Woche Daten ist ein Tempo aussagekräftig.
-            guard elapsed >= 7, elapsed < total else { return nil }
-            let perDay = progress.spent / Decimal(elapsed)
-            guard perDay > 0 else { return nil }
-            // Erst runden: NSDecimalNumber.intValue liefert bei langen
-            // Dezimalbrüchen falsche Werte.
-            var exact = progress.effectiveLimit / perDay
-            var rounded = Decimal()
-            NSDecimalRound(&rounded, &exact, 0, .down)
-            let daysUntilEmpty = NSDecimalNumber(decimal: rounded).intValue
-            guard daysUntilEmpty < total,
-                  let emptyDate = calendar.date(byAdding: .day, value: daysUntilEmpty, to: progress.period.start),
-                  emptyDate > now else { return nil }
-            return SpendingInsight(
-                kind: .budgetRunsOut,
-                id: "budget-\(progress.budget.id.uuidString)-\(Int(progress.period.start.timeIntervalSince1970))",
-                title: String(localized: "Budget „\(progress.budget.name)“ reicht nicht bis zum Ende"),
-                detail: String(localized: "Beim aktuellen Tempo ist es am \(emptyDate.formatted(.dateTime.day().month(.wide))) aufgebraucht."),
-                transactionIDs: [],
-                weight: 3
-            )
-        }
     }
 
     private static func format(_ value: Decimal, _ currency: CurrencyCode) -> String {

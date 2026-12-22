@@ -55,7 +55,7 @@ final class ReviewFlowUITests: XCTestCase {
         XCTAssertTrue(remember.waitForExistence(timeout: 5))
         XCTAssertEqual(remember.value as? String, "0")
         tap(app.buttons["review-create-category"])
-        let name = app.textFields["Kategoriename"].firstMatch
+        let name = app.textFields["Name"].firstMatch
         tap(name)
         name.typeText("Studioausgaben")
         tap(app.buttons["Speichern"].firstMatch)
@@ -86,7 +86,7 @@ final class ReviewFlowUITests: XCTestCase {
     func testFinishAndRestoreLastEntry() {
         let app = openQueue()
         tap(app.buttons["review-bulk"])
-        tap(app.buttons["Nur diese 2 Buchungen"].firstMatch)
+        tap(app.buttons["Nur diese 2 Transaktionen"].firstMatch)
         XCTAssertTrue(app.buttons["review-bulk"].waitForNonExistence(timeout: 6))
         tap(button(app, "review-entry-", "Unbekannter Händler"))
         tap(button(app, "review-choice-", "Lebensmittel"))

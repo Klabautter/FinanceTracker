@@ -41,7 +41,7 @@ struct AddTransactionSheet: View {
                 // die Art direkt darunter; die Zifferntastatur ist sofort da.
                 amountHeroSection
                 #else
-                Section("Art") {
+                Section {
                     Picker("Art", selection: $model.draft.kind) {
                         // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
                         // Transfer wäre ein Paar aus zwei Buchungen.
@@ -53,13 +53,8 @@ struct AddTransactionSheet: View {
                     .labelsHidden()
                     .accessibilityLabel("Transaktionsart")
                     .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
-                }
 
-                Section("Betrag") {
-                    // Titel + Prompt getrennt: Als Titel stünde „0,00" im
-                    // macOS-Formular dauerhaft links neben dem Eingabewert.
                     TextField("Betrag", text: $model.draft.amountText, prompt: Text("0,00"))
-                        .labelsHidden()
                         #if os(iOS)
                         .keyboardType(.decimalPad)
                         #endif
@@ -67,6 +62,7 @@ struct AddTransactionSheet: View {
                         .accessibilityLabel("Betrag")
                     DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
                 }
+                .untitledSection()
 
                 #endif
 
@@ -83,6 +79,7 @@ struct AddTransactionSheet: View {
                         }
                         .accessibilityHint("Legt ein Konto „Bargeld“ an und wählt es aus")
                     }
+                    .untitledSection()
                 }
 
                 Section("Details") {
@@ -90,14 +87,16 @@ struct AddTransactionSheet: View {
                         Picker("Von Konto", selection: $model.transferDraft.fromAccountID) {
                             Text("Bitte auswählen").tag(UUID?.none)
                             ForEach(model.accounts) { account in
-                                Text(accountTitle(account)).tag(UUID?.some(account.id))
+                                ColorMenuLabel(title: accountTitle(account), token: model.accountColors[account.id])
+                                    .tag(UUID?.some(account.id))
                             }
                         }
 
                         Picker("Nach Konto", selection: $model.transferDraft.toAccountID) {
                             Text("Bitte auswählen").tag(UUID?.none)
                             ForEach(model.accounts) { account in
-                                Text(accountTitle(account)).tag(UUID?.some(account.id))
+                                ColorMenuLabel(title: accountTitle(account), token: model.accountColors[account.id])
+                                    .tag(UUID?.some(account.id))
                             }
                         }
                     } else {
@@ -106,7 +105,8 @@ struct AddTransactionSheet: View {
                         Picker("Konto", selection: $model.draft.accountID) {
                             Text("Bitte auswählen").tag(UUID?.none)
                             ForEach(model.accounts) { account in
-                                Text(accountTitle(account)).tag(UUID?.some(account.id))
+                                ColorMenuLabel(title: accountTitle(account), token: model.accountColors[account.id])
+                                    .tag(UUID?.some(account.id))
                             }
                         }
 
@@ -114,7 +114,7 @@ struct AddTransactionSheet: View {
                             Picker("Kategorie", selection: $model.draft.categoryID) {
                                 Text("Ohne Kategorie").tag(UUID?.none)
                                 ForEach(model.categoryOptions) { category in
-                                    Label(category.name, systemImage: category.systemIconName)
+                                    CategoryMenuLabel(category: category)
                                         .tag(UUID?.some(category.id))
                                 }
                             }
@@ -129,7 +129,7 @@ struct AddTransactionSheet: View {
                         }
                         if let suggested = model.suggestedCategory {
                             Label("Ohne Auswahl wird „\(suggested.name)“ zugeordnet (aus dem Händlernamen).", systemImage: "sparkles")
-                                .font(.caption)
+                                .font(AppTypography.metadata)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -144,9 +144,7 @@ struct AddTransactionSheet: View {
                                 model.toggleTag(tag.id)
                             } label: {
                                 HStack {
-                                    Circle()
-                                        .fill(tag.colorToken.color)
-                                        .frame(width: 8, height: 8)
+                                    ColorDot(token: tag.colorToken.categoryToken)
                                     Text(tag.name)
                                     Spacer()
                                     if model.draft.tagIDs.contains(tag.id) {
@@ -163,10 +161,11 @@ struct AddTransactionSheet: View {
                     }
                 }
 
-                Section("Notiz") {
+                Section {
                     TextField("Notiz (optional)", text: $model.draft.note, axis: .vertical)
                         .accessibilityLabel("Notiz")
                 }
+                .untitledSection()
 
                 if let errorMessage = model.actionError {
                     Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -280,6 +279,7 @@ struct AddTransactionSheet: View {
             }
             .padding(.vertical, AppSpacing.s)
         }
+        .untitledSection()
     }
     #endif
 }

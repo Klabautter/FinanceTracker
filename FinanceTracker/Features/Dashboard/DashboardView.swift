@@ -19,7 +19,8 @@ struct DashboardView: View {
     private enum ActiveSheet: Identifiable {
         case day(Date)
         case categoryDrilldown(id: UUID?, name: String, interval: DateInterval, currency: CurrencyCode)
-        case addDataSource
+        case addDataSource(AddDataSourceRoute?)
+        case newAccount
         case addTransaction
         case reviewQueue
         case transactionDetail(Transaction.ID)
@@ -32,6 +33,7 @@ struct DashboardView: View {
             case .day(let date): "day-\(date.timeIntervalSinceReferenceDate)"
             case .categoryDrilldown(let id, _, _, _): "drilldown-\(id?.uuidString ?? "uncategorized")"
             case .addDataSource: "add-data-source"
+            case .newAccount: "new-account"
             case .addTransaction: "add-transaction"
             case .reviewQueue: "review"
             case .transactionDetail(let id): "txn-\(id.uuidString)"
@@ -90,6 +92,7 @@ struct DashboardView: View {
                         onShowAllTransactions: $0,
                         onOpenCategory: $1,
                         onOpenReviewQueue: $2,
+                        onOpenImportIssues: openImportIssues,
                         onOpenTransaction: $3,
                         onOpenDay: { activeSheet = .day($0) },
                         onShowBudgets: onShowBudgets,
@@ -196,13 +199,18 @@ struct DashboardView: View {
                     currency: currency,
                     dependencies: dependencies
                 )
-            case .addDataSource:
-                AddDataSourceView(dependencies: dependencies) {
-                    activeSheet = nil
-                }
+            case .addDataSource(let route):
+                AddDataSourceView(dependencies: dependencies, initialRoute: route, onDismiss: { activeSheet = nil })
                 #if os(macOS)
                 .frame(width: 520, height: 620)
                 #endif
+            case .newAccount:
+                AccountEditorSheet(
+                    dependencies: dependencies,
+                    editing: nil,
+                    transactionCount: 0,
+                    onSaved: { Task { await model.load() } }
+                )
             case .addTransaction:
                 AddTransactionSheet(dependencies: dependencies) {
                     Task { await model.load() }
@@ -254,111 +262,35 @@ struct DashboardView: View {
 
     private var firstRunContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 40) {
-                VStack(alignment: .leading, spacing: AppSpacing.m) {
-                    Text("Willkommen").eyebrowStyle()
-                    Text("Dein Monat beginnt\nmit echten Daten.")
-                        .font(AppTypography.heroMetric)
-                        .tracking(-1)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Verbinde eine Bank oder importiere eine Datei. Danach siehst du Cashflow, Kategorien und Prognose für den aktuellen Monat.")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: 560, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: AppSpacing.m) {
-                            firstRunActionButtons
-                        }
-                        VStack(alignment: .leading, spacing: AppSpacing.m) {
-                            firstRunActionButtons
-                        }
+            VStack(alignment: .leading, spacing: AppSpacing.l) {
+                Text("Womit anfangen?")
+                    .font(AppTypography.pageTitle)
+                    .accessibilityAddTraits(.isHeader)
+                DataSourceChoices(
+                    onAddTransaction: model.hasAccounts ? { activeSheet = .addTransaction } : nil
+                ) { choice in
+                    switch choice {
+                    case .bank: activeSheet = .addDataSource(.bank)
+                    case .fileImport: activeSheet = .addDataSource(.fileImport)
+                    case .manualAccount: activeSheet = .newAccount
                     }
-                    .controlSize(.large)
-                    .padding(.top, AppSpacing.m)
                 }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 0) {
-                        firstRunFeature("01", "Bank verbinden", "Umsätze über Enable Banking abrufen.")
-                        Rectangle().fill(AppPalette.hairline).frame(width: 1)
-                        firstRunFeature("02", "Datei importieren", "CSV-, Excel- oder PDF-Auszüge deiner Bank lokal einlesen.")
-                        Rectangle().fill(AppPalette.hairline).frame(width: 1)
-                        #if os(macOS)
-                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben auf diesem Mac.")
-                        #else
-                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben lokal auf diesem Gerät.")
-                        #endif
-                    }
+                Text("Deine Daten liegen auf diesem Gerät. iCloud gleicht nur ab, wenn du es einschaltest.")
+                    .font(AppTypography.sectionSubtitle)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(minWidth: 560)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        firstRunFeature("01", "Bank verbinden", "Umsätze über Enable Banking abrufen.")
-                        Divider()
-                        firstRunFeature("02", "Datei importieren", "CSV-, Excel- oder PDF-Auszüge deiner Bank lokal einlesen.")
-                        Divider()
-                        #if os(macOS)
-                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben auf diesem Mac.")
-                        #else
-                        firstRunFeature("03", "Lokal & privat", "Alle Daten bleiben lokal auf diesem Gerät.")
-                        #endif
-                    }
-                }
-                .appSurface(.groupedContent)
-
             }
-            .frame(maxWidth: 820, alignment: .leading)
-            #if os(macOS)
-            .padding(.horizontal, 48)
-            .padding(.vertical, 56)
-            #else
+            .frame(maxWidth: 560, alignment: .leading)
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            #if os(macOS)
+            .padding(.vertical, 56)
+            .frame(maxWidth: .infinity)
+            #else
             .padding(.vertical, AppSpacing.l)
-            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
         }
         .workspaceCanvas()
-    }
-
-    private func firstRunFeature(_ number: String, _ title: LocalizedStringKey, _ message: LocalizedStringKey) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: number)
-                .font(AppTypography.stepNumber)
-                .foregroundStyle(.tertiary)
-            Text(title).font(AppTypography.sectionTitle)
-            Text(message)
-                .font(AppTypography.metadata)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        #if os(iOS)
-        // Ohne Karte bündig mit dem Seitenrand.
-        .padding(.vertical, 18)
-        #else
-        .padding(18)
-        #endif
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var firstRunActionButtons: some View {
-        Button {
-            activeSheet = .addDataSource
-        } label: {
-            Label("Datenquelle verbinden oder importieren", systemImage: "building.columns")
-        }
-        .primaryActionStyle()
-        .accessibilityHint("Öffnet die Auswahl für Bankverbindung und Dateiimport.")
-
-        Button {
-            activeSheet = .addTransaction
-        } label: {
-            Label("Transaktion manuell erfassen", systemImage: "plus.circle")
-        }
-        .secondaryActionStyle()
-        .accessibilityHint("Erfordert ein vorhandenes Konto.")
     }
 
     static func reviewQueueLabel(for summary: ReviewSummary) -> String {
@@ -385,8 +317,8 @@ struct DashboardView: View {
             return withRemainder(
                 pluralized(
                     summary.transferCandidateCount,
-                    singular: String(localized: "1 möglicher Transfer"),
-                    plural: String(localized: "\(summary.transferCandidateCount) mögliche Transfers")
+                    singular: String(localized: "1 mögliche Umbuchung"),
+                    plural: String(localized: "\(summary.transferCandidateCount) mögliche Umbuchungen")
                 ),
                 shown: summary.transferCandidateCount
             )
@@ -465,37 +397,28 @@ struct DashboardView: View {
         )
     }
 
-    /// Import-, Kurs- und Planungshinweise ergänzen die kanonische Übersicht.
+    /// Bank-, Kurs- und Planungshinweise ergänzen die kanonische Übersicht.
     @ViewBuilder
     private func sharedStatusHeader(_ snapshot: AnalyticsSnapshot) -> some View {
-        let showsFX = snapshot.convertedForeignTransactionCount > 0 || snapshot.excludedForeignTransactionCount > 0
         let syncSummary = visibleBankSyncSummary
-        // iPhone: der Umrechnungshinweis steht hinter dem ⇄ an der Hauptzahl.
-        let showsFXNotice = Self.showsInlineFXNotice && showsFX
-        let hasContent = (model.lastImportBatch?.failedCount ?? 0) > 0 || showsFXNotice
-            || model.planningDataWarning != nil || syncSummary != nil
-        if hasContent {
+        let conversion = CurrencyConversionNotice(
+            snapshot: snapshot,
+            baseCurrency: model.currency,
+            fxSnapshot: model.fxSnapshot,
+            fxIsLoading: model.fxIsLoading
+        )
+        // Mac: Nur fehlende oder veraltete Kurse; die gewöhnliche Umrechnung
+        // steht unter der großen Zahl. iPhone: alles dort.
+        let showsFXNotice = Self.showsInlineFXNotice && conversion.needsAttention
+        if showsFXNotice || model.planningDataWarning != nil || syncSummary != nil {
             VStack(alignment: .leading, spacing: AppSpacing.s) {
                 if let syncSummary {
                     bankSyncNotice(syncSummary)
                 }
-                #if os(iOS)
-                // iPhone: der Kurshinweis steht hinter dem ⇄ an der Hauptzahl.
-                if let batch = model.lastImportBatch, batch.failedCount > 0 {
-                    importIssueNotice(batch)
-                }
-                #endif
                 if let planningDataWarning = model.planningDataWarning {
                     InlineNotice(message: planningDataWarning, title: String(localized: "Hinweis zur Planung"), tone: .warning)
                 }
-                #if os(macOS)
-                importAndConversionLine(CurrencyConversionNotice(
-                    snapshot: snapshot,
-                    baseCurrency: model.currency,
-                    fxSnapshot: model.fxSnapshot,
-                    fxIsLoading: model.fxIsLoading
-                ))
-                #endif
+                if showsFXNotice { conversion }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
@@ -503,83 +426,15 @@ struct DashboardView: View {
         }
     }
 
-    #if os(macOS)
-    /// Importproblem und gewöhnliche Umrechnung teilen sich eine leise Zeile,
-    /// wenn beides nebeneinander passt. Fehlende oder veraltete Kurse stehen
-    /// immer vollständig darunter.
-    @ViewBuilder
-    private func importAndConversionLine(_ conversion: CurrencyConversionNotice) -> some View {
-        if let batch = model.lastImportBatch, batch.failedCount > 0 {
-            let stacked = VStack(alignment: .leading, spacing: AppSpacing.s) {
-                importIssueNotice(batch)
-                conversion
-            }
-            if conversion.needsAttention {
-                stacked
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 0) {
-                        importIssueNotice(batch).fixedSize()
-                        Spacer(minLength: AppSpacing.l)
-                        conversion.fixedSize()
-                    }
-                    stacked
-                }
-            }
-        } else {
-            conversion
-        }
-    }
-    #endif
-
-    /// Hinweis auf fehlgeschlagene Zeilen mit dem direkten Weg zu ihren
-    /// Gründen (statt über Konten → Import → Verlauf).
-    private func importIssueNotice(_ batch: ImportBatch) -> some View {
-        let title = batch.failedCount == 1
+    /// Text des Knopfs zu den fehlgeschlagenen Zeilen des letzten Imports.
+    static func importIssueTitle(for batch: ImportBatch) -> String {
+        batch.failedCount == 1
             ? String(localized: "1 Zeile nicht importiert")
             : String(localized: "\(batch.failedCount) Zeilen nicht importiert")
-        #if os(iOS)
-        return Button { openImportIssues(batch) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(AppPalette.warning)
-                Text(title)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                PlainLinkLabel(title: String(localized: "Details"))
-                    .fixedSize()
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-        .accessibilityHint("Zeigt die fehlgeschlagenen Zeilen und ihre Gründe.")
-        .accessibilityIdentifier("dashboard-import-issues")
-        #else
-        return HStack(alignment: .center, spacing: AppSpacing.s) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(AppPalette.warning)
-                .accessibilityHidden(true)
-            Text(title)
-            Button { openImportIssues(batch) } label: {
-                PlainLinkLabel(title: String(localized: "Details"))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Details")
-            .accessibilityHint("Zeigt die fehlgeschlagenen Zeilen und ihre Gründe.")
-            .accessibilityIdentifier("dashboard-import-issues")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("dashboard-import-notice")
-        #endif
     }
 
     private var addSourceButton: some View {
-        Button { activeSheet = .addDataSource } label: {
+        Button { activeSheet = .addDataSource(nil) } label: {
             Label("Daten hinzufügen", systemImage: "plus")
         }
         .accessibilityIdentifier("dashboard-add-data")
@@ -629,7 +484,7 @@ struct DashboardView: View {
             }
             .accessibilityLabel("Alle verbundenen Banken jetzt abrufen")
             .accessibilityIdentifier("dashboard-sync-all")
-            .help("Umsätze und Kontostände aller verbundenen Banken jetzt abrufen")
+            .help("Transaktionen und Kontostände aller verbundenen Banken jetzt abrufen")
         }
     }
 
@@ -685,7 +540,7 @@ struct DashboardView: View {
                     bankSync.dismissSummary()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.footnote.weight(.semibold))
+                        .font(AppTypography.sectionSubtitle.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .frame(width: 30, height: 30)
                         .padding(7)
@@ -924,7 +779,7 @@ struct MonthlyCashflowChart: View {
             rows: [
                 ChartHoverTooltip.Row(label: incomeSeries, value: amount(point.income), color: AppPalette.chartIncome),
                 ChartHoverTooltip.Row(label: spendingSeries, value: amount(point.spending), color: AppPalette.chartExpense),
-                ChartHoverTooltip.Row(label: String(localized: "Netto"), value: amount(net), color: nil)
+                ChartHoverTooltip.Row(label: String(localized: "Saldo"), value: amount(net), color: nil)
             ]
         )
     }
@@ -1011,7 +866,7 @@ private struct MonthTitleMenu: ViewModifier {
                                     .font(.headline)
                                     .foregroundStyle(.primary)
                                 Image(systemName: "chevron.down")
-                                    .font(.caption2.weight(.bold))
+                                    .font(AppTypography.compactMetadata.weight(.bold))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 20, height: 20)
                                     .background(.quaternary, in: Circle())

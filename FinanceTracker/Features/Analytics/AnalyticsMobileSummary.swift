@@ -43,7 +43,7 @@ struct AnalyticsPeriodMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Text(model.displayedScope?.periodTitle ?? model.range.title)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                Image(systemName: "chevron.down").font(AppTypography.metadata.weight(.semibold))
             }
             .font(.subheadline.weight(.medium))
             .frame(minHeight: 44)
@@ -80,12 +80,12 @@ struct AnalyticsMobileSummary: View {
         return parts.joined(separator: " · ")
     }
 
-    private func fact(_ label: String, _ amount: Decimal) -> PlainFact {
+    private func fact(_ label: String, _ amount: Decimal, tint: Color) -> PlainFact {
         let money = Money(amount: amount, currency: snapshot.baseCurrency)
         return PlainFact(
             label: label,
-            value: PrivacyAwareMoney.signed(money, privacy: privacy),
-            tint: privacy.hidesAmounts || amount == 0 ? .primary : (amount > 0 ? AppPalette.positive : AppPalette.critical),
+            value: amount == 0 ? PrivacyAwareMoney.string(money, privacy: privacy) : PrivacyAwareMoney.signed(money, privacy: privacy),
+            tint: privacy.hidesAmounts ? .primary : tint,
             accessibilityValue: PrivacyAwareMoney.accessibilityLabel(money, privacy: privacy, signed: true)
         )
     }
@@ -108,7 +108,7 @@ struct AnalyticsMobileSummary: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(scope.activeFilterTitle)
-                        Image(systemName: "xmark").font(.caption)
+                        Image(systemName: "xmark").font(AppTypography.metadata)
                     }
                     .font(.subheadline)
                     .frame(minHeight: 44)
@@ -118,7 +118,7 @@ struct AnalyticsMobileSummary: View {
                 .accessibilityIdentifier("analytics-active-filters")
             }
             if snapshot.transactionCount == 0 {
-                Text(snapshot.excludedForeignTransactionCount > 0 ? "Kein Betrag verfügbar" : "Keine Buchungen")
+                Text(snapshot.excludedForeignTransactionCount > 0 ? "Kein Betrag verfügbar" : "Keine Transaktionen")
                     .font(.title2.bold())
                     .padding(.vertical, AppSpacing.m)
                 if snapshot.excludedForeignTransactionCount > 0 { warning }
@@ -139,12 +139,12 @@ struct AnalyticsMobileSummary: View {
                 .accessibilityValue(PrivacyAwareMoney.accessibilityLabel(abs(snapshot.totalSpending), currency: snapshot.baseCurrency, privacy: privacy))
                 .accessibilityHint("Details zum Saldo")
                 PlainAdaptiveRow {
-                    Text(context).font(.footnote).foregroundStyle(.secondary)
+                    Text(context).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                 } trailing: {
                     Button(action: onBookings) {
                         HStack(spacing: 4) {
-                            Text("Buchungen")
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            Text("Transaktionen")
+                            Image(systemName: "chevron.right").font(AppTypography.metadata.weight(.semibold))
                         }
                         .font(.subheadline.weight(.medium))
                         .frame(minHeight: 44)
@@ -154,11 +154,11 @@ struct AnalyticsMobileSummary: View {
                 }
                 if hasWarning { warning }
                 if let delta = model.spendingDeltaText, !privacy.hidesAmounts {
-                    Text(delta).font(.footnote).foregroundStyle(.secondary).padding(.bottom, AppSpacing.s)
+                    Text(delta).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary).padding(.bottom, AppSpacing.s)
                 }
                 PlainFactStrip(facts: [
-                    fact(String(localized: "Einnahmen"), snapshot.totalIncome),
-                    fact(String(localized: "Saldo"), snapshot.netCashflow)
+                    fact(String(localized: "Einnahmen"), snapshot.totalIncome, tint: snapshot.totalIncome > 0 ? AppPalette.positive : .primary),
+                    fact(String(localized: "Saldo"), snapshot.netCashflow, tint: snapshot.netCashflow < 0 ? AppPalette.critical : .primary)
                 ])
                 .padding(.top, AppSpacing.xs)
             }
@@ -199,9 +199,9 @@ struct AnalyticsBalanceSheet: View {
                             }
                         }
                         Text("Separat erfasst, nicht im Saldo enthalten.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                     }
-                    Button(action: onBookings) { PlainLinkLabel(title: String(localized: "Buchungen")) }
+                    Button(action: onBookings) { PlainLinkLabel(title: String(localized: "Transaktionen")) }
                         .accessibilityIdentifier("analytics-balance-bookings")
                 }
                 .padding(AppSpacing.l)

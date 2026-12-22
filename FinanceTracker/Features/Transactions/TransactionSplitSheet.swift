@@ -171,9 +171,7 @@ final class TransactionSplitEditorModel {
     }
 
     static func editableAmountString(_ amount: Decimal, locale: Locale) -> String {
-        let canonical = NSDecimalNumber(decimal: amount).stringValue
-        guard let separator = locale.decimalSeparator, separator != "." else { return canonical }
-        return canonical.replacingOccurrences(of: ".", with: separator)
+        DecimalInputField.editText(amount, locale: locale)
     }
 
     /// Liest den Betrag in der Sprache des Nutzers: „1.500" ist auf Deutsch 1500.
@@ -229,7 +227,7 @@ struct TransactionSplitSheet: View {
     var body: some View {
         AdaptiveSheet(title: String(localized: "Splitten")) {
             Form {
-                Section("Split") {
+                Section {
                     HStack {
                         Text(parent.effectiveMerchantName)
                             .lineLimit(1)
@@ -239,6 +237,7 @@ struct TransactionSplitSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .untitledSection()
 
                 Section("Positionen") {
                     // AGENTS #37: Ladefehler mit Wiederholen, nie als Eingabefehler.
@@ -272,9 +271,10 @@ struct TransactionSplitSheet: View {
 
                 Section {
                     Text("Die Split-Positionen ersetzen die ursprüngliche Transaktion in Budgets und Analysen.")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
+                .untitledSection()
             }
             .financeFormStyle()
             #if os(iOS)
@@ -317,11 +317,11 @@ struct TransactionSplitSheet: View {
                 )
                 Spacer()
                 VStack(alignment: .trailing, spacing: AppSpacing.xs) {
-                    TextField("0,00", text: amountBinding(line.id))
+                    TextField("Betrag der Split-Position", text: amountBinding(line.id), prompt: Text("0,00"))
+                        .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .font(.callout.monospacedDigit())
                         .frame(width: 90)
-                        .accessibilityLabel("Betrag der Split-Position")
                     DecimalInputEcho(text: model.amountText(for: line.id))
                 }
             }

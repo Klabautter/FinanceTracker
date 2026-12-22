@@ -46,6 +46,7 @@ final class ImportModel {
 
     private(set) var phase: Phase = .idle
     private(set) var accounts: [Account] = []
+    private(set) var accountColors = AccountColors()
     private(set) var preparedImport: PreparedImport?
     /// Session-local diagnostics survive commit; no schema change or retained file required.
     private(set) var lastCommittedIssues: [ImportRowIssue] = []
@@ -54,7 +55,7 @@ final class ImportModel {
     func dismissCommittedIssues() { lastCommittedIssues = [] }
 
     private(set) var lastCompletedBatchID: UUID?
-    private(set) var lastCompletedAccountName: String?
+    private(set) var lastCompletedAccount: Account?
     private(set) var recentBatches: [ImportBatch] = []
     /// Laden des Import-Verlaufs (AGENTS #37). Ein Fehler erscheint als
     /// Hinweis, nicht als „keine Importe".
@@ -225,7 +226,9 @@ final class ImportModel {
     func loadAccounts() async {
         do {
             // Getrennte (inaktive) Konten sind kein Importziel.
-            accounts = try await dependencies.accountRepository.accounts().filter(\.isActive)
+            let allAccounts = try await dependencies.accountRepository.accounts()
+            accountColors = AccountColors(allAccounts)
+            accounts = allAccounts.filter(\.isActive)
             if selectedAccountID == nil {
                 selectedAccountID = accounts.first(where: { $0.type == .checking })?.id ?? accounts.first?.id
             }
@@ -334,7 +337,7 @@ final class ImportModel {
         do {
             try await dependencies.accountRepository.upsert([account])
         } catch {
-            phase = .failed(String(localized: "Das Konto konnte nicht erstellt werden."))
+            phase = .failed(String(localized: "Das Konto konnte nicht angelegt werden."))
             return false
         }
         await loadAccounts()
@@ -602,7 +605,7 @@ final class ImportModel {
         phase = .committing
         do {
             let result = try await pipeline.commit(prepared)
-            lastCompletedAccountName = accounts.first(where: { $0.id == prepared.targetAccountID })?.name
+            lastCompletedAccount = accounts.first { $0.id == prepared.targetAccountID }
             lastCommittedIssues = prepared.issues
             if let batch = prepared.batch {
                 lastCompletedBatchID = batch.id
@@ -669,7 +672,7 @@ final class ImportModel {
             if lastCompletedBatchID == batchID {
                 dismissCommittedIssues()
                 lastCompletedBatchID = nil
-                lastCompletedAccountName = nil
+                lastCompletedAccount = nil
                 next = .idle
             }
             await loadHistory()
@@ -705,7 +708,7 @@ final class ImportModel {
         dismissCommittedIssues()
         releasePreview()
         lastCompletedBatchID = nil
-        lastCompletedAccountName = nil
+        lastCompletedAccount = nil
         phase = .idle
     }
 }

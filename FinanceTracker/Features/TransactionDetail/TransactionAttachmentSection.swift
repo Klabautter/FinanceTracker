@@ -54,7 +54,7 @@ struct TransactionAttachmentSection: View {
                 .accessibilityIdentifier("attachment-add-empty")
                 #if os(macOS)
                 Text("Oder eine Datei aus dem Finder hierher ziehen.")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 #endif
             case .content:
@@ -66,7 +66,7 @@ struct TransactionAttachmentSection: View {
             if let removed = model.lastRemoved {
                 HStack(spacing: AppSpacing.s) {
                     Text("„\(removed.attachment.fileName)“ entfernt")
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -78,7 +78,7 @@ struct TransactionAttachmentSection: View {
 
             if let actionError = model.actionError {
                 Label(actionError, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.critical)
             }
         }
@@ -293,7 +293,7 @@ final class TransactionAttachmentModel {
             actionError = nil
             await load()
         } catch {
-            actionError = String(localized: "Beleg-Datei konnte nicht entfernt werden. Eintrag bleibt erhalten.")
+            actionError = String(localized: "Beleg-Datei konnte nicht entfernt werden. Der Beleg bleibt erhalten.")
         }
     }
 

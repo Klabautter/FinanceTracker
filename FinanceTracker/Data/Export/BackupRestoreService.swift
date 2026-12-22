@@ -191,7 +191,7 @@ actor BackupRestoreService {
         let transactionByID = Dictionary(uniqueKeysWithValues: backup.transactions.map { ($0.id, $0) })
         for (id, lines) in Dictionary(grouping: backup.splitLines, by: \.parentTransactionID) {
             if let transaction = transactionByID[id] {
-                try require(TransactionSplitValidator.validate(lines: lines, parent: transaction) == .valid, String(localized: "Splits ergeben nicht den Buchungsbetrag."))
+                try require(TransactionSplitValidator.validate(lines: lines, parent: transaction) == .valid, String(localized: "Splits ergeben nicht den Betrag der Transaktion."))
             }
         }
         for rule in backup.rules { try require(categories.contains(rule.categoryID), String(localized: "Regel verweist auf eine fehlende Kategorie.")) }

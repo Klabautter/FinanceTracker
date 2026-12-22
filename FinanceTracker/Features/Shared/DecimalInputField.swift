@@ -10,10 +10,6 @@ import SwiftUI
 struct DecimalInputField: View {
 
     let title: String
-    /// Beschriftung der Zeile. Ein ausgefülltes Feld zeigt auf iOS keinen
-    /// Platzhalter mehr; ohne Beschriftung stünde dort nur eine Zahl.
-    /// macOS-Formulare beschriften das Feld bereits über `title`.
-    var rowLabel: String?
     /// Währung hinter dem Feld: ohne sie liest sich „985“ wie eine Zahl,
     /// nicht wie ein Betrag.
     var currency: CurrencyCode?
@@ -21,29 +17,20 @@ struct DecimalInputField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            #if os(iOS)
-            if let rowLabel {
-                LabeledContent(rowLabel) {
-                    HStack(spacing: 4) {
-                        field(prompt: Text(verbatim: Self.display(0)))
-                            .multilineTextAlignment(.trailing)
-                        if let currency {
-                            Text(verbatim: Self.currencySymbol(currency))
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                        }
+            LabeledContent(title) {
+                HStack(spacing: 4) {
+                    field
+                    if let currency {
+                        Text(verbatim: Self.currencySymbol(currency))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
-            } else {
-                field(prompt: nil)
             }
-            #else
-            field(prompt: nil)
-            #endif
 
             if isInvalid {
                 Label("Bitte einen gültigen Betrag eingeben.", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.critical)
             } else {
                 DecimalInputEcho(text: text)
@@ -51,15 +38,15 @@ struct DecimalInputField: View {
         }
     }
 
-    /// `prompt`: kurzer Platzhalter neben einer Zeilenbeschriftung, die den
-    /// langen Titel („Monatliches Limit (z. B. 500)“) sonst wiederholt.
-    private func field(prompt: Text?) -> some View {
-        TextField(title, text: $text, prompt: prompt)
-            // Auf dem Mac steht der Titel im Formular als eigene Zeile; ohne
-            // Label lasen Bedienungshilfen das Feld namenlos vor.
-            .accessibilityLabel(rowLabel ?? title)
+    private var field: some View {
+        TextField(fieldTitle, text: $text, prompt: Text(verbatim: Self.display(0)))
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
             #if os(iOS)
             .keyboardType(.decimalPad)
+            #else
+            .accessibilityLabel(title)
+            .frame(maxWidth: 160)
             #endif
             .onChange(of: text) { _, newValue in
                 syncValue(from: newValue)
@@ -69,13 +56,22 @@ struct DecimalInputField: View {
             }
     }
 
+    /// Auf iOS benennt `LabeledContent` das Feld bereits; ein eigener Titel
+    /// ließe VoiceOver „Betrag, Betrag“ lesen.
+    private var fieldTitle: String {
+        #if os(iOS)
+        ""
+        #else
+        title
+        #endif
+    }
+
     @State private var text: String = ""
     @State private var isInvalid = false
 
     /// Initialisiert das Feld mit dem Rohwert (ohne Währungssymbol).
-    init(title: String, rowLabel: String? = nil, currency: CurrencyCode? = nil, value: Binding<Decimal?>) {
+    init(title: String, currency: CurrencyCode? = nil, value: Binding<Decimal?>) {
         self.title = title
-        self.rowLabel = rowLabel
         self.currency = currency
         _value = value
         if let initial = value.wrappedValue {
@@ -120,9 +116,10 @@ struct DecimalInputField: View {
         DecimalParser.parse(text, decimalSeparator: locale.decimalSeparator?.first)
     }
 
-    /// Bearbeitbarer Text im Format der Systemsprache, ohne Tausenderpunkte.
+    /// Bearbeitbarer Text im Format der Systemsprache, ohne Tausenderpunkte,
+    /// mit zwei Nachkommastellen wie überall sonst („985,00“).
     nonisolated static func editText(_ value: Decimal, locale: Locale = .current) -> String {
-        value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(0...2)))
+        value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(2...8)))
     }
 
     /// „€“, „$“ … im Format der Systemsprache; sonst der ISO-Code.
@@ -136,9 +133,11 @@ struct DecimalInputField: View {
         value.formatted(.number.locale(locale).precision(.fractionLength(2)))
     }
 
-    /// Nur bei Trennzeichen lohnt der Hinweis; „500" versteht jeder.
-    nonisolated static func needsEcho(_ text: String) -> Bool {
-        text.contains(",") || text.contains(".")
+    /// Nur bei Trennzeichen lohnt der Hinweis; „500" versteht jeder. Steht
+    /// der Betrag schon vollständig da, wäre er doppelt.
+    nonisolated static func needsEcho(_ text: String, locale: Locale = .current) -> Bool {
+        guard text.contains(",") || text.contains("."), let value = parse(text, locale: locale) else { return false }
+        return text != editText(value, locale: locale) && text != display(value, locale: locale)
     }
 }
 
@@ -151,10 +150,10 @@ struct DecimalInputEcho: View {
     var locale: Locale = .current
 
     var body: some View {
-        if DecimalInputField.needsEcho(text), let value = DecimalInputField.parse(text, locale: locale) {
+        if DecimalInputField.needsEcho(text, locale: locale), let value = DecimalInputField.parse(text, locale: locale) {
             let shown = DecimalInputField.display(value, locale: locale)
             Text("= \(shown)")
-                .font(.caption)
+                .font(AppTypography.metadata)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(Text("Verstanden als \(shown)"))
         }

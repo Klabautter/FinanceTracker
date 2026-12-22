@@ -37,11 +37,11 @@ struct AccountEditorSheet: View {
     var body: some View {
         AdaptiveSheet(
             title: editing == nil ? String(localized: "Neues Konto") : String(localized: "Konto bearbeiten"),
-            subtitle: editing == nil ? String(localized: "Für Bargeld oder ein Konto ohne Bankanbindung") : nil
+            subtitle: editing == nil ? String(localized: "Bargeld oder ohne Bankanbindung") : nil
         ) {
             Form {
-                Section("Konto") {
-                    TextField("Name (z. B. Geldbeutel)", text: $model.draft.name)
+                Section {
+                    LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Geldbeutel"), text: $model.draft.name)
                         .accessibilityLabel("Kontoname")
                     Picker("Typ", selection: $model.draft.type) {
                         ForEach(AccountType.allCases, id: \.self) { type in
@@ -58,16 +58,17 @@ struct AccountEditorSheet: View {
                     .accessibilityLabel("Kontowährung")
                     if !model.draft.canChangeCurrency {
                         Text("Die Währung ist festgelegt, weil bereits Transaktionen vorhanden sind oder die Bank sie vorgibt.")
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
                 }
+                .untitledSection()
 
                 Section {
                     Toggle("Anfangsbestand festlegen", isOn: $model.draft.hasOpeningBalance)
                         .accessibilityLabel("Anfangsbestand festlegen")
                     if model.draft.hasOpeningBalance {
-                        DecimalInputField(title: String(localized: "Anfangsbestand in \(model.draft.currency.rawValue) (z. B. 120)"), value: $model.draft.openingBalance)
+                        DecimalInputField(title: String(localized: "Anfangsbestand"), currency: model.draft.currency, value: $model.draft.openingBalance)
                         DatePicker("Stand am", selection: $model.draft.openingBalanceDate, displayedComponents: .date)
                             .accessibilityLabel("Stichtag des Anfangsbestands")
                     }
@@ -84,6 +85,7 @@ struct AccountEditorSheet: View {
                 } footer: {
                     Text("Der Stand bleibt beim Konto sichtbar, zählt aber auch nicht zur Reichweite.")
                 }
+                .untitledSection()
 
                 Section {
                     Toggle("In der Kontenliste ausblenden", isOn: $model.draft.isHiddenInList)
@@ -92,12 +94,14 @@ struct AccountEditorSheet: View {
                 } footer: {
                     Text("Für Konten, die du nicht mehr nutzt. Transaktionen, Stand und Gesamtstand bleiben unverändert; ausgeblendete Konten findest du unten in der Kontenliste.")
                 }
+                .untitledSection()
 
                 if let actionError = model.actionError {
                     Section {
                         Label(actionError, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.warning)
                     }
+                    .untitledSection()
                 }
             }
             .financeFormStyle()

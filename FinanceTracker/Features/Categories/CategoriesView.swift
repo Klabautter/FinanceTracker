@@ -72,8 +72,7 @@ struct CategoriesView: View {
         }
         .workspaceNavigationTitle(String(localized: "Kategorien"))
         .workspaceHeading(
-            String(localized: "Kategorien"),
-            eyebrow: String(localized: "Organisation")
+            String(localized: "Kategorien")
         )
         .workspaceCanvas()
         .workspaceToolbar {
@@ -85,8 +84,8 @@ struct CategoriesView: View {
                     } label: {
                         Label("Neue Kategorie", systemImage: "plus")
                     }
-                    .accessibilityLabel("Neue Kategorie erstellen")
-                    .help("Neue Kategorie erstellen")
+                    .accessibilityLabel("Neue Kategorie anlegen")
+                    .help("Neue Kategorie anlegen")
                 case .automation:
                     Button {
                         activeSheet = .ruleBuilder
@@ -99,8 +98,8 @@ struct CategoriesView: View {
                         Label("Neue Regel", systemImage: "wand.and.stars")
                         #endif
                     }
-                    .accessibilityLabel("Neue Regel erstellen")
-                    .help("Neue Regel erstellen")
+                    .accessibilityLabel("Neue Regel anlegen")
+                    .help("Neue Regel anlegen")
                 case .tags:
                     // Tags werden direkt im Segment angelegt.
                     EmptyView()
@@ -135,7 +134,7 @@ struct CategoriesView: View {
                 }
                 categoryPendingDeletion = nil
             }
-            Button("Zu anderer Kategorie verschieben…") {
+            Button("Zu anderer Kategorie verschieben …") {
                 let source = categoryPendingDeletion
                 categoryPendingDeletion = nil
                 if let source { activeSheet = .reassign(source) }
@@ -303,14 +302,15 @@ struct CategoriesView: View {
     }
 
     private func reassignPickerSheet(source: Category) -> some View {
-        AdaptiveSheet(title: String(localized: "Verschieben nach…")) {
+        AdaptiveSheet(title: String(localized: "Verschieben nach …")) {
             Form {
                 Group {
                     Section {
                         Text(categoryDeleteMessage(for: source))
-                            .font(.caption)
+                            .font(AppTypography.metadata)
                             .foregroundStyle(.secondary)
                     }
+                    .untitledSection()
                     Section("Neue Kategorie") {
                         ForEach(allSelectableCategories(excluding: source.id)) { candidate in
                             Button {
@@ -358,7 +358,7 @@ struct CategoriesView: View {
 
     private var categoryStructureSection: some View {
         Label("Unterkategorien ordnen Transaktionen zu. Hauptkategorien fassen sie zusammen.", systemImage: "info.circle")
-            .font(.caption)
+            .font(AppTypography.metadata)
             .foregroundStyle(.secondary)
     }
 
@@ -388,7 +388,7 @@ struct CategoriesView: View {
                 if model.isApplyingRules {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text("Wende Regeln an…")
+                        Text("Wende Regeln an …")
                     }
                 } else {
                     Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
@@ -399,7 +399,7 @@ struct CategoriesView: View {
 
             if let message = model.applyResultMessage {
                 Text(message)
-                    .font(.caption)
+                    .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
         } accessory: {
@@ -422,6 +422,7 @@ struct CategoriesView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.xs, bottom: 0, trailing: AppSpacing.xs))
             }
+            .untitledSection()
             ForEach(orderedGroups) { group in
                 Section {
                     mobileCategoryRow(group.parent, count: group.totalCount, isParent: true)
@@ -429,6 +430,7 @@ struct CategoriesView: View {
                         mobileCategoryRow(child.category, count: child.ownCount, isParent: false)
                     }
                 }
+                .untitledSection()
                 .opacity(group.totalCount == 0 ? 0.6 : 1)
             }
         }
@@ -445,7 +447,7 @@ struct CategoriesView: View {
                 // Wie überall auf dem iPhone: die Kategorie als Pastell-Punkt.
                 // Ihr Symbol wählt man im Editor; es erscheint auf dem Mac.
                 Circle()
-                    .fill(category.colorToken.pastel)
+                    .fill(category.colorToken.color)
                     .frame(width: isParent ? 12 : 10, height: isParent ? 12 : 10)
                 Text(category.name)
                     .font(isParent ? AppTypography.rowTitle.weight(.semibold) : AppTypography.rowTitle)
@@ -505,6 +507,7 @@ struct CategoriesView: View {
                         LabeledContent("Standardregeln", value: systemRules.count.formatted())
                     }
                 }
+                .untitledSection()
             }
 
             Section {
@@ -514,7 +517,7 @@ struct CategoriesView: View {
                     if model.isApplyingRules {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Wende Regeln an…")
+                            Text("Wende Regeln an …")
                         }
                     } else {
                         Label("Auf alle ohne Kategorie anwenden", systemImage: "wand.and.stars")
@@ -526,6 +529,7 @@ struct CategoriesView: View {
                     Text(message)
                 }
             }
+            .untitledSection()
         }
         .scrollContentBackground(.hidden)
     }
@@ -542,7 +546,7 @@ struct CategoriesView: View {
                         .font(.callout)
                         .lineLimit(1)
                     Text(model.ruleDetailText(for: rule))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -584,7 +588,7 @@ private struct CategoryGroupRows: View {
                     Text(group.parent.name)
                         .font(.body.weight(.semibold))
                     (group.totalCount == 1 ? Text("1 Transaktion") : Text("\(group.totalCount) Transaktionen"))
-                        .font(.caption)
+                        .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()

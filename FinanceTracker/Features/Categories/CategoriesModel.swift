@@ -158,7 +158,7 @@ final class CategoriesModel {
             dependencies.changeTracker.markChanged()
             await load()
         } catch {
-            actionError = String(localized: "Kategorie konnte nicht erstellt werden.")
+            actionError = String(localized: "Kategorie konnte nicht angelegt werden.")
         }
     }
 

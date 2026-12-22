@@ -29,7 +29,7 @@ enum CashbackPresentation {
         return MetricStripItem(
             label: String(localized: "Cashback"),
             value: text(totals, privacy: privacy) ?? PrivacyAwareMoney.string(zero, privacy: privacy),
-            tone: totals.isEmpty ? .neutral : .positive,
+            tone: totals.isEmpty || privacy.hidesAmounts ? .neutral : .positive,
             accessibilityValue: accessibilityText(totals, privacy: privacy)
                 ?? PrivacyAwareMoney.accessibilityLabel(zero, privacy: privacy)
         )

@@ -44,6 +44,19 @@ final class StatementWorkflowUITests: XCTestCase {
         #if os(iOS)
         XCTAssertTrue(app.buttons["Alle Kategorien anzeigen"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Alle Transaktionen"].firstMatch.exists)
+        // Beide Wege stehen direkt unter der Kurve und sind groß genug.
+        for identifier in ["dashboard-import-issues", "dashboard-review-queue"] {
+            let link = app.buttons[identifier].firstMatch
+            XCTAssertTrue(link.exists)
+            XCTAssertGreaterThanOrEqual(link.frame.height.rounded(), 44)
+            XCTAssertGreaterThan(link.frame.minY, chart.frame.maxY)
+        }
+        // Eine bloße Hochrechnung steht beim Budget, nicht als Hinweis.
+        let forecast = NSPredicate(format: "identifier == 'home-alert' AND label CONTAINS 'bei diesem Tempo'")
+        XCTAssertEqual(app.buttons.matching(forecast).count, 0)
+        #else
+        XCTAssertTrue(app.buttons["dashboard-review-queue"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["dashboard-liquidity-total"].firstMatch.exists)
         #endif
 
         select(app.buttons["dashboard-import-issues"].firstMatch)

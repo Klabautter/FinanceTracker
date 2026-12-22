@@ -7,20 +7,17 @@ struct PageHeader<Accessory: View>: View {
     let title: String
     var subtitle: String?
     var systemImage: String?
-    var eyebrow: String?
     private let accessory: Accessory
 
     init(
         _ title: String,
         subtitle: String? = nil,
         systemImage: String? = nil,
-        eyebrow: String? = nil,
         @ViewBuilder accessory: () -> Accessory
     ) {
         self.title = title
         self.subtitle = subtitle
         self.systemImage = systemImage
-        self.eyebrow = eyebrow
         self.accessory = accessory()
     }
 
@@ -52,9 +49,6 @@ struct PageHeader<Accessory: View>: View {
     private var heading: some View {
         HStack(alignment: .center, spacing: AppSpacing.m) {
             VStack(alignment: .leading, spacing: 4) {
-                if let eyebrow {
-                    Text(eyebrow).eyebrowStyle()
-                }
                 Text(title)
                     .font(AppTypography.pageTitle)
                     .tracking(-0.4)
@@ -72,8 +66,8 @@ struct PageHeader<Accessory: View>: View {
 }
 
 extension PageHeader where Accessory == EmptyView {
-    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil, eyebrow: String? = nil) {
-        self.init(title, subtitle: subtitle, systemImage: systemImage, eyebrow: eyebrow) { EmptyView() }
+    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil) {
+        self.init(title, subtitle: subtitle, systemImage: systemImage) { EmptyView() }
     }
 }
 
@@ -280,7 +274,7 @@ struct MetricTile: View {
                 .font(isEmphasized ? AppTypography.largeMetric : AppTypography.metric)
                 .tracking(-0.3)
                 .monospacedDigit()
-                .foregroundStyle(metric.tone.metricColor)
+                .foregroundStyle(metric.tone.foregroundColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             if let caption = metric.caption {
@@ -336,16 +330,6 @@ struct IconTile: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-/// Kleiner Farbpunkt zur Kennzeichnung (Kategorie, Tag, Datenreihe).
-struct ColorDot: View {
-    let color: Color
-    var size: CGFloat = 8
-
-    var body: some View {
-        Circle().fill(color).frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 
@@ -438,7 +422,7 @@ struct InlineNotice: View {
             if let onDismiss {
                 Button(action: onDismiss) {
                     Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
+                        .font(AppTypography.metadata.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
@@ -785,10 +769,10 @@ extension EnvironmentValues {
 /// A stable title above native tables and forms, including their empty states.
 extension View {
     @ViewBuilder
-    func workspaceHeading(_ title: String, subtitle: String? = nil, eyebrow: String? = nil) -> some View {
+    func workspaceHeading(_ title: String, subtitle: String? = nil) -> some View {
         #if os(macOS)
         VStack(spacing: 0) {
-            PageHeader(title, subtitle: subtitle, eyebrow: eyebrow)
+            PageHeader(title, subtitle: subtitle)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, AppLayout.pageHorizontalPadding)
                 .padding(.top, AppSpacing.xl)

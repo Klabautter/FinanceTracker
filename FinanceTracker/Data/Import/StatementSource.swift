@@ -64,11 +64,11 @@ struct StatementSource: Sendable {
                 throw error
             } catch PDFStatementError.noText {
                 throw ImportError.unsupportedFormat(
-                    reason: String(localized: "Im PDF konnte auch die lokale Texterkennung keine lesbaren Buchungen finden. Bitte verwende einen schärferen Scan oder einen CSV-Export.")
+                    reason: String(localized: "Im PDF konnte auch die lokale Texterkennung keine lesbaren Transaktionen finden. Bitte verwende einen schärferen Scan oder einen CSV-Export.")
                 )
             } catch PDFStatementError.noTable {
                 throw ImportError.unsupportedFormat(
-                    reason: String(localized: "Im PDF wurde keine Umsatztabelle mit Datum und Betrag gefunden.")
+                    reason: String(localized: "Im PDF wurde keine Transaktionstabelle mit Datum und Betrag gefunden.")
                 )
             } catch is CancellationError {
                 throw CancellationError()

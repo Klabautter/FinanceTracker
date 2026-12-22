@@ -10,11 +10,12 @@ import SwiftUI
 struct IOSHomeView: View {
     let model: DashboardModel
     let snapshot: AnalyticsSnapshot
-    /// Bankabruf-, Import- und Planungshinweise aus dem Host.
+    /// Bankabruf- und Planungshinweise aus dem Host.
     var statusHeader: AnyView?
     var onShowAllTransactions: (() -> Void)?
     let onOpenCategory: (CategoryTotal) -> Void
     let onOpenReviewQueue: () -> Void
+    let onOpenImportIssues: (ImportBatch) -> Void
     let onOpenTransaction: (Transaction.ID) -> Void
     let onOpenDay: (Date) -> Void
     var onShowBudgets: (() -> Void)?
@@ -53,9 +54,10 @@ struct IOSHomeView: View {
                 }
                 chart
                     .padding(.top, AppSpacing.xl)
+                attentionLinks
                 if let statusHeader {
                     statusHeader
-                        .padding(.top, AppSpacing.xl)
+                        .padding(.top, AppSpacing.m)
                 }
                 noticeSection
                 if snapshot.transactionCount == 0 {
@@ -115,7 +117,7 @@ struct IOSHomeView: View {
             if let subline {
                 Text(subline)
                     .font(.body)
-                    .foregroundStyle(sublineColor)
+                    .foregroundStyle(.secondary)
                     .padding(.top, 2)
             }
         }
@@ -155,12 +157,6 @@ struct IOSHomeView: View {
         return difference > 0
             ? String(localized: "\(text) mehr als im \(previousMonthName)")
             : String(localized: "\(text) weniger als im \(previousMonthName)")
-    }
-
-    /// Weniger als im Vormonat grün, mehr rot.
-    private var sublineColor: Color {
-        guard !privacyState.hidesAmounts, let pace = model.spendingPace, let previous = model.comparisonSpending else { return .secondary }
-        return pace.currentTotal > previous ? AppPalette.critical : AppPalette.positive
     }
 
     private func handleMonthSwipe(_ value: DragGesture.Value) {
@@ -210,12 +206,12 @@ struct IOSHomeView: View {
     /// stehen in der Zahl darüber und ihrer Vergleichszeile.
     private func legend(_ pace: SpendingPace) -> some View {
         HStack(spacing: AppSpacing.l) {
-            legendItem(color: AppPalette.brand, title: currentMonthName ?? "")
+            legendItem(color: AppPalette.spent, title: currentMonthName ?? "")
             if pace.previousAtSameDay != nil, let previousMonthName {
                 legendItem(color: Color.secondary.opacity(0.6), title: previousMonthName)
             }
         }
-        .font(.footnote)
+        .font(AppTypography.sectionSubtitle)
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .accessibilityHidden(true)
@@ -240,20 +236,15 @@ struct IOSHomeView: View {
 
     // MARK: - Hinweise
 
-    /// Was Aufmerksamkeit braucht: bis zu drei ausblendbare Hinweise und der
-    /// Weg zur Prüfliste. Hinweise gelten für heute und stehen deshalb nur
+    /// Was Aufmerksamkeit braucht: bis zu drei ausblendbare Hinweise. Sie gelten für heute und stehen deshalb nur
     /// beim laufenden Monat.
     @ViewBuilder
     private var noticeSection: some View {
         let highlights = model.isShowingCurrentMonth ? model.homeHighlights : []
-        let reviewCount = model.reviewSummary.totalCount
-        if !highlights.isEmpty || reviewCount > 0 {
+        if !highlights.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 ForEach(highlights) { highlight in
                     highlightRow(highlight)
-                }
-                if reviewCount > 0 {
-                    reviewLink(count: reviewCount)
                 }
             }
             .padding(.top, AppSpacing.m)
@@ -261,16 +252,70 @@ struct IOSHomeView: View {
         }
     }
 
+    /// Eine Zeile unter der Kurve: nicht importierte Zeilen links, offene
+    /// Prüfungen rechts. Was nicht nebeneinander passt, steht untereinander.
+    @ViewBuilder
+    private var attentionLinks: some View {
+        let batch = model.lastImportBatch.flatMap { $0.failedCount > 0 ? $0 : nil }
+        let reviewCount = model.reviewSummary.totalCount
+        if batch != nil || reviewCount > 0 {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    if let batch {
+                        importIssuesLink(batch)
+                        Spacer(minLength: AppSpacing.m)
+                    }
+                    if reviewCount > 0 { reviewLink(count: reviewCount) }
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let batch { importIssuesLink(batch) }
+                    if reviewCount > 0 { reviewLink(count: reviewCount) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, AppSpacing.m)
+        }
+    }
+
+    private func importIssuesLink(_ batch: ImportBatch) -> some View {
+        let title = DashboardView.importIssueTitle(for: batch)
+        return Button { onOpenImportIssues(batch) } label: {
+            attentionLabel(title, warns: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityHint("Zeigt die fehlgeschlagenen Zeilen und ihre Gründe.")
+        .accessibilityIdentifier("dashboard-import-issues")
+    }
+
     private func reviewLink(count: Int) -> some View {
         Button(action: onOpenReviewQueue) {
-            PlainLinkLabel(title: count == 1
-                ? String(localized: "1 Transaktion prüfen")
-                : String(localized: "\(count) Transaktionen prüfen"))
+            attentionLabel(String(localized: "\(count) zu prüfen"), warns: false)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(DashboardView.reviewQueueLabel(for: model.reviewSummary))
         .accessibilityHint("Öffnet die Prüfliste zum Kategorisieren und Bestätigen.")
         .accessibilityIdentifier("dashboard-review-queue")
+    }
+
+    private func attentionLabel(_ title: String, warns: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if warns {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(AppTypography.sectionSubtitle)
+                    .foregroundStyle(AppPalette.warning)
+            }
+            Text(title)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+            Image(systemName: "chevron.right")
+                .font(AppTypography.sectionSubtitle.weight(.semibold))
+                .foregroundStyle(AppPalette.brand)
+        }
+        .font(.body)
+        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     /// Ruhige Zeile: Nur das Symbol trägt die Signalfarbe, der Text bleibt
@@ -298,7 +343,7 @@ struct IOSHomeView: View {
                     }
                     if content.action != nil {
                         Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
+                            .font(AppTypography.sectionSubtitle.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -312,7 +357,7 @@ struct IOSHomeView: View {
                 withAnimation(.snappy) { model.dismissHighlight(highlight) }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
+                    .font(AppTypography.sectionSubtitle.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 30, height: 30)
                     .padding(7)
@@ -338,38 +383,27 @@ struct IOSHomeView: View {
             let name = model.commitmentsByID[occurrence.commitmentID]?.name ?? String(localized: "Zahlung")
             return HighlightContent(
                 systemImage: "exclamationmark.circle.fill",
-                color: AppPalette.critical,
+                color: AppPalette.warning,
                 title: String(localized: "\(name) überfällig seit \(AppDateFormatter.weekdayDay(occurrence.scheduledDate))"),
                 action: onShowRecurring
             )
         case .budget(let row):
             return HighlightContent(
-                systemImage: row.status == .over ? "exclamationmark.circle.fill" : "exclamationmark.triangle.fill",
-                color: row.status == .over ? AppPalette.critical : AppPalette.warning,
-                title: budgetAlert(row),
+                systemImage: "exclamationmark.circle.fill",
+                color: AppPalette.critical,
+                title: String(localized: "\(row.name): \(PrivacyAwareMoney.wholeString(-row.signedRemaining, currency: row.currency, privacy: privacyState)) drüber"),
                 action: onShowBudgets
             )
         case .insight(let insight):
             let transactionID = insight.transactionIDs.first
             return HighlightContent(
-                systemImage: "lightbulb.fill",
-                color: AppPalette.brand,
+                systemImage: insight.kind.systemImage,
+                color: AppPalette.warning,
                 title: insight.title,
                 detail: privacyState.hidesAmounts ? String(localized: "Beträge verborgen") : insight.detail,
                 action: transactionID.map { id in { onOpenTransaction(id) } }
             )
         }
-    }
-
-    private func budgetAlert(_ row: BudgetOverviewRow) -> String {
-        let remaining = row.progress.effectiveLimit - row.progress.spent
-        if remaining < 0 {
-            return String(localized: "\(row.name): \(PrivacyAwareMoney.wholeString(-remaining, currency: row.currency, privacy: privacyState)) über Budget")
-        }
-        if let projection = row.projection, projection > row.progress.effectiveLimit {
-            return String(localized: "\(row.name): bei diesem Tempo ≈ \(PrivacyAwareMoney.wholeString(projection - row.progress.effectiveLimit, currency: row.currency, privacy: privacyState)) drüber")
-        }
-        return String(localized: "\(row.name): \(row.status.title)")
     }
 
     // MARK: - Größte Ausgaben
@@ -378,13 +412,13 @@ struct IOSHomeView: View {
     private var categorySection: some View {
         if let share = model.homeCategoryShare(limit: showsAllCategories ? nil : Self.collapsedCategoryLimit) {
             let colors = share.top.map { item in
-                CategoryColorToken.areaColor(for: item.categoryID.flatMap { model.categoriesByID[$0] })
+                CategoryColorToken.color(for: item.categoryID.flatMap { model.categoriesByID[$0] })
             }
             let canExpand = showsAllCategories || share.rest > 0
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 PlainSectionHeader(
                     String(localized: "Größte Ausgaben"),
-                    actionTitle: canExpand ? (showsAllCategories ? String(localized: "Weniger") : String(localized: "Alle")) : nil,
+                    actionTitle: canExpand ? (showsAllCategories ? String(localized: "Weniger") : String(localized: "Mehr")) : nil,
                     actionAccessibilityLabel: showsAllCategories
                         ? String(localized: "Weniger Kategorien anzeigen")
                         : String(localized: "Alle Kategorien anzeigen"),
@@ -402,7 +436,7 @@ struct IOSHomeView: View {
                         .accessibilityHint("Öffnet die Transaktionen dieser Kategorie")
                     }
                     if share.rest > 0 {
-                        categoryRow(name: String(localized: "Rest"), amount: share.rest, color: Self.restColor)
+                        categoryRow(name: String(localized: "Weitere"), amount: share.rest, color: Self.restColor)
                     }
                 }
             }
@@ -410,14 +444,14 @@ struct IOSHomeView: View {
         }
     }
 
-    private static let restColor = CategoryColorToken.gray.pastel
+    private static let restColor = CategoryColorToken.gray.color
 
     private func slices(for share: HomeCategoryShare, colors: [Color]) -> [CategoryPieSlice] {
         var slices = share.top.enumerated().map { index, item in
             CategoryPieSlice(id: item.id, name: item.name, amount: item.amount, color: colors[index])
         }
         if share.rest > 0 {
-            slices.append(CategoryPieSlice(id: "rest", name: String(localized: "Rest"), amount: share.rest, color: Self.restColor))
+            slices.append(CategoryPieSlice(id: "rest", name: String(localized: "Weitere"), amount: share.rest, color: Self.restColor))
         }
         return slices
     }
@@ -425,7 +459,7 @@ struct IOSHomeView: View {
     private func categoryRow(name: String, amount value: Decimal, color: Color) -> some View {
         PlainAdaptiveRow {
             HStack(spacing: AppSpacing.s) {
-                Circle().fill(color).frame(width: 10, height: 10)
+                Circle().fill(color).frame(width: ColorDot.size, height: ColorDot.size)
                 Text(name).font(AppTypography.rowTitle)
             }
         } trailing: {
@@ -533,7 +567,7 @@ struct ForecastDetailsSheet: View {
                         component(.spending, "Bereits ausgegeben", plan.amount == nil ? plan.spent : -plan.spent, details.spending)
                         if let free = plan.free {
                             component(.fixedCosts, "Offene Zahlungen", -plan.open, details.fixedCosts)
-                            row(free < 0 ? "Darüber" : "Noch frei", abs(free))
+                            row(free < 0 ? "Drüber" : "Noch frei", abs(free))
                                 .fontWeight(.semibold)
                                 .accessibilityIdentifier("plan-calculation-result")
                         }
@@ -551,7 +585,7 @@ struct ForecastDetailsSheet: View {
                         }
                     }
                     if let excluded = SpendingPlanPresentation.excluded(plan) {
-                        Text(excluded).font(.footnote).foregroundStyle(.secondary)
+                        Text(excluded).font(AppTypography.sectionSubtitle).foregroundStyle(.secondary)
                     }
                     if !model.whatIfCandidates.isEmpty, !privacyState.hidesAmounts {
                         whatIfSection
@@ -646,7 +680,7 @@ struct ForecastDetailsSheet: View {
                         Section {
                             let scenario = model.whatIfPlan
                             let free = (scenario ?? base).free ?? 0
-                            row(free < 0 ? "Dann darüber" : "Dann frei", abs(free), alignsWithDisclosure: false)
+                            row(free < 0 ? "Dann drüber" : "Dann frei", abs(free), alignsWithDisclosure: false)
                                 .fontWeight(.semibold)
                             if scenario != nil {
                                 Button("Zurücksetzen") { model.resetWhatIf() }

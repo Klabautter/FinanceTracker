@@ -251,6 +251,7 @@ final class SettingsModel {
 
     /// Aktive Bargeldkonten als Ziel für erkannte Abhebungen.
     private(set) var cashAccounts: [Account] = []
+    private(set) var accountColors = AccountColors()
 
     /// Ziel der Bargeld-Automatik (nil = aus); Änderungen landen sofort in
     /// den Einstellungen.
@@ -263,6 +264,7 @@ final class SettingsModel {
 
     func loadCashAccounts() async {
         let accounts = (try? await dependencies.accountRepository.accounts()) ?? []
+        accountColors = AccountColors(accounts)
         cashAccounts = accounts
             .filter { $0.type == .cash && $0.isActive }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

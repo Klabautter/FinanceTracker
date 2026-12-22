@@ -20,6 +20,7 @@ final class WalletCaptureModel {
     private(set) var entries: [WalletCaptureEntry] = []
     private(set) var cards: [Card] = []
     private(set) var accounts: [Account] = []
+    private(set) var accountColors = AccountColors()
     private(set) var isAssigning = false
 
     init(dependencies: Dependencies) {
@@ -34,11 +35,13 @@ final class WalletCaptureModel {
         do {
             let entries = try await dependencies.walletCaptureStore.entries()
             let links = try await dependencies.walletCaptureStore.links()
-            let accounts = try await dependencies.accountRepository.accounts()
+            let allAccounts = try await dependencies.accountRepository.accounts()
+            let accounts = allAccounts
                 .filter(\.isActive)
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             self.entries = entries
             self.accounts = accounts
+            accountColors = AccountColors(allAccounts)
             cards = Self.cards(entries: entries, links: links, accounts: accounts)
             loadState = .loaded
         } catch is CancellationError {
@@ -56,7 +59,7 @@ final class WalletCaptureModel {
         do {
             try await CaptureWalletPayment(dependencies: dependencies).assign(cardTitle: card.title, to: accountID)
         } catch {
-            actionError = String(localized: "Nicht alle wartenden Zahlungen konnten gebucht werden. Der Grund steht im Protokoll.")
+            actionError = String(localized: "Nicht alle wartenden Zahlungen konnten erfasst werden. Der Grund steht im Protokoll.")
         }
         // Auch nach einem Teilfehler können Buchungen dazugekommen sein.
         dependencies.changeTracker.markChanged()
@@ -112,7 +115,7 @@ extension WalletCaptureEntry {
         case .recorded: String(localized: "Gebucht auf \(account)")
         case .duplicate: String(localized: "Schon erfasst auf \(account)")
         case .alreadyConfirmed: String(localized: "Liegt auf \(account) schon vor")
-        case .ignored: String(localized: "Kein Einkauf, nicht gebucht")
+        case .ignored: String(localized: "Kein Einkauf, nicht erfasst")
         case .unknownCard: String(localized: "Karte noch keinem Konto zugeordnet")
         case .missingCard: String(localized: "Kein Kartenname übergeben")
         case .accountNotFound: String(localized: "Konto im Kurzbefehl gibt es nicht mehr")

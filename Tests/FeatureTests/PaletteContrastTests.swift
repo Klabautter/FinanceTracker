@@ -16,22 +16,10 @@ struct PaletteContrastTests {
         #expect(abs(AppPaletteValues.contrast(0x767676, 0xFFFFFF) - 4.54) < 0.01)
     }
 
-    @Test("Textfarben halten AA (4,5 : 1) auf jeder Fläche, hell und dunkel")
+    @Test("Textfarben halten AA (4,5 : 1) auf jeder Fläche von Mac und iPhone, hell und dunkel")
     func textColorsMeetAA() {
         for color in AppPaletteValues.textColors {
-            for surface in AppPaletteValues.surfaces {
-                let light = AppPaletteValues.contrast(color.value.light, surface.value.light)
-                let dark = AppPaletteValues.contrast(color.value.dark, surface.value.dark)
-                #expect(light >= 4.5, "\(color.name) auf \(surface.name) (hell): \(light)")
-                #expect(dark >= 4.5, "\(color.name) auf \(surface.name) (dunkel): \(dark)")
-            }
-        }
-    }
-
-    @Test("iPhone: gedämpfter Akzent und weiche Signalfarben halten AA auf jeder iPhone-Fläche")
-    func calmTextColorsMeetAA() {
-        for color in AppPaletteValues.calmTextColors {
-            for surface in AppPaletteValues.calmSurfaces {
+            for surface in AppPaletteValues.surfaces + AppPaletteValues.calmSurfaces {
                 let light = AppPaletteValues.contrast(color.value.light, surface.value.light)
                 let dark = AppPaletteValues.contrast(color.value.dark, surface.value.dark)
                 #expect(light >= 4.5, "\(color.name) auf \(surface.name) (hell): \(light)")
@@ -41,7 +29,7 @@ struct PaletteContrastTests {
     }
 
     @Test("iPhone: das Akzent-Asset trägt dieselben Werte wie die Palette")
-    func calmAccentAssetMatchesPalette() throws {
+    func accentAssetMatchesPalette() throws {
         let asset = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("FinanceTracker/Resources/Assets.xcassets/CalmAccent.colorset/Contents.json")
@@ -58,8 +46,8 @@ struct PaletteContrastTests {
         }
         let light = try #require(colors.first { $0["appearances"] == nil })
         let dark = try #require(colors.first { $0["appearances"] != nil })
-        #expect(try hex(light) == AppPaletteValues.calmAccent.light)
-        #expect(try hex(dark) == AppPaletteValues.calmAccent.dark)
+        #expect(try hex(light) == AppPaletteValues.accent.light)
+        #expect(try hex(dark) == AppPaletteValues.accent.dark)
     }
 
     @Test("Prognoselinie im Diagramm hält 3 : 1 auf Karte und Arbeitsfläche")

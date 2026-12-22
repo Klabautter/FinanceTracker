@@ -15,7 +15,7 @@ struct PlanSettledSheet: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(days) { day in
                         Text(AppDateFormatter.relativeShortDay(day.date))
-                            .font(.footnote.weight(.semibold))
+                            .font(AppTypography.sectionSubtitle.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.top, AppSpacing.m)
@@ -54,8 +54,7 @@ struct PlanSettledSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
                 InitialMark(
                     name: item.commitment.name,
-                    color: model.category(for: item.commitment)?.colorToken.pastel
-                        ?? (item.commitment.direction == .income ? CategoryColorToken.green.pastel : nil)
+                    color: CategoryColorToken.planToken(category: model.category(for: item.commitment), direction: item.commitment.direction)?.color
                 )
                 PlainAdaptiveRow {
                     Text(item.commitment.name).font(.callout.weight(.medium))
@@ -68,7 +67,7 @@ struct PlanSettledSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Öffnet die zugehörige Buchung.")
+        .accessibilityHint("Öffnet die zugehörige Transaktion.")
         .accessibilityIdentifier("plan-settled-row-\(item.transaction.id.uuidString)")
     }
 }

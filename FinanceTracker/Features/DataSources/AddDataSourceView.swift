@@ -11,19 +11,35 @@ struct AddDataSourceView: View {
 
     let dependencies: Dependencies
     let onDismiss: () -> Void
-    /// Optional: Konto manuell anlegen (Bargeld, Konto ohne Anbindung).
+    /// Optional: Konto selbst anlegen (Bargeld, Konto ohne Anbindung).
     /// Der Aufrufer öffnet den Editor und schließt diesen Dialog.
-    var onManualAccount: (() -> Void)? = nil
+    let onManualAccount: (() -> Void)?
     /// Eine von außen gekommene Datei (aufs Fenster oder Dock-Symbol
     /// gezogen): Der Dialog beginnt dann direkt im Import mit dieser Datei.
-    var initialImportFile: URL? = nil
+    let initialImportFile: URL?
 
-    @State private var path: [AddDataSourceRoute] = []
+    @State private var path: [AddDataSourceRoute]
     /// Ohne Callback des Aufrufers öffnet der Dialog den Konto-Editor selbst,
-    /// so gibt es „Konto manuell anlegen“ von überall (Übersicht,
+    /// so gibt es „Konto selbst anlegen“ von überall (Übersicht,
     /// Transaktionen, Sammlungen), nicht nur unter Konten.
     @State private var showsAccountEditor = false
-    @State private var openedInitialImport = false
+
+    /// `initialRoute` überspringt die Auswahl, wenn sie schon getroffen ist;
+    /// „Zurück“ führt danach zur Auswahl wie sonst.
+    init(
+        dependencies: Dependencies,
+        initialRoute: AddDataSourceRoute? = nil,
+        onDismiss: @escaping () -> Void,
+        onManualAccount: (() -> Void)? = nil,
+        initialImportFile: URL? = nil
+    ) {
+        self.dependencies = dependencies
+        self.onDismiss = onDismiss
+        self.onManualAccount = onManualAccount
+        self.initialImportFile = initialImportFile
+        let route = initialImportFile == nil ? initialRoute : .fileImport
+        _path = State(initialValue: route.map { [$0] } ?? [])
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -33,34 +49,19 @@ struct AddDataSourceView: View {
                     #if os(macOS)
                     PageHeader(String(localized: "Daten hinzufügen"))
                     #endif
-                    Button {
-                        path.append(.bank)
-                    } label: {
-                        sourceRow(title: "Bankkonto verbinden", subtitle: "Konten und Transaktionen synchronisieren", systemImage: "building.columns")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("data-source-bank")
-                    Button {
-                        path.append(.fileImport)
-                    } label: {
-                        sourceRow(title: "Datei importieren", subtitle: "CSV, Excel oder PDF-Kontoauszug von Bank, Karte oder Broker", systemImage: "doc.badge.arrow.up")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("data-source-file")
-                    do {
-                        Button {
+                    DataSourceChoices { choice in
+                        switch choice {
+                        case .bank:
+                            path.append(.bank)
+                        case .fileImport:
+                            path.append(.fileImport)
+                        case .manualAccount:
                             if let onManualAccount {
                                 onManualAccount()
                             } else {
                                 showsAccountEditor = true
                             }
-                        } label: {
-                            sourceRow(title: "Konto manuell anlegen", subtitle: "Bargeld oder ein Konto ohne Bankanbindung. Transaktionen trägst du selbst ein", systemImage: "wallet.pass")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityElement(children: .combine)
                     }
                 }
                 .padding(Self.pagePadding)
@@ -77,13 +78,6 @@ struct AddDataSourceView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCancelButton { onDismiss() }
-                }
-            }
-            .task {
-                // Nur einmal: „Zurück" führt danach zur Auswahl wie sonst.
-                if initialImportFile != nil, path.isEmpty, !openedInitialImport {
-                    openedInitialImport = true
-                    path = [.fileImport]
                 }
             }
             .sheet(isPresented: $showsAccountEditor) {
@@ -124,54 +118,11 @@ struct AddDataSourceView: View {
         }
     }
 
-    private func sourceRow(title: LocalizedStringKey, subtitle: LocalizedStringKey, systemImage: String) -> some View {
-        HStack(spacing: AppSpacing.m) {
-            #if os(iOS)
-            // iPhone: Symbol ohne Kachel, wie in den Einstellungen.
-            Image(systemName: systemImage)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .frame(width: 30)
-                .accessibilityHidden(true)
-            #else
-            Image(systemName: systemImage)
-                .font(.title2)
-                .foregroundStyle(.tint)
-                .frame(width: 44, height: 44)
-                .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: AppRadius.medium))
-                .accessibilityHidden(true)
-            #endif
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text(title)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        #if os(iOS)
-        .padding(.vertical, AppSpacing.m)
-        #else
-        .padding(Self.rowPadding)
-        #endif
-        .appSurface(.groupedContent)
-        .contentShape(Rectangle())
-    }
-
     #if os(macOS)
     private static let rowSpacing = AppSpacing.xl
     private static let pagePadding = AppSpacing.xl
-    private static let rowPadding = AppSpacing.xl
     #else
     private static let rowSpacing = AppSpacing.m
     private static let pagePadding = AppLayout.pageHorizontalPadding
-    private static let rowPadding = AppLayout.cardPadding
     #endif
 }

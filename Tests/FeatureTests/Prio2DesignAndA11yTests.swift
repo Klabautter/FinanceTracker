@@ -64,25 +64,10 @@ struct Prio2DesignAndA11yTests {
 
     // MARK: - Widget-Farben
 
-    @Test("Widget-Signalfarben entsprechen der kontrastgeprüften Palette")
-    func widgetPaletteMatchesAppPalette() {
-        #if os(iOS)
-        let expected = (AppPaletteValues.calmPositive, AppPaletteValues.calmCritical, AppPaletteValues.calmWarning)
-        #else
-        let expected = (AppPaletteValues.positive, AppPaletteValues.critical, AppPaletteValues.warning)
-        #endif
-        #expect(WidgetPalette.positiveValues.light == expected.0.light)
-        #expect(WidgetPalette.positiveValues.dark == expected.0.dark)
-        #expect(WidgetPalette.criticalValues.light == expected.1.light)
-        #expect(WidgetPalette.criticalValues.dark == expected.1.dark)
-        #expect(WidgetPalette.warningValues.light == expected.2.light)
-        #expect(WidgetPalette.warningValues.dark == expected.2.dark)
-    }
-
     #if os(macOS)
     @Test("Widget-Farben passen sich hell/dunkel an")
     func widgetColorsResolvePerAppearance() throws {
-        let color = NSColor(WidgetPalette.critical)
+        let color = NSColor(Color(AppPaletteValues.critical))
         func hex(_ name: NSAppearance.Name) throws -> UInt32 {
             let appearance = try #require(NSAppearance(named: name))
             var result: UInt32 = 0
@@ -97,8 +82,8 @@ struct Prio2DesignAndA11yTests {
         }
         let light = try hex(.aqua)
         let dark = try hex(.darkAqua)
-        #expect(light == WidgetPalette.criticalValues.light)
-        #expect(dark == WidgetPalette.criticalValues.dark)
+        #expect(light == AppPaletteValues.critical.light)
+        #expect(dark == AppPaletteValues.critical.dark)
     }
     #endif
 
