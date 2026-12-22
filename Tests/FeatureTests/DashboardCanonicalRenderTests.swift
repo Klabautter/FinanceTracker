@@ -70,7 +70,7 @@ struct DashboardCanonicalRenderTests {
                 #expect(bitmap.pixelsWide == Int(size.width * 2))
                 #expect(bitmap.pixelsHigh == Int(size.height * 2))
                 #expect(
-                    renderedPixelCount(in: bitmap, differingFrom: colorScheme == .light ? .white : .black) > 100,
+                    hasContent(in: bitmap, differingFrom: colorScheme == .light ? .white : .black),
                     "Dashboard-Inhalt fehlt im Render bei \(size.width)×\(size.height) pt in \(colorScheme)"
                 )
                 let privacySuffix = hidesAmounts ? "-privacy" : ""
@@ -89,21 +89,22 @@ struct DashboardCanonicalRenderTests {
         try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
     }
 
-    private func renderedPixelCount(in bitmap: NSBitmapImageRep, differingFrom background: NSColor) -> Int {
+    /// Mehr als 100 Pixel weichen vom Hintergrund ab. Hört auf, sobald das
+    /// feststeht: Das ganze Bild auszuzählen dauerte je Lauf eine halbe Minute.
+    private func hasContent(in bitmap: NSBitmapImageRep, differingFrom background: NSColor) -> Bool {
+        guard let base = background.usingColorSpace(.deviceRGB) else { return false }
         var differingPixels = 0
         for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
             for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
-                guard
-                    let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                    let base = background.usingColorSpace(.deviceRGB)
-                else { continue }
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
                 let distance = abs(pixel.redComponent - base.redComponent)
                     + abs(pixel.greenComponent - base.greenComponent)
                     + abs(pixel.blueComponent - base.blueComponent)
                 if distance > 0.08 { differingPixels += 1 }
+                if differingPixels > 100 { return true }
             }
         }
-        return differingPixels
+        return false
     }
 
     /// Der Test darf die echte Privacy-Einstellung des Nutzers weder lesen
