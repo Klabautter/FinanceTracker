@@ -1,16 +1,8 @@
 import Foundation
 
-/// P2 Splitwise-light (klein halten, #11 kein Parallelmodell).
-///
-/// User-Metadaten (#27): Anteile an einer bezahlten Transaktion, die
-/// Transaktion selbst bleibt Provider-Fakt, nur die Aufteilung ist
-/// User-Besitz (wie `TransactionAnnotation`). Kein PIS (#15): Ausgleich
-/// passiert ausschließlich als manuelle Transfer-Buchung (neutral, #28).
-///
-/// Persistenz: `SDSharedExpenseShareEntity` (V12-Sidecar, je Transaktion N
-/// Zeilen). UI: `GroupExpenseSectionView` im Transaktionsdetail
-/// („Aufteilen“). Ausgleichs-Semantik: `GroupExpenseResolver` je Währung
-/// getrennt (#19/#35).
+/// Anteile an einer Transaktion aus „Mit anderen teilen“. Die Funktion ist
+/// seit dem 22.12.2026 entfernt (sie änderte keine Summe); vorhandene Einträge
+/// bleiben gespeichert und wandern weiter durch Backup und iCloud-Abgleich.
 enum GroupExpenseValidationError: Error, Equatable, Sendable {
     case emptyParticipant
     case samePayerAndOwer
@@ -86,14 +78,4 @@ struct SharedExpenseShare: Identifiable, Hashable, Codable, Sendable {
             ))
         }
     }
-}
-
-/// Vorgeschlagener Ausgleich (immer einseitig pro Währung, #19/#35: keine
-/// Cross-Currency-Verrechnung). Als `Transaction(kind: .transfer)` zu buchen
-/// (neutral, #28, kein Einfluss auf Analytics/Budget/Forecast).
-struct SettlementTransfer: Hashable, Sendable, Equatable {
-    var from: String
-    var to: String
-    var amount: Decimal
-    var currency: CurrencyCode
 }

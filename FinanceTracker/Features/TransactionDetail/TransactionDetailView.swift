@@ -6,11 +6,11 @@ import SwiftUI
 /// Analyse-Ausschluss), die Aktionen rufen nur Model-Methoden auf.
 struct TransactionDetailView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
+    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
 
     let model: TransactionsModel
     let transactionID: Transaction.ID
-    /// Für Unteransichten (Teilen, Belege); das Model hält nur, was es nutzt.
+    /// Für Unteransichten (Belege); das Model hält nur, was es nutzt.
     let dependencies: Dependencies
     /// Zeigt `model.actionError` im Detail. Aus, wo der Screen den Fehler
     /// bereits selbst zeigt (macOS-Transaktionsliste über dem Detailbereich).
@@ -84,9 +84,6 @@ struct TransactionDetailView: View {
                     categoryFooter: merchantCategoryOffer(for: txn),
                     showsStatusToggles: showsStatusToggles
                 )
-                GroupExpenseSectionView(transaction: txn, dependencies: dependencies)
-                    .id(txn.id)
-                    .financeCard(padding: AppSpacing.l)
                 TransactionAttachmentSection(
                     transaction: txn,
                     dependencies: dependencies,

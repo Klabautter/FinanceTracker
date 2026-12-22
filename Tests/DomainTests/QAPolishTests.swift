@@ -150,30 +150,6 @@ struct ManualEntryPolishTests {
     }
 }
 
-@MainActor
-@Suite("Aufteilen: Anteile höchstens so hoch wie die Ausgabe")
-struct GroupShareLimitTests {
-    @Test("Ein Anteil über dem Buchungsbetrag wird abgelehnt")
-    func shareCannotExceedAmount() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
-        try await dependencies.accountRepository.upsert([account])
-        let purchase = Transaction(accountID: account.id, source: .manual, kind: .purchase,
-                                   amount: Money(amount: Decimal(string: "-45.67")!, currency: .eur), bookedAt: Date(),
-                                   rawMerchantName: "REWE")
-        try await dependencies.transactionRepository.upsert([purchase])
-        let model = GroupExpenseSectionModel(transaction: purchase, dependencies: dependencies)
-        await model.load()
-
-        #expect(await model.addShare(paidBy: "Alex", owedBy: "Mara", amountText: "100", currency: .eur) == false)
-        #expect(model.actionError != nil)
-        #expect(await model.addShare(paidBy: "Alex", owedBy: "Mara", amountText: "20", currency: .eur))
-        #expect(await model.addShare(paidBy: "Alex", owedBy: "Tom", amountText: "30", currency: .eur) == false)
-        #expect(await model.addShare(paidBy: "Alex", owedBy: "Tom", amountText: "25,67", currency: .eur))
-    }
-}
-
 @Suite("Internationale Erkennung")
 struct InternationalRecognitionTests {
     @Test("Ketten außerhalb DACH werden zugeordnet, Vornamen nicht")

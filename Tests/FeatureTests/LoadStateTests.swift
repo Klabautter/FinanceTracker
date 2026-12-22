@@ -43,25 +43,6 @@ struct LoadStateTests {
         #expect(model.actionError == nil)
     }
 
-    @Test("Gruppenausgaben: Eingabefehler bleibt Eingabefehler, Laden bleibt geladen")
-    func groupExpenseValidationKeepsLoadState() async throws {
-        let dependencies = try makeDependencies()
-        let transaction = Transaction(
-            accountID: UUID(), source: .manual, status: .booked, kind: .purchase,
-            amount: Money(amount: -90, currency: .eur), bookedAt: Date(), rawDescription: "Abendessen"
-        )
-        try await dependencies.transactionRepository.upsert([transaction])
-        let model = GroupExpenseSectionModel(transaction: transaction, dependencies: dependencies)
-        await model.load()
-
-        let ok = await model.addShare(paidBy: "Alex", owedBy: "Alex", amountText: "10", currency: .eur)
-
-        #expect(!ok)
-        #expect(model.actionError != nil)
-        #expect(model.loadState == .loaded)
-        #expect(ScreenState(load: model.loadState, hasContent: !model.shares.isEmpty) == .empty)
-    }
-
     @Test("Sammlungen: ein abgebrochenes Laden der Kandidaten lässt keinen Spinner stehen")
     func cancelledCandidateLoadResetsFlag() async throws {
         let dependencies = try makeDependencies()

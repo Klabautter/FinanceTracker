@@ -10,8 +10,7 @@ import SwiftData
 ///
 /// Je Transaktion N Zeilen (anteilig): Zahler (`paidBy`), Schuldner
 /// (`owedBy`), Anteil > 0 in `shareCurrencyRaw`, `settled`-Flag.
-/// Währungen werden nie vermischt (#19/#35): Trennung übernimmt der
-/// `GroupExpenseResolver` je Währung.
+/// Nur noch Bestand: Die Oberfläche dazu gibt es nicht mehr.
 @Model
 final class SDSharedExpenseShareEntity {
     @Attribute(.unique) var id: UUID

@@ -476,22 +476,6 @@
         }
       }
     },
-    "%@ schuldet %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ schuldet %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ owes %@"
-          }
-        }
-      }
-    },
     "%@ trennen" : {
       "localizations" : {
         "de" : {
@@ -826,48 +810,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ left"
-          }
-        }
-      }
-    },
-    "%@ → %@" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@"
-          }
-        }
-      }
-    },
-    "%@ → %@: %@ als manuelle Umbuchung erfasst." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@: %@ recorded as a manual transfer."
-          }
-        }
-      }
-    },
-    "%@ → %@: %@. Die Gegenbuchung auf dem Absender-Konto legst du bei Bedarf selbst an." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ → %2$@: %3$@. Die Gegenbuchung auf dem Absender-Konto legst du bei Bedarf selbst an."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ → %@: %@. Add the matching entry on the sending account yourself if needed."
           }
         }
       }
@@ -3914,16 +3856,6 @@
         }
       }
     },
-    "Alles ausgeglichen, keine Umbuchung nötig." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All settled, no transfer needed."
-          }
-        }
-      }
-    },
     "Alles bezahlt" : {
       "localizations" : {
         "en" : {
@@ -4060,16 +3992,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use as Terms URL"
-          }
-        }
-      }
-    },
-    "Als Umbuchung erfassen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record as Transfer"
           }
         }
       }
@@ -4455,70 +4377,6 @@
         }
       }
     },
-    "Anteil %@ an %@ als erledigt markieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil %@ an %@ als erledigt markieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mark share %@ owed to %@ as settled"
-          }
-        }
-      }
-    },
-    "Anteil %@ an %@ als offen markieren" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil %@ an %@ als offen markieren"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mark share %@ owed to %@ as open"
-          }
-        }
-      }
-    },
-    "Anteil %@ an %@ löschen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil %@ an %@ löschen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete share %@ owed to %@"
-          }
-        }
-      }
-    },
-    "Anteil hinzufügen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Share"
-          }
-        }
-      }
-    },
     "Anteil in Prozent" : {
       "localizations" : {
         "de" : {
@@ -4531,170 +4389,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Share in percent"
-          }
-        }
-      }
-    },
-    "Anteil konnte nicht angelegt werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil konnte nicht angelegt werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share could not be created."
-          }
-        }
-      }
-    },
-    "Anteil konnte nicht gelöscht werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil konnte nicht gelöscht werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share could not be deleted."
-          }
-        }
-      }
-    },
-    "Anteil konnte nicht gespeichert werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil konnte nicht gespeichert werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share could not be saved."
-          }
-        }
-      }
-    },
-    "Anteil konnte nicht gespeichert werden. Eingaben prüfen." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil konnte nicht gespeichert werden. Eingaben prüfen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share could not be saved. Please check your entries."
-          }
-        }
-      }
-    },
-    "Anteil löschen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil löschen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete Share"
-          }
-        }
-      }
-    },
-    "Anteil löschen?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete share?"
-          }
-        }
-      }
-    },
-    "Anteil speichern" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil speichern"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save Share"
-          }
-        }
-      }
-    },
-    "Anteil von %@ an %@ gelöscht" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share from %1$@ to %2$@ deleted"
-          }
-        }
-      }
-    },
-    "Anteil, Betrag" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil, Betrag"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share, amount"
-          }
-        }
-      }
-    },
-    "Anteil: %@ schuldet %@, %@, erledigt" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil: %@ schuldet %@, %@, erledigt"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share: %@ owes %@, %@, settled"
-          }
-        }
-      }
-    },
-    "Anteil: %@ schuldet %@, %@, offen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteil: %@ schuldet %@, %@, offen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share: %@ owes %@, %@, open"
           }
         }
       }
@@ -4715,54 +4409,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Category shares"
-          }
-        }
-      }
-    },
-    "Anteile erneut laden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteile erneut laden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reload Shares"
-          }
-        }
-      }
-    },
-    "Anteile konnten nicht geladen werden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteile konnten nicht geladen werden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shares Could Not Be Loaded"
-          }
-        }
-      }
-    },
-    "Anteile konnten nicht geladen werden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anteile konnten nicht geladen werden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shares could not be loaded."
           }
         }
       }
@@ -5505,72 +5151,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete selected transactions?"
-          }
-        }
-      }
-    },
-    "Ausgleich %@ an %@ über %@ als manuelle Umbuchung erfassen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record settlement from %@ to %@ of %@ as a manual transfer"
-          }
-        }
-      }
-    },
-    "Ausgleich als Umbuchung erfassen?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record Settlement as Transfer?"
-          }
-        }
-      }
-    },
-    "Ausgleich als manuelle Umbuchung erfassen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record Settlement as Manual Transfer"
-          }
-        }
-      }
-    },
-    "Ausgleich erfasst: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settlement recorded: %@"
-          }
-        }
-      }
-    },
-    "Ausgleich konnte nicht als Umbuchung erfasst werden." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settlement could not be recorded as a transfer."
-          }
-        }
-      }
-    },
-    "Ausgleichsvorschlag" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ausgleichsvorschlag"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settlement Suggestion"
           }
         }
       }
@@ -7450,22 +7030,6 @@
         }
       }
     },
-    "Bezahlt von" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bezahlt von"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paid By"
-          }
-        }
-      }
-    },
     "Bildung" : {
       "localizations" : {
         "de" : {
@@ -7622,22 +7186,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please paste the Application ID and private key."
-          }
-        }
-      }
-    },
-    "Bitte Zahler und Schuldner mit Namen angeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte Zahler und Schuldner mit Namen angeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please enter names for the payer and the debtor."
           }
         }
       }
@@ -7834,22 +7382,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Please enter a valid positive amount."
-          }
-        }
-      }
-    },
-    "Bitte einen positiven Anteil eingeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bitte einen positiven Anteil eingeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Please enter a positive share."
           }
         }
       }
@@ -9689,26 +9221,6 @@
         }
       }
     },
-    "Der Anteil konnte nicht wiederhergestellt werden." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The share could not be restored."
-          }
-        }
-      }
-    },
-    "Der Anteil von %@ an %@ wird entfernt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The share from %@ to %@ will be removed."
-          }
-        }
-      }
-    },
     "Der Auszug nennt eine Kontoübersicht, enthält aber keine lesbaren Transaktionen." : {
       "localizations" : {
         "en" : {
@@ -10347,22 +9859,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signing in to %@ worked. Without a contract, your Enable Banking application only returns accounts you linked in its control panel. Nothing was saved."
-          }
-        }
-      }
-    },
-    "Die Anteile dürfen zusammen nicht mehr als den Betrag der Transaktion ergeben." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anteile dürfen zusammen nicht mehr als den Betrag der Transaktion ergeben."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The shares can't add up to more than the transaction amount."
           }
         }
       }
@@ -12870,22 +12366,6 @@
         }
       }
     },
-    "Erledigt" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erledigt"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        }
-      }
-    },
     "Erledigt diesen Monat" : {
       "localizations" : {
         "en" : {
@@ -13016,22 +12496,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Create"
-          }
-        }
-      }
-    },
-    "Ersten Anteil hinzufügen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ersten Anteil hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add First Share"
           }
         }
       }
@@ -15236,22 +14700,6 @@
         }
       }
     },
-    "Hinzufügen abbrechen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hinzufügen abbrechen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel Adding"
-          }
-        }
-      }
-    },
     "Hält Mac und iPhone verschlüsselt synchron." : {
       "localizations" : {
         "en" : {
@@ -15596,22 +15044,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Highest Amount"
-          }
-        }
-      }
-    },
-    "Ich" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ich"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Me"
           }
         }
       }
@@ -16813,22 +16245,6 @@
         }
       }
     },
-    "Kein Ausgleich nötig" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein Ausgleich nötig"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Settlement Needed"
-          }
-        }
-      }
-    },
     "Kein Betrag verfügbar" : {
       "localizations" : {
         "en" : {
@@ -17479,22 +16895,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No new suggestions. New recurring patterns appear here for confirmation."
-          }
-        }
-      }
-    },
-    "Keine offenen Anteile." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine offenen Anteile."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No open shares."
           }
         }
       }
@@ -19550,22 +18950,6 @@
         }
       }
     },
-    "Mit anderen teilen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit anderen teilen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share with Others"
-          }
-        }
-      }
-    },
     "Mit diesen Filtern gibt es keine Transaktion zu „%@“." : {
       "localizations" : {
         "en" : {
@@ -20837,22 +20221,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No history yet."
-          }
-        }
-      }
-    },
-    "Noch keine Anteile" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch keine Anteile"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Shares Yet"
           }
         }
       }
@@ -23084,38 +22452,6 @@
         }
       }
     },
-    "Salden" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Balances"
-          }
-        }
-      }
-    },
-    "Salden (%@)" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salden (%@)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Balances (%@)"
-          }
-        }
-      }
-    },
     "Saldo" : {
       "localizations" : {
         "de" : {
@@ -23557,38 +22893,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Step %lld: %@. %@"
-          }
-        }
-      }
-    },
-    "Schuldet den Anteil" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schuldet den Anteil"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Owes the Share"
-          }
-        }
-      }
-    },
-    "Schuldner, Name" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schuldner, Name"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Debtor, name"
           }
         }
       }
@@ -24267,16 +23571,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Split Item"
-          }
-        }
-      }
-    },
-    "Split-Positionen werden geladen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loading split lines"
           }
         }
       }
@@ -26152,16 +25446,6 @@
         }
       }
     },
-    "Transaktionen von %@ werden abgerufen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fetching transactions from %@"
-          }
-        }
-      }
-    },
     "Transaktionen werden automatisch nach Zeitraum und Konten zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -26326,22 +25610,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transaction details are not available in this preview."
-          }
-        }
-      }
-    },
-    "Transaktionskonto" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaktionskonto"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transaction Account"
           }
         }
       }
@@ -26532,16 +25800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirm Transfer"
-          }
-        }
-      }
-    },
-    "Umbuchung erfassen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record Transfer"
           }
         }
       }
@@ -28312,22 +27570,6 @@
         }
       }
     },
-    "Weiteren Anteil hinzufügen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weiteren Anteil hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add Another Share"
-          }
-        }
-      }
-    },
     "Welches Datum ist „%@“?" : {
       "localizations" : {
         "en" : {
@@ -28386,16 +27628,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "If"
-          }
-        }
-      }
-    },
-    "Wer schuldet dir etwas von dieser Ausgabe?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who owes you part of this expense?"
           }
         }
       }
@@ -28867,54 +28099,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fee currency"
-          }
-        }
-      }
-    },
-    "Währung des Anteils" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Währung des Anteils"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share Currency"
-          }
-        }
-      }
-    },
-    "Zahler und Schuldner müssen unterschiedlich sein." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zahler und Schuldner müssen unterschiedlich sein."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Payer and debtor must be different."
-          }
-        }
-      }
-    },
-    "Zahler, Name" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zahler, Name"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Payer, name"
           }
         }
       }
@@ -29481,32 +28665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Destination account"
-          }
-        }
-      }
-    },
-    "Zielkonto für Ausgleich" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zielkonto für Ausgleich"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Destination Account for Settlement"
-          }
-        }
-      }
-    },
-    "Zielkonto für den Ausgleich" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Destination account for the settlement"
           }
         }
       }
@@ -30819,44 +29977,12 @@
         }
       }
     },
-    "z. B. Ich" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "z. B. Ich"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. Me"
-          }
-        }
-      }
-    },
     "z. B. Lebensmittel" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "e.g. Groceries"
-          }
-        }
-      }
-    },
-    "z. B. Mara" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "z. B. Mara"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. Mara"
           }
         }
       }
