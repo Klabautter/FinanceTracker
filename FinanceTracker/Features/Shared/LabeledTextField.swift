@@ -17,6 +17,7 @@ struct LabeledTextField: View {
         }
         #else
         TextField(title, text: $text, prompt: prompt)
+            .accessibilityLabel(title)
         #endif
     }
 

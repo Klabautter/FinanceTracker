@@ -195,6 +195,9 @@ struct AppDependencies: Sendable {
             userDefaultsSuiteName = suite
         }
         #endif
+        // Läufe mit isoliertem Store lesen auch weder den echten
+        // Bankschlüssel noch den iCloud-Zustand.
+        let isIsolatedRun = launch.requiresIsolatedStore
         return make(
             container: store.container,
             baseCurrency: Self.storedBaseCurrency(in: userDefaultsSuiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
@@ -203,10 +206,13 @@ struct AppDependencies: Sendable {
             userDefaultsSuiteName: userDefaultsSuiteName,
             categoryAdvisor: MerchantCategoryAdvisorFactory.systemAdvisor(),
             questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter(),
-            cloudSyncCoordinator: AppDataDirectory.unitTestRoot() == nil
+            cloudSyncCoordinator: AppDataDirectory.unitTestRoot() == nil && !isIsolatedRun
                 ? CloudSyncCoordinator()
                 : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore()),
-            walletCaptureStore: LocalWalletCaptureStore(fileURL: LocalWalletCaptureStore.defaultFileURL())
+            walletCaptureStore: LocalWalletCaptureStore(fileURL: LocalWalletCaptureStore.defaultFileURL()),
+            enableBankingCredentialStore: isIsolatedRun
+                ? InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
+                : KeychainEnableBankingCredentialStore()
         )
     }
 
@@ -222,9 +228,9 @@ struct AppDependencies: Sendable {
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
         cloudSyncCoordinator: CloudSyncCoordinator? = nil,
-        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
+        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore(),
+        enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore()
     ) -> AppDependencies {
-        let enableBankingCredentialStore = KeychainEnableBankingCredentialStore()
         return AppDependencies(
             transactionRepository: LocalTransactionRepository(modelContainer: container),
             transactionAnnotationRepository: LocalTransactionAnnotationRepository(modelContainer: container),

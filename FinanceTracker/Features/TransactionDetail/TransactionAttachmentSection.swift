@@ -48,7 +48,7 @@ struct TransactionAttachmentSection: View {
                 Button {
                     showsImporter = true
                 } label: {
-                    Label("Beleg hinzufügen (PDF, Bild)…", systemImage: "paperclip")
+                    Label("Beleg hinzufügen (PDF, Bild) …", systemImage: "paperclip")
                 }
                 .secondaryActionStyle()
                 .accessibilityIdentifier("attachment-add-empty")

@@ -6604,12 +6604,12 @@
         }
       }
     },
-    "Beleg hinzufügen (PDF, Bild)…" : {
+    "Beleg hinzufügen (PDF, Bild) …" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beleg hinzufügen (PDF, Bild)…"
+            "value" : "Beleg hinzufügen (PDF, Bild) …"
           }
         },
         "en" : {

@@ -14,9 +14,14 @@ import AppKit
 /// unter macOS 26 nicht zuverlässig ein SwiftUI-Fenster.
 final class AppCriticalFlowUITests: XCTestCase {
 
-    private static let bundleID = "de.klabautter.FinanceTracker"
+    private static let bundleID = UITestLaunch.bundleID
 
     private var app: XCUIApplication!
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
 
     override func tearDown() {
         let launchedApp = app
@@ -75,7 +80,7 @@ final class AppCriticalFlowUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.2)
         }
 
-        let app = XCUIApplication(bundleIdentifier: Self.bundleID)
+        let app = UITestLaunch.application()
         app.launchArguments = arguments
         UITestLaunch.launchAndAwaitWindow(app)
         self.app = app
@@ -99,7 +104,7 @@ final class AppCriticalFlowUITests: XCTestCase {
             XCTFail("Pflicht-Navigation '\(title)' fehlt in der Sidebar. Elementbaum:\n\(app.debugDescription.prefix(3000))")
             return
         }
-        item.tap()
+        UITestLaunch.selectSidebarItem(item, in: app)
     }
 
     /// Verwaltungsseiten sind direkte Ziele in der Sidebar.
@@ -207,9 +212,9 @@ final class AppCriticalFlowUITests: XCTestCase {
         openAddDataSourceSheet(app)
         tapButton(app, "data-source-bank")
 
-        // Mit gespeicherten Mock-Credentials springt der Flow direkt zur
+        // Mit gespeicherten Zugangsdaten springt der Flow direkt zur
         // Bankauswahl; ohne Credentials zeigt er die Zugangsdaten-Form.
-        let credentialsHeader = app.staticTexts["Enable Banking Zugangsdaten"]
+        let credentialsHeader = app.buttons["Schlüsseldatei auswählen …"].firstMatch
         let countryPicker = app.popUpButtons["Land"].firstMatch
         XCTAssertTrue(
             credentialsHeader.waitForExistence(timeout: 10) || countryPicker.waitForExistence(timeout: 10),
@@ -219,7 +224,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         // Expliziter Zurück-Button (DoD Navigation: Jeder Push kann zurück)
         let backButton = app.buttons["Zurück"]
         assertExists(backButton, "Zurück-Button im Bank-Flow", timeout: 5)
-        backButton.tap()
+        backButton.click()
 
         assertExists(
             app.buttons["data-source-bank"],
@@ -267,9 +272,9 @@ final class AppCriticalFlowUITests: XCTestCase {
         let winFrameTxn = app.windows.firstMatch.frame
         app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: rowFrame.midX - winFrameTxn.minX, dy: rowFrame.midY - winFrameTxn.minY))
-            .tap()
+            .doubleClick()
 
-        // macOS zeigt das Detail im Inspector (Selection → Detail rechts).
+        // macOS zeigt das Detail im Inspector (Doppelklick → Detail rechts).
         let detailSection = app.descendants(matching: .any)["transaction-detail-content"].firstMatch
         guard detailSection.waitForExistence(timeout: 10) else {
             XCTFail("Transaction Detail im Inspector nicht gefunden. Elementbaum:\n\(app.debugDescription.prefix(15000))")
@@ -286,17 +291,17 @@ final class AppCriticalFlowUITests: XCTestCase {
 
         let transaction = app.buttons["dashboard.transactionRow"].firstMatch
         assertExists(transaction, "Buchung in der Übersicht", timeout: 30)
-        transaction.tap()
+        transaction.click()
 
         let detail = app.descendants(matching: .any)["transaction-detail-content"].firstMatch
         assertExists(detail, "Buchungsdetail", timeout: 10)
         let technicalDetails = app.buttons["transaction-technical-details"].firstMatch
         assertExists(technicalDetails, "Technische Details")
-        technicalDetails.tap()
+        technicalDetails.click()
         XCTAssertEqual(technicalDetails.value as? String, "Ausgeklappt")
-        technicalDetails.tap()
+        technicalDetails.click()
         XCTAssertEqual(technicalDetails.value as? String, "Eingeklappt")
-        app.buttons["Fertig"].firstMatch.tap()
+        app.buttons["Fertig"].firstMatch.click()
         XCTAssertFalse(detail.exists)
     }
 
@@ -306,10 +311,10 @@ final class AppCriticalFlowUITests: XCTestCase {
         openSection(app, "Übersicht")
         let review = app.buttons["dashboard-review-queue"].firstMatch
         assertExists(review, "Prüfliste im verbundenen Datenstand")
-        review.tap()
+        review.click()
         let doneButton = app.buttons["Fertig"].firstMatch
         assertExists(doneButton, "Prüfliste mit Fertig-Aktion")
-        doneButton.tap()
+        doneButton.click()
     }
 
     // MARK: - Analytics
@@ -318,16 +323,10 @@ final class AppCriticalFlowUITests: XCTestCase {
     func testAnalyticsFilterControlsPresent() {
         let app = launchApp()
         openSection(app, "Analyse")
-        let filter = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "Zeitraum & Filter")
-        ).firstMatch
-        assertExists(filter, "Analysefilter öffnen")
-        filter.tap()
-        assertExists(
-            app.descendants(matching: .any)["Zeitraum für die Analyse"].firstMatch,
-            "Zeitraum im Filterdialog"
-        )
-        app.buttons["Fertig"].firstMatch.tap()
+        // Die Filter stehen auf dem Mac direkt in der Kopfzeile.
+        for label in ["Zeitraum für die Analyse", "Kontenfilter", "Kategorienfilter", "Quellenfilter"] {
+            assertExists(app.descendants(matching: .any)[label].firstMatch, label)
+        }
     }
 
     // MARK: - Budgets
@@ -341,11 +340,11 @@ final class AppCriticalFlowUITests: XCTestCase {
         // der accessibilityIdentifier ist der stabile Matcher.
         let addButton = app.buttons["Budget anlegen"].firstMatch
         assertExists(addButton, "Budget hinzufügen Aktion")
-        addButton.tap()
+        addButton.click()
 
         let cancelButton = app.buttons["Abbrechen"]
         assertExists(cancelButton, "Abbrechen im Budget-Formular")
-        cancelButton.tap()
+        cancelButton.click()
     }
 
     // MARK: - Categories
@@ -355,19 +354,14 @@ final class AppCriticalFlowUITests: XCTestCase {
         let app = launchApp()
         openManagementSection(app, "Kategorien")
 
-        // Roadmap #52: Standard-Tab „Kategorien“, Automatisierung getrennt.
-        let structureNote = app.staticTexts[
-            "Transaktionen werden auf Unterkategorien gebucht; Hauptkategorien fassen zusammen."
-        ]
-        assertExists(structureNote, "Kategorien-Struktur-Sicht")
+        assertExists(app.descendants(matching: .any)["screen-ready-categories"].firstMatch, "Kategorien", timeout: 20)
 
         let automationTab = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Automatisierung'")).firstMatch
-        assertExists(automationTab, "Automatisierung-Tab")
-        automationTab.tap()
+            .matching(NSPredicate(format: "label == 'Regeln'")).firstMatch
+        assertExists(automationTab, "Regeln-Tab")
+        automationTab.click()
 
-        let rulesHeader = app.staticTexts["Automatische Kategorisierung"]
-        assertExists(rulesHeader, "Automatisierungs-Regelbereich")
+        assertExists(app.buttons["Neue Regel"].firstMatch, "Regel anlegen im Regeln-Tab")
     }
 
     // MARK: - Core Sections Smoke (strikt)
@@ -388,7 +382,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         for (section, readyIdentifier) in sidebarSections {
             let item = sidebarItem(app, section)
             XCTAssertTrue(item.waitForExistence(timeout: 5), "Sidebar-Sektion '\(section)' fehlt")
-            item.tap()
+            UITestLaunch.selectSidebarItem(item, in: app)
             XCTAssertTrue(
                 app.descendants(matching: .any)[readyIdentifier].firstMatch.waitForExistence(timeout: 20),
                 "Sektionsinhalt '\(section)' wurde nicht bereit"
@@ -405,7 +399,7 @@ final class AppCriticalFlowUITests: XCTestCase {
         let tagsTab = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == 'Tags'")).firstMatch
         assertExists(tagsTab, "Tags-Segment")
-        tagsTab.tap()
+        tagsTab.click()
         assertExists(
             app.descendants(matching: .any)["screen-ready-tags"].firstMatch,
             "Tags",
@@ -419,7 +413,7 @@ final class AppCriticalFlowUITests: XCTestCase {
     private func openAddDataSourceSheet(_ app: XCUIApplication) {
         let addButton = app.buttons["account-add-source-button"].firstMatch
         assertExists(addButton, "Daten hinzufügen Button")
-        addButton.tap()
+        addButton.click()
         assertExists(
             app.buttons["data-source-bank"],
             "Geöffnetes Add-Data-Source-Sheet"
@@ -430,20 +424,20 @@ final class AppCriticalFlowUITests: XCTestCase {
     private func closeAddDataSourceSheet(_ app: XCUIApplication) {
         let cancelButton = app.buttons["Abbrechen"].firstMatch
         assertExists(cancelButton, "Abbrechen im Add-Data-Source-Sheet")
-        cancelButton.tap()
+        cancelButton.click()
     }
 
     @MainActor
     private func closeAddDataSourceSheetViaDone(_ app: XCUIApplication) {
         let doneButton = app.buttons["import-close"].firstMatch
         assertExists(doneButton, "Schließen im Import-Flow")
-        doneButton.tap()
+        doneButton.click()
     }
 
     @MainActor
     private func tapButton(_ app: XCUIApplication, _ label: String) {
         let button = app.buttons[label].firstMatch
         assertExists(button, "Button '\(label)'")
-        button.tap()
+        button.click()
     }
 }

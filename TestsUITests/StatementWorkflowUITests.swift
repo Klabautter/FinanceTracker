@@ -11,14 +11,18 @@ final class StatementWorkflowUITests: XCTestCase {
         continueAfterFailure = false
         #if os(macOS)
         guard !NSWorkspace.shared.runningApplications.contains(where: {
-            $0.bundleIdentifier == "de.klabautter.FinanceTracker" && $0.bundleURL?.path.hasPrefix("/Applications/") == true
+            $0.bundleIdentifier == UITestLaunch.bundleID && $0.bundleURL?.path.hasPrefix("/Applications/") == true
         }) else {
             XCTFail("Die installierte App läuft. Der Test würde sie beenden.")
             return
         }
         #endif
 
+        #if os(macOS)
+        let app = UITestLaunch.application()
+        #else
         let app = XCUIApplication()
+        #endif
         app.launchArguments = ["-screenshot-demo", "-ui-testing-privacy-on", "-ApplePersistenceIgnoreState", "YES"]
         UITestLaunch.launchAndAwaitWindow(app)
         defer { app.terminate() }

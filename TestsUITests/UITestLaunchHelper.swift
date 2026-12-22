@@ -10,6 +10,58 @@ import XCTest
 /// bleibt bestehen.
 enum UITestLaunch {
 
+    /// `Scripts/mac-ui-tests.sh` testet eine Kopie der App unter eigener
+    /// Kennung, damit die installierte App weiterlaufen kann.
+    static var bundleID: String {
+        ProcessInfo.processInfo.environment["FT_UITEST_BUNDLE_ID"] ?? "de.klabautter.FinanceTracker"
+    }
+
+    #if os(macOS)
+    /// Unter macOS 27 zeigt eine von XCUITest gestartete App kein Fenster.
+    /// Das Skript startet sie deshalb über LaunchServices; der Test schreibt
+    /// ihm die Startargumente in seinen Temp-Ordner und wartet auf Antwort.
+    static var isLaunchedByScript: Bool {
+        ProcessInfo.processInfo.environment["FT_UITEST_BUNDLE_ID"] != nil
+    }
+
+    @MainActor
+    static func application() -> XCUIApplication {
+        guard let path = ProcessInfo.processInfo.environment["FT_UITEST_APP"] else {
+            return XCUIApplication(bundleIdentifier: bundleID)
+        }
+        return XCUIApplication(url: URL(fileURLWithPath: path))
+    }
+
+    /// Zeilen der Seitenleiste wählt unter macOS 27 nur ein echter Klick,
+    /// nicht `tap()`.
+    @MainActor
+    static func selectSidebarItem(_ item: XCUIElement, in app: XCUIApplication) {
+        app.activate()
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    }
+
+    @MainActor
+    private static func launchThroughScript(_ app: XCUIApplication) {
+        let isolating = ["-ui-testing-empty", "-ui-testing-error-storage", "-screenshot-demo"]
+        var arguments = app.launchArguments
+        if !arguments.contains(where: isolating.contains) {
+            arguments += ["-screenshot-demo", "YES"]
+        }
+        arguments += ["-ApplePersistenceIgnoreState", "YES"]
+        let folder = FileManager.default.temporaryDirectory
+        let answer = folder.appendingPathComponent("ft-ui-launch-\(UUID().uuidString)")
+        let request = folder.appendingPathComponent("ft-ui-launch-request")
+        try? ([answer.lastPathComponent] + arguments).joined(separator: "\n")
+            .write(to: request, atomically: true, encoding: .utf8)
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, !FileManager.default.fileExists(atPath: answer.path) {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: answer.path), "Scripts/mac-ui-tests.sh hat die App nicht gestartet")
+        app.activate()
+    }
+    #endif
+
     /// AppKit liest Startargumente paarweise (`-Schlüssel Wert`). Ein
     /// Schalter ohne Wert nimmt den nächsten Schalter als seinen Wert; bleibt
     /// dadurch am Ende ein Wert allein stehen (auch aus den Argumenten, die
@@ -52,6 +104,13 @@ enum UITestLaunch {
             app.launchArguments.append("-ui-testing")
         }
         app.launchArguments = pairedArguments(app.launchArguments)
+        #if os(macOS)
+        if isLaunchedByScript {
+            launchThroughScript(app)
+            XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: windowTimeout), "App zeigt kein Fenster")
+            return
+        }
+        #endif
         app.launch()
         _ = app.windows.firstMatch.waitForExistence(timeout: windowTimeout)
         if !app.windows.firstMatch.exists {
