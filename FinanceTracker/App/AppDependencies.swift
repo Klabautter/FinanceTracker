@@ -66,6 +66,8 @@ struct AppDependencies: Sendable {
     let cloudSyncCoordinator: CloudSyncCoordinator
     /// Serialisiert gleichzeitige Wallet-Kurzbefehl-Aufrufe je Konto.
     let walletPaymentGate: WalletPaymentGate
+    /// Protokoll und Kartenzuordnung der Wallet-Kurzbefehle, nur lokal.
+    let walletCaptureStore: any WalletCaptureStore
 
     init(
         transactionRepository: any TransactionRepository,
@@ -100,7 +102,8 @@ struct AppDependencies: Sendable {
         bankInstitutionCache: BankInstitutionCache = BankInstitutionCache(),
         bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(),
         cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator(),
-        walletPaymentGate: WalletPaymentGate = WalletPaymentGate()
+        walletPaymentGate: WalletPaymentGate = WalletPaymentGate(),
+        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
     ) {
         self.transactionRepository = transactionRepository
         self.transactionAnnotationRepository = transactionAnnotationRepository
@@ -135,6 +138,7 @@ struct AppDependencies: Sendable {
         self.bankSyncCoordinator = bankSyncCoordinator
         self.cloudSyncCoordinator = cloudSyncCoordinator
         self.walletPaymentGate = walletPaymentGate
+        self.walletCaptureStore = walletCaptureStore
     }
 
     /// Einstellungen im selben Bereich wie `userDefaults`: Demo- und
@@ -201,7 +205,8 @@ struct AppDependencies: Sendable {
             questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter(),
             cloudSyncCoordinator: AppDataDirectory.unitTestRoot() == nil
                 ? CloudSyncCoordinator()
-                : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore())
+                : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore()),
+            walletCaptureStore: LocalWalletCaptureStore(fileURL: LocalWalletCaptureStore.defaultFileURL())
         )
     }
 
@@ -216,7 +221,8 @@ struct AppDependencies: Sendable {
         userDefaultsSuiteName: String? = nil,
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
-        cloudSyncCoordinator: CloudSyncCoordinator? = nil
+        cloudSyncCoordinator: CloudSyncCoordinator? = nil,
+        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
     ) -> AppDependencies {
         let enableBankingCredentialStore = KeychainEnableBankingCredentialStore()
         return AppDependencies(
@@ -257,12 +263,32 @@ struct AppDependencies: Sendable {
             cloudSyncCoordinator: cloudSyncCoordinator ?? CloudSyncCoordinator(
                 stateStore: .inMemory(),
                 keyStore: InMemorySyncKeyStore()
-            )
+            ),
+            walletCaptureStore: walletCaptureStore
         )
     }
 }
 
 extension AppDependencies: HasUndoService {}
+
+extension CaptureWalletPayment {
+    typealias Dependencies = any HasAccountRepository & HasTransactionRepository & HasCategoryRepository & HasRuleRepository & HasMerchantRepository & HasImportBatchRepository & HasWalletPaymentGate & HasWalletCaptureStore
+
+    init(dependencies: Dependencies) {
+        self.init(
+            recorder: RecordWalletPayment(
+                accountRepository: dependencies.accountRepository,
+                transactionRepository: dependencies.transactionRepository,
+                categoryRepository: dependencies.categoryRepository,
+                ruleRepository: dependencies.ruleRepository,
+                merchantRepository: dependencies.merchantRepository,
+                importBatchRepository: dependencies.importBatchRepository,
+                gate: dependencies.walletPaymentGate
+            ),
+            store: dependencies.walletCaptureStore
+        )
+    }
+}
 
 extension MirrorCashWithdrawal {
     init(dependencies: any HasTransactionRepository & HasTransactionAnnotationRepository & HasAccountRepository & HasPreferences) {

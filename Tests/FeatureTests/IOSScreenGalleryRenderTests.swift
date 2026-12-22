@@ -43,6 +43,14 @@ struct IOSScreenGalleryRenderTests {
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
         let dependencies = PreviewDependencies.dependencies()
+        let capture = CaptureWalletPayment(dependencies: dependencies)
+        for (card, merchant, body) in [
+            ("Beispielkarte", "Bistro Nord. Musterstadt, Musterstadt", "12,30 €"),
+            ("Beispielkarte", "Spar Gourmet", "Zahlung über 5,00 € abgelehnt"),
+            ("Girokonto", "Spar Gourmet", "4,50 €"),
+        ] {
+            _ = try? await capture.execute(.init(notificationText: body, merchant: merchant, cardName: card))
+        }
         let privacy = PrivacyPresentationState(defaults: UserDefaults(suiteName: "ios-gallery-\(UUID().uuidString)") ?? .standard)
         let size = CGSize(width: 393, height: 852)
 
@@ -57,6 +65,7 @@ struct IOSScreenGalleryRenderTests {
             ("08-categories", AnyView(NavigationStack { CategoriesView(dependencies: dependencies) })),
             ("09-settings", AnyView(NavigationStack { SettingsView(dependencies: dependencies) })),
             ("10-import", AnyView(NavigationStack { ImportView(dependencies: dependencies) })),
+            ("12-wallet-capture", AnyView(NavigationStack { WalletCaptureView(dependencies: dependencies) })),
             ("11-bank-connect", AnyView(NavigationStack { BankConnectView(dependencies: dependencies, onDone: {}) })),
         ]
 

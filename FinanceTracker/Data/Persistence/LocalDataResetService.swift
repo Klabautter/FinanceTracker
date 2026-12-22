@@ -18,7 +18,7 @@ import Foundation
 /// eine separate, explizite Nutzeraktion.
 struct LocalDataResetService: Sendable {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasWalletCaptureStore
 
     enum Scope: Sendable {
         /// Alle lokalen Finanzdaten inkl. abgeleiteter Indizes und
@@ -58,6 +58,7 @@ struct LocalDataResetService: Sendable {
         try await dependencies.categoryRepository.deleteAll()
         try await dependencies.merchantRepository.deleteAll()
         try await deleteAllRules()
+        try await dependencies.walletCaptureStore.deleteAll()
 
         await dependencies.changeTracker.markChanged()
     }

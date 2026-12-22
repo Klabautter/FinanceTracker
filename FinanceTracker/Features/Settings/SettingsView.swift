@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults & HasUndoService
+    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults & HasUndoService & HasWalletPaymentGate & HasWalletCaptureStore
 
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     @State private var confirmsDeleteAll = false
@@ -354,6 +354,15 @@ struct SettingsView: View {
             }
 
             #if os(iOS)
+            settingsSection(String(localized: "Kurzbefehle", comment: "Settings-Sektion: Kartenzahlungen aus Kurzbefehlen")) {
+                NavigationLink {
+                    WalletCaptureView(dependencies: dependencies)
+                } label: {
+                    Label("Apple Pay", systemImage: "wave.3.right")
+                }
+                .accessibilityIdentifier("settings-show-wallet-capture")
+            }
+
             // iPhone: Kategorien sind Einrichtung, kein täglicher Weg; der
             // Plan-Tab bleibt für Budgets und Termine.
             settingsSection(String(localized: "Ordnung", comment: "Settings-Sektion: Kategorien und Regeln")) {

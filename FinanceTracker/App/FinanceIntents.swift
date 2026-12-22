@@ -138,7 +138,10 @@ struct RecordWalletPaymentIntent: AppIntent {
     )
     var merchant: String?
 
-    @Parameter(title: "Karte oder Pass")
+    @Parameter(
+        title: "Karte oder Pass",
+        description: "Kartenname aus Wallet, bei Mitteilungen der Titel. Bestimmt das Konto, wenn oben keines gewählt ist."
+    )
     var cardName: String?
 
     @Dependency private var dependencies: AppDependencies
@@ -154,15 +157,7 @@ struct RecordWalletPaymentIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let useCase = RecordWalletPayment(
-            accountRepository: dependencies.accountRepository,
-            transactionRepository: dependencies.transactionRepository,
-            categoryRepository: dependencies.categoryRepository,
-            ruleRepository: dependencies.ruleRepository,
-            merchantRepository: dependencies.merchantRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            gate: dependencies.walletPaymentGate
-        )
+        let useCase = CaptureWalletPayment(dependencies: dependencies)
         let input = RecordWalletPayment.Input(
             accountID: account?.id,
             amountText: amountText,
@@ -171,7 +166,7 @@ struct RecordWalletPaymentIntent: AppIntent {
             cardName: cardName
         )
 
-        let outcome: RecordWalletPaymentOutcome
+        let outcome: CaptureWalletPaymentOutcome
         do {
             outcome = try await useCase.execute(input)
         } catch let error as RecordWalletPaymentError {
@@ -184,19 +179,21 @@ struct RecordWalletPaymentIntent: AppIntent {
         }
 
         switch outcome {
-        case .recorded(let transaction, let accountName):
+        case .processed(.recorded(let transaction, let accountName)):
             dependencies.changeTracker.markChanged()
             let formatted = MoneyFormatter.decimalString(abs(transaction.amount.amount), currency: transaction.amount.currency)
             if let merchantName = transaction.merchantDisplayName ?? transaction.rawMerchantName {
                 return .result(dialog: "\(formatted) bei \(merchantName) auf \(accountName) vorgemerkt.")
             }
             return .result(dialog: "\(formatted) auf \(accountName) vorgemerkt.")
-        case .duplicateTrigger(_, let accountName):
+        case .processed(.duplicateTrigger(_, let accountName)):
             return .result(dialog: "Diese Zahlung auf \(accountName) wurde bereits erfasst.")
-        case .alreadyConfirmed(_, let accountName):
+        case .processed(.alreadyConfirmed(_, let accountName)):
             return .result(dialog: "Diese Zahlung liegt auf \(accountName) bereits vor.")
-        case .ignoredNotification:
+        case .processed(.ignoredNotification):
             return .result(dialog: "Mitteilung enthält keinen Karteneinkauf und wurde ignoriert.")
+        case .unknownCard(let title):
+            return .result(dialog: "„\(title)“ ist noch keinem Konto zugeordnet. Öffne FinanceTracker unter Einstellungen, Apple Pay. Danach wird die Zahlung gebucht.")
         }
     }
 }

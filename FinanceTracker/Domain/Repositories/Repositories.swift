@@ -373,3 +373,16 @@ struct AccountMovementRow: Sendable {
     /// Kontostand ab Anfangsbestand-Stichtag.
     let date: Date
 }
+
+/// Protokoll der Kurzbefehl-Aufrufe und Kartenzuordnung, nur auf diesem Gerät.
+protocol WalletCaptureStore: Sendable {
+    /// Neueste zuerst.
+    func entries() async throws -> [WalletCaptureEntry]
+    /// Legt den Eintrag an oder ersetzt den mit derselben ID.
+    func save(_ entry: WalletCaptureEntry) async throws
+    func links() async throws -> [WalletCardLink]
+    /// `nil` entfernt die Zuordnung.
+    func setLink(cardTitle: String, accountID: UUID?) async throws
+    func clearEntries() async throws
+    func deleteAll() async throws
+}

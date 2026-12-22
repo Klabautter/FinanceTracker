@@ -90,7 +90,7 @@ enum WalletAccountMatcher {
         return nil
     }
 
-    private static func compactAlphanumeric(_ text: String) -> String {
+    static func compactAlphanumeric(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .filter { $0.isLetter || $0.isNumber }

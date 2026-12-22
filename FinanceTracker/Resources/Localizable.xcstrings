@@ -4607,6 +4607,16 @@
         }
       }
     },
+    "Angekommen, aber abgebrochen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Received, but interrupted"
+          }
+        }
+      }
+    },
     "Anlegen" : {
       "localizations" : {
         "de" : {
@@ -5117,6 +5127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Display"
+          }
+        }
+      }
+    },
+    "Apple Pay" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Pay"
           }
         }
       }
@@ -7520,6 +7540,16 @@
         }
       }
     },
+    "Betrag nicht lesbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount not readable"
+          }
+        }
+      }
+    },
     "Betrag und Soll/Haben-Spalten stimmen nicht überein." : {
       "localizations" : {
         "en" : {
@@ -8334,6 +8364,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transactions verified against the account summary"
+          }
+        }
+      }
+    },
+    "Buchungen und Kartenzuordnung bleiben. Zahlungen, die noch auf ein Konto warten, gehen verloren." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transactions and card assignments stay. Payments still waiting for an account are lost."
           }
         }
       }
@@ -9401,6 +9441,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The password does not match this backup, or the file is damaged."
+          }
+        }
+      }
+    },
+    "Das Protokoll konnte nicht geleert werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The log couldn't be cleared."
+          }
+        }
+      }
+    },
+    "Das Protokoll konnte nicht gelesen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The log couldn't be read."
           }
         }
       }
@@ -14756,6 +14816,16 @@
         }
       }
     },
+    "Gebucht auf %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorded to %@"
+          }
+        }
+      }
+    },
     "Gebuchte Einnahmen" : {
       "localizations" : {
         "de" : {
@@ -15652,6 +15722,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        }
+      }
+    },
+    "Hier steht jede Zahlung, die dein Kurzbefehl übergibt. Bleibt es nach einer Zahlung leer, hat er FinanceTracker nicht erreicht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every payment your shortcut hands over appears here. If it stays empty after a payment, the shortcut didn't reach FinanceTracker."
           }
         }
       }
@@ -16924,12 +17004,42 @@
         }
       }
     },
+    "Karte noch keinem Konto zugeordnet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card not assigned to an account yet"
+          }
+        }
+      }
+    },
     "Karte oder Pass" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Card or Pass"
+          }
+        }
+      }
+    },
+    "Karten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cards"
+          }
+        }
+      }
+    },
+    "Kartenname aus Wallet, bei Mitteilungen der Titel. Bestimmt das Konto, wenn oben keines gewählt ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card name from Wallet, or the title for notifications. Determines the account if none is selected above."
           }
         }
       }
@@ -17477,6 +17587,16 @@
         }
       }
     },
+    "Kein Einkauf, nicht gebucht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not a purchase, not recorded"
+          }
+        }
+      }
+    },
     "Kein Eintrag ausgewählt" : {
       "localizations" : {
         "de" : {
@@ -17489,6 +17609,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Entry Selected"
+          }
+        }
+      }
+    },
+    "Kein Kartenname übergeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No card name received"
           }
         }
       }
@@ -18550,6 +18680,16 @@
         }
       }
     },
+    "Konto für %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account for %@"
+          }
+        }
+      }
+    },
     "Konto hinzufügen" : {
       "localizations" : {
         "de" : {
@@ -18566,12 +18706,32 @@
         }
       }
     },
+    "Konto im Kurzbefehl gibt es nicht mehr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The account in the shortcut no longer exists"
+          }
+        }
+      }
+    },
     "Konto in der Kontenliste ausblenden" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide account in the account list"
+          }
+        }
+      }
+    },
+    "Konto ist deaktiviert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account is deactivated"
           }
         }
       }
@@ -18720,6 +18880,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saving account…"
+          }
+        }
+      }
+    },
+    "Konto wählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose account"
           }
         }
       }
@@ -19118,6 +19288,16 @@
         }
       }
     },
+    "Kurzbefehle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcuts"
+          }
+        }
+      }
+    },
     "Künftig so zuordnen" : {
       "localizations" : {
         "de" : {
@@ -19278,6 +19458,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blank page"
+          }
+        }
+      }
+    },
+    "Leeren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
           }
         }
       }
@@ -19542,6 +19732,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last Year"
+          }
+        }
+      }
+    },
+    "Liegt auf %@ schon vor" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already exists in %@"
           }
         }
       }
@@ -21363,6 +21563,16 @@
         }
       }
     },
+    "Nicht alle wartenden Zahlungen konnten gebucht werden. Der Grund steht im Protokoll." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not all waiting payments could be recorded. The log shows why."
+          }
+        }
+      }
+    },
     "Nicht anzeigen" : {
       "localizations" : {
         "de" : {
@@ -21867,6 +22077,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not Yet Available"
+          }
+        }
+      }
+    },
+    "Noch nichts angekommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing received yet"
           }
         }
       }
@@ -22417,6 +22637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without income, this lasts ≈ %@ months"
+          }
+        }
+      }
+    },
+    "Ohne Händler" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No merchant"
           }
         }
       }
@@ -23112,6 +23342,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forecast End of Period"
+          }
+        }
+      }
+    },
+    "Protokoll" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log"
+          }
+        }
+      }
+    },
+    "Protokoll leeren?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear log?"
+          }
+        }
+      }
+    },
+    "Protokoll leeren…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear log…"
+          }
+        }
+      }
+    },
+    "Protokoll nicht lesbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log not readable"
           }
         }
       }
@@ -24349,6 +24619,16 @@
         }
       }
     },
+    "Schon erfasst auf %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already recorded to %@"
+          }
+        }
+      }
+    },
     "Schritt %lld, erledigt: %@." : {
       "localizations" : {
         "en" : {
@@ -24933,6 +25213,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save & Verify"
+          }
+        }
+      }
+    },
+    "Speichern fehlgeschlagen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving failed"
           }
         }
       }
@@ -32570,6 +32860,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” is due tomorrow."
+          }
+        }
+      }
+    },
+    "„%@“ ist noch keinem Konto zugeordnet. Öffne FinanceTracker unter Einstellungen, Apple Pay. Danach wird die Zahlung gebucht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” isn't assigned to an account yet. Open FinanceTracker, go to Settings, Apple Pay. The payment is then recorded."
           }
         }
       }
