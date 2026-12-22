@@ -86,7 +86,7 @@ The README screenshots come from a debug-only launch mode that fills a
 separate, temporary database with made-up demo data:
 
 ```bash
-xcodebuild test -project FinanceTracker.xcodeproj -scheme FinanceTracker-UITests -destination 'platform=macOS' -only-testing:FinanceTrackerUITests_macOS/VisualQAUITests/testCaptureReadmeScreenshots
+Scripts/mac-ui-tests.sh -only-testing:FinanceTrackerUITests_macOS/VisualQAUITests/testCaptureReadmeScreenshots
 ```
 
 ## Privacy and terms
