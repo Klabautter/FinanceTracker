@@ -158,9 +158,10 @@ struct ErrorStateView: View {
     }
 }
 
+/// Ganze Seite lädt: die Saite in der Mitte. Was lädt, liest VoiceOver vor.
 struct LoadingStateView: View {
     var label: String = String(localized: "Lade Daten …")
-    /// Kurze Ladevorgänge zeigen keinen Spinner: er erscheint erst nach
+    /// Kurze Ladevorgänge zeigen kein Zeichen: es erscheint erst nach
     /// dieser Zeit, sonst flackert jeder Bereichswechsel.
     var delay: Duration = LoadingStateView.defaultDelay
 
@@ -169,23 +170,17 @@ struct LoadingStateView: View {
     @State private var isVisible = false
 
     var body: some View {
-        VStack(spacing: AppSpacing.m) {
-            ProgressView()
-                .controlSize(.regular)
-            Text(label)
-                .font(AppTypography.supporting)
-                .foregroundStyle(.secondary)
-        }
-        .opacity(isVisible ? 1 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .task {
-            guard !isVisible else { return }
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            isVisible = true
-        }
+        LoadingIndicator(size: .page)
+            .opacity(isVisible ? 1 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .task {
+                guard !isVisible else { return }
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                isVisible = true
+            }
     }
 }
 
@@ -256,7 +251,7 @@ struct FXRateStatusView: View {
         Group {
             if isLoading, snapshot == nil {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
+                    LoadingIndicator()
                     Text("Kurse werden geladen …")
                         .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)

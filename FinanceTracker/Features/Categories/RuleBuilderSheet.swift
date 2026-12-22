@@ -44,7 +44,7 @@ struct RuleBuilderSheet: View {
                 Section("Vorschau") {
                     if model.isPreviewLoading {
                         HStack(spacing: 8) {
-                            ProgressView()
+                            LoadingIndicator()
                             Text("Prüfe Treffer …")
                         }
                     } else if let preview = model.preview {

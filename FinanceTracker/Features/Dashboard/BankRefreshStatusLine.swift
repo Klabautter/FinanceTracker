@@ -7,8 +7,9 @@ enum BankRefreshStatus: Equatable {
     case finished(newCount: Int)
 }
 
-/// Leise Zeile unter der großen Zahl statt eines Hinweiskastens: drehendes
-/// Symbol während des Abrufs, danach kurz ein Häkchen mit dem Ergebnis.
+/// Leise Zeile unter der großen Zahl statt eines Hinweiskastens: Text
+/// während des Abrufs (die Bewegung zeigt die Saite unter dem Titel),
+/// danach kurz ein Häkchen mit dem Ergebnis.
 struct BankRefreshStatusLine: View {
     let status: BankRefreshStatus
 
@@ -16,9 +17,6 @@ struct BankRefreshStatusLine: View {
         HStack(spacing: 6) {
             switch status {
             case .syncing:
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .symbolEffect(.rotate, options: .repeat(.continuous))
-                    .accessibilityHidden(true)
                 Text("Banken werden abgerufen …")
             case .finished(let newCount):
                 Image(systemName: "checkmark.circle.fill")

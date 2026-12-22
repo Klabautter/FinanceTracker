@@ -67,22 +67,16 @@ private struct SyncRefreshable: ViewModifier {
     @Environment(\.syncBanksBeforeRefresh) private var syncBanksBeforeRefresh
     let includingBanks: Bool
     let action: @MainActor () async -> Void
-    /// Zählt abgeschlossene Aktualisierungen für das haptische Feedback.
-    @State private var finishedRefreshes = 0
 
     func body(content: Content) -> some View {
-        content
-            .refreshable {
-                // Auch ein abgebrochenes Laden meldet sich zurück.
-                defer { finishedRefreshes += 1 }
-                if includingBanks {
-                    await syncBanksBeforeRefresh()
-                } else {
-                    await syncCloudBeforeRefresh()
-                }
-                // Neue Zahlen rollen (`HeroAmountText`) statt zu springen.
-                await action()
+        content.pullToRefresh {
+            if includingBanks {
+                await syncBanksBeforeRefresh()
+            } else {
+                await syncCloudBeforeRefresh()
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: finishedRefreshes)
+            // Neue Zahlen rollen (`HeroAmountText`) statt zu springen.
+            await action()
+        }
     }
 }

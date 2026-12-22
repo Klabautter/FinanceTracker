@@ -14,8 +14,7 @@ struct WalletCaptureView: View {
         Group {
             switch ScreenState(load: model.loadState, hasContent: model.hasContent) {
             case .loading:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView()
             case .failed(let message):
                 ContentUnavailableView {
                     Label("Protokoll nicht lesbar", systemImage: "exclamationmark.triangle")
@@ -91,7 +90,7 @@ struct WalletCaptureView: View {
             }
         }
         .financeFormStyle()
-        .refreshable { await model.load() }
+        .pullToRefresh { await model.load() }
     }
 
     private func row(_ entry: WalletCaptureEntry) -> some View {

@@ -292,8 +292,7 @@ struct AccountsView: View {
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // Vor dem Seitenhintergrund: das Leuchten liegt hinter dem Inhalt.
-        .bankRefreshable { await model.load() }
+        .syncRefreshable(includingBanks: true) { await model.load() }
         .workspaceCanvas()
     }
 
@@ -663,7 +662,7 @@ struct AccountsView: View {
                     .controlSize(.small)
                 }
                 if isSyncing {
-                    ProgressView().controlSize(.small)
+                    LoadingIndicator()
                         .accessibilityLabel("Verbindung wird aktualisiert")
                 } else {
                     Button {

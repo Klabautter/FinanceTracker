@@ -23639,6 +23639,16 @@
         }
       }
     },
+    "Seite wird aktualisiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refreshing page"
+          }
+        }
+      }
+    },
     "Seitennummer passt nicht zur Datei" : {
       "localizations" : {
         "en" : {
@@ -28633,6 +28643,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Will be updated"
+          }
+        }
+      }
+    },
+    "Wird geladen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading"
           }
         }
       }

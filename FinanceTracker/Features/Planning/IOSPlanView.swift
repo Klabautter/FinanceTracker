@@ -295,7 +295,7 @@ struct IOSPlanView: View {
     ) -> some View {
         switch state {
         case .idle, .loading:
-            ProgressView()
+            LoadingIndicator()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, AppSpacing.s)
         case .loaded:

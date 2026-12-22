@@ -51,9 +51,7 @@ struct ImportBatchIssuesSheet: View {
     private var content: some View {
         switch ScreenState(load: model.issueDetailLoadState, hasContent: batch != nil) {
         case .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("Zeilengründe werden geladen")
+            LoadingStateView(label: String(localized: "Zeilengründe werden geladen"))
         case .failed(let message):
             ContentUnavailableView {
                 Label("Nicht geladen", systemImage: "exclamationmark.triangle")

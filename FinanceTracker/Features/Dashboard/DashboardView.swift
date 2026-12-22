@@ -43,10 +43,6 @@ struct DashboardView: View {
     }
 
     @State private var activeSheet: ActiveSheet?
-    #if os(iOS)
-    /// Ziehen zum Abrufen zeichnet seinen Tropfen anstelle des Monatstitels.
-    @State private var pullIndicator = PullRefreshIndicator()
-    #endif
 
     init(
         dependencies: AppDependencies,
@@ -166,10 +162,8 @@ struct DashboardView: View {
         .modifier(MonthTitleMenu(
             model: model,
             title: navigationTitle,
-            isEnabled: showsDashboardContent,
-            indicator: pullIndicator
+            isEnabled: showsDashboardContent
         ))
-        .pullRefreshIndicator(pullIndicator)
         #endif
         .reloadWhenVisible(revision: model.dataRevision) {
             // MacUX-Perf (Apple: <100 ms Main-Thread pro diskreter
@@ -467,8 +461,7 @@ struct DashboardView: View {
     @ViewBuilder
     private var syncAllBanksButton: some View {
         if bankSync.isSyncingAll {
-            ProgressView()
-                .controlSize(.small)
+            LoadingIndicator()
                 .accessibilityLabel("Bankdaten werden abgerufen")
                 .accessibilityIdentifier("dashboard-sync-all-progress")
         } else {
@@ -834,54 +827,49 @@ struct MonthlyCashflowChart: View {
 
 #if os(iOS)
 /// Monatsauswahl im Titel der iPhone-Übersicht. Ohne Daten gibt es nichts
-/// auszuwählen; dann entfallen Menü und Pfeil neben dem Titel. Eigener
-/// Titel statt `toolbarTitleMenu`, damit er beim Ziehen zum Abrufen dem
-/// Tropfen weichen kann (`PullRefreshTitle`).
+/// auszuwählen; dann entfallen Menü und Pfeil neben dem Titel.
 private struct MonthTitleMenu: ViewModifier {
     let model: DashboardModel
     let title: String
     let isEnabled: Bool
-    let indicator: PullRefreshIndicator
 
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItem(placement: .principal) {
-                PullRefreshTitle(indicator: indicator) {
-                    if isEnabled {
-                        Menu {
-                            ForEach(0..<12, id: \.self) { back in
-                                Button {
-                                    Task { await model.showMonth(offset: -back) }
-                                } label: {
-                                    if model.monthOffset == -back {
-                                        Label(DashboardView.monthTitle(offset: -back), systemImage: "checkmark")
-                                    } else {
-                                        Text(DashboardView.monthTitle(offset: -back))
-                                    }
+                if isEnabled {
+                    Menu {
+                        ForEach(0..<12, id: \.self) { back in
+                            Button {
+                                Task { await model.showMonth(offset: -back) }
+                            } label: {
+                                if model.monthOffset == -back {
+                                    Label(DashboardView.monthTitle(offset: -back), systemImage: "checkmark")
+                                } else {
+                                    Text(DashboardView.monthTitle(offset: -back))
                                 }
                             }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(title)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Image(systemName: "chevron.down")
-                                    .font(AppTypography.compactMetadata.weight(.bold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 20, height: 20)
-                                    .background(.quaternary, in: Circle())
-                            }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(title))
-                        .accessibilityHint(Text("Monat wählen"))
-                        .accessibilityIdentifier("dashboard-month-menu")
-                    } else {
-                        Text(title)
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Image(systemName: "chevron.down")
+                                .font(AppTypography.compactMetadata.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 20)
+                                .background(.quaternary, in: Circle())
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(title))
+                    .accessibilityHint(Text("Monat wählen"))
+                    .accessibilityIdentifier("dashboard-month-menu")
+                } else {
+                    Text(title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
         }

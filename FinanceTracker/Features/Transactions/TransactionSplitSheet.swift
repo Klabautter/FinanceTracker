@@ -245,7 +245,7 @@ struct TransactionSplitSheet: View {
                     case .loading:
                         HStack {
                             Spacer()
-                            ProgressView()
+                            LoadingIndicator()
                                 .accessibilityLabel("Split-Positionen werden geladen")
                             Spacer()
                         }

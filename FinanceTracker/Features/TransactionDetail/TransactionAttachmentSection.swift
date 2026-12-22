@@ -37,8 +37,7 @@ struct TransactionAttachmentSection: View {
 
             switch ScreenState(load: model.loadState, hasContent: !model.attachments.isEmpty) {
             case .loading:
-                ProgressView()
-                    .controlSize(.small)
+                LoadingIndicator()
             case .failed(let message):
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(AppPalette.critical)

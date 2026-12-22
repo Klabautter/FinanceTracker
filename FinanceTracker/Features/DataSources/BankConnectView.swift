@@ -84,7 +84,7 @@ struct BankConnectView: View {
             case .credentials:
                 if model.isLoadingStoredCredentials {
                     VStack(spacing: AppSpacing.l) {
-                        ProgressView()
+                        LoadingIndicator(size: .page)
                         Text("Zugangsdaten werden geladen …")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -98,7 +98,7 @@ struct BankConnectView: View {
                 }
             case .connecting:
                 VStack(spacing: AppSpacing.l) {
-                    ProgressView()
+                    LoadingIndicator(size: .page)
                     Text("Verbindung wird vorbereitet …")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -107,7 +107,7 @@ struct BankConnectView: View {
 
             case .checking:
                 VStack(spacing: AppSpacing.l) {
-                    ProgressView()
+                    LoadingIndicator(size: .page)
                     Text("Verbindung wird geprüft …")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -204,7 +204,7 @@ struct BankConnectView: View {
         if model.isLoadingConnections {
             Section {
                 HStack(spacing: AppSpacing.s) {
-                    ProgressView().controlSize(.small)
+                    LoadingIndicator()
                     Text("Bankverbindungen werden geladen …")
                         .foregroundStyle(.secondary)
                 }
@@ -305,8 +305,7 @@ struct BankConnectView: View {
                 // sind Trennen und Abrufen nicht anklickbar.
                 if model.syncingConnectionID == connection.id
                     || dependencies.bankSyncCoordinator.isSyncing(connection) {
-                    ProgressView()
-                        .controlSize(.small)
+                    LoadingIndicator()
                         .accessibilityLabel("Transaktionen von \(connection.displayName) werden abgerufen")
                 } else {
                     if connection.provider == .enablebanking {
@@ -569,7 +568,7 @@ struct BankConnectView: View {
     private var applicationStatus: some View {
         if model.isCheckingApplication {
             HStack(spacing: AppSpacing.s) {
-                ProgressView().controlSize(.small)
+                LoadingIndicator()
                 Text("Anwendung wird geprüft …")
             }
             .accessibilityLabel("Anwendung wird geprüft")
@@ -753,7 +752,7 @@ struct BankConnectView: View {
     private var institutionRows: some View {
         if model.isLoadingInstitutions {
             HStack(spacing: AppSpacing.s) {
-                ProgressView().controlSize(.small)
+                LoadingIndicator()
                 Text("Banken in \(BankConnectModel.countryName(model.country)) werden geladen …")
                     .foregroundStyle(.secondary)
             }

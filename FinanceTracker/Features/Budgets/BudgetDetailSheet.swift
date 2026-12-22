@@ -119,7 +119,7 @@ struct BudgetDetailSheet: View {
                     )
                     #endif
                     if model.isLoading {
-                        ProgressView("Kategorien werden geladen …")
+                        LoadingIndicator(Text("Kategorien werden geladen …"))
                     } else if model.categories.isEmpty {
                         (progress.budget.categoryIDs.isEmpty && progress.budget.isSalaryCycle
                              ? Text("Alle Ausgabenkategorien")
@@ -216,7 +216,7 @@ struct BudgetDetailSheet: View {
 
             Section("Beiträge dieser Periode") {
                     if model.isLoading {
-                        ProgressView("Beiträge werden geladen …")
+                        LoadingIndicator(Text("Beiträge werden geladen …"))
                     } else if let loadErrorMessage = model.loadErrorMessage {
                         Label(loadErrorMessage, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)

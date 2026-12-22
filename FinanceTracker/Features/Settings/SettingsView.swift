@@ -423,7 +423,7 @@ struct SettingsView: View {
                 .disabled(model.isBusyWithData || dependencies.backupRestoreService == nil)
                 .accessibilityLabel("Backup-Datei auswählen und vor der Wiederherstellung prüfen")
                 if model.isBusyWithData {
-                    ProgressView(model.isRestoring ? String(localized: "Backup wird verarbeitet …") : String(localized: "Export wird erstellt …"))
+                    LoadingIndicator(model.isRestoring ? Text("Backup wird verarbeitet …") : Text("Export wird erstellt …"))
                 }
                 if let message = model.dataMessage {
                     Text(message).font(AppTypography.sectionSubtitle).textSelection(.enabled)
@@ -530,7 +530,7 @@ struct SettingsView: View {
             EmptyView()
         case .syncing:
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+                LoadingIndicator()
                 Text("Synchronisiere verschlüsselt …")
                     .font(AppTypography.sectionSubtitle)
                     .foregroundStyle(.secondary)
@@ -575,7 +575,7 @@ struct SettingsView: View {
 
                 if model.isUpdatingNotifications {
                     HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
+                        LoadingIndicator()
                         Text("Mitteilungen werden eingerichtet …")
                             .font(AppTypography.sectionSubtitle)
                             .foregroundStyle(.secondary)

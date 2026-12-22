@@ -765,7 +765,7 @@ private struct MacTransactionsTable: View {
         }
         .overlay(alignment: .bottom) {
             if model.isLoadingPage {
-                ProgressView()
+                LoadingIndicator()
                     .padding(AppSpacing.s)
             }
         }
@@ -1094,8 +1094,7 @@ private struct TransactionInspectorPane: View {
             if showsContent {
                 content
             } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView()
             }
         }
         // Die Pane existiert nur im geöffneten Zustand (fester HStack statt
@@ -1506,7 +1505,7 @@ private struct MobileTransactionsContent: View {
         .navigationLinkIndicatorVisibility(.hidden)
         .overlay(alignment: .bottom) {
             if model.isLoadingPage {
-                ProgressView()
+                LoadingIndicator()
                     .padding(AppSpacing.s)
             }
         }

@@ -73,7 +73,7 @@ struct IOSHomeView: View {
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
             .padding(.bottom, AppSpacing.xl)
         }
-        .bankRefreshable { await model.load() }
+        .syncRefreshable(includingBanks: true) { await model.load() }
         .animation(.snappy, value: bankRefreshStatus)
         .task(id: bankRefreshStatus) {
             // Das Ergebnis nur kurz zeigen, dann blendet die Zeile aus.

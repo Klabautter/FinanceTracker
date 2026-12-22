@@ -62,7 +62,7 @@ struct BackupPasswordSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isWorking {
-                        ProgressView()
+                        LoadingIndicator()
                             .accessibilityLabel(workingLabel)
                     } else {
                         confirmButton
@@ -79,8 +79,7 @@ struct BackupPasswordSheet: View {
             fields
             HStack {
                 if isWorking {
-                    ProgressView()
-                        .controlSize(.small)
+                    LoadingIndicator()
                     Text(workingLabel)
                         .font(.callout)
                         .foregroundStyle(.secondary)

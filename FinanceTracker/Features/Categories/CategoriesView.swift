@@ -196,7 +196,6 @@ struct CategoriesView: View {
             Text(block.message)
         }
         .workspaceNavigationTitle(String(localized: "Kategorien"))
-        .syncRefreshable { await model.load() }
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         #if os(macOS)
         // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
@@ -217,12 +216,16 @@ struct CategoriesView: View {
             // Eigene ScrollView mit Lade-/Fehlerzustand, nicht verschachteln.
             TagsView(dependencies: dependencies, embedded: true)
         } else {
+            // Herunterziehen je Reiter an der eigenen Liste: Von außen
+            // folgt `PullString` nur der zuerst gezeigten.
             #if os(iOS)
             if activeTab == .categories {
                 mobileCategoryList
+                    .syncRefreshable { await model.load() }
                     .accessibilityIdentifier("screen-ready-categories")
             } else {
                 mobileRulesList
+                    .syncRefreshable { await model.load() }
                     .accessibilityIdentifier("screen-ready-categories")
             }
             #else
@@ -247,6 +250,7 @@ struct CategoriesView: View {
                 .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .syncRefreshable { await model.load() }
             .accessibilityIdentifier("screen-ready-categories")
             #endif
         }
@@ -387,7 +391,7 @@ struct CategoriesView: View {
             } label: {
                 if model.isApplyingRules {
                     HStack(spacing: 8) {
-                        ProgressView()
+                        LoadingIndicator()
                         Text("Wende Regeln an …")
                     }
                 } else {
@@ -516,7 +520,7 @@ struct CategoriesView: View {
                 } label: {
                     if model.isApplyingRules {
                         HStack(spacing: 8) {
-                            ProgressView()
+                            LoadingIndicator()
                             Text("Wende Regeln an …")
                         }
                     } else {

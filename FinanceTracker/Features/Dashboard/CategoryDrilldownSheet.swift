@@ -200,7 +200,7 @@ struct CategoryDrilldownSheet: View {
                 Task { await model.loadNextPage() }
             } label: {
                 if model.isLoadingPage {
-                    ProgressView()
+                    LoadingIndicator()
                 } else {
                     Text("Weitere laden")
                 }

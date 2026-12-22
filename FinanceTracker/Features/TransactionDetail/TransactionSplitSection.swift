@@ -19,7 +19,7 @@ struct TransactionSplitSection: View {
         Section("Split") {
             switch ScreenState(load: loadState, hasContent: !splits.isEmpty) {
             case .loading:
-                ProgressView()
+                LoadingIndicator()
             case .failed(let message):
                 InlineNotice(message: message, tone: .critical)
                 retryButton
