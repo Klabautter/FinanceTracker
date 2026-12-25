@@ -1,9 +1,13 @@
 name: CI
 
+# The appcast is written by Scripts/release.sh after the tested code is pushed;
+# no build or test reads it. A push that changes anything else still runs.
 on:
   push:
     branches: [main]
+    paths-ignore: [appcast.xml]
   pull_request:
+    paths-ignore: [appcast.xml]
   workflow_dispatch:
 
 env:
