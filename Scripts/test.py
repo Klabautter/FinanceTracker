@@ -14,11 +14,16 @@ Betroffen sind geänderte Testdateien und alle, die einen Typ aus einer
 geänderten Quelldatei nennen. Das ist eine Näherung: Vor einem Release laufen
 alle Tests (`release.sh`). Es gilt der normale DerivedData-Ordner, damit nichts
 doppelt gebaut wird, und der Build lässt Kerne für andere Arbeit frei.
+
+Läufe aus mehreren Terminals, Agenten oder Worktrees reihen sich ein: Es baut
+immer nur einer, sonst teilen sie sich Kerne und Speicher und alle dauern länger.
 """
-import argparse, os, re, subprocess, sys, tempfile, time
+import argparse, contextlib, fcntl, os, re, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = "FinanceTrackerTests_macOS"
+# Gilt für alle Worktrees dieses Macs, deshalb nicht im Projektordner.
+BUILD_LOCK = f"/tmp/financetracker-build-{os.getuid()}.lock"
 PERFORMANCE = ["PerformanceBudgetTests", "PerformanceSmokeTests"]
 # Prüfen den Quelltext selbst und nennen deshalb keine Typen.
 SOURCE_GUARDS = ["DesignTokenGuardTests", "LocalizationCoverageTests"]
@@ -75,6 +80,23 @@ def affected(since):
     return sorted(selected - set(PERFORMANCE))
 
 
+@contextlib.contextmanager
+def build_turn():
+    """Wartet, bis kein anderer Lauf baut. Das System gibt die Sperre frei,
+    sobald der Prozess endet, auch nach einem Abbruch."""
+    with open(BUILD_LOCK, "a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.seek(0)
+            print("Warte auf einen anderen Lauf:", lock.read().strip() or "unbekannt", flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        lock.truncate(0)
+        lock.write(f"{ROOT}, Prozess {os.getpid()}")
+        lock.flush()
+        yield
+
+
 def xcodebuild(action, scheme, destination, *extra):
     """Führt xcodebuild aus und liefert (erfolgreich, Protokollpfad)."""
     log = os.path.join(tempfile.gettempdir(), f"financetracker-{action}-{scheme}.log")
@@ -119,6 +141,11 @@ def main():
     print("Alle Unit-Tests" if selected is None else f"{len(selected)} Testgruppen: {', '.join(selected) or 'keine'}")
     if args.list:
         return
+    with build_turn():
+        run(args, selected)
+
+
+def run(args, selected):
     subprocess.run(["xcodegen", "generate", "--quiet"], cwd=ROOT, check=True)
     start = time.time()
     passed = True
