@@ -4,7 +4,7 @@
 # Reihenfolge, in der der Update-Check der Nutzer nie auf eine fehlende ZIP
 # zeigt. Aufbau wie in PDFdownsize.
 #
-# Aufruf:  Scripts/release.sh [--dry-run]
+# Aufruf:  Scripts/release.sh [--dry-run] [--from-dry-run]
 #
 # Ablauf:
 #   1. Vorprüfung: RELEASE_NOTES.md vorhanden, Arbeitsbaum sauber, gh
@@ -45,6 +45,11 @@
 #
 # --dry-run: Build, Notarisierung, ZIP und Appcast laufen echt (im
 # Arbeitsbaum), Push, Tag und Release werden nur angezeigt.
+#
+# --from-dry-run: veröffentlicht genau die ZIP des letzten vollständigen
+# Trockenlaufs, statt alles noch einmal zu testen, zu bauen und zu
+# notarisieren. Geht nur für denselben Commit und eine unveränderte ZIP;
+# Signatur, Notarisierung und Version werden erneut geprüft.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,11 +64,15 @@ NOTARY_PROFILE="${FT_NOTARY_PROFILE:-financetracker-notary}"
 PROVISIONING_PROFILE="${FT_PROVISIONING_PROFILE:-FinanceTracker Developer ID}"
 DERIVED="${FT_DERIVED_DATA:-$ROOT/build/release}"
 NOTES_FILE="$ROOT/RELEASE_NOTES.md"
+# .noindex: Spotlight soll hier nichts finden.
+RECEIPT_DIR="$ROOT/build/dry-run.noindex/macos"
 DRY_RUN=0
+FROM_DRY_RUN=0
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
-        *) echo "Unbekanntes Argument: $arg" >&2; echo "Aufruf: Scripts/release.sh [--dry-run]" >&2; exit 2 ;;
+        --from-dry-run) FROM_DRY_RUN=1 ;;
+        *) echo "Unbekanntes Argument: $arg" >&2; echo "Aufruf: Scripts/release.sh [--dry-run] [--from-dry-run]" >&2; exit 2 ;;
     esac
 done
 
@@ -92,6 +101,12 @@ SUMMARY="$(head -n 1 "$NOTES_FILE")"
 FEED="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' Config/FinanceTracker.macOS.Info.plist)"
 [ "$FEED" = "https://raw.githubusercontent.com/$REPO/main/appcast.xml" ] || {
     echo "SUFeedURL ($FEED) passt nicht zu REPO=$REPO." >&2; exit 1; }
+
+# Der Trockenlauf hat appcast.xml neu geschrieben. Ist es noch genau diese
+# Fassung, darf sie weg: Sie kommt unten aus der Ablage zurück.
+if [ "$FROM_DRY_RUN" = 1 ] && cmp -s appcast.xml "$RECEIPT_DIR/appcast.xml"; then
+    git checkout -q -- appcast.xml
+fi
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Arbeitsbaum ist nicht sauber, erst committen, das Release zeigt auf HEAD:" >&2
@@ -129,6 +144,11 @@ if [ "$DRY_RUN" = 0 ]; then
 fi
 echo "   Version $VERSION, Tag $TAG, Notizen: $SUMMARY"
 
+# Prüft, baut, signiert, notarisiert und packt: setzt ZIP und BUILD, schreibt
+# appcast.xml.
+build_release() {
+# Ab hier entsteht eine neue ZIP: Ein früherer Trockenlauf gilt nicht mehr.
+rm -rf "$RECEIPT_DIR"
 IDENTITY="${FT_SIGNING_IDENTITY:-}"
 if [ -z "$IDENTITY" ]; then
     IDENTITY="$(security find-identity -v -p codesigning \
@@ -325,6 +345,54 @@ XML
 # Die gebaute App steckt in der ZIP; eine zweite FinanceTracker.app im
 # Projektordner tauchte sonst in Spotlight neben der installierten auf.
 rm -rf "$APP"
+}
+
+# Merkt sich einen vollständigen Trockenlauf für --from-dry-run.
+write_receipt() {
+    mkdir -p "$RECEIPT_DIR"
+    cp appcast.xml "$RECEIPT_DIR/appcast.xml"
+    printf '%s\n' "$(git rev-parse HEAD)" "$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" "$BUILD" \
+        >"$RECEIPT_DIR/receipt"
+}
+
+# Übernimmt die ZIP des letzten Trockenlaufs, wenn sie zu HEAD gehört und
+# unverändert, signiert und notarisiert ist: setzt ZIP und BUILD, schreibt
+# appcast.xml.
+reuse_dry_run() {
+    ZIP="$ROOT/build/FinanceTracker-$VERSION.zip"
+    [ -f "$RECEIPT_DIR/receipt" ] && [ -f "$ZIP" ] || {
+        echo "Kein vollständiger Trockenlauf gefunden: erst Scripts/release.sh --dry-run." >&2; exit 1; }
+    local commit sha unpacked app
+    { read -r commit; read -r sha; read -r BUILD; } <"$RECEIPT_DIR/receipt"
+    [ "$commit" = "$(git rev-parse HEAD)" ] || {
+        echo "Der Trockenlauf gehört zu ${commit:0:7}, HEAD ist $(git rev-parse --short HEAD): neu ausführen." >&2; exit 1; }
+    [ "$sha" = "$(shasum -a 256 "$ZIP" | cut -d' ' -f1)" ] || {
+        echo "$ZIP ist nicht mehr die ZIP des Trockenlaufs: neu ausführen." >&2; exit 1; }
+
+    unpacked="$(mktemp -d "${TMPDIR:-/tmp}/ft-release.XXXXXX")"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$unpacked'" EXIT
+    ditto -x -k "$ZIP" "$unpacked"
+    app="$unpacked/FinanceTracker.app"
+    codesign --verify --deep --strict "$app"
+    xcrun stapler validate "$app" >/dev/null
+    spctl --assess --type execute "$app" || { echo "Gatekeeper lehnt die App ab." >&2; exit 1; }
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION" ] \
+        && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$BUILD" ] || {
+        echo "Die ZIP enthält nicht Version $VERSION (Build $BUILD)." >&2; exit 1; }
+
+    sed "s|<pubDate>.*</pubDate>|<pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>|" \
+        "$RECEIPT_DIR/appcast.xml" >"$ROOT/appcast.xml"
+}
+
+if [ "$FROM_DRY_RUN" = 1 ]; then
+    echo "→ Übernehme die geprüfte ZIP des Trockenlaufs …"
+    reuse_dry_run
+else
+    build_release
+    # Ein Trockenlauf ohne Tests taugt nicht als Vorlage.
+    if [ "$DRY_RUN" = 1 ] && [ "${FT_SKIP_TESTS:-0}" != 1 ]; then write_receipt; fi
+fi
 
 echo
 echo "Version $VERSION (Build $BUILD)"
@@ -365,6 +433,7 @@ echo
 if [ "$DRY_RUN" = 1 ]; then
     echo "Trockenlauf beendet. Nichts gepusht, kein Tag, kein Release."
     echo "appcast.xml im Arbeitsbaum ist neu geschrieben: git checkout appcast.xml, falls unerwünscht."
+    [ ! -f "$RECEIPT_DIR/receipt" ] || echo "Genau diese ZIP veröffentlichen: Scripts/release.sh --from-dry-run"
 else
     echo "Fertig: https://github.com/$REPO/releases/tag/$TAG"
 fi
