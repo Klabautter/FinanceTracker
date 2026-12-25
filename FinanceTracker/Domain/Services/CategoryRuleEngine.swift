@@ -144,7 +144,9 @@ struct CategoryRuleEngine: Sendable {
         return containsTokenSequence(inputTokens, needleTokens)
     }
 
-    private static func containsTokenSequence(
+    /// Wie oben, für Aufrufer, die ihre Tokens schon haben: In Schleifen
+    /// über viele Suchbegriffe wird der Text so nur einmal zerlegt.
+    static func containsTokenSequence(
         _ inputTokens: [Substring],
         _ needleTokens: [String]
     ) -> Bool {

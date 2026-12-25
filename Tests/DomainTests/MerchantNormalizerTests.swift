@@ -153,4 +153,34 @@ struct MerchantPipelineIntegrationTests {
         #expect(engine.apply([try #require(rule)], to: &secondPurchase))
         #expect(secondPurchase.categoryID == firstPurchase.categoryID)
     }
+
+    /// Vorbereitete Schlüsselwörter und Händler-Tokens treffen genau das,
+    /// was der Vergleich der ganzen Texte trifft.
+    @Test("Vorbereitete Tokens treffen wie der Textvergleich")
+    func preparedTokensMatchTextComparison() {
+        let normalizer = MerchantNormalizer()
+        let descriptors = [
+            "REWE SAGT DANKE 832741", "SPARKASSE MUENCHEN", "UBER   TRIP", "McDonald's Wien", "ÖBB Ticket",
+            "Wiener-Linien Shop", "Media Markt 12", "dm", "Bäckerei Müller", "  ", "123456"
+        ]
+        for raw in descriptors {
+            let key = CategoryRuleEngine.normalizedKey(raw)
+            let expected = MerchantNormalizer.builtinRules.first { rule in
+                rule.keywords.contains {
+                    CategoryRuleEngine.containsTokenSequence(key, CategoryRuleEngine.normalizedKey($0))
+                }
+            }?.canonicalName
+            if let expected { #expect(normalizer.canonicalDisplayName(from: raw) == expected, "\(raw)") }
+
+            let merchants = [Merchant(displayName: "Linien"), Merchant(displayName: "Bäckerei", aliases: ["Danke 832741"])]
+            let match = merchants.first { merchant in
+                ([merchant.displayName] + merchant.aliases).contains {
+                    CategoryRuleEngine.containsTokenSequence(key, CategoryRuleEngine.normalizedKey($0))
+                }
+            }
+            if let match {
+                #expect(normalizer.resolve(rawDescriptor: raw, knownMerchants: merchants).merchantID == match.id, "\(raw)")
+            }
+        }
+    }
 }

@@ -44,7 +44,21 @@ struct MerchantNormalizer: Sendable {
         Rule(keywords: ["SHOKZ"], canonicalName: "Shokz")
     ]
 
-    private let rules: [Rule]
+    /// Schlüsselwörter einmal normalisiert und zerlegt, statt für jeden
+    /// Händlernamen neu.
+    private struct CompiledRule: Sendable {
+        let needles: [[String]]
+        let canonicalName: String
+
+        init(_ rule: Rule) {
+            needles = rule.keywords.map { MerchantKeyIndex.tokens(CategoryRuleEngine.normalizedKey($0)) }
+            canonicalName = rule.canonicalName
+        }
+    }
+
+    private static let compiledBuiltinRules = builtinRules.map(CompiledRule.init)
+
+    private let rules: [CompiledRule]
 
     static let maxFallbackWords = 4
 
@@ -61,8 +75,12 @@ struct MerchantNormalizer: Sendable {
             .filter { $0.isLetter }
     }
 
-    init(rules: [Rule] = MerchantNormalizer.builtinRules) {
-        self.rules = rules
+    init() {
+        rules = Self.compiledBuiltinRules
+    }
+
+    init(rules: [Rule]) {
+        self.rules = rules.map(CompiledRule.init)
     }
 
     func normalizedKey(_ input: String) -> String {
@@ -76,12 +94,10 @@ struct MerchantNormalizer: Sendable {
         let key = normalizedKey(cleaned)
         guard !key.isEmpty else { return nil }
 
-        for rule in rules {
-            for keyword in rule.keywords {
-                if CategoryRuleEngine.containsTokenSequence(key, normalizedKey(keyword)) {
-                    return rule.canonicalName
-                }
-            }
+        let keyTokens = key.split(separator: " ")
+        for rule in rules
+        where rule.needles.contains(where: { CategoryRuleEngine.containsTokenSequence(keyTokens, $0) }) {
+            return rule.canonicalName
         }
 
         // Kartenauszüge hängen Metadaten („Location: …", „Original: …", „Card ending …")
@@ -141,14 +157,15 @@ struct MerchantNormalizer: Sendable {
         }
 
         let descriptorKey = normalizedKey(rawDescriptor)
+        let descriptorTokens = descriptorKey.split(separator: " ")
         let displayKey = normalizedKey(displayName)
 
         for entry in index.entries {
             let merchant = entry.merchant
-            for candidateKey in entry.keys {
+            for (candidateKey, candidateTokens) in zip(entry.keys, entry.keyTokens) {
                 guard !candidateKey.isEmpty else { continue }
 
-                if CategoryRuleEngine.containsTokenSequence(descriptorKey, candidateKey)
+                if CategoryRuleEngine.containsTokenSequence(descriptorTokens, candidateTokens)
                     || displayKey == candidateKey {
                     var updatedMerchant = merchant
                     let alreadyKnown = entry.keys.contains(descriptorKey)
@@ -181,8 +198,10 @@ struct MerchantNormalizer: Sendable {
 /// Reihenfolge der Liste (der erste Treffer gewinnt wie bisher).
 struct MerchantKeyIndex: Sendable {
     struct Entry: Sendable {
-        var merchant: Merchant
-        var keys: [String]
+        let merchant: Merchant
+        let keys: [String]
+        /// `keys`, in Wörter zerlegt (gleiche Reihenfolge).
+        let keyTokens: [[String]]
     }
 
     private(set) var entries: [Entry]
@@ -206,9 +225,11 @@ struct MerchantKeyIndex: Sendable {
     }
 
     private static func entry(_ merchant: Merchant) -> Entry {
-        Entry(
-            merchant: merchant,
-            keys: ([merchant.displayName] + merchant.aliases).map(CategoryRuleEngine.normalizedKey)
-        )
+        let keys = ([merchant.displayName] + merchant.aliases).map(CategoryRuleEngine.normalizedKey)
+        return Entry(merchant: merchant, keys: keys, keyTokens: keys.map(tokens))
+    }
+
+    static func tokens(_ key: String) -> [String] {
+        key.split(separator: " ").map(String.init)
     }
 }

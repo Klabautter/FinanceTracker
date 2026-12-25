@@ -36,7 +36,15 @@ enum TransactionFingerprinter {
         }
         let canonical = parts.joined(separator: "|")
         let digest = SHA256.hash(data: Data(canonical.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return hexString(digest)
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
+    /// Wie `String(format: "%02x")` je Byte, ohne dessen Aufwand: Beim
+    /// Import entsteht für jede Zeile mindestens ein Fingerprint.
+    static func hexString(_ bytes: some Sequence<UInt8>) -> String {
+        String(decoding: bytes.flatMap { [hexDigits[Int($0 >> 4)], hexDigits[Int($0 & 0x0f)]] }, as: UTF8.self)
     }
 
     /// Kanonische Betragsdarstellung für den Fingerprint.

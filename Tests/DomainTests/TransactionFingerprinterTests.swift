@@ -121,4 +121,11 @@ struct TransactionFingerprinterTests {
         #expect(fp(10) != fp(Decimal(string: "10.004")!))
         #expect(fp(-43.270) == fp(Decimal(string: "-43.27")!))
     }
+
+    /// Fingerprints sind gespeichert: Die Schreibweise darf sich nie ändern.
+    @Test("Hex-Text bleibt wie mit String(format:), für jedes Byte")
+    func hexStringMatchesFormat() {
+        let bytes = (0...255).map(UInt8.init)
+        #expect(TransactionFingerprinter.hexString(bytes) == bytes.map { String(format: "%02x", $0) }.joined())
+    }
 }
