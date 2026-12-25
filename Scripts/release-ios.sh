@@ -1,7 +1,7 @@
 #!/bin/bash
 # Baut, archiviert und lädt die iOS-App für internes TestFlight hoch.
 #
-# Aufruf:  Scripts/release-ios.sh [--dry-run] [--yes]
+# Aufruf:  Scripts/release-ios.sh [--dry-run | --from-dry-run] [--yes]
 #
 # Ablauf:
 #   1. Vorprüfung: Arbeitsbaum sauber, XcodeGen-Version passend, Team-ID
@@ -19,28 +19,38 @@
 #
 # --dry-run: Projekt, Lokalisierung und vollständiges iOS-Release-Archive
 # laufen echt; der Upload nach App Store Connect wird nur angezeigt.
+#
+# --from-dry-run: lädt genau das Archive des letzten Trockenlaufs hoch, statt
+# dasselbe noch einmal zu archivieren. Geht nur für denselben Stand (appcast.xml
+# darf neuer sein, der Mac-Release schreibt es). Signatur, Version, Build und
+# iCloud-Entitlements werden erneut geprüft.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 DRY_RUN=0
+FROM_DRY_RUN=0
 ASSUME_YES=0
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
+        --from-dry-run) FROM_DRY_RUN=1 ;;
         --yes|-y) ASSUME_YES=1 ;;
         *)
             echo "Unbekanntes Argument: $arg" >&2
-            echo "Aufruf: Scripts/release-ios.sh [--dry-run] [--yes]" >&2
+            echo "Aufruf: Scripts/release-ios.sh [--dry-run | --from-dry-run] [--yes]" >&2
             exit 2 ;;
     esac
 done
+[ "$DRY_RUN$FROM_DRY_RUN" != 11 ] || { echo "--dry-run und --from-dry-run schließen sich aus." >&2; exit 2; }
 
 WORK_DIR="$ROOT/build/ios-release"
 ARCHIVE="$WORK_DIR/FinanceTracker-iOS.xcarchive"
 EXPORT_DIR="$WORK_DIR/export"
 EXPORT_PLIST="$WORK_DIR/ExportOptions.plist"
+# Archive des letzten Trockenlaufs. .noindex: Spotlight soll es nicht finden.
+KEPT_DIR="$ROOT/build/dry-run.noindex/ios"
 ARCHIVE_LOG="$ROOT/build/release-ios-archive.log"
 EXPORT_LOG="$ROOT/build/release-ios-export.log"
 
@@ -96,6 +106,16 @@ echo "   Version $VERSION (Build $BUILD), Team-ID: $TEAM_ID"
 
 # --- 2. Projekt erzeugen & prüfen -------------------------------------------
 
+AUTH_ARGS=(-allowProvisioningUpdates)
+if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
+    AUTH_ARGS+=(
+        -authenticationKeyPath "$ASC_KEY_PATH"
+        -authenticationKeyID "$ASC_KEY_ID"
+        -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    )
+fi
+
+archive_app() {
 echo "→ Erzeuge Projekt …"
 xcodegen generate >/dev/null
 
@@ -109,15 +129,6 @@ fi
 
 mkdir -p "$WORK_DIR" "$ROOT/build"
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
-
-AUTH_ARGS=(-allowProvisioningUpdates)
-if [ -n "${ASC_KEY_PATH:-}" ] && [ -n "${ASC_KEY_ID:-}" ] && [ -n "${ASC_ISSUER_ID:-}" ]; then
-    AUTH_ARGS+=(
-        -authenticationKeyPath "$ASC_KEY_PATH"
-        -authenticationKeyID "$ASC_KEY_ID"
-        -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-    )
-fi
 
 echo "→ Archiviere FinanceTracker-iOS ($VERSION, Build $BUILD) …"
 if ! xcodebuild archive \
@@ -133,6 +144,21 @@ if ! xcodebuild archive \
     grep -E " error: " "$ARCHIVE_LOG" | head -20 >&2 || true
     echo "iOS-Archive fehlgeschlagen. Ausgabe: $ARCHIVE_LOG" >&2
     exit 1
+fi
+}
+
+if [ "$FROM_DRY_RUN" = 1 ]; then
+    echo "→ Übernehme das Archive des Trockenlaufs …"
+    ARCHIVE="$KEPT_DIR/FinanceTracker-iOS.xcarchive"
+    [ -f "$KEPT_DIR/commit" ] && [ -d "$ARCHIVE" ] || {
+        echo "Kein Trockenlauf gefunden: erst Scripts/release-ios.sh --dry-run." >&2; exit 1; }
+    # Der Mac-Release committet dazwischen appcast.xml; die iOS-App enthält es nicht.
+    git diff --quiet "$(cat "$KEPT_DIR/commit")" HEAD -- . ':(exclude)appcast.xml' || {
+        echo "Seit dem Trockenlauf hat sich der Stand geändert: neu ausführen." >&2; exit 1; }
+    mkdir -p "$WORK_DIR"
+    codesign --verify --deep --strict "$ARCHIVE/Products/Applications/FinanceTracker.app"
+else
+    archive_app
 fi
 
 APP="$ARCHIVE/Products/Applications/FinanceTracker.app"
@@ -153,6 +179,13 @@ APP_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || tru
     exit 1
 }
 echo "   Archive erstellt und geprüft ($BUILT_VERSION, Build $BUILT_BUILD, iCloud-Entitlements vorhanden)."
+
+if [ "$DRY_RUN" = 1 ]; then
+    rm -rf "$KEPT_DIR"
+    mkdir -p "$KEPT_DIR"
+    mv "$ARCHIVE" "$KEPT_DIR/"
+    git rev-parse HEAD >"$KEPT_DIR/commit"
+fi
 
 # --- 4. Export & Upload nach TestFlight -------------------------------------
 
@@ -184,6 +217,7 @@ if [ "$DRY_RUN" = 1 ]; then
     echo "Trockenlauf beendet. Folgender Upload würde ausgeführt:"
     echo "   xcodebuild -exportArchive -archivePath <Archive> -exportOptionsPlist <ExportOptions.plist> -exportPath <ExportDir> (TestFlight Internal Only)"
     echo "   Nichts hochgeladen."
+    echo "   Genau dieses Archive hochladen: Scripts/release-ios.sh --from-dry-run"
     exit 0
 fi
 
@@ -207,6 +241,9 @@ if ! xcodebuild -exportArchive \
     echo "Upload nach TestFlight fehlgeschlagen. Ausgabe: $EXPORT_LOG" >&2
     exit 1
 fi
+
+# Hochgeladen: Das Archive des Trockenlaufs wird nicht mehr gebraucht.
+rm -rf "$KEPT_DIR"
 
 echo
 echo "Fertig: FinanceTracker-iOS $VERSION (Build $BUILD) wurde nach TestFlight hochgeladen."
