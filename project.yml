@@ -37,6 +37,12 @@ settings:
     # Der Compiler sammelt alle übersetzbaren Texte für Localizable.xcstrings.
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  configs:
+    # Ohne konkretes Gerät (`generic/platform=iOS Simulator`, so bauen die
+    # Skripte) übersetzt Xcode sonst alles zweimal, auch für Intel-Macs.
+    # Simulator-Builds laufen nur auf diesem Mac; Archive sind nicht betroffen.
+    Debug:
+      "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 
 _targets_common: &target_common
   GENERATE_INFOPLIST_FILE: YES
