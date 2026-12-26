@@ -28685,6 +28685,16 @@
         }
       }
     },
+    "iCloud-Sync wird dabei ausgeschaltet; andere Geräte und iCloud behalten ihre Daten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This turns off iCloud Sync; other devices and iCloud keep their data."
+          }
+        }
+      }
+    },
     "iCloud-Synchronisation fehlgeschlagen (Code %lld). Bitte später erneut versuchen." : {
       "localizations" : {
         "de" : {

@@ -125,6 +125,35 @@ struct ImportModelTests {
         _ = dependencies
     }
 
+    @Test("Import, Rücknahme und erneuter Import schreiben die Abhebung nur einmal ins Bargeldkonto")
+    func rollbackRemovesCashMirror() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let preferences = InMemoryAppPreferences()
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, preferences: preferences)
+        let card = Account(name: "Karte", type: .creditCard, currency: .eur, source: .csvImport)
+        let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([card, cash])
+        preferences.setCashWithdrawalTargetAccountID(cash.id)
+        let model = ImportModel(dependencies: dependencies)
+        await model.loadAccounts()
+        model.selectedAccountID = card.id
+        let url = try writeTempCSV("atm", """
+        timestamp,type,description,status,amount,currency
+        2026-08-20 12:00:00 UTC,card_spend,GELDAUTOMAT WIEN,CLEARED,100,EUR
+        """)
+        var cashQuery = TransactionQuery()
+        cashQuery.accountIDs = [cash.id]
+
+        await model.prepareFile(at: url)
+        await model.confirmImport()
+        #expect(try await dependencies.transactionRepository.transactions(matching: cashQuery).map(\.amount.amount) == [100])
+        await model.rollbackLastImport()
+        #expect(try await dependencies.transactionRepository.count() == 0)
+        await model.prepareFile(at: url)
+        await model.confirmImport()
+        #expect(try await dependencies.transactionRepository.transactions(matching: cashQuery).map(\.amount.amount) == [100])
+    }
+
     @Test("Eine laufende Vorschau lässt sich nicht durch Rücknahme eines älteren Imports entwerten")
     func rollbackRequiresClosedPreview() async throws {
         let (dependencies, model) = try await makeModelWithAccount()

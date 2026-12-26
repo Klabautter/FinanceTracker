@@ -22,8 +22,8 @@ struct MirrorCashWithdrawal: Sendable {
     let accountRepository: any AccountRepository
     let preferences: any AppPreferences
 
-    static func mirrorExternalID(for source: Transaction) -> String {
-        "cash-mirror:\(source.id.uuidString)"
+    static func mirrorExternalID(for sourceID: UUID) -> String {
+        "cash-mirror:\(sourceID.uuidString)"
     }
 
     /// Manuell ausgelöst (Kontextmenü): `source` muss eine Ausgabe auf einem
@@ -33,7 +33,7 @@ struct MirrorCashWithdrawal: Sendable {
               source.status.isEffective else { return .notEligible }
         guard source.amount.currency == cash.currency else { return .currencyMismatch }
 
-        let externalID = Self.mirrorExternalID(for: source)
+        let externalID = Self.mirrorExternalID(for: source.id)
         var query = TransactionQuery()
         query.accountIDs = [cash.id]
         query.sources = [.manual]

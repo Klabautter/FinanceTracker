@@ -70,6 +70,14 @@ final class CloudSyncCoordinator {
         await syncNow(dependencies: dependencies)
     }
 
+    /// Trennt dieses Gerät vom Sync, bevor lokal alles gelöscht wird. Sonst
+    /// ginge das Löschen als Änderung an alle anderen Geräte.
+    func disconnectBeforeReset(dependencies: Dependencies) async throws {
+        await setEnabled(false, dependencies: dependencies)
+        try await stateStore.reset()
+        lastSyncedAt = nil
+    }
+
     func setSyncBankCredentialsEnabled(_ enabled: Bool, dependencies: Dependencies) async {
         dependencies.preferences.setICloudBankCredentialsSyncEnabled(enabled)
         syncBankCredentialsEnabled = enabled
@@ -158,8 +166,14 @@ final class CloudSyncCoordinator {
         )
 
         do {
-            let summary = try await dependencies.bankSyncCoordinator.runExclusively {
-                try await engine.synchronize()
+            let summary: SyncSummary? = try await dependencies.bankSyncCoordinator.runExclusively {
+                // Beim Warten abgeschaltet (z. B. „Alle Daten löschen“).
+                guard await self.isEnabled else { return nil }
+                return try await engine.synchronize()
+            }
+            guard let summary else {
+                status = .disabled
+                return
             }
             lastSummary = summary
             let savedState = await stateStore.load()

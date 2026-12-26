@@ -114,8 +114,19 @@ extension PersistenceModelActor {
         for goal in try modelContext.fetch(goalDescriptor) {
             modelContext.delete(goal)
         }
+        try deleteBudgetAmountHistory(budgetID: id)
         if modelContext.hasChanges {
             try modelContext.save()
+        }
+    }
+
+    /// Die Betragshistorie gehört zum Budget: Zeilen ohne Budget ließen jedes
+    /// spätere Backup scheitern. Speichert NICHT.
+    private func deleteBudgetAmountHistory(budgetID: UUID) throws {
+        for row in try modelContext.fetch(FetchDescriptor<SDBudgetAmountHistoryEntity>(
+            predicate: #Predicate { $0.budgetID == budgetID }
+        )) {
+            modelContext.delete(row)
         }
     }
 
@@ -142,6 +153,7 @@ extension PersistenceModelActor {
         for goal in try modelContext.fetch(goalDescriptor) {
             modelContext.delete(goal)
         }
+        try deleteBudgetAmountHistory(budgetID: id)
 
         if modelContext.hasChanges {
             try modelContext.save()
@@ -246,11 +258,12 @@ extension PersistenceModelActor {
 
     func deleteTag(id: UUID) throws {
         do {
-            // Roadmap #14 / WP19: Relationen entfernen (Transaktionen bleiben
-            // unverändert) und die Tag-ID aus den Annotationen bereinigen.
+            // Relationen entfernen und die Tag-ID aus Buchungen, Annotationen
+            // und Budgets bereinigen.
             // Alles in EINEM Save; schlägt schon das Lesen/Stagen fehl (z. B.
             // unlesbare Annotation), macht `rollback()` den gesamten Kontext
             // sauber rückgängig (§18/§23).
+            try stageTagIDRemovalFromTransactions { $0 == id }
             try stageTagIDRemovalFromAnnotations(id)
             try stageTagIDRemovalFromBudgets(id)
 
@@ -303,6 +316,42 @@ extension PersistenceModelActor {
             ids.removeAll { $0 == tagID }
             budget.tagIDsJSON = ids.isEmpty ? nil : JSONCoding.encodeUUIDs(ids)
             budget.updatedAt = now
+        }
+    }
+
+    /// Von Hand erfasste Buchungen tragen ihre Tags auch selbst. Ohne Speichern.
+    @discardableResult
+    private func stageTagIDRemovalFromTransactions(where isRemoved: (UUID) -> Bool) throws -> Int {
+        let now = Date()
+        var changed = 0
+        for entity in try modelContext.fetch(FetchDescriptor<SDTransactionEntity>(
+            predicate: #Predicate { $0.tagIDsJSON != nil }
+        )) {
+            guard let ids = try decodeTagIDs(entity.tagIDsJSON), ids.contains(where: isRemoved) else { continue }
+            let remaining = ids.filter { !isRemoved($0) }
+            entity.tagIDsJSON = remaining.isEmpty ? nil : try JSONEncoder().encode(remaining)
+            entity.updatedAt = now
+            changed += 1
+        }
+        return changed
+    }
+
+    /// Reste früherer Löschungen, die jedes Backup blockierten: Betrags-
+    /// historie ohne Budget und gelöschte Tags an Buchungen. Läuft beim
+    /// Start, speichert selbst und liefert die Anzahl geänderter Zeilen.
+    func repairDanglingReferences() throws -> Int {
+        do {
+            let budgetIDs = Set(try modelContext.fetch(FetchDescriptor<SDBudget2Entity>()).map(\.id))
+            let orphans = try modelContext.fetch(FetchDescriptor<SDBudgetAmountHistoryEntity>())
+                .filter { !budgetIDs.contains($0.budgetID) }
+            orphans.forEach(modelContext.delete)
+            let tagIDs = Set(try modelContext.fetch(FetchDescriptor<SDTagEntity>()).map(\.id))
+            let repaired = try stageTagIDRemovalFromTransactions { !tagIDs.contains($0) }
+            if modelContext.hasChanges { try modelContext.save() }
+            return orphans.count + repaired
+        } catch {
+            modelContext.rollback()
+            throw error
         }
     }
 

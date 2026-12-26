@@ -309,7 +309,8 @@ final class LocalTransactionRepository: TransactionRepository {
     func purgeOrphanedDependents() async throws -> Int {
         // Mit der Reparatur beim Start: fehlende Sortierdaten nachtragen.
         let backfilled = try await persistence.backfillMissingSortDates()
-        return try await persistence.purgeOrphanedTransactionDependents() + backfilled
+        let orphaned = try await persistence.purgeOrphanedTransactionDependents()
+        return try await persistence.repairDanglingReferences() + orphaned + backfilled
     }
 
     func count() async throws -> Int {

@@ -68,11 +68,22 @@ actor CloudSyncEngine {
         }
 
         let masterKey = try keyStore.loadOrCreateMasterKey()
+        // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
+        do {
+            let fetched = try await transport.fetchChanges()
+            return try await merge(fetched, masterKey: masterKey, now: now)
+        } catch {
+            // Nach `confirmFetchedChanges()` kostet das nur eine neue Engine.
+            await transport.discardFetchedChanges()
+            throw error
+        }
+    }
+
+    private func merge(_ fetched: CloudSyncFetchResult, masterKey: Data, now: Date) async throws -> SyncSummary {
+        // Erst nach dem Abruf laden: Er setzt das Manifest zurück, wenn das
+        // iCloud-Konto gewechselt hat oder die Zone fehlt.
         var state = await stateStore.load()
         var summary = SyncSummary()
-
-        // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
-        let fetched = try await transport.fetchChanges()
         summary.unreadableRemoteRecords = fetched.unreadableRecordCount
         let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps, syncedHashes: state.syncedHashes, now: now)
 
@@ -137,6 +148,9 @@ actor CloudSyncEngine {
                 syncedTimestamps: state.syncedTimestamps,
                 lastSyncedAt: nil
             )
+        }
+        try await transport.confirmFetchedChanges()
+        if !fetched.savedRecords.isEmpty || !fetched.deletedRecordIDs.isEmpty {
             if summary.downloaded > 0 {
                 // Mac-Bankabruf vs. iPhone-Wallet-Kurzbefehl: Falls beide Geräte
                 // dieselbe Zahlung vor dem Sync erfasst haben, vor dem Upload

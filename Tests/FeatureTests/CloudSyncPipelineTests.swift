@@ -82,6 +82,11 @@ private actor RelayDeviceTransport: CloudSyncTransporting {
     private let relay: InMemoryCloudRelay
     private var availability: CloudSyncAvailability
     private var seenByDevice: [SyncRecordID: Date] = [:]
+    private(set) var confirmed = 0
+    private(set) var discarded = 0
+
+    func confirmFetchedChanges() { confirmed += 1 }
+    func discardFetchedChanges() { discarded += 1 }
 
     init(relay: InMemoryCloudRelay, availability: CloudSyncAvailability = .available) {
         self.relay = relay
@@ -613,6 +618,46 @@ struct CloudSyncPipelineTests {
             for: CloudKitSyncTransportError.unreadableRecords(count: 2)
         )
         #expect(coordinator.status == .failed(expected))
+    }
+
+    @Test("Geholte Änderungen gelten erst nach dem Einspielen als erledigt")
+    func failedMergeDiscardsFetchedChanges() async throws {
+        let relay = InMemoryCloudRelay()
+        let mac = try makeDevice(relay: relay, keyStore: InMemorySyncKeyStore())
+        defer { try? FileManager.default.removeItem(at: mac.attachmentsDir) }
+        try await mac.dependencies.accountRepository.upsert([Account(name: "Giro", type: .checking, currency: .eur, source: .manual)])
+        _ = try await mac.engine.synchronize()
+        #expect(await mac.transport.confirmed == 1)
+
+        // Anderer Schlüssel: Die geholten Datensätze lassen sich nicht öffnen.
+        let other = try makeDevice(relay: relay, keyStore: InMemorySyncKeyStore())
+        defer { try? FileManager.default.removeItem(at: other.attachmentsDir) }
+        await #expect(throws: (any Error).self) { try await other.engine.synchronize() }
+        #expect(await other.transport.confirmed == 0)
+        #expect(await other.transport.discarded == 1)
+    }
+
+    @Test("Alle Daten löschen trennt zuerst den Sync: das andere Gerät behält alles")
+    func disconnectBeforeResetKeepsOtherDevice() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        try await mac.dependencies.accountRepository.upsert([Account(name: "Giro", type: .checking, currency: .eur, source: .manual)])
+        let coordinator = mac.dependencies.cloudSyncCoordinator
+        await coordinator.setEnabled(true, dependencies: mac.dependencies)
+
+        try await coordinator.disconnectBeforeReset(dependencies: mac.dependencies)
+        try await LocalDataResetService(dependencies: mac.dependencies).wipe()
+        await coordinator.syncNow(dependencies: mac.dependencies)
+        #expect(coordinator.status == .disabled)
+
+        _ = try await iphone.engine.synchronize()
+        #expect(try await iphone.dependencies.accountRepository.accounts().map(\.name) == ["Giro"])
     }
 
     @Test("syncIfEnabled holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")

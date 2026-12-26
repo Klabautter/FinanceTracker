@@ -40,6 +40,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     /// ließen (Beleg-Asset fehlt/unlesbar, kein Zeitstempel). Werden
     /// gezählt und als Fehler gemeldet, nie still verworfen (Regel 18).
     private var fetchedUnreadableRecordNames: [String] = []
+    /// Fortschritt des laufenden Fetch-Schritts. Gespeichert wird er erst mit
+    /// `confirmFetchedChanges()`: Bricht der Lauf vor dem Einspielen ab,
+    /// liefert CloudKit dieselben Änderungen beim nächsten Mal erneut.
+    private var pendingEngineState: Data?
+    private var pendingSavedFields: [String: Data] = [:]
+    private var pendingDeletedFieldNames: Set<String> = []
     private var zoneCreated = false
     private var checkedPlannedSpending = false
 
@@ -77,11 +83,37 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             return try await performFetchChanges()
         } catch let error as CKError where Self.requiresTokenReset(error) {
             Self.logger.warning("CloudKit-Change-Token ungültig (Code \(error.code.rawValue, privacy: .public)); setze Sync-State zurück und lade neu.")
-            try? await stateStore.updateEngineState(nil)
-            engine = nil
+            await discardFetchedChanges()
+            if Self.isMissingZone(error) {
+                try await stateStore.reset()
+            } else {
+                try? await stateStore.updateEngineState(nil)
+            }
             zoneCreated = false
             return try await performFetchChanges()
         }
+    }
+
+    func confirmFetchedChanges() async throws {
+        try await stateStore.updateRecordSystemFields(
+            saved: pendingSavedFields,
+            deleted: Array(pendingDeletedFieldNames)
+        )
+        if let pendingEngineState { try await stateStore.updateEngineState(pendingEngineState) }
+        clearPendingProgress()
+    }
+
+    func discardFetchedChanges() async {
+        clearPendingProgress()
+        // Die laufende Engine steht schon hinter den Änderungen; die nächste
+        // beginnt wieder beim gespeicherten Stand.
+        engine = nil
+    }
+
+    private func clearPendingProgress() {
+        pendingEngineState = nil
+        pendingSavedFields = [:]
+        pendingDeletedFieldNames = []
     }
 
     private func performFetchChanges() async throws -> CloudSyncFetchResult {
@@ -104,6 +136,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             // erneut lädt, statt sie dauerhaft zu überspringen. Der Token-Reset
             // muss gelingen, sonst gingen sie still verloren (Regel 18).
             try await stateStore.updateEngineState(nil)
+            pendingEngineState = nil
             self.engine = nil
             Self.logger.error("CloudKit: \(unreadableCount, privacy: .public) Datensätze unlesbar, nicht übernommen.")
         }
@@ -408,10 +441,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
             do {
                 let record = try await database.record(for: id)
-                try? await stateStore.updateRecordSystemFields(
-                    saved: [name: Self.encodeSystemFields(of: record)],
-                    deleted: []
-                )
+                pendingSavedFields[name] = Self.encodeSystemFields(of: record)
                 if let parsed = try Self.parseRecord(record) { fetchedSaves.append(parsed) }
             } catch let error as CKError where error.code == .unknownItem {
                 // Noch auf keinem Gerät festgelegt.
@@ -448,9 +478,25 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     private func ensureZone() async throws {
         guard !zoneCreated else { return }
         let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
-        let zone = CKRecordZone(zoneID: zoneID)
-        _ = try await database.save(zone)
+        do {
+            _ = try await database.recordZone(for: zoneID)
+        } catch let error as CKError where Self.isMissingZone(error) {
+            // Neue oder gelöschte Zone: Dort liegt nichts, was das Manifest als
+            // hochgeladen führt. Ohne Zurücksetzen bliebe sie leer und der
+            // Abgleich meldete trotzdem Erfolg.
+            try await stateStore.reset()
+            clearPendingProgress()
+            engine = nil
+            _ = try await database.save(CKRecordZone(zoneID: zoneID))
+        }
         zoneCreated = true
+    }
+
+    private static func isMissingZone(_ error: CKError) -> Bool {
+        if error.code == .zoneNotFound || error.code == .userDeletedZone { return true }
+        return error.partialErrorsByItemID?.values.contains { itemError in
+            (itemError as? CKError).map(isMissingZone) ?? false
+        } ?? false
     }
 
     static func requiresTokenReset(_ error: CKError) -> Bool {
@@ -476,15 +522,15 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         switch event {
         case .stateUpdate(let update):
             if let data = try? JSONEncoder().encode(update.stateSerialization) {
-                try? await stateStore.updateEngineState(data)
+                pendingEngineState = data
             }
 
         case .fetchedRecordZoneChanges(let changes):
-            var savedFields: [String: Data] = [:]
-            var deletedFieldNames: [String] = []
             for modification in changes.modifications {
                 guard modification.record.recordID.zoneID == zoneID else { continue }
-                savedFields[modification.record.recordID.recordName] = Self.encodeSystemFields(of: modification.record)
+                let name = modification.record.recordID.recordName
+                pendingSavedFields[name] = Self.encodeSystemFields(of: modification.record)
+                pendingDeletedFieldNames.remove(name)
                 do {
                     if let parsed = try Self.parseRecord(modification.record) {
                         fetchedSaves.append(parsed)
@@ -495,17 +541,19 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             }
             for deletion in changes.deletions {
                 guard deletion.recordID.zoneID == zoneID else { continue }
-                deletedFieldNames.append(deletion.recordID.recordName)
+                pendingSavedFields.removeValue(forKey: deletion.recordID.recordName)
+                pendingDeletedFieldNames.insert(deletion.recordID.recordName)
                 if let parsed = SyncRecordID(recordName: deletion.recordID.recordName) {
                     fetchedDeletions.append(parsed)
                 }
             }
-            try? await stateStore.updateRecordSystemFields(saved: savedFields, deleted: deletedFieldNames)
 
         case .accountChange(let change):
             switch change.changeType {
             case .signOut, .switchAccounts:
-                try? await stateStore.updateEngineState(nil)
+                // Das neue Konto kennt keinen der bisher gesendeten Datensätze:
+                // alles vergessen, damit der Bestand dort vollständig ankommt.
+                try? await stateStore.reset()
                 zoneCreated = false
             case .signIn:
                 zoneCreated = false

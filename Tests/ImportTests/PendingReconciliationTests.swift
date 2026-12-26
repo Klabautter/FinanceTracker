@@ -202,6 +202,30 @@ struct PendingReconciliationTests {
         #expect(rows.map(\.status) == [.pending])
     }
 
+    @Test("Vormerkung per Datei gebucht: der nächste Bankabruf übernimmt sie statt sie doppelt anzulegen")
+    func fileBooksPendingThenBankReports() async throws {
+        let setup = try await makeSetup()
+        try await sync(setup, [remote(nil, "-20.00", daysAgo: 3, pending: true)])
+        let account = try #require(try await setup.dependencies.accountRepository.accounts().first)
+        let day = daysAgo(2).formatted(.iso8601.year().month().day())
+        let csv = "date,type,description,amount,currency\n\(day),card_spend,TANKSTELLE NORD,-20.00,EUR\n"
+        let pipeline = ImportPipeline(
+            providers: setup.dependencies.importProviders,
+            transactionRepository: setup.dependencies.transactionRepository,
+            ruleRepository: setup.dependencies.ruleRepository,
+            importBatchRepository: setup.dependencies.importBatchRepository
+        )
+        _ = try await pipeline.run(ImportFile(fileName: nil, data: Data(csv.utf8)), into: account.id)
+        #expect(try await setup.dependencies.transactionRepository.transactions(matching: TransactionQuery()).map(\.status) == [.booked])
+
+        // Die Bank meldet sie erst noch als vorgemerkt, dann als gebucht.
+        try await sync(setup, [remote(nil, "-20.00", daysAgo: 3, pending: true)])
+        try await sync(setup, [remote("ref-1", "-20.00", daysAgo: 2, pending: false)])
+        let rows = try await setup.dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(rows.map(\.source) == [.openBanking])
+        #expect(rows.map(\.externalID) == ["ref-1"])
+    }
+
     @Test("Ohne Angabe zum Zeitraum (kein Bankabruf) wird keine Vormerkung storniert")
     func pipelineWithoutWindowNeverCancels() async throws {
         let store = try SwiftDataStore(inMemory: true)

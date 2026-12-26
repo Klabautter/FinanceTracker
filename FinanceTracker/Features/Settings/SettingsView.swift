@@ -439,7 +439,10 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-delete-all")
                 .deletionDialog(
                     "Alle Daten löschen?",
-                    message: Text("Konten, Transaktionen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund."),
+                    message: Text("Konten, Transaktionen, Kategorien, Budgets und Belege werden von diesem Gerät entfernt. Vorher speichert die App automatisch eine vollständige Sicherheitskopie, aus der du alles wiederherstellen kannst. Der Bank-Schlüssel bleibt im Schlüsselbund.")
+                        + (dependencies.cloudSyncCoordinator.isEnabled
+                            ? Text(verbatim: " ") + Text("iCloud-Sync wird dabei ausgeschaltet; andere Geräte und iCloud behalten ihre Daten.")
+                            : Text(verbatim: "")),
                     destructiveTitle: "Sicherheitskopie speichern und alles löschen",
                     isPresented: $confirmsDeleteAll
                 ) {

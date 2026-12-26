@@ -78,6 +78,28 @@ struct RecurringScheduleService: Sendable {
         return nextDate(after: latestPayment, cadence: cadence, calendar: calendar)
     }
 
+    /// Frühere Termine desselben Turnus vor `date`, bis höchstens `earliest`.
+    /// Gerechnet wird immer von `date` aus, damit ein Monatsende nicht wandert.
+    func occurrences(
+        before date: Date,
+        notBefore earliest: Date,
+        cadence: RecurringCommitment.Cadence,
+        calendar: Calendar
+    ) -> [Date] {
+        var result: [Date] = []
+        for step in 1 ..< 1_000 {
+            let previous: Date? = switch cadence {
+            case .weekly: calendar.date(byAdding: .weekOfYear, value: -step, to: date)
+            case .monthly: advanced(byMonths: -step, from: date, calendar: calendar)
+            case .quarterly: advanced(byMonths: -3 * step, from: date, calendar: calendar)
+            case .yearly: advanced(byMonths: -12 * step, from: date, calendar: calendar)
+            }
+            guard let previous, previous >= earliest else { break }
+            result.append(previous)
+        }
+        return result.reversed()
+    }
+
     /// Fälligkeit in einem Zeitraum: ob ein Termin im Intervall liegt.
     func isDue(
         for commitment: RecurringCommitment,

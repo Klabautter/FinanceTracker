@@ -62,7 +62,8 @@ struct BankSyncService: Sendable {
     func ensureBankAccount(
         remote: RemoteBankAccount,
         connection: Connection,
-        fallbackName: String
+        fallbackName: String,
+        alreadySyncedAccountIDs: Set<UUID> = []
     ) async throws -> Account {
         guard let remoteProviderAccountID = remote.providerAccountID else {
             throw ImportError.parsingFailed(stage: "bankSync", reason: String(localized: "Remote-Konto ohne Provider-Account-ID."))
@@ -95,17 +96,17 @@ struct BankSyncService: Sendable {
         // Verbindung erhält eine neue Connection-ID: das KONTO darf
         // trotzdem nur einmal pro Provider-Konto existieren. Existiert es
         // unter einer früheren Verbindung, wird es auf die neue Verbindung
-        // umgehängt statt dupliziert (Dedup über Source +
-        // Provider-ID, als Fingerprint-Fallback masked IBAN + Währung).
+        // umgehängt statt dupliziert (Dedup über Source + Provider-ID).
         let existingAccounts = try await dependencies.accountRepository.accounts()
-        let ibanFingerprint = Self.ibanFingerprint(of: remote)
-        if let relink = existingAccounts.first(where: { account in
-            guard account.source == .openBanking else { return false }
-            if account.providerAccountID == remoteProviderAccountID { return true }
-            if account.providerAccountID == remote.id { return true }
-            guard let ibanFingerprint, !ibanFingerprint.isEmpty else { return false }
-            return account.currency == remote.currency && account.ibanLast4 == ibanFingerprint
-        }) {
+        let bankAccounts = existingAccounts.filter { $0.source == .openBanking }
+        let relink = bankAccounts.first {
+            $0.providerAccountID == remoteProviderAccountID || $0.providerAccountID == remote.id
+        } ?? Self.uniqueIBANMatch(
+            for: remote,
+            connection: connection,
+            among: bankAccounts.filter { !alreadySyncedAccountIDs.contains($0.id) }
+        )
+        if let relink {
             var relinked = relink
             relinked.providerAccountID = remoteProviderAccountID
             relinked.connectionID = connection.id
@@ -165,12 +166,25 @@ struct BankSyncService: Sendable {
         return false
     }
 
-    /// Fingerprint aus der maskierten IBAN (gleiche Ableitung wie bei der
-    /// Konto-Anlage), damit Session-übergreifende Provider-Account-IDs
-    /// trotzdem dedupliziert werden können.
-    private static func ibanFingerprint(of remote: RemoteBankAccount) -> String? {
-        let suffix = String((remote.maskedIBAN ?? "").suffix(4))
-        return suffix.isEmpty ? nil : suffix
+    /// Hat die Bank dem Konto eine neue Kennung gegeben, erkennen es die
+    /// letzten vier Stellen der IBAN wieder. Vier Stellen sind kein Beweis:
+    /// nur bei derselben Bank und Währung und nur, wenn genau ein Konto passt.
+    /// In derselben Verbindung zählt das nur für alte, sitzungsgebundene
+    /// Kennungen (UUID); feste Kennungen gehören dort zu zwei Konten.
+    private static func uniqueIBANMatch(
+        for remote: RemoteBankAccount,
+        connection: Connection,
+        among accounts: [Account]
+    ) -> Account? {
+        let last4 = String((remote.maskedIBAN ?? "").suffix(4))
+        guard last4.count == 4, last4.allSatisfy(\.isNumber) else { return nil }
+        let matches = accounts.filter {
+            $0.currency == remote.currency && $0.ibanLast4 == last4
+                && ($0.institutionID == nil || $0.institutionID == connection.institutionID)
+                && ($0.connectionID != connection.id
+                    || $0.providerAccountID.flatMap(UUID.init(uuidString:)) != nil)
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 
     /// Beginn des Umsatzabrufs: der ausdrücklich angefragte Beginn, sonst
@@ -267,7 +281,8 @@ struct BankSyncService: Sendable {
                 let account = try await backgroundService.ensureBankAccount(
                     remote: data.account,
                     connection: connectionSnapshot,
-                    fallbackName: fallbackName
+                    fallbackName: fallbackName,
+                    alreadySyncedAccountIDs: Set(syncedAccountIDs)
                 )
 
                 if let accountEarliest = data.transactions.compactMap(\.bookingDate).min() {

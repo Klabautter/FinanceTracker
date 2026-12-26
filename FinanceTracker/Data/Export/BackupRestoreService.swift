@@ -195,17 +195,17 @@ actor BackupRestoreService {
             }
         }
         for rule in backup.rules { try require(categories.contains(rule.categoryID), String(localized: "Regel verweist auf eine fehlende Kategorie.")) }
+        // Konten in Budgets, Sammlungen und Fixkosten sowie das Gehalt eines
+        // Budgets sind nur Filter: Nach dem Löschen des Kontos oder Gehalts
+        // bleiben sie im Bestand stehen und dürfen kein Backup blockieren.
         for budget in backup.budgets {
-            try require(budget.categoryIDs.isSubset(of: categories) && budget.accountIDs.isSubset(of: accounts) && budget.tagIDs.isSubset(of: tags), String(localized: "Ungültiger Budgetverweis."))
-            if case .salaryCycle(let id) = budget.periodPolicy { try require(commitments.contains(id), String(localized: "Gehaltszyklus verweist auf fehlende Einnahmen.")) }
+            try require(budget.categoryIDs.isSubset(of: categories) && budget.tagIDs.isSubset(of: tags), String(localized: "Ungültiger Budgetverweis."))
         }
         for history in backup.budgetAmountHistory { try require(budgets.contains(history.budgetID), String(localized: "Budgethistorie ohne Budget.")) }
         for commitment in backup.recurringCommitments {
             try require(commitment.categoryID.map(categories.contains) ?? true, String(localized: "Fixkostenkategorie fehlt."))
-            try require(commitment.matchingAccountID.map(accounts.contains) ?? true, String(localized: "Fixkostenkonto fehlt."))
         }
         for occurrence in backup.recurringOccurrences { try require(commitments.contains(occurrence.commitmentID) && transactions.contains(occurrence.transactionID), String(localized: "Ungültige Zahlungszuordnung.")) }
-        for collection in backup.transactionCollections { try require(collection.accountIDs.isSubset(of: accounts), String(localized: "Sammlung verweist auf fehlende Konten.")) }
         for override in backup.transactionCollectionOverrides { try require(collections.contains(override.collectionID) && transactions.contains(override.transactionID), String(localized: "Ungültige Sammlungszuordnung.")) }
         for attachment in backup.attachments { try require(transactions.contains(attachment.transactionID), String(localized: "Beleg ohne Transaktion.")); try validatePath(attachment.localRelativePath) }
         for share in backup.sharedExpenseShares { try require(transactions.contains(share.transactionID), String(localized: "Gruppenanteil ohne Transaktion.")) }

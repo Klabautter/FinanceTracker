@@ -98,6 +98,12 @@ extension PersistenceModelActor {
             // Eingefügte Buchungen verschwinden samt allem, was daran hängt
             // (Annotationen, Splits, Overrides, Zuordnungen, Belege).
             try deleteTransactionDependents(transactionIDs: insertedIDs)
+            // Auch die automatische Gegenbuchung im Bargeldkonto, sonst stünde
+            // sie nach einem erneuten Import doppelt dort.
+            let mirrorIDs = Set(insertedIDs.map { Optional(MirrorCashWithdrawal.mirrorExternalID(for: $0)) })
+            try deleteTransactionRowsWithDependents(modelContext.fetch(FetchDescriptor<SDTransactionEntity>(
+                predicate: #Predicate { mirrorIDs.contains($0.externalID) }
+            )))
             for id in insertedIDs {
                 if let entity = rowsByID[id] { modelContext.delete(entity) }
             }

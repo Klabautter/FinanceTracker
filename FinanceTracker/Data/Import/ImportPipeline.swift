@@ -549,6 +549,12 @@ struct ImportPipeline: Sendable {
 
             if let fileTransaction = crossSourceMatcher.match(draft, among: crossSourceCandidates) {
                 crossSourceCandidates.removeAll { $0.id == fileTransaction.id }
+                // Die Datei kennt die Zahlung schon als gebucht, die Bank erst
+                // als vorgemerkt: Übernommen wird sie mit der Buchung der Bank.
+                if draft.status == .pending, fileTransaction.status == .booked {
+                    duplicateCount += 1
+                    continue
+                }
                 mutations.append(ImportMutation(
                     transactionID: fileTransaction.id,
                     kind: .updated,
@@ -923,7 +929,14 @@ struct ImportPipeline: Sendable {
                         kind: .updated,
                         previousSnapshot: TransactionSnapshot(transaction: existing)
                     ))
-                    updates.append(Self.merged(target: existing, with: draft))
+                    var booked = Self.merged(target: existing, with: draft)
+                    if existing.source == .openBanking {
+                        // Ab jetzt eine Buchung aus der Datei: Der nächste
+                        // Bankabruf übernimmt sie, statt sie doppelt anzulegen.
+                        booked.source = draft.source
+                        booked.externalID = draft.externalID
+                    }
+                    updates.append(booked)
                     continue
                 }
                 let issue = Self.crossSourceIssue(rowIndex: rowOffset + 1, existing: existing)

@@ -291,6 +291,23 @@ struct BankSyncServiceTests {
         #expect(storedAccounts.first?.connectionID == secondConnection.id)
     }
 
+    @Test("Zwei Konten einer Verbindung mit denselben letzten vier Stellen bleiben getrennt")
+    func sameLastFourDigitsAreNotMerged() async throws {
+        let dependencies = try makeDependencies()
+        let provider = MockBankDataProvider()
+        provider.stubbedRemoteAccounts = ["hash-1", "hash-2"].map {
+            RemoteBankAccount(id: "uid-\($0)", providerAccountID: $0, ownerName: "Test User", maskedIBAN: "•••• 4821", currency: .eur)
+        }
+        provider.stubbedLinkedAccountIDs = provider.stubbedRemoteAccounts.map(\.id)
+        let service = BankSyncService(dependencies: dependencies, provider: provider)
+        let connection = try await reconnect(service, provider: provider)
+        _ = try await service.sync(connection: connection)
+        _ = try await service.sync(connection: connection)
+
+        let stored = try await dependencies.accountRepository.accounts()
+        #expect(Set(stored.compactMap(\.providerAccountID)) == ["hash-1", "hash-2"])
+    }
+
     @Test("Verschiedene Konten (unterschiedliche masked IBAN) bleiben getrennt")
     func distinctAccountsAreNotMerged() async throws {
         let dependencies = try makeDependencies()

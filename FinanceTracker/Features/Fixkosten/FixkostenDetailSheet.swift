@@ -305,15 +305,23 @@ final class FixkostenDetailModel {
 
         // WP7 (§60): Das Recurring-Detail nutzt dieselbe Occurrence-
         // Resolution wie Fixkosten-Übersicht und Forecast.
-        let resolution = RecurringOccurrenceResolver().resolveOccurrences(
+        let resolver = RecurringOccurrenceResolver()
+        let period = DateInterval(
+            start: monthTxns.map(\.displayDate).min() ?? .distantPast,
+            end: Date()
+        )
+        let resolution = resolver.resolveOccurrences(
             commitment: commitment,
             explicitOccurrences: occurrences,
             allTransactions: monthTxns,
-            period: DateInterval(
-                start: monthTxns.map(\.displayDate).min() ?? .distantPast,
-                end: Date()
-            ),
-            calendar: Calendar.current
+            period: period,
+            calendar: Calendar.current,
+            latestPaymentDate: resolver.resolve(
+                commitment: commitment,
+                explicitOccurrences: occurrences,
+                allTransactions: monthTxns,
+                period: period
+            ).latestOccurrence
         )
         paidTransactions = resolution.paidTransactions.sorted { $0.displayDate > $1.displayDate }
         explicitlyAssignedIDs = Set(

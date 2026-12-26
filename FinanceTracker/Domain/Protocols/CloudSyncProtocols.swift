@@ -60,9 +60,19 @@ enum CloudSyncAvailability: Equatable, Sendable {
 protocol CloudSyncTransporting: Sendable {
     func checkAvailability() async -> CloudSyncAvailability
     func fetchChanges() async throws -> CloudSyncFetchResult
+    /// Die zuletzt geholten Änderungen sind eingespielt und im Manifest
+    /// vermerkt; erst jetzt darf der Transport sie als erledigt merken.
+    func confirmFetchedChanges() async throws
+    /// Das Einspielen ist gescheitert: Der nächste Lauf holt sie erneut.
+    func discardFetchedChanges() async
     func push(
         saves: [EncryptedSyncRecord],
         deletions: [SyncRecordID]
     ) async throws -> CloudSyncPushResult
     func stop() async
+}
+
+extension CloudSyncTransporting {
+    func confirmFetchedChanges() async throws {}
+    func discardFetchedChanges() async {}
 }

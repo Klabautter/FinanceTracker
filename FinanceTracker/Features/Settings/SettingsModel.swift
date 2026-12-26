@@ -97,6 +97,7 @@ final class SettingsModel {
                     try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try data.write(to: target, options: .atomic)
                 }.value
+                try await dependencies.cloudSyncCoordinator.disconnectBeforeReset(dependencies: dependencies)
                 try await LocalDataResetService(dependencies: dependencies).wipe()
                 return target
             }

@@ -196,11 +196,9 @@ extension RecurringOccurrenceResolver {
 
     /// WP7 (§56-57): Occurrence-basierte Resolution eines Commitments.
     ///
-    /// Heuristik-Regel: Kandidaten liegen in `period`; die Zuordnung aufs
-    /// zeitlich nächste freie Vorkommen ist auf einen vollen Turnus-Schritt
-    /// begrenzt. Dadurch bezahlt eine Zahlung aus dem VORMONAT kein
-    /// Vorkommen des aktuellen Zyklus, eine vorzeitige Zahlung innerhalb
-    /// des Zyklus aber schon.
+    /// Heuristik-Regel: Kandidaten liegen in `period`; jede bezahlt das
+    /// zeitlich nächste freie Vorkommen, höchstens einen halben Turnus
+    /// entfernt. Eine Zahlung des vorigen Termins bezahlt so nie den nächsten.
     ///
     /// - Parameters:
     ///   - period: Zeitraum, für den geplante Vorkommen aufgelöst werden.
@@ -221,23 +219,6 @@ extension RecurringOccurrenceResolver {
         calendar: Calendar = .current,
         latestPaymentDate: Date? = nil
     ) -> RecurringOccurrenceResolution {
-        // 1) Geplante Vorkommen im Zeitraum generieren. Seed: letzte reale
-        //    Zahlung → nächster Turnus; sonst gespeicherte Planung.
-        var planned = commitment
-        if let latestPaymentDate {
-            planned.nextExpectedDate = RecurringScheduleService().seed(
-                afterLatestPayment: latestPaymentDate,
-                in: period,
-                cadence: commitment.cadence,
-                calendar: calendar
-            ) ?? commitment.nextExpectedDate
-        }
-        let scheduledDates = RecurringScheduleService().occurrences(
-            for: planned,
-            in: period,
-            calendar: calendar
-        )
-
         // Transaktionen nach ID (keine Doppelvergabe möglich, §56), nur die
         // explizit zugeordneten; ein Index über alle Buchungen je Fixkost
         // kostete bei großen Beständen Sekunden.
@@ -246,16 +227,56 @@ extension RecurringOccurrenceResolver {
             allTransactions.lazy.filter { explicitIDs.contains($0.id) }.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        var usedTransactionIDs = Set<UUID>()
 
-        // 2) Explizite Nutzerzuordnungen zuerst (authoritative, §57).
+        // 1) Explizite Nutzerzuordnungen zuerst (authoritative, §57).
         //    Eine Transaktion zugeordnet: einmal.
         var explicitTxnIDs = Set<UUID>()
         for occurrence in explicitOccurrences {
             guard transactionsByID[occurrence.transactionID] != nil else { continue }
             explicitTxnIDs.insert(occurrence.transactionID)
         }
-        usedTransactionIDs.formUnion(explicitTxnIDs)
+
+        // Heuristische Kandidaten: nur aus dem Zeitraum, ohne zugeordnete.
+        let heuristicCandidates = RecurringPaymentMatcher.matchingTransactions(
+            for: commitment,
+            in: allTransactions,
+            calendar: calendar
+        )
+        .filter { period.containsHalfOpen($0.displayDate) }
+        .filter { !explicitTxnIDs.contains($0.id) }
+        .sorted { $0.displayDate < $1.displayDate }
+
+        // 2) Geplante Vorkommen im Zeitraum generieren. Seed: letzte reale
+        //    Zahlung → nächster Turnus; sonst gespeicherte Planung.
+        let stepWindow = Self.cadenceStepDays(for: commitment.cadence)
+        let schedule = RecurringScheduleService()
+        var planned = commitment
+        var earlierDates: [Date] = []
+        if let latestPaymentDate {
+            planned.nextExpectedDate = schedule.seed(
+                afterLatestPayment: latestPaymentDate,
+                in: period,
+                cadence: commitment.cadence,
+                calendar: calendar
+            ) ?? commitment.nextExpectedDate
+            // Auch die früheren Termine bis zur ersten Zahlung im Zeitraum:
+            // Ohne sie bezahlte deren Zahlung einen späteren Termin.
+            let firstPayment = (explicitTxnIDs.compactMap { transactionsByID[$0]?.displayDate }
+                .filter(period.containsHalfOpen) + heuristicCandidates.map(\.displayDate)).min()
+            if period.containsHalfOpen(latestPaymentDate), let firstPayment {
+                earlierDates = schedule.occurrences(
+                    before: latestPaymentDate,
+                    notBefore: max(period.start, firstPayment.addingTimeInterval(-stepWindow / 2)),
+                    cadence: commitment.cadence,
+                    calendar: calendar
+                )
+            }
+        }
+        let scheduledDates = earlierDates + schedule.occurrences(
+            for: planned,
+            in: period,
+            calendar: calendar
+        )
 
         // Zuordnung: jede explizite Transaktion auf das zeitlich nächste
         // FREIE geplante Vorkommen im Zeitraum. Liegt die Buchung im
@@ -265,7 +286,6 @@ extension RecurringOccurrenceResolver {
         // denn, ein Termin des Zeitraums liegt ihr näher als ein halber
         // Turnus: Bei genau einem Turnus Abstand ist sie die Zahlung des
         // Vortermins, nicht die des nächsten.
-        let explicitStepWindow = Self.cadenceStepDays(for: commitment.cadence)
         var assignedExplicit: [RecurringOccurrenceKey: UUID] = [:]
         for transactionID in explicitTxnIDs.sorted(by: {
             (transactionsByID[$0]?.displayDate ?? .distantPast)
@@ -281,7 +301,7 @@ extension RecurringOccurrenceResolver {
                         calendar: calendar
                     )] == nil
                 }
-                .filter { isInPeriod || abs($0.distance(to: txn.displayDate)) < explicitStepWindow / 2 }
+                .filter { isInPeriod || abs($0.distance(to: txn.displayDate)) < stepWindow / 2 }
                 .sorted { abs($0.distance(to: txn.displayDate)) < abs($1.distance(to: txn.displayDate)) }
             if let nearest = candidates.first {
                 assignedExplicit[RecurringOccurrenceKey(
@@ -292,34 +312,21 @@ extension RecurringOccurrenceResolver {
             }
         }
 
-        // 3) Heuristik für verbleibende offene Vorkommen: Kandidaten nur
-        //    aus dem Zeitraum, Zuordnung aufs zeitlich nächste freie
-        //    Vorkommen innerhalb eines vollen Turnus-Schritts. Jede
-        //    Transaktion nur einmal (§56).
-        let heuristicCandidates = RecurringPaymentMatcher.matchingTransactions(
-            for: commitment,
-            in: allTransactions,
-            calendar: calendar
-        )
-        .filter { period.containsHalfOpen($0.displayDate) }
-        .filter { !usedTransactionIDs.contains($0.id) }
-        .sorted { $0.displayDate < $1.displayDate }
-
-        let stepWindow = Self.cadenceStepDays(for: commitment.cadence)
+        // 3) Heuristik für verbleibende offene Vorkommen: das jeweils engste
+        //    Paar aus Termin und Zahlung zuerst, höchstens einen halben Turnus
+        //    auseinander. Bei einem ganzen Turnus Abstand ist es die Zahlung
+        //    des Vortermins. Jede Transaktion nur einmal (§56).
         var assignedHeuristic: [RecurringOccurrenceKey: UUID] = [:]
-        for date in scheduledDates {
-            let key = RecurringOccurrenceKey(
-                commitmentID: commitment.id,
-                scheduledDate: date,
-                calendar: calendar
-            )
-            guard assignedExplicit[key] == nil else { continue }
-            guard let match = heuristicCandidates.first(where: { txn in
-                !usedTransactionIDs.contains(txn.id)
-                    && abs(txn.displayDate.distance(to: date)) <= stepWindow
-            }) else { continue }
-            assignedHeuristic[key] = match.id
-            usedTransactionIDs.insert(match.id)
+        var usedTransactionIDs = Set<UUID>()
+        let pairs = scheduledDates.flatMap { date in
+            let key = RecurringOccurrenceKey(commitmentID: commitment.id, scheduledDate: date, calendar: calendar)
+            return assignedExplicit[key] != nil ? [] : heuristicCandidates.map { txn in
+                (key: key, transactionID: txn.id, distance: abs(txn.displayDate.distance(to: date)))
+            }
+        }
+        for pair in pairs.filter({ $0.distance <= stepWindow / 2 }).sorted(by: { $0.distance < $1.distance })
+        where assignedHeuristic[pair.key] == nil && usedTransactionIDs.insert(pair.transactionID).inserted {
+            assignedHeuristic[pair.key] = pair.transactionID
         }
 
         // 4) Resultat aufbauen.

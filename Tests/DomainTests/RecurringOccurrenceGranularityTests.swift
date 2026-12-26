@@ -343,4 +343,33 @@ struct RecurringOccurrenceGranularityTests {
         #expect(summary.expenseDueInPeriod == 80)
         #expect(summary.openDueInPeriod == 60)
     }
+
+    @Test("Wöchentlich: Jede Zahlung zählt für ihren eigenen Termin, der nächste bleibt offen")
+    func weeklyPaymentsDoNotPayTheNextOccurrence() {
+        let c = commitment(cadence: .weekly, amount: 20, nextExpected: date(2026, 12, 3))
+        let payments = [3, 10, 17, 24].map { payment(on: date(2026, 12, $0)) }
+        let resolution = RecurringOccurrenceResolver().resolveOccurrences(
+            commitment: c,
+            explicitOccurrences: [],
+            allTransactions: payments,
+            period: monthInterval(year: 2026, month: 12),
+            calendar: calendar,
+            latestPaymentDate: date(2026, 12, 24)
+        )
+        #expect(resolution.scheduled.count == 5)
+        #expect(resolution.scheduled.filter { !$0.isPaid }.map(\.scheduledDate) == [date(2026, 12, 31)])
+    }
+
+    @Test("Monatlich am 28.: Die Dezemberzahlung bezahlt nicht den Januar")
+    func monthlyPaymentDoesNotPayTheNextMonth() {
+        let c = commitment(cadence: .monthly, amount: 20, nextExpected: date(2026, 11, 28))
+        let payments = [payment(on: date(2026, 11, 28)), payment(on: date(2026, 12, 28))]
+        #expect(RecurringOccurrenceResolver().nextDueDate(
+            commitment: c,
+            explicitOccurrences: [],
+            allTransactions: payments,
+            now: date(2026, 12, 29),
+            calendar: calendar
+        ) == date(2027, 1, 28))
+    }
 }

@@ -150,6 +150,60 @@ struct DataIntegrityRoadmapTests {
         #expect(try await dependencies.transactionRepository.purgeOrphanedDependents() == 0)
     }
 
+    @Test("Backup gelingt, nachdem Budget, Tag und Konto gelöscht wurden")
+    func backupSurvivesDeletingReferencedItems() async throws {
+        let dependencies = try makeDependencies()
+        let kept = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let deleted = Account(name: "Alt", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([kept, deleted])
+        let tag = FinanceTracker.Tag(name: "Urlaub")
+        try await dependencies.tagRepository.upsert([tag])
+        var tagged = Transaction(
+            accountID: kept.id, source: .manual, status: .booked, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_790_000_000)
+        )
+        tagged.tagIDs = [tag.id]
+        try await dependencies.transactionRepository.upsert([tagged])
+        let budget = Budget(name: "Essen", amount: 100)
+        try await dependencies.budgetRepository.upsert([budget])
+        try await dependencies.transactionCollectionRepository.upsert([TransactionCollection(
+            name: "Reise", systemIconName: "airplane", startDate: Date(timeIntervalSince1970: 1_790_000_000),
+            endDateExclusive: Date(timeIntervalSince1970: 1_791_000_000), accountIDs: [deleted.id]
+        )])
+        try await dependencies.recurringCommitmentRepository.upsert([RecurringCommitment(
+            name: "Miete", merchantKey: RecurringMerchantIdentity(accountID: deleted.id, merchantKey: "MIETE").persistedKey,
+            direction: .expense, cadence: .monthly, amountPolicy: .fixed, expectedAmount: 500, currency: .eur,
+            nextExpectedDate: nil, status: .active
+        )])
+
+        try await dependencies.budgetRepository.delete(id: budget.id)
+        try await dependencies.tagRepository.delete(id: tag.id)
+        try await dependencies.accountRepository.deleteAccountWithTransactions(id: deleted.id)
+
+        #expect(try await dependencies.budgetRepository.amountHistory(budgetID: nil).isEmpty)
+        #expect(try await dependencies.transactionRepository.transaction(id: tagged.id)?.tagIDs?.isEmpty ?? true)
+        _ = try await BackupService.makeBackupPackage(dependencies: dependencies)
+    }
+
+    @Test("Start-Reparatur räumt Betragshistorie ohne Budget und gelöschte Tags weg")
+    func repairRemovesDanglingReferences() async throws {
+        let dependencies = try makeDependencies()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        var tagged = Transaction(
+            accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_790_000_000)
+        )
+        tagged.tagIDs = [UUID()]
+        try await dependencies.transactionRepository.upsert([tagged])
+        try await dependencies.budgetRepository.upsertAmountHistory(
+            BudgetAmountHistory(budgetID: UUID(), periodStart: Date(timeIntervalSince1970: 1_790_000_000), amount: 100, currency: .eur)
+        )
+
+        #expect(try await dependencies.transactionRepository.purgeOrphanedDependents() == 2)
+        _ = try await BackupService.makeBackupPackage(dependencies: dependencies)
+    }
+
     @Test("Unlesbarer Vorher-Stand wird nicht als 0 / gebucht / manuell wiederhergestellt")
     func corruptSnapshotThrows() throws {
         let original = Transaction(
