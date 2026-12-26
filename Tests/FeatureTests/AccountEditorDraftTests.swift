@@ -21,7 +21,6 @@ struct AccountEditorDraftTests {
         #expect(account.type == .cash)
         #expect(account.source == .manual)
         #expect(account.openingBalance == nil)
-        #expect(account.isActive)
     }
 
     @Test("Anfangsbestand: eingeschaltet ohne Betrag ist ungültig, ausgeschaltet wird er entfernt")

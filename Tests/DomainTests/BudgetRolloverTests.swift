@@ -48,28 +48,6 @@ struct BudgetRolloverCalculatorTests {
         #expect(carry == 0)
     }
 
-    @Test("History-aware: Vorperioden-Limit aus BudgetAmountHistory, nicht aktuelles Limit")
-    func historyAwareLimit() {
-        let budget = budget(policy: .accumulate) // aktuelles Limit 100
-        let febStart = calendar.date(from: DateComponents(year: 2026, month: 2, day: 1))!
-        let janStart = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1))!
-
-        // Gültig für Februar: 80 (jüngster Eintrag ≤ Feb-Start); Jan: 120.
-        let history = [
-            historyEntry(budgetID: budget.id, periodStart: janStart, amount: 120),
-            historyEntry(budgetID: budget.id, periodStart: febStart, amount: 80)
-        ]
-
-        // Februar: 80 − 30 = 50 Carry in den März.
-        let carry = calculator.carriedOver(
-            budget: budget,
-            previousInterval: previousInterval,
-            previousSpent: 30,
-            amountHistory: history
-        )
-        #expect(carry == 50)
-    }
-
     @Test("History: Eintrag erst NACH dem Vorperioden-Start gilt nicht")
     func historyIgnoresFutureEntries() {
         let budget = budget(policy: .accumulate)

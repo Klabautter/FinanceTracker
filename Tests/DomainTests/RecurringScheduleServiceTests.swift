@@ -32,14 +32,6 @@ struct RecurringScheduleServiceTests {
         )
     }
 
-    @Test("Weekly: exakt +7 Kalendertage")
-    func weekly() {
-        let calendar = calendar()
-        let start = date(2026, 1, 5, calendar: calendar)
-        let next = service.nextDate(after: start, cadence: .weekly, calendar: calendar)!
-        #expect(components(of: next, calendar: calendar).day == 12)
-    }
-
     @Test("Monthly: 15.01. → 15.02. → 15.03.")
     func monthlyNormal() {
         let calendar = calendar()

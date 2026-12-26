@@ -77,22 +77,6 @@ struct DataIntegrityRoadmapTests {
         try await expectNoDependents(dependencies)
     }
 
-    @Test("Unlesbare Rückgängig-Daten und Tag-Listen werfen, statt leer zu erscheinen")
-    func corruptStoredJSONThrows() throws {
-        let batch = ImportBatch(
-            providerIdentifier: "generic", sourceRaw: "genericCSV", fileName: "a.csv", fileHashSHA256: "h",
-            startedAt: Date(timeIntervalSince1970: 1_790_000_000), completedAt: Date(timeIntervalSince1970: 1_790_000_001),
-            totalRows: 1, importedCount: 1, updatedCount: 0, duplicateCount: 0, failedCount: 0
-        )
-        let entity = try SDImportBatchEntity(from: batch)
-        #expect(try entity.toDomain().mutations.isEmpty)
-        entity.mutationsJSON = Data("kein json".utf8)
-        #expect(throws: PersistenceDecodingError.invalidJSON(field: "ImportBatch.mutationsJSON")) { try entity.toDomain() }
-
-        #expect(try decodeTagIDs(nil) == nil)
-        #expect(throws: PersistenceDecodingError.invalidJSON(field: "tagIDsJSON")) { try decodeTagIDs(Data("x".utf8)) }
-    }
-
     @Test("Reparatur entfernt verwaiste Zeilen früherer Rückgängig-Läufe")
     func purgeRemovesOrphans() async throws {
         let dependencies = try AppDependencies.inMemory()

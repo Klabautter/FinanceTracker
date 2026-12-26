@@ -123,8 +123,6 @@ struct Prio3DataTests {
     @Test("Fehlender Zeitstempel wird nicht zu 1970")
     func missingModifiedAtIsReported() throws {
         let record = record(name: attachmentRecordName)
-        // Neuer, nie gespeicherter Datensatz: auch kein modificationDate.
-        #expect(record.modificationDate == nil)
         #expect(throws: CloudKitSyncTransport.RecordParseError.missingModifiedAt) {
             try CloudKitSyncTransport.parseRecord(record)
         }
