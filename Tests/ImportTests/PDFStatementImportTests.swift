@@ -508,6 +508,21 @@ struct PDFStatementImportTests {
         ])
     }
 
+    @Test("Nummerierte Bedingungen hinter dem Auszug sind keine Folgeseite", arguments: [false, true])
+    func numberedTermsAreNoContinuation(rowsFollow: Bool) throws {
+        let pageOne = Self.header(top: 150)
+            + Self.row(top: 190, day: "01 Okt.", year: "2026", type: "Kartentransaktion", description: ["BAECKEREI NORD"], outgoing: "4,50 €", balance: "995,50 €")
+        let terms: [Text] = [
+            Text(string: "15.10.", x: Self.columns.date, top: 120),
+            Text(string: "Einwendungen sind sofort zu erheben", x: Self.columns.text, top: 120)
+        ]
+        let entry = Self.row(top: 160, day: "03 Okt.", year: "2026", type: "Kartentransaktion", description: ["CAFE MUSTER"], outgoing: "6,20 €", balance: "989,30 €")
+        let pdf = Self.makePDF(pages: [pageOne, rowsFollow ? terms + entry : terms])
+        let result = try GenericCSVProvider(fallbackCurrency: .eur)
+            .parse(#require(try StatementSource(ImportFile(fileName: "auszug.pdf", data: pdf)).table))
+        #expect(result.transactions.map(\.amount.amount) == (rowsFollow ? ["-4.50", "-6.20"] : ["-4.50"]).map { Decimal(string: $0)! })
+    }
+
     @Test("Mehrseitiges PDF ohne wiederholte Kopfzeile auf Seite 2 liest Folgeseite, ignoriert Anhangsseite")
     func readsContinuationPageWithoutRepeatedHeaderAndSkipsAppendix() async throws {
         let pageOne: [Text] =

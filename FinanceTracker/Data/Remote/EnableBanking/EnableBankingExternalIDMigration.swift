@@ -62,12 +62,14 @@ struct EnableBankingExternalIDMigration: Sendable {
             kept.merchantDisplayName = newest.merchantDisplayName
             kept.rawDescription = newest.rawDescription ?? kept.rawDescription
             kept.sourceFingerprint = newest.sourceFingerprint
-            // Beide Geräte ordnen nach denselben Regeln ein. Weichen die
-            // Kategorien ab, hat der Nutzer eine geändert: Die letzte gilt.
-            if let categorized = ([kept] + duplicates).filter({ $0.categoryID != nil })
-                .max(by: { $0.updatedAt < $1.updatedAt }) {
-                kept.categoryID = categorized.categoryID
-                kept.kind = categorized.kind
+            // Weichen die Kategorien ab, gilt die zuletzt geänderte. Eine Zeile,
+            // die seit dem Abruf niemand angefasst hat, trägt nur die
+            // automatische Einordnung und ersetzt keine vorhandene.
+            let categorized = ([kept] + duplicates).filter { $0.categoryID != nil }
+            let edited = categorized.filter { $0.updatedAt.timeIntervalSince($0.createdAt) >= 1 }
+            if let source = edited.max(by: { $0.updatedAt < $1.updatedAt }) ?? categorized.first {
+                kept.categoryID = source.categoryID
+                kept.kind = source.kind
             }
             kept.updatedAt = Date()
             keptRows.append(kept)

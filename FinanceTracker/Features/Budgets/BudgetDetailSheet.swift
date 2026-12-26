@@ -165,7 +165,7 @@ struct BudgetDetailSheet: View {
                 Section("Verlauf") {
                         ForEach(sortedHistory) { entry in
                             LabeledContent(
-                                AppDateFormatter.day(entry.periodStart),
+                                historyDate(entry.periodStart),
                                 value: PrivacyAwareMoney.decimalString(entry.amount, currency: entry.currency, privacy: privacyState)
                             )
                         }
@@ -271,6 +271,11 @@ struct BudgetDetailSheet: View {
         #else
         true
         #endif
+    }
+
+    /// Einträge bis Version 0.9.2 tragen nur den Monat, als dessen Ersten.
+    private func historyDate(_ date: Date) -> String {
+        Calendar.current.component(.day, from: date) == 1 ? AppDateFormatter.monthYear(date) : AppDateFormatter.day(date)
     }
 
     private var sortedHistory: [BudgetAmountHistory] {

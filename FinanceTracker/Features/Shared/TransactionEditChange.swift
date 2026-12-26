@@ -331,22 +331,22 @@ extension UndoService {
             name: name,
             owner: owner,
             revert: {
-                var failure: String?
                 do {
                     try await change.revert(using: dependencies)
                 } catch {
-                    failure = String(localized: "Rückgängig konnte nicht angewendet werden.")
+                    await didRun(String(localized: "Rückgängig konnte nicht angewendet werden."))
+                    throw error
                 }
-                await didRun(failure)
+                await didRun(nil)
             },
             apply: {
-                var failure: String?
                 do {
                     try await change.apply(using: dependencies)
                 } catch {
-                    failure = String(localized: "Änderung konnte nicht gespeichert werden.")
+                    await didRun(String(localized: "Änderung konnte nicht gespeichert werden."))
+                    throw error
                 }
-                await didRun(failure)
+                await didRun(nil)
             }
         )
     }

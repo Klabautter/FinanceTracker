@@ -300,6 +300,14 @@ final class LocalTransactionRepository: TransactionRepository {
         try await persistence.deleteTransactions(ids: ids)
     }
 
+    func bundle(ids: Set<UUID>) async throws -> TransactionBundle {
+        try await persistence.loadTransactionBundle(ids: ids)
+    }
+
+    func restore(_ bundle: TransactionBundle) async throws -> Set<Transaction.ID> {
+        try await persistence.restoreTransactions(from: bundle)
+    }
+
     func purgeOrphanedDependents() async throws -> Int {
         let orphaned = try await persistence.purgeOrphanedTransactionDependents()
         return try await persistence.repairDanglingReferences() + orphaned

@@ -146,8 +146,12 @@ struct CategoryRuleEngine: Sendable {
 
     /// Ob zwei normalisierte Händlertexte denselben Händler nennen: Einer
     /// enthält den anderen als ganze Wörter („REWE" steckt nicht in „BREWERY").
+    /// Banken schneiden lange Namen mitten im Wort ab: Bei mehreren Wörtern
+    /// darf das letzte des kürzeren der Anfang seines Gegenstücks sein.
     static func isSameMerchant(_ left: String, _ right: String) -> Bool {
-        containsTokenSequence(left, right) || containsTokenSequence(right, left)
+        if containsTokenSequence(left, right) || containsTokenSequence(right, left) { return true }
+        let (short, long) = left.count <= right.count ? (left, right) : (right, left)
+        return short.contains(" ") && long.hasPrefix(short)
     }
 
     /// Mindestens ein gemeinsames Namenswort zweier normalisierter Schlüssel:
@@ -390,10 +394,9 @@ extension CategoryRule {
         return rules
     }
 
-    /// Stabile System-Regel-IDs (FNV-1a über Bedingung+Kategorie): Upserts
-    /// sind idempotent, und der Katalog darf erweitert/umsortiert werden,
-    /// ohne dass IDs wandern. KEIN Hashable-Hash: der ist pro Prozess
-    /// gesalzen und würde Laufzeit-übergreifend brechen.
+    /// Stabile System-Regel-IDs (aus Bedingung und Kategorie): Upserts sind
+    /// idempotent, und der Katalog darf erweitert/umsortiert werden, ohne
+    /// dass IDs wandern.
     private static func stableSystemRuleID(condition: RuleCondition, categoryName: String) -> UUID {
         let conditionKey: String
         switch condition {
@@ -404,12 +407,7 @@ extension CategoryRule {
         case .descriptionContainsCredit(let value): conditionKey = "cr|\(value)"
         case .merchantIDEquals(let id): conditionKey = "mi|\(id.uuidString)"
         }
-        let seed = "financetracker.sysrule|\(conditionKey)|\(categoryName)"
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in seed.utf8 {
-            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
-        }
-        return UUID(uuidString: String(format: "000000CC-0000-0000-0000-%012llX", hash & 0xFFFF_FFFF_FFFF))!
+        return UUID(stableSeed: "financetracker.sysrule|\(conditionKey)|\(categoryName)", prefix: "000000CC")
     }
 }
 

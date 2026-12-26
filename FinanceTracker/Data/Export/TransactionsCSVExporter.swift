@@ -51,7 +51,7 @@ struct TransactionsCSVExporter: Sendable {
 
         let row: [String] = [
             isoFormatter.string(from: txn.displayDate),
-            txn.effectiveMerchantName,
+            txn.merchantName ?? "",
             txn.rawDescription ?? "",
             "\(txn.amount.amount)",
             txn.amount.currency.rawValue,

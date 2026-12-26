@@ -316,6 +316,7 @@ struct ImportModelTests {
             return
         }
         #expect(result.savedBalance?.amount == Money(amount: 480, currency: .eur))
+        #expect(model.lastCompletedBatchID == nil, "Nur der Kontostand kam dazu, es gibt keinen Import zum Zurücknehmen")
         #expect(try await dependencies.accountRepository.account(id: accountID)?.reportedBalance?.amount
             == Money(amount: 480, currency: .eur))
         #expect(try await dependencies.transactionRepository.count() == 2)

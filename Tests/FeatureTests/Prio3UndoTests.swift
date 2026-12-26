@@ -111,6 +111,37 @@ struct Prio3UndoTests {
         #expect(!dependencies.undoService.canRedo)
     }
 
+    @Test("Kommen während des Rückgängig Daten aus iCloud, gilt der Schritt trotzdem als eigene Änderung")
+    func undoCountsAsLocalChangeDuringCloudSync() async {
+        let tracker = DataChangeTracker()
+        let service = UndoService(changeTracker: tracker)
+        service.register(name: "Schritt", revert: { tracker.markChangedByCloudSync() }, apply: {})
+        await service.undo()
+        #expect(tracker.localRevision == 1)
+    }
+
+    @Test("Ein gescheiterter Schritt bleibt stehen, ein endgültiger entfällt")
+    func failedStepStaysAndFinalStepLeaves() async {
+        struct Failure: Error {}
+        final class Switch { var fails = true }
+        let service = UndoService(changeTracker: DataChangeTracker())
+        let storage = Switch()
+        service.register(name: "Schritt", revert: { if storage.fails { throw Failure() } }, apply: { throw UndoStepIsFinal() })
+
+        await service.undo()
+        #expect(service.canUndo)
+        #expect(!service.canRedo)
+
+        storage.fails = false
+        await service.undo()
+        #expect(!service.canUndo)
+        #expect(service.canRedo)
+
+        await service.redo()
+        #expect(!service.canUndo)
+        #expect(!service.canRedo)
+    }
+
     // MARK: - Liste
 
     @Test("Verlauf überlebt eine neue TransactionsModel-Instanz (Bereich ausgehängt)")

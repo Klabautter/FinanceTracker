@@ -56,6 +56,7 @@ struct XLSXNumberFormats: Sendable {
 
     private let cellFormats: [Kind]
     private let uses1904Dates: Bool
+    var roundsNumbers = true
 
     init(cellFormats: [Kind] = [], uses1904Dates: Bool = false) {
         self.cellFormats = cellFormats
@@ -69,7 +70,7 @@ struct XLSXNumberFormats: Sendable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind = cellFormats.indices.contains(style) ? cellFormats[style] : .number
         switch kind {
-        case .number: return Self.plainNumber(trimmed)
+        case .number: return roundsNumbers ? Self.plainNumber(trimmed) : trimmed
         case .date: return Double(trimmed).flatMap { dateText($0) } ?? trimmed
         case .time: return Double(trimmed).flatMap { timeText($0) } ?? trimmed
         }
@@ -115,16 +116,11 @@ struct XLSXNumberFormats: Sendable {
         String(format: "%02d:%02d:%02d", second / 3600, second / 60 % 60, second % 60)
     }
 
-    /// Tabellen speichern Zahlen binär: 43,27 steht als „43.270000000000003"
-    /// in der Datei, Kleines als „1.5E-3". Gültig sind 15 Stellen. Ganze
-    /// Zahlen (etwa Kennungen) bleiben, wie sie sind.
+    /// Ohne den Rest der binären Speicherung und ohne Exponent („1.5E-3").
+    /// Ganze Zahlen (etwa Kennungen) bleiben, wie sie sind.
     private static func plainNumber(_ raw: String) -> String {
         guard raw.contains(where: { ".eE".contains($0) }), Double(raw) != nil,
-              var value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
-        let digits = value.significand.description.count
-        let scale = 15 - (digits + value.exponent)
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, scale, .plain)
-        return rounded.description
+              let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else { return raw }
+        return SpreadsheetNumber.rounded(value).description
     }
 }

@@ -10,6 +10,8 @@ protocol KeychainStoring: Sendable {
     func save(_ value: String, account: String) throws
     func readResult(account: String) -> KeychainStore.ReadResult
     func delete(account: String)
+    /// Wann der Eintrag zuletzt geschrieben wurde; liest den Wert nicht.
+    func modificationDate(account: String) -> Date?
 }
 
 /// WP-MacUX (Keychain-Prompt bei Bankverbindungen): Gespeichert wird
@@ -117,6 +119,17 @@ struct KeychainStore: KeychainStoring {
         if !synchronizable {
             SecItemDelete(query(account: account, dataProtection: false) as CFDictionary)
         }
+    }
+
+    func modificationDate(account: String) -> Date? {
+        for dataProtection in synchronizable ? [true] : [true, false] {
+            var attributes = query(account: account, dataProtection: dataProtection)
+            attributes[kSecReturnAttributes as String] = true
+            var result: AnyObject?
+            guard SecItemCopyMatching(attributes as CFDictionary, &result) == errSecSuccess else { continue }
+            return (result as? [String: Any])?[kSecAttrModificationDate as String] as? Date
+        }
+        return nil
     }
 
     func query(

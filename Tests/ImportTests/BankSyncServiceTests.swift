@@ -60,6 +60,23 @@ struct BankSyncServiceTests {
         #expect(batches[0].providerIdentifier == ConnectionProvider.enablebanking.rawValue)
     }
 
+    @Test("Scheitert der Abruf nach dem ersten Konto, gelten dessen Buchungen trotzdem als Änderung", arguments: [true, false])
+    func partialSyncIsAnnounced(firstAccountWorks: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let provider = MockBankDataProvider()
+        provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
+        provider.stubbedLinkedAccountIDs = ["acc-1", "acc-2"]
+        provider.failingAccountIDs = firstAccountWorks ? ["acc-2"] : ["acc-1"]
+        let service = BankSyncService(dependencies: dependencies, provider: provider)
+        let connection = try await service.connect(institution: provider.stubbedInstitutions[0], providerConnectionID: "req-1")
+        let revision = dependencies.changeTracker.localRevision
+
+        await #expect(throws: (any Error).self) { try await service.sync(connection: connection) }
+
+        #expect(try await dependencies.transactionRepository.count() == (firstAccountWorks ? 1 : 0))
+        #expect((dependencies.changeTracker.localRevision > revision) == firstAccountWorks)
+    }
+
     @Test("BankSync persistiert kanonische Merchant-Identität, Alias und Kategorie")
     func syncUsesSharedMerchantAndRulePath() async throws {
         let dependencies = try AppDependencies.inMemory()

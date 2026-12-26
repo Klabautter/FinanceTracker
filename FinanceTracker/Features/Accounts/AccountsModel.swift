@@ -190,20 +190,12 @@ final class AccountsModel {
 
     private func deleteAccountWithTransactions(_ account: Account) async {
         do {
-            // Quarantine receipts until the account deletion commits.
-            let transactionIDs = Set(
-                try await dependencies.transactionRepository
-                    .transactions(matching: TransactionQuery(accountIDs: [account.id]))
-                    .map(\.id)
-            )
-            try await AttachmentCleanup.withAttachmentCleanup(
-                of: transactionIDs,
+            try await AttachmentCleanup.deleteAccountWithTransactions(
+                id: account.id,
                 dependencies: dependencies,
                 baseDirectory: attachmentsBaseDirectory
-            ) {
-                try await self.dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
-                self.dependencies.changeTracker.markChanged()
-            }
+            )
+            dependencies.changeTracker.markChanged()
             dependencies.undoService.removeAll()
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()

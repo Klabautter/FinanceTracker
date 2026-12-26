@@ -302,9 +302,15 @@ struct BackupPackageTests {
         _ = try await BackupService.makeBackup(dependencies: dependencies)
         // Direkter Service-Pfad: makeBackupPackage wirft kontrolliert, wenn
         // die Attachment-Datei fehlt (§17/§18: kein stiller Fallback).
-        await #expect(throws: BackupError.attachmentFileMissing("phantom/missing.pdf")) {
+        let error = await #expect(throws: BackupError.self) {
             try await BackupService.makeBackupPackage(dependencies: dependencies)
         }
+        guard case .receiptFileMissing("phantom.pdf", let booking) = error else {
+            Issue.record("Unerwarteter Fehler: \(String(describing: error))")
+            return
+        }
+        // Die Meldung nennt die Buchung, an der sich der Beleg entfernen lässt.
+        #expect(booking.contains("Beleg"))
     }
 
     @Test("Attachment-Gesamtgröße über Limit → kontrollierter Fehler; ohne Belege erfolgreich")

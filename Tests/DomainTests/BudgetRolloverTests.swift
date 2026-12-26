@@ -181,8 +181,8 @@ struct BudgetRolloverIntegrationTests {
         #expect(dashboardProgress.effectiveLimit == progress.effectiveLimit)
     }
 
-    @Test("Ansparbudget im Gehaltszyklus ohne ältere Zahlung: Übertrag folgt den Kalendermonaten")
-    func salaryCycleCarryFallsBackToCalendarMonths() async throws {
+    @Test("Ansparbudget, das älter ist als die erste bekannte Gehaltszahlung, bleibt im Gehaltszeitraum")
+    func salaryCycleCarryStartsWithFirstKnownSalary() async throws {
         let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.gmt
         func day(_ month: Int, _ day: Int) -> Date {
@@ -190,7 +190,6 @@ struct BudgetRolloverIntegrationTests {
         }
         let now = day(9, 10)
         let julyStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 7, day: 1)))
-        let septemberStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
 
         let categoryID = UUID()
         let salary = RecurringCommitment(
@@ -228,9 +227,10 @@ struct BudgetRolloverIntegrationTests {
                 categoryID: isIncome ? nil : categoryID
             )
         }
-        // Nur eine Gehaltszahlung: Der laufende Zyklus ist bekannt, die
-        // Perioden davor nicht.
+        // Vor dem 28.07. gibt es keinen Gehaltszeitraum, also auch nichts zu
+        // übertragen; die Ausgabe vom 15.07. bleibt außen vor.
         try await dependencies.transactionRepository.upsert([
+            booking(2000, on: day(7, 28)),
             booking(2000, on: day(8, 28)),
             booking(-40, on: day(7, 15)),
             booking(-30, on: day(8, 15)),
@@ -241,10 +241,10 @@ struct BudgetRolloverIntegrationTests {
         await model.load()
 
         let progress = try #require(model.progresses.first)
-        #expect(model.salaryCycleFallbackBudgetIDs == [progress.budget.id])
-        #expect(progress.period.start == septemberStart)
+        #expect(model.salaryCycleFallbackBudgetIDs.isEmpty)
+        #expect(calendar.dateComponents([.month, .day], from: progress.period.start) == DateComponents(month: 8, day: 28))
         #expect(progress.spent == 10)
-        // Juli: 100 − 40 = 60; August: 60 + 100 − 30 = 130.
-        #expect(progress.carriedOver == 130)
+        // 28.07. bis 27.08.: 100 − 30 = 70.
+        #expect(progress.carriedOver == 70)
     }
 }

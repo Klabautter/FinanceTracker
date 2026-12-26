@@ -27,9 +27,6 @@ final class CloudSyncCoordinator {
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     /// Seit dem Start des letzten Laufs wurde ein Abgleich angefordert.
     @ObservationIgnored private var syncRequested = false
-    /// Verhindert eine Rückkopplung, wenn der Sync selbst `changeTracker.markChanged()`
-    /// nach dem Einspielen entfernter Daten aufruft.
-    @ObservationIgnored private var lastRevisionFromRemoteSync: Int?
 
     nonisolated init(
         stateStore: SyncStateStore = SyncStateStore(),
@@ -71,6 +68,9 @@ final class CloudSyncCoordinator {
             return
         }
 
+        if syncBankCredentialsEnabled {
+            await startSharingBankCredentials(dependencies: dependencies)
+        }
         await syncNow(dependencies: dependencies)
     }
 
@@ -87,7 +87,7 @@ final class CloudSyncCoordinator {
         syncBankCredentialsEnabled = enabled
         guard isEnabled else { return }
         if enabled {
-            await syncBankCredentials(dependencies: dependencies)
+            await startSharingBankCredentials(dependencies: dependencies)
         } else {
             let store = dependencies.enableBankingCredentialStore
             await Task.detached(priority: .utility) {
@@ -97,9 +97,8 @@ final class CloudSyncCoordinator {
     }
 
     /// Reagiert auf lokale Datenänderungen mit 3 s Debounce.
-    func handleLocalChange(revision: Int, dependencies: Dependencies) {
+    func handleLocalChange(dependencies: Dependencies) {
         guard isEnabled else { return }
-        if revision == lastRevisionFromRemoteSync { return }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
@@ -168,12 +167,8 @@ final class CloudSyncCoordinator {
             stateStore: stateStore,
             keyStore: keyStore,
             transport: transport,
-            onRemoteDataApplied: { [weak self, dependencies] in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    dependencies.changeTracker.markChanged()
-                    self.lastRevisionFromRemoteSync = dependencies.changeTracker.revision
-                }
+            onRemoteDataApplied: { [changeTracker = dependencies.changeTracker] in
+                Task { @MainActor in changeTracker.markChangedByCloudSync() }
             }
         )
 
@@ -213,10 +208,21 @@ final class CloudSyncCoordinator {
     }
 
     private func syncBankCredentials(dependencies: Dependencies) async {
+        await accessBankCredentials(dependencies: dependencies) { try $0.syncWithCloudKeychain() }
+    }
+
+    private func startSharingBankCredentials(dependencies: Dependencies) async {
+        await accessBankCredentials(dependencies: dependencies) { try $0.startSharingWithCloudKeychain() }
+    }
+
+    private func accessBankCredentials(
+        dependencies: Dependencies,
+        _ access: @escaping @Sendable (any EnableBankingCredentialStoring) throws -> Void
+    ) async {
         let store = dependencies.enableBankingCredentialStore
         await Task.detached(priority: .utility) {
             do {
-                try store.syncWithCloudKeychain()
+                try access(store)
             } catch {
                 // Bank-Schlüssel-Sync blockiert den Daten-Sync nicht; Fehler wird geloggt.
                 Self.logger.error("Enable-Banking-Schlüsselbund-Sync fehlgeschlagen: \(String(reflecting: error), privacy: .private)")

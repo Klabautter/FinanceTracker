@@ -33,6 +33,11 @@ protocol TransactionRepository: Sendable {
     func mergeTransactions(into kept: [Transaction], removing: [Transaction.ID: Transaction.ID]) async throws
     /// Entfernt einzelne Buchungen samt abhängiger Zeilen (atomar).
     func deleteTransactions(ids: Set<UUID>) async throws
+    /// Die Buchungen mit allem, was `deleteTransactions` mit ihnen entfernt.
+    func bundle(ids: Set<UUID>) async throws -> TransactionBundle
+    /// Holt gelöschte Buchungen vollständig zurück, außer ihr Konto ist
+    /// inzwischen gelöscht. Liefert die IDs, die es danach gibt.
+    func restore(_ bundle: TransactionBundle) async throws -> Set<Transaction.ID>
     func count() async throws -> Int
 
     /// Leichte Review-Projection (globale Kandidaten
@@ -155,7 +160,8 @@ protocol RecurringCommitmentRepository: Sendable {
     func occurrences(commitmentID: UUID) async throws -> [RecurringOccurrence]
     func allOccurrences() async throws -> [RecurringOccurrence]
     /// Eine Zuordnung je Zahlungsplan und Buchung: Ein zweiter Aufruf für
-    /// dasselbe Paar legt nichts doppelt an.
+    /// dasselbe Paar legt nichts doppelt an. Eine bekannte ID mit anderer
+    /// Buchung hängt die Zuordnung um.
     func addOccurrence(_ occurrence: RecurringOccurrence) async throws
     func removeOccurrence(id: UUID) async throws
 }

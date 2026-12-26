@@ -54,6 +54,8 @@ extension ForwardingTransactionRepository {
         try await base.mergeTransactions(into: kept, removing: removing)
     }
     func deleteTransactions(ids: Set<UUID>) async throws { try await base.deleteTransactions(ids: ids) }
+    func bundle(ids: Set<UUID>) async throws -> TransactionBundle { try await base.bundle(ids: ids) }
+    func restore(_ bundle: TransactionBundle) async throws -> Set<Transaction.ID> { try await base.restore(bundle) }
     func count() async throws -> Int { try await base.count() }
     func reviewCandidateTransactions() async throws -> [Transaction] { try await base.reviewCandidateTransactions() }
     func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> { base.lightTransactionSlices() }

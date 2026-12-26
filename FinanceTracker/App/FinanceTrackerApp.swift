@@ -152,12 +152,9 @@ struct FinanceTrackerApp: App {
                             }
                             await runAutomaticBankSync(dependencies)
                         }
-                        .onChange(of: dependencies.changeTracker.revision) { _, revision in
+                        .onChange(of: dependencies.changeTracker.localRevision) {
                             guard startupFinished, Self.allowsAutomaticBankSync else { return }
-                            dependencies.cloudSyncCoordinator.handleLocalChange(
-                                revision: revision,
-                                dependencies: dependencies
-                            )
+                            dependencies.cloudSyncCoordinator.handleLocalChange(dependencies: dependencies)
                         }
                         // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung und
                         // bei Umschalten des Privatsphäre-Modus neu schreiben.

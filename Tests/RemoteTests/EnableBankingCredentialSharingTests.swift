@@ -8,6 +8,7 @@ import Testing
 final class InMemoryKeychain: KeychainStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: String] = [:]
+    private var dates: [String: Date] = [:]
     private var unavailable = false
 
     var isUnavailable: Bool {
@@ -19,6 +20,7 @@ final class InMemoryKeychain: KeychainStoring, @unchecked Sendable {
         try lock.withLock {
             if unavailable { throw KeychainError.unexpectedStatus(errSecNotAvailable) }
             values[account] = value
+            dates[account] = Date()
         }
     }
 
@@ -28,6 +30,10 @@ final class InMemoryKeychain: KeychainStoring, @unchecked Sendable {
             return values[account].map { .found($0) } ?? .notFound
         }
     }
+
+    func modificationDate(account: String) -> Date? { lock.withLock { dates[account] } }
+
+    func setModificationDate(_ date: Date, account: String) { lock.withLock { dates[account] = date } }
 
     func delete(account: String) {
         lock.withLock { if !unavailable { values[account] = nil } }
@@ -39,9 +45,15 @@ struct EnableBankingCredentialSharingTests {
     /// Eintrag einer App-Version ohne Zeitpunkt.
     private static let undatedEntry = #"{"applicationID":"app","privateKeyPEM":"alt"}"#
 
-    private func device(cloud: InMemoryKeychain, storedEntry: String? = nil) throws -> KeychainEnableBankingCredentialStore {
+    /// - Parameter storedAt: wann die ältere App-Version den Eintrag schrieb.
+    private func device(
+        cloud: InMemoryKeychain, storedEntry: String? = nil, storedAt: Date = Date(timeIntervalSinceNow: -86_400)
+    ) throws -> KeychainEnableBankingCredentialStore {
         let keychain = InMemoryKeychain()
-        if let storedEntry { try keychain.save(storedEntry, account: "credentials") }
+        if let storedEntry {
+            try keychain.save(storedEntry, account: "credentials")
+            keychain.setModificationDate(storedAt, account: "credentials")
+        }
         return KeychainEnableBankingCredentialStore(keychain: keychain, cloudKeychain: cloud)
     }
 
@@ -111,5 +123,76 @@ struct EnableBankingCredentialSharingTests {
 
         #expect(mac.readPrivateKey() == nil)
         #expect(iphone.readPrivateKey() == "alt")
+    }
+
+    @Test("Wer das Teilen neu einschaltet, behält seinen Schlüssel und verteilt ihn")
+    func newlySharedKeyOutlivesEarlierRemoval() throws {
+        let cloud = InMemoryKeychain()
+        let mac = try device(cloud: cloud, storedEntry: Self.undatedEntry)
+        let iphone = try device(cloud: cloud, storedEntry: Self.undatedEntry)
+        try mac.syncWithCloudKeychain()
+        try mac.remove(onAllDevices: true)
+
+        try iphone.startSharingWithCloudKeychain()
+        try mac.syncWithCloudKeychain()
+        #expect(iphone.readPrivateKey() == "alt")
+        #expect(mac.readPrivateKey() == "alt")
+    }
+
+    @Test("Ein anderer, vor dem Entfernen geladener Schlüssel kommt nicht zurück")
+    func olderDifferentKeyStaysRemoved() throws {
+        let cloud = InMemoryKeychain()
+        let mac = try device(cloud: cloud, storedEntry: #"{"applicationID":"app","privateKeyPEM":"neu"}"#)
+        let iphone = try device(cloud: cloud, storedEntry: Self.undatedEntry, storedAt: Date(timeIntervalSinceNow: -172_800))
+        try mac.remove(onAllDevices: true)
+        // Die ältere Version auf dem iPhone teilt ihren Schlüssel noch einmal.
+        try cloud.save(Self.undatedEntry, account: "credentials")
+
+        try mac.syncWithCloudKeychain()
+        try iphone.syncWithCloudKeychain()
+        try mac.syncWithCloudKeychain()
+        #expect(mac.readPrivateKey() == nil)
+        #expect(iphone.readPrivateKey() == nil)
+    }
+
+    @Test("Ein nach dem Entfernen in einer älteren App-Version geladener Schlüssel gilt nach dem Update überall")
+    func keyLoadedAfterRemovalWins() throws {
+        let cloud = InMemoryKeychain()
+        let mac = try device(cloud: cloud, storedEntry: Self.undatedEntry)
+        try mac.remove(onAllDevices: true)
+
+        let iphone = try device(
+            cloud: cloud, storedEntry: #"{"applicationID":"app","privateKeyPEM":"neu"}"#, storedAt: Date(timeIntervalSinceNow: 60)
+        )
+        try iphone.syncWithCloudKeychain()
+        try mac.syncWithCloudKeychain()
+        #expect(iphone.readPrivateKey() == "neu")
+        #expect(mac.readPrivateKey() == "neu")
+    }
+
+    @Test("Verschiedene Schlüssel aus älteren App-Versionen: Der zuletzt geladene gilt auf beiden Geräten", arguments: [true, false])
+    func newestOfTwoOldKeysWins(newerSyncsFirst: Bool) throws {
+        let cloud = InMemoryKeychain()
+        let newer = try device(cloud: cloud, storedEntry: #"{"applicationID":"app","privateKeyPEM":"neu"}"#)
+        let older = try device(cloud: cloud, storedEntry: Self.undatedEntry, storedAt: Date(timeIntervalSinceNow: -172_800))
+        for device in newerSyncsFirst ? [newer, older, newer] : [older, newer, older] { try device.syncWithCloudKeychain() }
+        #expect(newer.readPrivateKey() == "neu")
+        #expect(older.readPrivateKey() == "neu")
+    }
+
+    @Test("Ein aus iCloud übernommener Schlüssel ohne Zeitpunkt gilt nicht als gerade geladen")
+    func adoptedUndatedKeyIsNotNew() throws {
+        let cloud = InMemoryKeychain()
+        let mac = try device(cloud: cloud, storedEntry: Self.undatedEntry)
+        try mac.remove(onAllDevices: true)
+        try cloud.save(Self.undatedEntry, account: "credentials")
+
+        let iphone = try device(cloud: cloud)
+        try iphone.syncWithCloudKeychain()
+        try #require(iphone.readPrivateKey() == "alt")
+        try mac.syncWithCloudKeychain()
+        try iphone.syncWithCloudKeychain()
+        #expect(iphone.readPrivateKey() == nil)
+        #expect(mac.readPrivateKey() == nil)
     }
 }

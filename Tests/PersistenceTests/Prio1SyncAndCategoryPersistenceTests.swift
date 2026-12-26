@@ -41,43 +41,31 @@ struct Prio1SyncAndCategoryPersistenceTests {
         })
     }
 
-    @Test func englishDefaultNamesAreStoredSyncedAndBackedUpInGerman() async throws {
-        let (store, deps) = try AppDependencies.inMemoryWithStore()
+    @Test func englishDefaultNamesAreStoredInGermanOnEnglishDevices() throws {
         let english = try shippedEnglishNames()
         for category in Category.defaultCatalog() {
             let name = try #require(english[category.id])
-            // So legt ein englisches Gerät die Kategorie nach einer Bearbeitung ab.
-            var edited = category
-            edited.name = name
-            try await deps.categoryRepository.upsert([edited])
-            #expect(edited.storedName == category.storedName)
-
-            // Sync und Backup einer älteren Version bringen den englischen Namen mit.
-            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(category)) as? [String: Any])
-            #expect(object["name"] as? String == category.storedName)
-            object["name"] = name
-            let decoded = try JSONDecoder().decode(FinanceTracker.Category.self, from: JSONSerialization.data(withJSONObject: object))
-            #expect(decoded == category)
+            #expect(Category.canonicalName(name, id: category.id, displaysEnglish: true) == category.storedName)
+            // Wer auf Deutsch „Groceries“ eintippt, meint diesen Namen.
+            #expect(Category.canonicalName(name, id: category.id, displaysEnglish: false) == name)
         }
-        let stored = try ModelContext(store.container).fetch(FetchDescriptor<SDCategoryEntity>())
-        #expect(Set(stored.map(\.name)) == Set(Category.defaultCatalog().map(\.storedName)))
+        #expect(Category.canonicalName("Groceries", id: UUID(), displaysEnglish: true) == "Groceries")
+        #expect(Category.canonicalName("Kaltmiete", id: Category.rent.id, displaysEnglish: true) == "Kaltmiete")
     }
 
-    @Test func overwrittenDefaultNameIsReadBackAndCustomNamesStay() async throws {
-        let (store, deps) = try AppDependencies.inMemoryWithStore()
-        let custom = Category(name: "Groceries", systemIconName: "cart")
-        var renamed = Category.rent
-        renamed.name = "Kaltmiete"
-        try await deps.categoryRepository.upsert([Category.groceries, custom, renamed])
-        let context = ModelContext(store.container)
-        let groceriesID = Category.groceries.id
-        let row = try #require(context.fetch(FetchDescriptor<SDCategoryEntity>()).first { $0.id == groceriesID })
-        row.name = "Groceries"
-        try context.save()
-
-        #expect(try await deps.categoryRepository.category(id: groceriesID) == Category.groceries)
-        #expect(try await deps.categoryRepository.category(id: custom.id)?.storedName == "Groceries")
-        #expect(try await deps.categoryRepository.category(id: renamed.id)?.name == "Kaltmiete")
+    /// Gilt auch auf englischen Geräten: Sonst nähme der Abgleich dem anderen
+    /// Gerät seinen selbst gewählten Namen.
+    @Test func databaseAndSyncKeepTheStoredName() async throws {
+        let deps = try AppDependencies.inMemory()
+        let groceries = Category.groceries
+        let renamed = Category(
+            id: groceries.id, storedName: "Groceries", systemIconName: groceries.systemIconName,
+            colorToken: groceries.colorToken, parentID: groceries.parentID
+        )
+        try await deps.categoryRepository.upsert([renamed])
+        #expect(try await deps.categoryRepository.category(id: renamed.id)?.storedName == "Groceries")
+        let decoded = try JSONDecoder().decode(FinanceTracker.Category.self, from: JSONEncoder().encode(renamed))
+        #expect(decoded.storedName == "Groceries")
     }
 
     @Test func commitmentKeepsItsOwnTimestamp() async throws {

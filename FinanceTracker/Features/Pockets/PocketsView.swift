@@ -188,6 +188,7 @@ struct PocketsView: View {
                 item: item,
                 rows: model.selectedRows,
                 excludedRows: model.selectedExcludedRows,
+                accountCount: model.accountCount(of: item.collection),
                 isMutating: model.isMutating,
                 onEdit: { activeSheet = .edit(item.collection) },
                 onDelete: { pendingDeletion = item.collection },
@@ -241,7 +242,7 @@ struct PocketsView: View {
                 Text(item.collection.name)
                     .fontWeight(.medium)
                     .lineLimit(1)
-                Text("\(pocketPeriodText(item.collection) { AppDateFormatter.day($0) }) · \(pocketAccountCountText(item.collection.accountIDs.count))")
+                Text("\(pocketPeriodText(item.collection) { AppDateFormatter.day($0) }) · \(pocketAccountCountText(model.accountCount(of: item.collection)))")
                     .font(AppTypography.compactMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -382,6 +383,7 @@ private struct PocketMacDetail: View {
     let item: PocketListItem
     let rows: [PocketTransactionRow]
     let excludedRows: [PocketTransactionRow]
+    let accountCount: Int
     let isMutating: Bool
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -509,10 +511,7 @@ private struct PocketMacDetail: View {
             }
             HStack(spacing: AppSpacing.m) {
                 Label(pocketPeriodText(item.collection) { AppDateFormatter.day($0) }, systemImage: "calendar")
-                Label(
-                    pocketAccountCountText(item.collection.accountIDs.count),
-                    systemImage: "creditcard"
-                )
+                Label(pocketAccountCountText(accountCount), systemImage: "creditcard")
                 Label("Nur Ansicht", systemImage: "eye")
             }
             .font(AppTypography.metadata)

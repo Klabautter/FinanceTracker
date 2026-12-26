@@ -22,6 +22,8 @@ final class MockBankDataProvider: BankDataProvider, @unchecked Sendable {
 
     var stubbedTransactions: [RemoteBankTransaction] = []
     var stubbedBalance: Money?
+    /// Konten, deren Abruf scheitert.
+    var failingAccountIDs: Set<String> = []
 
     func institutions(country: String) async throws -> [BankInstitution] {
         stubbedInstitutions
@@ -48,6 +50,7 @@ final class MockBankDataProvider: BankDataProvider, @unchecked Sendable {
     func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
         lastRequestedDateFrom = .some(dateFrom)
         fetchAccountDataCallCount += 1
+        if failingAccountIDs.contains(accountID) { throw BankProviderError.invalidResponse(endpoint: "/transactions") }
         let account = stubbedRemoteAccounts.first { $0.id == accountID }
             ?? RemoteBankAccount(
                 id: accountID,

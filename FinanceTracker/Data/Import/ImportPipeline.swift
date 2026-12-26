@@ -37,6 +37,9 @@ struct ImportResult: Sendable, Equatable {
     var crossSourceDuplicateCount: Int = 0
     /// Aus der Datei übernommener Kontostand.
     var savedBalance: ReportedBalance?
+    /// Eintrag im Importverlauf, mit dem sich der Import zurücknehmen lässt.
+    /// `nil`, wenn keine Buchung gespeichert wurde.
+    var batchID: UUID?
     /// Im `updatedCount` enthaltene Vormerkungen, die der Bankabruf
     /// storniert hat, weil die Bank sie nicht mehr meldet.
     var cancelledPendingCount: Int = 0
@@ -583,12 +586,7 @@ struct ImportPipeline: Sendable {
             throw ImportError.unsupportedFormat(reason: String(localized: "Kein passender Import-Provider gefunden."))
         }
         try Task.checkCancellation()
-        let parseResult: ProviderParseResult
-        if let generic = provider as? GenericCSVProvider, let table = input.table {
-            parseResult = try generic.parse(table, verifiedSigns: input.inferredDirection)
-        } else {
-            parseResult = try await provider.parse(normalizedFile)
-        }
+        let parseResult = try await Self.parse(input, with: provider)
         try Task.checkCancellation()
         let importedTransactions = parseResult.transactions
         let source = provider.transactionSource
@@ -601,12 +599,19 @@ struct ImportPipeline: Sendable {
         let isExactFileReplay = !matchingBatches.isEmpty
 
         let existing = try await transactionRepository.transactions(accountID: accountID, source: source)
-        let existingByFingerprint = Dictionary(
+        var existingByFingerprint = Dictionary(
             existing.compactMap { txn -> (String, Transaction)? in
                 txn.sourceFingerprint.map { ($0, txn) }
             },
             uniquingKeysWith: { first, _ in first }
         )
+        if ImportFileFormat(file) == .spreadsheet, !existing.isEmpty {
+            let unrounded = try await Self.parse(StatementSource(file, roundsSpreadsheetNumbers: false), with: provider)
+            Self.addFingerprintsOfUnroundedImports(
+                unrounded.transactions, for: importedTransactions,
+                source: source, accountID: accountID, to: &existingByFingerprint
+            )
+        }
         let existingByExternalKey = Self.transactionsByExternalKey(existing)
         var reportedExistingIDs = Set<UUID>()
 
@@ -1105,6 +1110,7 @@ struct ImportPipeline: Sendable {
         // neues Paar enthält immer eine Zeile dieser Datei: deren Zeitraum
         // reicht als Suchfenster.
         var result = prepared.importResultPreview
+        result.batchID = importBatchRepository == nil ? nil : prepared.batch?.id
         await result.followUp(.transferLinking) {
             try await LinkOwnTransfers(transactionRepository: transactionRepository)
                 .run(around: (prepared.transactions + prepared.updates).map(\.displayDate))
@@ -1118,6 +1124,50 @@ struct ImportPipeline: Sendable {
         }
 
         return result
+    }
+
+    private static func parse(_ input: StatementSource, with provider: any ImportProvider) async throws -> ProviderParseResult {
+        if let generic = provider as? GenericCSVProvider, let table = input.table {
+            return try generic.parse(table, verifiedSigns: input.inferredDirection)
+        }
+        return try await provider.parse(input.normalized)
+    }
+
+    /// Bis 0.9.2 gingen die Zahlen einer Tabelle ungerundet
+    /// („43.270000000000003") in den Fingerprint ein. Solche Buchungen sind
+    /// zusätzlich unter dem heutigen Fingerprint zu finden, sonst käme
+    /// dieselbe Zeile noch einmal als neu.
+    /// - Parameter unrounded: dieselben Zeilen, gelesen wie damals.
+    private static func addFingerprintsOfUnroundedImports(
+        _ unrounded: [ImportedTransaction],
+        for imported: [ImportedTransaction],
+        source: TransactionSource,
+        accountID: UUID,
+        to existingByFingerprint: inout [String: Transaction]
+    ) {
+        guard unrounded.count == imported.count else { return }
+        func fingerprint(_ row: ImportedTransaction, occurrence: Int) -> String {
+            TransactionFingerprinter.fingerprint(
+                source: source,
+                accountID: accountID,
+                bookingDate: row.bookedAt ?? row.authorizedAt,
+                amount: row.amount,
+                merchantOrDescription: row.rawMerchantName ?? row.rawDescription ?? "",
+                balanceAfter: row.balanceAfter,
+                occurrence: occurrence
+            )
+        }
+        for (old, new) in zip(unrounded, imported) where old.amount != new.amount || old.balanceAfter != new.balanceAfter {
+            var oldOccurrence = 1
+            while let stored = existingByFingerprint[fingerprint(old, occurrence: oldOccurrence)] {
+                var occurrence = 1
+                while let other = existingByFingerprint[fingerprint(new, occurrence: occurrence)], other.id != stored.id {
+                    occurrence += 1
+                }
+                existingByFingerprint[fingerprint(new, occurrence: occurrence)] = stored
+                oldOccurrence += 1
+            }
+        }
     }
 
     private static func crossSourceIssue(rowIndex: Int, existing: Transaction) -> ImportRowIssue {

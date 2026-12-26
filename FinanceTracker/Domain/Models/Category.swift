@@ -30,8 +30,16 @@ struct Category: Identifiable, Hashable, Codable, Sendable {
         colorToken: CategoryColorToken = .gray,
         parentID: Category.ID? = nil
     ) {
+        self.init(
+            id: id, storedName: Self.canonicalName(name, id: id),
+            systemIconName: systemIconName, colorToken: colorToken, parentID: parentID
+        )
+    }
+
+    /// Aus Datenbank, Sync und Backup: Der Name bleibt, wie er dort steht.
+    init(id: UUID, storedName: String, systemIconName: String, colorToken: CategoryColorToken, parentID: Category.ID?) {
         self.id = id
-        self.storedName = Self.canonicalName(name, id: id)
+        self.storedName = storedName
         self.systemIconName = systemIconName
         self.colorToken = colorToken
         self.parentID = parentID
@@ -41,7 +49,7 @@ struct Category: Identifiable, Hashable, Codable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             id: try values.decode(UUID.self, forKey: .id),
-            name: try values.decode(String.self, forKey: .storedName),
+            storedName: try values.decode(String.self, forKey: .storedName),
             systemIconName: try values.decode(String.self, forKey: .systemIconName),
             colorToken: try values.decode(CategoryColorToken.self, forKey: .colorToken),
             parentID: try values.decodeIfPresent(Category.ID.self, forKey: .parentID)
@@ -202,13 +210,15 @@ extension Category {
         uniqueKeysWithValues: defaultCatalog().map { ($0.id, $0.storedName) }
     )
 
-    /// Der englische Anzeigename einer Standardkategorie steht für ihren
-    /// deutschen: So kommt er aus dem Editor eines englischen Geräts und aus
-    /// Beständen, in die Versionen bis 0.9.2 ihn geschrieben haben.
-    private static func canonicalName(_ name: String, id: UUID) -> String {
-        guard let names = englishDefaultNames[id.uuidString], names.english == name else { return name }
+    /// Aus dem Editor eines englischen Geräts kommt der englische Anzeigename
+    /// einer Standardkategorie und steht für ihren deutschen. Auf anderen
+    /// Geräten ist er ein selbst gewählter Name.
+    static func canonicalName(_ name: String, id: UUID, displaysEnglish: Bool = displaysEnglish) -> String {
+        guard displaysEnglish, let names = englishDefaultNames[id.uuidString], names.english == name else { return name }
         return names.german
     }
+
+    static let displaysEnglish = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
 
     /// Literale statt `defaultCatalog()`, dessen Kategorien selbst über
     /// `canonicalName` entstehen. Ohne Namen, die in beiden Sprachen gleich sind.

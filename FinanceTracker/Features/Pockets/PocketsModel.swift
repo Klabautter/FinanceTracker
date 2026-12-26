@@ -15,6 +15,11 @@ final class PocketsModel {
         didSet { accountColors = AccountColors(accounts) }
     }
     private(set) var accountColors = AccountColors()
+
+    /// Ohne inzwischen gelöschte Konten, deren Kennung die Sammlung noch trägt.
+    func accountCount(of collection: TransactionCollection) -> Int {
+        accounts.count { collection.accountIDs.contains($0.id) }
+    }
     private(set) var categories: [Category] = []
     private(set) var excludedTransactionsByCollectionID: [UUID: [Transaction]] = [:]
     private(set) var candidateRows: [PocketTransactionRow] = []

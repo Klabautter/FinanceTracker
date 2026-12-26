@@ -351,10 +351,7 @@ struct SyncRecordMapper: Sendable {
             try await dependencies.recurringCommitmentRepository.upsert([commitment])
         case .recurringOccurrence:
             let occurrence = try decoder.decode(RecurringOccurrence.self, from: data)
-            let existing = try await dependencies.recurringCommitmentRepository.occurrences(commitmentID: occurrence.commitmentID)
-            if !existing.contains(where: { $0.id == occurrence.id }) {
-                try await dependencies.recurringCommitmentRepository.addOccurrence(occurrence)
-            }
+            try await dependencies.recurringCommitmentRepository.addOccurrence(occurrence)
         case .splitLine:
             guard let parentID = UUID(uuidString: decrypted.envelope.entityKey) else { return }
             let lines = try decoder.decode([TransactionSplitLine].self, from: data)
@@ -424,7 +421,9 @@ struct SyncRecordMapper: Sendable {
         switch recordID.entityKind {
         case .account:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
-            try await dependencies.accountRepository.deleteAccountWithTransactions(id: id)
+            try await AttachmentCleanup.deleteAccountWithTransactions(
+                id: id, dependencies: dependencies, baseDirectory: attachmentsDirectoryURL
+            )
         case .category:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.categoryRepository.delete(id: id, reassignTo: nil)
@@ -445,7 +444,11 @@ struct SyncRecordMapper: Sendable {
             try await dependencies.importBatchRepository.delete(id: id)
         case .transaction:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
-            try await dependencies.transactionRepository.deleteTransactions(ids: [id])
+            try await AttachmentCleanup.withAttachmentCleanup(
+                of: [id], dependencies: dependencies, baseDirectory: attachmentsDirectoryURL
+            ) {
+                try await dependencies.transactionRepository.deleteTransactions(ids: [id])
+            }
         case .annotation:
             guard let transactionID = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.transactionAnnotationRepository.delete(transactionID: transactionID)
@@ -484,13 +487,10 @@ struct SyncRecordMapper: Sendable {
             try await dependencies.sharedExpenseShareRepository.delete(id: id)
         case .attachment:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
-            let all = try await dependencies.transactionAttachmentRepository.allAttachments()
-            if let existing = all.first(where: { $0.id == id }) {
-                if let service = try? resolvedAttachmentService() {
-                    try? service.delete(relativePath: existing.localRelativePath)
-                }
+            let existing = try await dependencies.transactionAttachmentRepository.allAttachments().filter { $0.id == id }
+            try await AttachmentCleanup.removingFiles(of: existing, baseDirectory: attachmentsDirectoryURL) {
+                try await dependencies.transactionAttachmentRepository.delete(id: id)
             }
-            try await dependencies.transactionAttachmentRepository.delete(id: id)
         case .plannedSpending:
             // Entfernen läuft über einen Datensatz ohne Betrag. Eine Löschung
             // bedeutet nur, dass ein Gerät seine Einstellung verloren hat:

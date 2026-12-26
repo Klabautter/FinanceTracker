@@ -44,12 +44,17 @@ protocol EnableBankingCredentialStoring: Sendable {
     /// Gleicht mit dem iCloud-Schlüsselbund ab: Die jüngere Entscheidung gilt,
     /// ob Schlüssel gespeichert oder Schlüssel entfernt.
     func syncWithCloudKeychain() throws
+    /// Der Nutzer teilt den Schlüssel dieses Geräts ab jetzt. Das ist eine neue
+    /// Entscheidung: Ein früheres Entfernen auf einem anderen Gerät nimmt ihn
+    /// nicht mehr weg.
+    func startSharingWithCloudKeychain() throws
     /// Entfernt die synchronisierte Kopie im iCloud-Schlüsselbund (lokale Kopie bleibt).
     func deleteCloudKeychainCopy()
 }
 
 extension EnableBankingCredentialStoring {
     func syncWithCloudKeychain() throws {}
+    func startSharingWithCloudKeychain() throws {}
     func deleteCloudKeychainCopy() {}
 }
 
@@ -62,9 +67,11 @@ extension EnableBankingCredentialStoring {
 /// gehalten. Eine Instanz pro App (AppDependencies).
 final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring, @unchecked Sendable {
     /// Letzte Entscheidung des Nutzers: Schlüssel gespeichert, oder ohne
-    /// Schlüssel und mit Zeitpunkt: entfernt. Ältere App-Versionen speichern
-    /// keinen Zeitpunkt (solche Einträge gelten als älter als jede datierte
-    /// Entscheidung) und lesen einen Entfernt-Vermerk als „kein Schlüssel".
+    /// Schlüssel und mit Zeitpunkt: entfernt. Ältere App-Versionen lesen einen
+    /// Entfernt-Vermerk als „kein Schlüssel" und speichern keinen Zeitpunkt.
+    /// Auf diesem Gerät sagt dann der Schlüsselbund, seit wann der Eintrag gilt.
+    /// In iCloud gilt ein Eintrag ohne Zeitpunkt als älter als jede datierte
+    /// Entscheidung: Ältere Versionen schreiben dort auch alte Schlüssel neu.
     private struct Decision: Codable, Equatable {
         var applicationID: String?
         var privateKeyPEM: String?
@@ -79,10 +86,14 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
             self = decoded
         }
 
-        init(applicationID: String? = nil, privateKeyPEM: String? = nil, decidedAt: Date) {
+        init(applicationID: String, privateKeyPEM: String, decidedAt: Date) {
             self.applicationID = applicationID
             self.privateKeyPEM = privateKeyPEM
             self.decidedAt = decidedAt
+        }
+
+        init(removedAt date: Date) {
+            decidedAt = date
         }
 
         func isNewer(than other: Decision) -> Bool {
@@ -129,7 +140,7 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
                 deleteCloudKey()
                 return
             }
-            let removal = Decision(decidedAt: nextDecisionDate())
+            let removal = Decision(removedAt: nextDecisionDate())
             do {
                 try storeLocally(removal)
             } catch {
@@ -150,6 +161,15 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
         try lock.withLock { try reconcileWithCloud() }
     }
 
+    func startSharingWithCloudKeychain() throws {
+        try lock.withLock {
+            if let local = try localDecision(), local.hasKey, let cloud = try cloudDecision(), !cloud.hasKey {
+                try share(local, insteadOf: cloud)
+            }
+            try reconcileWithCloud()
+        }
+    }
+
     func deleteCloudKeychainCopy() {
         lock.withLock { deleteCloudKey() }
     }
@@ -160,11 +180,21 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
         let local = try localDecision()
         let cloud = try cloudDecision()
         guard local != cloud else { return }
-        if let cloud, local.map(cloud.isNewer(than:)) ?? true {
+        if var cloud, local.map(cloud.isNewer(than:)) ?? true {
+            // Sonst gälte er hier ab jetzt, obwohl niemand ihn gerade geladen hat.
+            cloud.decidedAt = cloud.decidedAt ?? .distantPast
             try storeLocally(cloud)
         } else if let local {
             try write(local, to: cloudKeychain)
         }
+    }
+
+    /// Hält den Schlüssel als jüngste Entscheidung fest, hier und in iCloud.
+    private func share(_ key: Decision, insteadOf removal: Decision) throws {
+        var key = key
+        key.decidedAt = max(Date(), (removal.decidedAt ?? .distantPast).addingTimeInterval(1))
+        try storeLocally(key)
+        try write(key, to: cloudKeychain)
     }
 
     /// Ein Entfernt-Vermerk bleibt stehen: Geräte, die ihn noch nicht kennen,
@@ -185,7 +215,11 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
     /// gesperrt): Das heißt nicht „kein Schlüssel" und wird nicht gemerkt.
     private func localDecision() throws -> Decision? {
         if hasLoaded { return cached }
-        cached = try read(from: keychain)
+        // Vor dem Lesen: Es kann einen alten Eintrag umziehen und damit ändern.
+        let modifiedAt = keychain.modificationDate(account: Self.combinedAccount)
+        var decision = try read(from: keychain)
+        if decision?.decidedAt == nil { decision?.decidedAt = modifiedAt }
+        cached = decision
         hasLoaded = true
         return cached
     }

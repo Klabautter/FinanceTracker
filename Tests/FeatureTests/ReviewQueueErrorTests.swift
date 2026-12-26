@@ -393,6 +393,8 @@ struct BrokenReadRepository: TransactionRepository {
     func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {}
     func mergeTransactions(into kept: [Transaction], removing: [Transaction.ID: Transaction.ID]) async throws {}
     func deleteTransactions(ids: Set<UUID>) async throws {}
+    func bundle(ids: Set<UUID>) async throws -> TransactionBundle { throw ReadFailed() }
+    func restore(_ bundle: TransactionBundle) async throws -> Set<Transaction.ID> { [] }
     func count() async throws -> Int { 0 }
     func reviewCandidateTransactions() async throws -> [Transaction] { throw ReadFailed() }
     func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> {

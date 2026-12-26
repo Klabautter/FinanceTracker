@@ -3,6 +3,10 @@ import Foundation
 /// Zugriff auf den gemeinsamen Verlauf (Roadmap 7.4, `DependencyCapabilities`).
 protocol HasUndoService: Sendable { var undoService: UndoService { get } }
 
+/// Ein Schritt ist gelungen, lässt sich aber nicht noch einmal umkehren. Er
+/// entfällt dann aus dem Verlauf.
+struct UndoStepIsFinal: Error {}
+
 /// EIN Rückgängig-Verlauf für alle Bearbeitungen von Buchungen (AGENTS #31):
 /// Transaktionsliste, Detail-Sheet der Übersicht und Prüfliste legen ihre
 /// Schritte hier ab. Gehört `AppDependencies` (kein Singleton, AGENTS #5),
@@ -12,7 +16,7 @@ protocol HasUndoService: Sendable { var undoService: UndoService { get } }
 ///
 /// Deterministischer Stack (await-bar, unit-testbar): Ein neuer Schritt
 /// leert „Wiederholen“, Rückgängig verschiebt die Spitze auf den
-/// Wiederholen-Stack und umgekehrt.
+/// Wiederholen-Stack und umgekehrt, sofern es gelingt.
 @MainActor
 @Observable
 final class UndoService {
@@ -22,8 +26,10 @@ final class UndoService {
         /// damit seine (schwach gebundenen) Closures auch dann noch wirken,
         /// wenn die View dazu längst geschlossen ist.
         let owner: AnyObject?
-        let revert: @MainActor () async -> Void
-        let apply: @MainActor () async -> Void
+        /// Wirft, wenn der Schritt gescheitert ist (die Meldung dazu zeigt
+        /// sein Model) oder `UndoStepIsFinal`.
+        let revert: @MainActor () async throws -> Void
+        let apply: @MainActor () async throws -> Void
     }
 
     private var undoStack: [Step] = []
@@ -53,8 +59,8 @@ final class UndoService {
     func register(
         name: String,
         owner: AnyObject? = nil,
-        revert: @escaping @MainActor () async -> Void,
-        apply: @escaping @MainActor () async -> Void
+        revert: @escaping @MainActor () async throws -> Void,
+        apply: @escaping @MainActor () async throws -> Void
     ) {
         undoStack.append(Step(name: name, owner: owner, revert: revert, apply: apply))
         if undoStack.count > limit {
@@ -75,14 +81,22 @@ final class UndoService {
 
     func undo() async {
         guard let step = undoStack.popLast() else { return }
-        await perform(step.revert)
-        redoStack.append(step)
+        let position = undoStack.count
+        switch await perform(step.revert) {
+        case .done: redoStack.append(step)
+        case .failed: undoStack.insert(step, at: min(position, undoStack.count))
+        case .final: break
+        }
     }
 
     func redo() async {
         guard let step = redoStack.popLast() else { return }
-        await perform(step.apply)
-        undoStack.append(step)
+        let position = redoStack.count
+        switch await perform(step.apply) {
+        case .done: undoStack.append(step)
+        case .failed: redoStack.insert(step, at: min(position, redoStack.count))
+        case .final: break
+        }
     }
 
     /// Nach jedem Rückgängig/Wiederholen gilt eine neue Datenrevision, damit
@@ -90,11 +104,26 @@ final class UndoService {
     /// Änderung schon selbst (z. B. die Liste, die ihre Zeile direkt
     /// nachzieht), wird nicht doppelt gezählt; sonst lüde die Liste wegen
     /// einer fremden Revision unnötig komplett neu.
-    private func perform(_ action: @MainActor () async -> Void) async {
-        let revisionBefore = changeTracker.revision
-        await action()
-        if changeTracker.revision == revisionBefore {
+    private func perform(_ action: @MainActor () async throws -> Void) async -> Outcome {
+        let revisionBefore = changeTracker.localRevision
+        var outcome = Outcome.done
+        do {
+            try await action()
+        } catch is UndoStepIsFinal {
+            outcome = .final
+        } catch {
+            outcome = .failed
+        }
+        if changeTracker.localRevision == revisionBefore {
             changeTracker.markChanged()
         }
+        return outcome
+    }
+
+    private enum Outcome {
+        case done
+        /// Der Schritt bleibt auf seinem Stapel und lässt sich erneut auslösen.
+        case failed
+        case final
     }
 }

@@ -110,4 +110,27 @@ struct EnableBankingReauthDuplicateTests {
         #expect(outcome.merged == 0)
         #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).count == 2)
     }
+
+    @Test("Eine vom Nutzer gewählte Kategorie gilt auch gegen eine neuere, nie bearbeitete Zeile")
+    func userCategoryBeatsNewerAutomaticOne() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        try await dependencies.accountRepository.upsert([account])
+        func row(category: UUID, created: TimeInterval, updated: TimeInterval) -> Transaction {
+            Transaction(
+                accountID: account.id, source: .openBanking, externalID: "eb-z.0",
+                kind: .purchase, amount: Money(amount: -10, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                rawMerchantName: "Laden", categoryID: category,
+                createdAt: Date(timeIntervalSince1970: created), updatedAt: Date(timeIntervalSince1970: updated)
+            )
+        }
+        let edited = row(category: Category.groceries.id, created: 1_000, updated: 2_000)
+        let automatic = row(category: Category.other.id, created: 5_000, updated: 5_000)
+        try await dependencies.transactionRepository.upsert([edited, automatic])
+
+        let outcome = try await EnableBankingExternalIDMigration(transactionRepository: dependencies.transactionRepository).run()
+
+        #expect(outcome.merged == 1)
+        #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).map(\.categoryID) == [Category.groceries.id])
+    }
 }

@@ -19,7 +19,7 @@ import os
 ///   als nonisolated async auf dem globalen Executor, nur die
 ///   Änderungsmeldung springt auf den MainActor (Regel 24).
 struct SystemCatalogSeeder: Sendable {
-    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
 
     private static let logger = Logger(
         subsystem: "de.klabautter.FinanceTracker",
@@ -85,17 +85,71 @@ struct SystemCatalogSeeder: Sendable {
             }
             try await dependencies.ruleRepository.upsert(catalog)
 
-            let separatedCount = try await separateMergedPharmacies(userRules: storedRules.filter { $0.origin == .user })
+            let repairedCount = try await repairEarlierVersions()
             let categories = try await dependencies.categoryRepository.categories()
             let assignedCount = try await backfillUncategorized(with: catalog, categories: categories)
             let transferCount = try await backfillStrongTransferSignals()
 
             defaults.set(Self.catalogVersion, forKey: Self.defaultsKey)
             await dependencies.changeTracker.markChanged()
-            Self.logger.notice("System-Katalog v\(Self.catalogVersion) angewendet, Rückfill-Kategorien: \(assignedCount, privacy: .public), Rückfill-Transfers: \(transferCount, privacy: .public), getrennte Apotheken: \(separatedCount, privacy: .public)")
+            Self.logger.notice("System-Katalog v\(Self.catalogVersion) angewendet, Rückfill-Kategorien: \(assignedCount, privacy: .public), Rückfill-Transfers: \(transferCount, privacy: .public), Korrekturen: \(repairedCount, privacy: .public)")
         } catch {
             Self.logger.error("System-Katalog-Seeding fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Ein Backup einer früheren Version bringt auch deren Fehler zurück. Den
+    /// Katalog selbst lässt die Wiederherstellung, wie das Backup ihn hat.
+    func repairRestoredData() async {
+        do {
+            guard try await repairEarlierVersions() > 0 else { return }
+            await dependencies.changeTracker.markChanged()
+        } catch {
+            Self.logger.error("Korrekturen nach der Wiederherstellung fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Ändert nichts an Daten, die schon in Ordnung sind.
+    private func repairEarlierVersions() async throws -> Int {
+        let separated = try await separateMergedPharmacies()
+        let rounded = try await roundSpreadsheetAmounts()
+        return try await separated + rounded + storeDefaultCategoryNamesInGerman()
+    }
+
+    /// Bis 0.9.2 schrieb ein englisches Gerät beim Bearbeiten einer
+    /// Standardkategorie ihren englischen Anzeigenamen in die Datenbank.
+    private func storeDefaultCategoryNamesInGerman() async throws -> Int {
+        let updates = try await dependencies.categoryRepository.categories().compactMap { stored in
+            var category = stored
+            category.name = stored.storedName
+            return category == stored ? nil : category
+        }
+        guard !updates.isEmpty else { return 0 }
+        try await dependencies.categoryRepository.upsert(updates)
+        return updates.count
+    }
+
+    /// Bis Katalog v14 übernahm der Import Beträge aus Tabellen samt dem Rest
+    /// der binären Speicherung („43.270000000000003"). Sie glichen dann
+    /// keinem Betrag aus einer anderen Quelle.
+    private func roundSpreadsheetAmounts() async throws -> Int {
+        let now = Date()
+        let spreadsheetBatchIDs = Set(try await dependencies.importBatchRepository.batches()
+            .filter { $0.fileName.flatMap(ImportFileFormat.init(fileName:)) == .spreadsheet }
+            .map(\.id))
+        let updates = try await fullTransactions { SpreadsheetNumber.rounded($0.amount.amount) != $0.amount.amount }
+            .filter { $0.importBatchID.map(spreadsheetBatchIDs.contains) == true }
+            .map { transaction in
+                var transaction = transaction
+                transaction.amount = Money(
+                    amount: SpreadsheetNumber.rounded(transaction.amount.amount), currency: transaction.amount.currency
+                )
+                transaction.updatedAt = now
+                return transaction
+            }
+        guard !updates.isEmpty else { return 0 }
+        try await dependencies.transactionRepository.upsert(updates)
+        return updates.count
     }
 
     /// Bis Katalog v14 stand jede Buchung mit dem Wort „Apotheke" unter dem
@@ -104,7 +158,8 @@ struct SystemCatalogSeeder: Sendable {
     /// deren Text nur „Apotheke" sagt, und Händler, an denen eine Regel des
     /// Nutzers oder ein Zahlungsplan hängt: Dort entschiede die App, welche
     /// Apotheke gemeint war.
-    private func separateMergedPharmacies(userRules: [CategoryRule]) async throws -> Int {
+    private func separateMergedPharmacies() async throws -> Int {
+        let userRules = try await dependencies.ruleRepository.rules().filter { $0.origin == .user }
         let mergedName = "Shop Apotheke"
         let mergedKey = CategoryRuleEngine.normalizedKey(mergedName)
         let genericKey = "APOTHEKE"

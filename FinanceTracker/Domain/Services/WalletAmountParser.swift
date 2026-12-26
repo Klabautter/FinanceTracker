@@ -150,130 +150,38 @@ enum WalletAmountParser {
         return (working, nil)
     }
 
+    /// Strenger als die Eingabefelder: Ein Kurzbefehl kann nicht nachfragen,
+    /// deshalb wird „1.234" ohne weiteren Hinweis abgelehnt statt gedeutet.
     private static func parseStrictPositiveDecimal(
         _ text: String,
         original: String,
         isZeroDecimalCurrency: Bool
     ) throws -> Decimal {
-        let groupingSeparators: Set<Character> = [" ", "'", "’"]
-        let decimalOrGroupSeparators: Set<Character> = [".", ","]
-        let allowed = groupingSeparators.union(decimalOrGroupSeparators)
-
-        guard text.allSatisfy({ ($0.isASCII && $0.isNumber) || allowed.contains($0) }) else {
+        guard let first = text.first, let last = text.last, first.isNumber, last.isNumber else {
             throw WalletAmountParseError.unparseable(original)
         }
-
-        // Leerzeichen und (auch typografische) Apostrophe dürfen NUR als gültige
-        // Tausendertrenner im Ganzzahlteil stehen – "12 50" wird abgelehnt.
-        let compact = try stripValidatedGroupingSeparators(text, original: original)
-
-        let dots = compact.filter { $0 == "." }.count
-        let commas = compact.filter { $0 == "," }.count
-
-        let canonical: String
-        if dots > 0 && commas > 0 {
-            let lastDot = compact.lastIndex(of: ".")!
-            let lastComma = compact.lastIndex(of: ",")!
-            let decimalSep: Character = lastComma > lastDot ? "," : "."
-            let thousandsSep: Character = decimalSep == "," ? "." : ","
-            let parts = compact.split(separator: decimalSep, omittingEmptySubsequences: false)
-            guard parts.count == 2,
-                  isValidThousandsGrouped(String(parts[0]), separator: thousandsSep),
-                  !parts[1].isEmpty,
-                  parts[1].allSatisfy(\.isNumber),
-                  parts[1].count <= 4 else {
-                throw WalletAmountParseError.unparseable(original)
+        let separators = text.filter { ".,".contains($0) }
+        var groupsAreThousands = false
+        if separators.count == 1, let separator = separators.first, text.dropLast(3).last == separator {
+            let integerPart = text.dropLast(4)
+            if isZeroDecimalCurrency, integerPart != "0", (1...3).contains(integerPart.count) {
+                groupsAreThousands = true
+            } else if integerPart != "0" {
+                throw WalletAmountParseError.ambiguousFormat(original)
             }
-            let intDigits = String(parts[0]).replacingOccurrences(of: String(thousandsSep), with: "")
-            canonical = "\(intDigits).\(parts[1])"
-        } else if dots > 0 || commas > 0 {
-            let sep: Character = dots > 0 ? "." : ","
-            let parts = compact.split(separator: sep, omittingEmptySubsequences: false)
-            if parts.count > 2 {
-                guard isValidThousandsGrouped(compact, separator: sep) else {
-                    throw WalletAmountParseError.unparseable(original)
-                }
-                canonical = compact.replacingOccurrences(of: String(sep), with: "")
-            } else {
-                guard parts.count == 2,
-                      !parts[0].isEmpty,
-                      !parts[1].isEmpty,
-                      parts[0].allSatisfy(\.isNumber),
-                      parts[1].allSatisfy(\.isNumber) else {
-                    throw WalletAmountParseError.unparseable(original)
-                }
-                let intPart = String(parts[0])
-                let fracPart = String(parts[1])
-                if fracPart.count <= 2 {
-                    canonical = "\(intPart).\(fracPart)"
-                } else if fracPart.count == 3 {
-                    if isZeroDecimalCurrency && intPart != "0" && (1...3).contains(intPart.count) {
-                        canonical = "\(intPart)\(fracPart)"
-                    } else if intPart == "0" {
-                        canonical = "\(intPart).\(fracPart)"
-                    } else {
-                        throw WalletAmountParseError.ambiguousFormat(original)
-                    }
-                } else {
-                    throw WalletAmountParseError.unparseable(original)
-                }
-            }
-        } else {
-            guard compact.allSatisfy(\.isNumber) else {
-                throw WalletAmountParseError.unparseable(original)
-            }
-            canonical = compact
         }
-
-        guard let value = Decimal(string: canonical, locale: Locale(identifier: "en_US_POSIX")) else {
+        // Der „andere" Dezimaltrenner macht den einzigen Trenner zum Tausendertrenner.
+        let decimalSeparator: Character? = groupsAreThousands ? (separators.first == "." ? "," : ".") : nil
+        guard let number = DecimalParser.normalizedNumber(text, decimalSeparator: decimalSeparator),
+              let value = Decimal(string: number, locale: Locale(identifier: "en_US_POSIX")) else {
             throw WalletAmountParseError.unparseable(original)
         }
-        guard value > 0 else {
-            throw WalletAmountParseError.nonPositive
+        let fractionDigits = number.split(separator: ".").dropFirst().first?.count ?? 0
+        guard fractionDigits <= 2 || (fractionDigits <= 4 && separators.count > 1)
+                || (fractionDigits == 3 && number.hasPrefix("0.")) else {
+            throw WalletAmountParseError.unparseable(original)
         }
+        guard value > 0 else { throw WalletAmountParseError.nonPositive }
         return value
-    }
-
-    private static func stripValidatedGroupingSeparators(_ text: String, original: String) throws -> String {
-        let groupChars: Set<Character> = [" ", "'", "’"]
-        guard text.contains(where: { groupChars.contains($0) }) else {
-            return text
-        }
-        // Nach einem Dezimaltrenner dürfen keine Leerzeichen/Apostrophe vorkommen.
-        let decimalIndex = text.lastIndex(where: { $0 == "." || $0 == "," })
-        let intSlice: String
-        let tailSlice: String
-        if let decimalIndex {
-            intSlice = String(text[..<decimalIndex])
-            tailSlice = String(text[decimalIndex...])
-            guard !tailSlice.contains(where: { groupChars.contains($0) }) else {
-                throw WalletAmountParseError.unparseable(original)
-            }
-        } else {
-            intSlice = text
-            tailSlice = ""
-        }
-
-        // Einheitliches Tausender-Zeichen im Ganzzahlteil prüfen (Gruppen von genau 3 Ziffern).
-        let usedSeparators = Set(intSlice.filter { groupChars.contains($0) })
-        guard usedSeparators.count == 1, let sep = usedSeparators.first else {
-            throw WalletAmountParseError.unparseable(original)
-        }
-        guard isValidThousandsGrouped(intSlice, separator: sep) else {
-            throw WalletAmountParseError.unparseable(original)
-        }
-        let cleanedInt = intSlice.replacingOccurrences(of: String(sep), with: "")
-        return cleanedInt + tailSlice
-    }
-
-    private static func isValidThousandsGrouped(_ text: String, separator: Character) -> Bool {
-        let groups = text.split(separator: separator, omittingEmptySubsequences: false)
-        guard groups.count >= 2,
-              let first = groups.first,
-              (1...3).contains(first.count),
-              first.allSatisfy(\.isNumber) else {
-            return false
-        }
-        return groups.dropFirst().allSatisfy { $0.count == 3 && $0.allSatisfy(\.isNumber) }
     }
 }

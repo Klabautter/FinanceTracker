@@ -627,12 +627,12 @@ final class BankConnectModel {
     }
 
     /// Der eine Weg zur Freigabe, für neue Banken wie für Erneuerungen.
-    private func signIn(at institution: BankInstitution, renewal: Renewal?) async {
+    private func signIn(at institution: BankInstitution, renewal: Renewal?, historyRange: HistoryRange? = nil) async {
         let state = UUID().uuidString
         attempt = SignInAttempt(
             institution: institution,
             renewal: renewal,
-            historyRange: renewal?.purpose == .olderTransactions ? .oneYear : .bankDefault,
+            historyRange: historyRange ?? (renewal?.purpose == .olderTransactions ? .oneYear : .bankDefault),
             state: state
         )
         phase = .connecting
@@ -793,7 +793,7 @@ final class BankConnectModel {
     /// Nach dem Verknüpfen im Control Panel dieselbe Bank erneut freigeben.
     func retryAfterLinkingAccounts() async {
         guard case .noAccounts = phase, let attempt else { return }
-        await signIn(at: attempt.institution, renewal: attempt.renewal)
+        await signIn(at: attempt.institution, renewal: attempt.renewal, historyRange: attempt.historyRange)
     }
 
     func retryAfterFailure() async {

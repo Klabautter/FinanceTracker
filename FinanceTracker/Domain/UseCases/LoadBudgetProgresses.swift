@@ -146,7 +146,7 @@ struct LoadBudgetProgresses: Sendable {
 
         var progresses: [BudgetProgress] = []
         for budget in budgets where budget.enabled {
-            guard var interval = currentIntervals[budget.id] else { continue }
+            guard let interval = currentIntervals[budget.id] else { continue }
             let historyForBudget = amountHistory.filter { $0.budgetID == budget.id }
             let anchor = budget.createdAt
                 ?? historyForBudget.map(\.periodStart).min()
@@ -154,7 +154,7 @@ struct LoadBudgetProgresses: Sendable {
 
             var carry: Decimal = 0
             var excludedCurrencies = Set<CurrencyCode>()
-            func accumulateCarry(forceCalendarMonths: Bool = false) throws {
+            func accumulateCarry() throws {
                 let priorIntervals = try priorIntervals(
                     for: budget,
                     before: interval.start,
@@ -163,7 +163,7 @@ struct LoadBudgetProgresses: Sendable {
                     commitments: commitments,
                     transactions: effectiveTransactions,
                     explicitOccurrences: explicitOccurrences,
-                    forceCalendarMonths: forceCalendarMonths
+                    usesCalendarMonths: fallbackBudgetIDs.contains(budget.id)
                 )
                 for priorInterval in priorIntervals {
                     let periodTransactions = effectiveTransactions.filter {
@@ -186,21 +186,7 @@ struct LoadBudgetProgresses: Sendable {
                 }
             }
             if budget.rolloverPolicy == .accumulate {
-                do {
-                    try accumulateCarry()
-                } catch is BudgetPeriodResolverError where budget.isSalaryCycle {
-                    // Salary-cycle accumulation must not mix salary and
-                    // calendar periods. Fall back the entire budget to
-                    // calendar months and expose that fallback to the UI.
-                    fallbackBudgetIDs.insert(budget.id)
-                    interval = periodResolver.calendarMonthInterval(
-                        startDay: 1,
-                        containing: now,
-                        calendar: calendar
-                    )
-                    carry = 0
-                    try accumulateCarry(forceCalendarMonths: true)
-                }
+                try accumulateCarry()
             }
 
             // `createdAt` bounds historical periods used for rollover. The
@@ -253,9 +239,9 @@ struct LoadBudgetProgresses: Sendable {
         return try await splitRepository.splitLines(parentTransactionIDs: transactionIDs)
     }
 
-    /// Zeiträume zwischen `anchor` und dem laufenden, ältester zuerst. Gefragt
-    /// wird nur nach Zeiträumen, die es nach `anchor` wirklich gab: Vor der
-    /// ersten bekannten Gehaltszahlung lässt sich keiner bestimmen.
+    /// Zeiträume zwischen `anchor` und dem laufenden, ältester zuerst. Ein
+    /// Gehaltszyklus beginnt frühestens mit der ersten bekannten
+    /// Gehaltszahlung: Davor gibt es keinen und nichts zu übertragen.
     private func priorIntervals(
         for budget: Budget,
         before currentStart: Date,
@@ -264,31 +250,35 @@ struct LoadBudgetProgresses: Sendable {
         commitments: [RecurringCommitment],
         transactions: [Transaction],
         explicitOccurrences: [RecurringOccurrence],
-        forceCalendarMonths: Bool
+        usesCalendarMonths: Bool
     ) throws -> [DateInterval] {
         var cursor = currentStart
         var intervals: [DateInterval] = []
 
-        while cursor > anchor {
+        periods: while cursor > anchor {
             guard intervals.count < 1_200 else {
                 throw BudgetProgressLoadError.tooManyPeriods(budgetID: budget.id)
             }
             let previous: DateInterval
-            if forceCalendarMonths {
+            if usesCalendarMonths {
                 previous = periodResolver.calendarMonthInterval(
                     startDay: 1,
                     containing: cursor.addingTimeInterval(-1),
                     calendar: calendar
                 )
             } else {
-                previous = try periodResolver.interval(
-                    for: budget,
-                    containing: cursor.addingTimeInterval(-1),
-                    calendar: calendar,
-                    recurringCommitments: commitments,
-                    transactions: transactions,
-                    explicitOccurrences: explicitOccurrences
-                )
+                do {
+                    previous = try periodResolver.interval(
+                        for: budget,
+                        containing: cursor.addingTimeInterval(-1),
+                        calendar: calendar,
+                        recurringCommitments: commitments,
+                        transactions: transactions,
+                        explicitOccurrences: explicitOccurrences
+                    )
+                } catch BudgetPeriodResolverError.insufficientSalaryHistory {
+                    break periods
+                }
             }
             guard previous.start < cursor else {
                 throw BudgetProgressLoadError.invalidPeriodSequence(budgetID: budget.id)

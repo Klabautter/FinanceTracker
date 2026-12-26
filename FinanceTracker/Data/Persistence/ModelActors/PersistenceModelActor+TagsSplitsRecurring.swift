@@ -163,7 +163,13 @@ extension PersistenceModelActor {
     func addRecurringOccurrence(_ occurrence: RecurringOccurrence) throws {
         let commitmentID = occurrence.commitmentID
         let transactionID = occurrence.transactionID
+        let occurrenceID = occurrence.id
         try saveAtomically {
+            // Das andere Gerät hat Doppelte zusammengeführt: Dieselbe
+            // Zuordnung zeigt jetzt auf die behaltene Buchung.
+            try deleteRows(#Predicate<SDRecurringOccurrenceEntity> {
+                $0.id == occurrenceID && ($0.transactionID != transactionID || $0.commitmentID != commitmentID)
+            })
             let rows = try modelContext.fetch(FetchDescriptor<SDRecurringOccurrenceEntity>(
                 predicate: #Predicate { $0.commitmentID == commitmentID && $0.transactionID == transactionID }
             ))

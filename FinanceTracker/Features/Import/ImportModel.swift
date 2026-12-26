@@ -579,10 +579,10 @@ final class ImportModel {
             var result = try await pipeline.commit(prepared)
             lastCompletedAccount = accounts.first { $0.id == prepared.targetAccountID }
             lastCommittedIssues = prepared.issues
-            if let batch = prepared.batch {
-                lastCompletedBatchID = batch.id
+            lastCompletedBatchID = result.batchID
+            if let batchID = result.batchID {
                 await result.followUp(.cashCredit) {
-                    try await mirrorCashWithdrawals(importBatchID: batch.id, accountID: prepared.targetAccountID)
+                    try await mirrorCashWithdrawals(importBatchID: batchID, accountID: prepared.targetAccountID)
                 }
             }
             dependencies.changeTracker.markChanged()

@@ -13,7 +13,9 @@ enum XLSXConverter {
         data.count > 4 && Array(data.prefix(4)) == zipMagic
     }
 
-    static func csvText(from xlsxData: Data) throws -> String {
+    /// - Parameter roundsNumbers: `false` liefert die Zahlen, wie sie in der
+    ///   Datei stehen, samt dem Rest der binären Speicherung.
+    static func csvText(from xlsxData: Data, roundsNumbers: Bool = true) throws -> String {
         guard xlsxData.count <= ImportLimits.maxFileSizeBytes else {
             throw XLSXConverterError.fileTooLarge(size: xlsxData.count)
         }
@@ -22,7 +24,8 @@ enum XLSXConverter {
 
         let sharedStrings = try loadSharedStrings(in: archive)
         let workbook = try loadWorkbook(in: archive)
-        let numberFormats = try loadNumberFormats(in: archive, uses1904Dates: workbook.uses1904Dates)
+        var numberFormats = try loadNumberFormats(in: archive, uses1904Dates: workbook.uses1904Dates)
+        numberFormats.roundsNumbers = roundsNumbers
 
         var expandedTotal = 0
         for name in ["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", "xl/styles.xml", workbook.worksheetPath] {

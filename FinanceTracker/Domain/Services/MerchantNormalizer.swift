@@ -126,30 +126,28 @@ struct MerchantNormalizer: Sendable {
         let descriptorKey = CategoryRuleEngine.normalizedKey(rawDescriptor)
         let displayKey = CategoryRuleEngine.normalizedKey(displayName)
 
-        for entry in index.entries {
-            let merchant = entry.merchant
-            for candidateKey in entry.keys {
-                guard !candidateKey.isEmpty else { continue }
-
-                if CategoryRuleEngine.containsTokenSequence(descriptorKey, candidateKey)
-                    || displayKey == candidateKey {
-                    var updatedMerchant = merchant
-                    let alreadyKnown = entry.keys.contains(descriptorKey)
-                    if !alreadyKnown {
-                        updatedMerchant.aliases.append(rawDescriptor.trimmingCharacters(in: .whitespacesAndNewlines))
-                    }
-                    return MerchantResolution(
-                        displayName: merchant.displayName,
-                        merchantID: merchant.id,
-                        merchantToUpsert: alreadyKnown ? nil : updatedMerchant
-                    )
-                }
+        if let entry = index.bestMatch(descriptorKey: descriptorKey, displayKey: displayKey) {
+            var updatedMerchant = entry.merchant
+            let alreadyKnown = entry.keys.contains(descriptorKey)
+            if !alreadyKnown {
+                updatedMerchant.aliases.append(rawDescriptor.trimmingCharacters(in: .whitespacesAndNewlines))
             }
+            return MerchantResolution(
+                displayName: entry.merchant.displayName,
+                merchantID: entry.merchant.id,
+                merchantToUpsert: alreadyKnown ? nil : updatedMerchant
+            )
         }
 
         let trimmedDescriptor = rawDescriptor.trimmingCharacters(in: .whitespacesAndNewlines)
         let aliases = descriptorKey == displayKey ? [] : [trimmedDescriptor]
-        let newMerchant = Merchant(displayName: displayName, aliases: aliases)
+        // Kennung aus dem Namen: Lesen zwei Geräte denselben Umsatz ein,
+        // legen beide denselben Händler an statt zweier gleichnamiger.
+        let newMerchant = Merchant(
+            id: UUID(stableSeed: "financetracker.merchant|\(displayKey.isEmpty ? descriptorKey : displayKey)", prefix: "000000CD"),
+            displayName: displayName,
+            aliases: aliases
+        )
         return MerchantResolution(
             displayName: displayName,
             merchantID: newMerchant.id,
@@ -158,13 +156,22 @@ struct MerchantNormalizer: Sendable {
     }
 }
 
-/// Händler mit vorberechneten, normalisierten Namen und Aliassen, in der
-/// Reihenfolge der Liste (der erste Treffer gewinnt wie bisher).
+/// Händler mit vorberechneten, normalisierten Namen und Aliassen.
 struct MerchantKeyIndex: Sendable {
     struct Entry: Sendable {
         var merchant: Merchant
         var keys: [String]
     }
+
+    /// Wörter, die eine Art von Geschäft nennen, keinen Händler. Ein Name
+    /// nur aus ihnen („Apotheke") steckt in vielen fremden Namen und gilt
+    /// deshalb nur bei Gleichheit.
+    private static let genericTokens: Set<Substring> = [
+        "APOTHEKE", "PHARMACY", "HOTEL", "HOSTEL", "PENSION", "RESTAURANT", "GASTHAUS", "GASTHOF", "CAFE", "BAR",
+        "PIZZERIA", "IMBISS", "KIOSK", "TRAFIK", "BACKEREI", "KONDITOREI", "METZGEREI", "FLEISCHEREI", "FRISEUR",
+        "SUPERMARKT", "SUPERMARKET", "MARKT", "SHOP", "STORE", "TANKSTELLE", "PARKHAUS", "PARKING", "TAXI",
+        "PRAXIS", "MUSEUM", "KINO", "GARAGE", "BANK"
+    ]
 
     private(set) var entries: [Entry]
     private var positions: [Merchant.ID: Int]
@@ -182,6 +189,21 @@ struct MerchantKeyIndex: Sendable {
             positions[merchant.id] = entries.count
             entries.append(Self.entry(merchant))
         }
+    }
+
+    /// Der Händler, dessen Name oder Alias im Text steht. Von mehreren gilt
+    /// der genaueste, also der mit dem längsten Treffer.
+    func bestMatch(descriptorKey: String, displayKey: String) -> Entry? {
+        var best: (entry: Entry, length: Int)?
+        for entry in entries {
+            for key in entry.keys where !key.isEmpty && key.count > (best?.length ?? 0) {
+                let isMatch = key == displayKey || key == descriptorKey
+                    || (CategoryRuleEngine.containsTokenSequence(descriptorKey, key)
+                        && !key.split(separator: " ").allSatisfy(Self.genericTokens.contains))
+                if isMatch { best = (entry, key.count) }
+            }
+        }
+        return best?.entry
     }
 
     private static func entry(_ merchant: Merchant) -> Entry {

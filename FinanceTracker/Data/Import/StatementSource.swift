@@ -48,7 +48,8 @@ struct StatementSource: Sendable {
     let inferredDirection: Bool
     private(set) var reviewTextLayout = false
 
-    init(_ file: ImportFile, progress: Progress = { _ in }) throws {
+    /// - Parameter roundsSpreadsheetNumbers: siehe `XLSXConverter.csvText`.
+    init(_ file: ImportFile, roundsSpreadsheetNumbers: Bool = true, progress: Progress = { _ in }) throws {
         original = file
         fileHash = ImportBatch.fileHash(of: file.data)
         let rows: [[String]]
@@ -80,7 +81,7 @@ struct StatementSource: Sendable {
         } else {
             pages = []
             let isSheet = XLSXConverter.isZipArchive(file.data)
-            let decoded = isSheet ? try XLSXConverter.csvText(from: file.data) : CSVReader.text(from: file.data)
+            let decoded = isSheet ? try XLSXConverter.csvText(from: file.data, roundsNumbers: roundsSpreadsheetNumbers) : CSVReader.text(from: file.data)
             let isText = (file.fileName as NSString?)?.pathExtension.lowercased() == "txt"
             let plainLines = isText ? decoded.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init) : []
             if isText, ImportAccountMatcher.hasSeparateAccounts(plainLines) {

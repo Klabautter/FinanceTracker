@@ -167,6 +167,121 @@ struct ManualTransactionEditingTests {
         #expect(try await dependencies.transactionRepository.count() == 1)
     }
 
+    @Test("Gelöschte Buchung zurückgeholt: Notiz, Aufteilung, geteilte Kosten, Sammlung und Zahlungsplan sind wieder da")
+    func undoRestoresEverythingAttached() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let account = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let doomed = try await addExpense(dependencies, account: account, amount: "10", merchant: "Kiosk")
+        let collection = try TransactionCollection(
+            name: "Reise", systemIconName: "airplane", startDate: Date(timeIntervalSince1970: 0),
+            endDateExclusive: Date(timeIntervalSince1970: 1_000), accountIDs: [account.id]
+        )
+        let plan = RecurringCommitment(name: "Zeitung", expectedAmount: 10)
+        try await dependencies.transactionCollectionRepository.upsert([collection])
+        try await dependencies.recurringCommitmentRepository.upsert([plan])
+        try await dependencies.transactionAnnotationRepository.upsert([
+            TransactionAnnotation(transactionID: doomed.id, note: "Geschenk", reviewed: true)
+        ])
+        try await dependencies.transactionSplitRepository.replaceAll(parentTransactionID: doomed.id, with: [
+            TransactionSplitLine(parentTransactionID: doomed.id, amount: 4),
+            TransactionSplitLine(parentTransactionID: doomed.id, amount: 6)
+        ])
+        try await dependencies.sharedExpenseShareRepository.upsert([
+            SharedExpenseShare(transactionID: doomed.id, paidBy: "Ich", owedBy: "Alex", shareAmount: 5, shareCurrency: .eur)
+        ])
+        try await dependencies.transactionCollectionOverrideRepository.upsert([
+            TransactionCollectionOverride(collectionID: collection.id, transactionID: doomed.id, decision: .include)
+        ])
+        try await dependencies.recurringCommitmentRepository.addOccurrence(
+            RecurringOccurrence(commitmentID: plan.id, transactionID: doomed.id)
+        )
+
+        let model = TransactionsModel(dependencies: dependencies)
+        await model.refresh()
+        await model.deleteManualTransactions([doomed])
+        try #require(try await dependencies.transactionRepository.count() == 0)
+        await model.undo()
+
+        #expect(try await dependencies.transactionRepository.count() == 1)
+        #expect(try await dependencies.transactionAnnotationRepository.annotation(transactionID: doomed.id)?.note == "Geschenk")
+        #expect(try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: doomed.id).count == 2)
+        #expect(try await dependencies.sharedExpenseShareRepository.shares(transactionID: doomed.id).map(\.owedBy) == ["Alex"])
+        #expect(try await dependencies.transactionCollectionOverrideRepository.allOverrides().map(\.transactionID) == [doomed.id])
+        #expect(try await dependencies.recurringCommitmentRepository.occurrences(commitmentID: plan.id).map(\.transactionID) == [doomed.id])
+    }
+
+    @Test("Zahlungsplan inzwischen gelöscht: Die Buchung kommt ohne seine Zuordnung zurück")
+    func undoSkipsRowsOfDeletedPlan() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let account = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let doomed = try await addExpense(dependencies, account: account, amount: "10", merchant: "Kiosk")
+        let plan = RecurringCommitment(name: "Zeitung", expectedAmount: 10)
+        try await dependencies.recurringCommitmentRepository.upsert([plan])
+        try await dependencies.recurringCommitmentRepository.addOccurrence(
+            RecurringOccurrence(commitmentID: plan.id, transactionID: doomed.id)
+        )
+        let model = TransactionsModel(dependencies: dependencies)
+        await model.refresh()
+        await model.deleteManualTransactions([doomed])
+        try await dependencies.recurringCommitmentRepository.delete(id: plan.id)
+        await model.undo()
+
+        #expect(try await dependencies.transactionRepository.count() == 1)
+        #expect(try await dependencies.recurringCommitmentRepository.allOccurrences().isEmpty)
+        try BackupRestoreService.validate(await BackupService.makeBackup(dependencies: dependencies))
+    }
+
+    @Test("Konto inzwischen gelöscht: Rückgängig holt keine Buchung ohne Konto zurück und blockiert ältere Schritte nicht")
+    func undoAfterAccountWasDeletedElsewhere() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let account = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        let kept = Account(name: "Kasse", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account, kept])
+        let gone = try await addExpense(dependencies, account: account, amount: "10", merchant: "Kiosk")
+        let other = try await addExpense(dependencies, account: kept, amount: "4", merchant: "Eis")
+        let model = TransactionsModel(dependencies: dependencies)
+        await model.refresh()
+        await model.deleteManualTransactions([other])
+        await model.deleteManualTransactions([gone])
+        // So kommt die Löschung vom anderen Gerät an: ohne den Verlauf zu leeren.
+        try await dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
+
+        await model.undo()
+        #expect(try await dependencies.transactionRepository.count() == 0)
+        #expect(model.actionError != nil)
+        await model.undo()
+        #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).map(\.id) == [other.id])
+    }
+
+    @Test("Wiederholen löscht einen inzwischen angehängten Beleg samt Datei und lässt sich dann nicht mehr umkehren")
+    func redoWithNewReceiptIsFinal() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ft-undo-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let account = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let doomed = try await addExpense(dependencies, account: account, amount: "10", merchant: "Kiosk")
+        let model = TransactionsModel(dependencies: dependencies, attachmentsBaseDirectory: directory)
+        await model.refresh()
+        await model.deleteManualTransactions([doomed])
+        await model.undo()
+
+        let files = AttachmentService(attachmentsBaseDirectory: directory)
+        let stored = try files.store(data: Data("beleg".utf8), fileName: "b.pdf", mimeType: "application/pdf", transactionID: doomed.id)
+        try await dependencies.transactionAttachmentRepository.add(TransactionAttachment(
+            id: stored.attachmentID, transactionID: doomed.id, fileName: "b.pdf",
+            mimeType: "application/pdf", localRelativePath: stored.relativePath
+        ))
+        await model.redo()
+
+        #expect(try await dependencies.transactionRepository.count() == 0)
+        #expect(throws: (any Error).self) { try files.data(forRelativePath: stored.relativePath) }
+        #expect(!model.canUndo)
+        #expect(!model.canRedo)
+    }
+
     @Test("Bank-Buchungen sind weder lösch- noch bearbeitbar")
     func providerTransactionsAreProtected() async throws {
         let (dependencies, _) = try makeDependencies()

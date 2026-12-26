@@ -75,9 +75,7 @@ extension TransactionsModel {
                 }
             }
 
-            let deleted = DeletedTransactions()
-            deleted.transactions = try await dependencies.transactionRepository.transactions(ids: ids)
-            deleted.annotations = try await dependencies.transactionAnnotationRepository.annotations(transactionIDs: ids)
+            let deleted = DeletedTransactions(try await dependencies.transactionRepository.bundle(ids: ids))
 
             let removedAttachments = try await AttachmentCleanup.withAttachmentCleanup(
                 of: ids,
@@ -97,14 +95,19 @@ extension TransactionsModel {
                 revert: { [weak self] in
                     guard let self else { return }
                     do {
-                        try await self.dependencies.transactionRepository.save(
-                            deleted.transactions, annotations: deleted.annotations
-                        )
-                        self.noteRestored(ids)
+                        let restored = try await self.dependencies.transactionRepository.restore(deleted.bundle)
+                        guard !restored.isEmpty else {
+                            self.actionError = String(localized: "Das Konto dieser Transaktion wurde inzwischen gelöscht. Sie lässt sich nicht zurückholen.")
+                            throw UndoStepIsFinal()
+                        }
+                        self.noteRestored(restored)
                         self.dependencies.changeTracker.markChanged()
                         await self.refresh()
+                    } catch let error as UndoStepIsFinal {
+                        throw error
                     } catch {
                         self.actionError = String(localized: "Rückgängig konnte nicht angewendet werden.")
+                        throw error
                     }
                 },
                 apply: { [weak self] in
@@ -112,14 +115,23 @@ extension TransactionsModel {
                     do {
                         // Seit dem Zurückholen evtl. bearbeitet: Das nächste
                         // Rückgängig stellt den Stand von jetzt wieder her.
-                        deleted.transactions = try await self.dependencies.transactionRepository.transactions(ids: ids)
-                        deleted.annotations = try await self.dependencies.transactionAnnotationRepository
-                            .annotations(transactionIDs: ids)
-                        try await self.dependencies.transactionRepository.deleteTransactions(ids: ids)
-                        self.noteDeleted(ids)
-                        self.markLocallyChanged()
+                        deleted.bundle = try await self.dependencies.transactionRepository.bundle(ids: ids)
+                        let removedAttachments = try await AttachmentCleanup.withAttachmentCleanup(
+                            of: ids,
+                            dependencies: self.dependencies,
+                            baseDirectory: self.attachmentsBaseDirectory
+                        ) {
+                            try await self.dependencies.transactionRepository.deleteTransactions(ids: ids)
+                            self.noteDeleted(ids)
+                            self.markLocallyChanged()
+                        }
+                        // Inzwischen kam ein Beleg dazu, siehe oben.
+                        if removedAttachments > 0 { throw UndoStepIsFinal() }
+                    } catch let error as UndoStepIsFinal {
+                        throw error
                     } catch {
                         self.actionError = String(localized: "Die Transaktion konnte nicht gelöscht werden.")
+                        throw error
                     }
                 }
             )
@@ -175,10 +187,10 @@ extension TransactionsModel {
         )
     }
 
-    /// Gelöschte Buchungen samt Annotationen für Rückgängig.
+    /// Gelöschte Buchungen mit allem, was an ihnen hing, für Rückgängig.
     @MainActor
     private final class DeletedTransactions {
-        var transactions: [Transaction] = []
-        var annotations: [TransactionAnnotation] = []
+        var bundle: TransactionBundle
+        init(_ bundle: TransactionBundle) { self.bundle = bundle }
     }
 }

@@ -69,11 +69,34 @@ enum AttachmentCleanup {
         isolation: isolated (any Actor)? = #isolation,
         perform: () async throws -> Void
     ) async throws -> Int {
-        let attachments = try await transactionIDs.isEmpty ? [] : dependencies.transactionAttachmentRepository
-            .allAttachments()
-            .filter { transactionIDs.contains($0.transactionID) }
+        let repository = dependencies.transactionAttachmentRepository
+        let attachments: [TransactionAttachment]
+        if transactionIDs.count == 1, let id = transactionIDs.first {
+            attachments = try await repository.attachments(transactionID: id)
+        } else if transactionIDs.isEmpty {
+            attachments = []
+        } else {
+            attachments = try await repository.allAttachments().filter { transactionIDs.contains($0.transactionID) }
+        }
         try await removingFiles(of: attachments, baseDirectory: baseDirectory, perform: perform)
         return attachments.count
+    }
+
+    /// Löscht ein Konto mit seinen Buchungen und deren Belegen.
+    static func deleteAccountWithTransactions(
+        id: Account.ID,
+        dependencies: any HasAccountRepository & HasTransactionAttachmentRepository & HasTransactionRepository,
+        baseDirectory: URL? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async throws {
+        let transactionIDs = Set(
+            try await dependencies.transactionRepository
+                .transactions(matching: TransactionQuery(accountIDs: [id]))
+                .map(\.id)
+        )
+        try await withAttachmentCleanup(of: transactionIDs, dependencies: dependencies, baseDirectory: baseDirectory) {
+            try await dependencies.accountRepository.deleteAccountWithTransactions(id: id)
+        }
     }
 
     /// Entfernt die Dateien zusammen mit den Zeilen, die `perform` löscht.

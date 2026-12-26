@@ -42,6 +42,12 @@ struct PendingBookedReconcilerTests {
         #expect(reconciler.findTarget(for: booked(date: date("2026-08-20 03:00:00")), among: [candidate]) != nil)
     }
 
+    @Test("Von der Bank abgeschnittene Namen gehören zusammen, ein kurzes Einzelwort nicht")
+    func truncatedNames() {
+        #expect(CategoryRuleEngine.isSameMerchant("STADTWERKE MUSTERST", "STADTWERKE MUSTERSTADT GMBH"))
+        #expect(!CategoryRuleEngine.isSameMerchant("REWE", "REWERT AUTOHAUS"))
+    }
+
     @Test("Zu große Abweichungen werden nicht gematcht")
     func rejectsNonMatches() {
         let candidate = pending(date: date("2026-08-23 09:10:38"))

@@ -146,7 +146,9 @@ struct RecurringPaymentsDetector: Sendable {
         guard combinedConfidence >= 0.6 else { return nil }
 
         guard let lastDate = dates.last,
-              let nextExpected = calendar.date(byAdding: .day, value: interval, to: lastDate) else { return nil }
+              let nextExpected = RecurringScheduleService().nextDate(
+                  after: lastDate, cadence: cadence, calendar: calendar, knownDates: dates.reversed()
+              ) else { return nil }
         guard nextExpected > now.addingTimeInterval(-90 * 24 * 3600) else { return nil }
 
         let displayName = sorted.compactMap(\.merchantDisplayName).first

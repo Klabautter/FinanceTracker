@@ -30,7 +30,7 @@ struct ReviewQueueEntry: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class ReviewQueueModel {
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService
+    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService
 
     enum CategoryAssignmentScope: Sendable {
         case transactionOnly
@@ -639,7 +639,9 @@ final class ReviewQueueModel {
         guard processingTransactionIDs.insert(entry.id).inserted else { return }
         defer { processingTransactionIDs.remove(entry.id) }
         do {
-            try await dependencies.transactionRepository.deleteTransactions(ids: [entry.id])
+            try await AttachmentCleanup.withAttachmentCleanup(of: [entry.id], dependencies: dependencies) {
+                try await dependencies.transactionRepository.deleteTransactions(ids: [entry.id])
+            }
             // Endgültig und ohne eigenen Schritt: Rückgängig nähme sonst
             // stattdessen eine ältere Aktion zurück.
             dependencies.undoService.removeAll()

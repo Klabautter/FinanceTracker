@@ -832,23 +832,25 @@ enum PDFStatementConverter {
     }
 
     /// Setzt sich die Tabelle ohne neue Überschrift fort? Es gelten dieselben
-    /// Datumsformen wie für die Buchungszeilen selbst. „10/15" zählt nur
-    /// neben einem Betrag, denn so sehen auch Seitenzahlen aus.
+    /// Datumsformen wie für die Buchungszeilen selbst. „15.10." und „10/15"
+    /// zählen nur neben einem Betrag, denn so sehen auch nummerierte Absätze
+    /// und Seitenzahlen aus.
     private static func hasDateInDateColumn(_ body: [Word], header: Header, anchors: [Double]) -> Bool {
         guard let dateColumnIndex = header.names.firstIndex(of: header.mapping.dateColumn) else {
             return false
         }
         let height = medianHeight(body)
-        let dateEntries: [(y: Double, first: String, text: String)] = lines(of: body).compactMap { line in
+        let dateEntries: [(y: Double, first: String, text: String, hasAmount: Bool)] = lines(of: body).compactMap { line in
             let dateWords = line.filter { columnIndex(for: $0, in: header.columns) == dateColumnIndex }
             guard let first = dateWords.first else { return nil }
             let text = dateWords.map(\.text).joined(separator: " ")
-            return (first.midY, first.text, text)
+            return (first.midY, first.text, text, line.contains { looksLikeAmount($0.text) })
         }
         // Buchungstag und Wertstellung können beide in dieser Spalte liegen
         // („15.10. 16.10."): Dann belegt schon das erste Wort die Zeile.
         if dateEntries.contains(where: { entry in
-            isRowDate(entry.text) || isRowDate(entry.first)
+            CSVDateParser.isDate(entry.text) || CSVDateParser.isDate(entry.first)
+                || (entry.hasAmount && (isRowDate(entry.text) || isRowDate(entry.first)))
                 || (isShortSlashDate(entry.first) && anchors.contains { abs($0 - entry.y) <= height })
         }) {
             return true

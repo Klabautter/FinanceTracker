@@ -76,7 +76,7 @@ extension SDCategoryEntity {
     func toDomain() -> Category {
         Category(
             id: id,
-            name: name,
+            storedName: name,
             systemIconName: systemIconName,
             colorToken: colorTokenRaw.flatMap(CategoryColorToken.init(rawValue:)) ?? .gray,
             parentID: parentID

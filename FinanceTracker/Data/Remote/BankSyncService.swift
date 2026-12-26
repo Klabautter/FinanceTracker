@@ -236,132 +236,139 @@ struct BankSyncService: Sendable {
             var synced = 0
             var syncedAccountIDs: [UUID] = []
             var earliest: Date?
-            for remoteAccountID in state.linkedAccountIDs {
-                let overlapStart = Self.fetchStart(for: connection, historyStart: historyStart, calendar: calendar)
-                let data: RemoteBankAccountData
-                let fetchedAt: Date
-                do {
-                    data = try await provider.fetchAccountData(accountID: remoteAccountID, dateFrom: overlapStart)
-                    fetchedAt = Date()
-                } catch {
-                    Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) Abruf fehlgeschlagen: \(Self.describe(error), privacy: .public)")
-                    throw error
-                }
-                Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(data.account.currency.rawValue, privacy: .public), \(data.transactions.count, privacy: .public) Umsätze ab \(overlapStart.map { AppDateFormatter.day($0) } ?? "Anfang", privacy: .public)")
-
-                guard !data.account.id.isEmpty else {
-                    throw ImportError.parsingFailed(stage: "bankSync", reason: String(localized: "Konto \(remoteAccountID) lieferte keine Details."))
-                }
-
-                // Konten heißen nach ihrer Bank („DKB"), bei mehreren Konten
-                // derselben Verbindung mit IBAN-Ende. Ohne Banknamen wie bisher
-                // der Kontoinhaber, sonst das Kennungs-Ende.
-                let bankName = connection.institutionName
-                    ?? connection.institutionID.flatMap { provider.institutionDisplayName(forInstitutionID: $0) }
-                let fallbackName = Self.defaultAccountName(
-                    bankName: bankName,
-                    remote: data.account,
-                    sharesConnection: state.linkedAccountIDs.count > 1
-                )
-                let account = try await ensureBankAccount(
-                    remote: data.account,
-                    connection: connection,
-                    fallbackName: fallbackName,
-                    alreadySyncedAccountIDs: Set(syncedAccountIDs)
-                )
-
-                if let accountEarliest = data.transactions.compactMap(\.bookingDate).min() {
-                    earliest = min(earliest ?? accountEarliest, accountEarliest)
-                }
-                if provider.identifier == ConnectionProvider.enablebanking.rawValue {
-                    // Doppelte derselben Bank-ID vor dem Abgleich zusammenführen:
-                    // nur im Zeitraum dieser Antwort, denn nur dort kann der
-                    // Abgleich auf sie treffen. Den ganzen Bestand prüft der
-                    // Lauf beim App-Start.
-                    let reportedDates = data.transactions.compactMap { $0.bookingDate ?? $0.valueDate }
-                    if let first = reportedDates.min(), let last = reportedDates.max() {
-                        try await EnableBankingExternalIDMigration(
-                            transactionRepository: dependencies.transactionRepository
-                        ).run(
-                            accountID: account.id,
-                            within: DateInterval(
-                                start: first.addingTimeInterval(-ImportPipeline.reconciliationMargin),
-                                end: last.addingTimeInterval(ImportPipeline.reconciliationMargin)
-                            )
-                        )
+            var hasStored = false
+            do {
+                for remoteAccountID in state.linkedAccountIDs {
+                    let overlapStart = Self.fetchStart(for: connection, historyStart: historyStart, calendar: calendar)
+                    let data: RemoteBankAccountData
+                    let fetchedAt: Date
+                    do {
+                        data = try await provider.fetchAccountData(accountID: remoteAccountID, dateFrom: overlapStart)
+                        fetchedAt = Date()
+                    } catch {
+                        Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) Abruf fehlgeschlagen: \(Self.describe(error), privacy: .public)")
+                        throw error
                     }
-                }
-                // Ein gebuchter Umsatz ohne Buchungs- und Wertstellungsdatum
-                // bekäme den Abrufzeitpunkt und landete im falschen Monat
-                // (Rule 17). Enable Banking weist solche Zeilen schon beim
-                // Lesen ab; diese Prüfung gilt für jeden Provider.
-                if data.transactions.contains(where: { $0.state == .booked && $0.bookingDate == nil && $0.valueDate == nil }) {
-                    Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) gebuchter Umsatz ohne Datum, Abruf verworfen")
-                    throw BankProviderError.invalidResponse(endpoint: "/transactions (booking_date fehlt)")
-                }
-                let ownerNames = [data.account.ownerName].compactMap { $0 }.filter { !$0.isEmpty }
-                let importedTxns: [ImportedTransaction] = data.transactions.compactMap { remoteTxn in
-                    // Händler ist die Gegenseite, bei Gutschriften der Absender,
-                    // nicht der Kontoinhaber selbst.
-                    let counterparty = remoteTxn.counterparty
-                    let merchantRaw = counterparty.name ?? remoteTxn.remittanceInformation
-                    let counterpartyClass = CounterpartyClassifier.classify(
-                        counterparty,
-                        rawDescription: remoteTxn.remittanceInformation,
-                        ownerNames: ownerNames
-                    )
-                    let status: TransactionStatus = remoteTxn.state == .pending ? .pending : .booked
+                    Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(data.account.currency.rawValue, privacy: .public), \(data.transactions.count, privacy: .public) Umsätze ab \(overlapStart.map { AppDateFormatter.day($0) } ?? "Anfang", privacy: .public)")
 
-                    return ImportedTransaction(
-                        externalID: remoteTxn.externalID,
-                        status: status,
-                        kind: .unknown,
-                        amount: Money(amount: remoteTxn.amount.amount, currency: remoteTxn.amount.currency),
-                        // Gebucht ohne Buchungsdatum: Wertstellung statt Abrufzeit.
-                        bookedAt: remoteTxn.bookingDate
-                            ?? (remoteTxn.state == .pending ? nil : remoteTxn.valueDate),
-                        authorizedAt: remoteTxn.state == .pending ? (remoteTxn.valueDate ?? remoteTxn.bookingDate) : nil,
-                        rawDescription: remoteTxn.remittanceInformation ?? merchantRaw,
-                        rawMerchantName: merchantRaw,
-                        merchantDisplayName: merchantRaw,
-                        counterpartyClass: counterpartyClass,
-                        counterpartyLabel: counterpartyClass.map {
-                            CounterpartyClassifier.displayName(
-                                for: $0,
-                                counterparty: counterparty,
-                                rawDescription: remoteTxn.remittanceInformation
+                    guard !data.account.id.isEmpty else {
+                        throw ImportError.parsingFailed(stage: "bankSync", reason: String(localized: "Konto \(remoteAccountID) lieferte keine Details."))
+                    }
+
+                    // Konten heißen nach ihrer Bank („DKB"), bei mehreren Konten
+                    // derselben Verbindung mit IBAN-Ende. Ohne Banknamen wie bisher
+                    // der Kontoinhaber, sonst das Kennungs-Ende.
+                    let bankName = connection.institutionName
+                        ?? connection.institutionID.flatMap { provider.institutionDisplayName(forInstitutionID: $0) }
+                    let fallbackName = Self.defaultAccountName(
+                        bankName: bankName,
+                        remote: data.account,
+                        sharesConnection: state.linkedAccountIDs.count > 1
+                    )
+                    hasStored = true
+                    let account = try await ensureBankAccount(
+                        remote: data.account,
+                        connection: connection,
+                        fallbackName: fallbackName,
+                        alreadySyncedAccountIDs: Set(syncedAccountIDs)
+                    )
+
+                    if let accountEarliest = data.transactions.compactMap(\.bookingDate).min() {
+                        earliest = min(earliest ?? accountEarliest, accountEarliest)
+                    }
+                    if provider.identifier == ConnectionProvider.enablebanking.rawValue {
+                        // Doppelte derselben Bank-ID vor dem Abgleich zusammenführen:
+                        // nur im Zeitraum dieser Antwort, denn nur dort kann der
+                        // Abgleich auf sie treffen. Den ganzen Bestand prüft der
+                        // Lauf beim App-Start.
+                        let reportedDates = data.transactions.compactMap { $0.bookingDate ?? $0.valueDate }
+                        if let first = reportedDates.min(), let last = reportedDates.max() {
+                            try await EnableBankingExternalIDMigration(
+                                transactionRepository: dependencies.transactionRepository
+                            ).run(
+                                accountID: account.id,
+                                within: DateInterval(
+                                    start: first.addingTimeInterval(-ImportPipeline.reconciliationMargin),
+                                    end: last.addingTimeInterval(ImportPipeline.reconciliationMargin)
+                                )
                             )
                         }
+                    }
+                    // Ein gebuchter Umsatz ohne Buchungs- und Wertstellungsdatum
+                    // bekäme den Abrufzeitpunkt und landete im falschen Monat
+                    // (Rule 17). Enable Banking weist solche Zeilen schon beim
+                    // Lesen ab; diese Prüfung gilt für jeden Provider.
+                    if data.transactions.contains(where: { $0.state == .booked && $0.bookingDate == nil && $0.valueDate == nil }) {
+                        Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) gebuchter Umsatz ohne Datum, Abruf verworfen")
+                        throw BankProviderError.invalidResponse(endpoint: "/transactions (booking_date fehlt)")
+                    }
+                    let ownerNames = [data.account.ownerName].compactMap { $0 }.filter { !$0.isEmpty }
+                    let importedTxns: [ImportedTransaction] = data.transactions.compactMap { remoteTxn in
+                        // Händler ist die Gegenseite, bei Gutschriften der Absender,
+                        // nicht der Kontoinhaber selbst.
+                        let counterparty = remoteTxn.counterparty
+                        let merchantRaw = counterparty.name ?? remoteTxn.remittanceInformation
+                        let counterpartyClass = CounterpartyClassifier.classify(
+                            counterparty,
+                            rawDescription: remoteTxn.remittanceInformation,
+                            ownerNames: ownerNames
+                        )
+                        let status: TransactionStatus = remoteTxn.state == .pending ? .pending : .booked
+
+                        return ImportedTransaction(
+                            externalID: remoteTxn.externalID,
+                            status: status,
+                            kind: .unknown,
+                            amount: Money(amount: remoteTxn.amount.amount, currency: remoteTxn.amount.currency),
+                            // Gebucht ohne Buchungsdatum: Wertstellung statt Abrufzeit.
+                            bookedAt: remoteTxn.bookingDate
+                                ?? (remoteTxn.state == .pending ? nil : remoteTxn.valueDate),
+                            authorizedAt: remoteTxn.state == .pending ? (remoteTxn.valueDate ?? remoteTxn.bookingDate) : nil,
+                            rawDescription: remoteTxn.remittanceInformation ?? merchantRaw,
+                            rawMerchantName: merchantRaw,
+                            merchantDisplayName: merchantRaw,
+                            counterpartyClass: counterpartyClass,
+                            counterpartyLabel: counterpartyClass.map {
+                                CounterpartyClassifier.displayName(
+                                    for: $0,
+                                    counterparty: counterparty,
+                                    rawDescription: remoteTxn.remittanceInformation
+                                )
+                            }
+                        )
+                    }
+
+                    let result = try await pipeline.commitParsedTransactions(
+                        importedTxns,
+                        source: .openBanking,
+                        providerIdentifier: provider.identifier,
+                        into: account.id,
+                        // Die Antwort ist ab dem angefragten Beginn vollständig:
+                        // Vormerkungen, die darin fehlen, gibt es nicht mehr.
+                        pendingCompleteSince: overlapStart ?? .distantPast
                     )
-                }
+                    if result.cancelledPendingCount > 0 {
+                        Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(result.cancelledPendingCount, privacy: .public) Vormerkungen storniert (nicht mehr gemeldet)")
+                    }
 
-                let result = try await pipeline.commitParsedTransactions(
-                    importedTxns,
-                    source: .openBanking,
-                    providerIdentifier: provider.identifier,
-                    into: account.id,
-                    // Die Antwort ist ab dem angefragten Beginn vollständig:
-                    // Vormerkungen, die darin fehlen, gibt es nicht mehr.
-                    pendingCompleteSince: overlapStart ?? .distantPast
-                )
-                if result.cancelledPendingCount > 0 {
-                    Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(result.cancelledPendingCount, privacy: .public) Vormerkungen storniert (nicht mehr gemeldet)")
-                }
+                    try await classifyEarlierTransfers(accountID: account.id, ownerNames: ownerNames)
+                    if let balance = data.balance, balance.currency == account.currency {
+                        try await dependencies.accountRepository.saveReportedBalance(
+                            ReportedBalance(amount: balance, asOf: fetchedAt, source: .bank),
+                            accountID: account.id
+                        )
+                    }
 
-                try await classifyEarlierTransfers(accountID: account.id, ownerNames: ownerNames)
-                if let balance = data.balance, balance.currency == account.currency {
-                    // Nicht fatal: Die Umsätze sind schon gespeichert.
-                    try? await dependencies.accountRepository.saveReportedBalance(
-                        ReportedBalance(amount: balance, asOf: fetchedAt, source: .bank),
-                        accountID: account.id
-                    )
+                    imported += result.importedCount
+                    updated += result.updatedCount
+                    duplicates += result.duplicateCount
+                    synced += 1
+                    syncedAccountIDs.append(account.id)
                 }
-
-                imported += result.importedCount
-                updated += result.updatedCount
-                duplicates += result.duplicateCount
-                synced += 1
-                syncedAccountIDs.append(account.id)
+            } catch {
+                // Was dieser Abruf bis hier gespeichert hat, bleibt.
+                if hasStored { await MainActor.run { dependencies.changeTracker.markChanged() } }
+                throw error
             }
             return (
                 BankSyncResult(

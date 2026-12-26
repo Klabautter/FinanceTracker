@@ -107,6 +107,8 @@ enum BackupError: Error, Equatable, LocalizedError {
     case invalidRestore(String)
     case unsupportedFormatVersion(Int)
     case attachmentFileMissing(String)
+    /// Der Datei-Export findet die Belegdatei einer Buchung nicht.
+    case receiptFileMissing(fileName: String, booking: String)
     /// WP17 (§123): Gesamtgröße der Belege überschreitet die Policy-Grenze,
     /// kontrollierter Fehler statt OOM-Risiko.
     case attachmentBudgetExceeded(totalBytes: Int, limitBytes: Int)
@@ -115,6 +117,7 @@ enum BackupError: Error, Equatable, LocalizedError {
         case .invalidRestore(let reason): reason
         case .unsupportedFormatVersion(let version): String(localized: "Backup-Version \(version) wird nicht unterstützt.")
         case .attachmentFileMissing(let path): String(localized: "Belegdatei fehlt: \(path).")
+        case .receiptFileMissing(let fileName, let booking): String(localized: "Die Datei zum Beleg „\(fileName)“ fehlt (\(booking)). Entferne den Beleg bei dieser Transaktion und versuche es erneut.")
         case .attachmentBudgetExceeded(let bytes, let limit): String(localized: "Belege sind zu groß (\(bytes / 1024 / 1024) MB; Grenze \(limit / 1024 / 1024) MB).")
         }
     }
@@ -229,10 +232,7 @@ enum BackupService {
 
         // Gesamtgröße VOR dem RAM-Load bestimmen.
         let totalBytes = try await Task.detached(priority: .userInitiated) {
-            try Self.totalAttachmentBytes(
-                attachments: backup.attachments,
-                baseDirectory: baseDirectory
-            )
+            try Self.totalAttachmentBytes(of: backup, baseDirectory: baseDirectory)
         }.value
         guard totalBytes <= maxTotalAttachmentBytes else {
             throw BackupError.attachmentBudgetExceeded(
@@ -244,14 +244,8 @@ enum BackupService {
         let attachmentFiles: [BackupAttachmentFile] = try await Task.detached(priority: .userInitiated) {
             let service = AttachmentService(attachmentsBaseDirectory: baseDirectory)
             return try backup.attachments.map { attachment in
-                let data: Data
-                do {
-                    data = try service.data(forRelativePath: attachment.localRelativePath)
-                } catch {
-                    throw BackupError.attachmentFileMissing(attachment.localRelativePath)
-                }
-                guard !data.isEmpty else {
-                    throw BackupError.attachmentFileMissing(attachment.localRelativePath)
+                guard let data = try? service.data(forRelativePath: attachment.localRelativePath), !data.isEmpty else {
+                    throw missingFile(of: attachment, in: backup)
                 }
                 return BackupAttachmentFile(relativePath: attachment.localRelativePath, data: data)
             }
@@ -284,26 +278,32 @@ enum BackupService {
     /// WP17 (§123): Gesamtgröße der Attachment-Dateien (Dateisystem-Attribute,
     /// kein RAM-Load).
     nonisolated static func totalAttachmentBytes(
-        attachments: [TransactionAttachment],
+        of backup: FinanceTrackerBackup,
         baseDirectory: URL
     ) throws -> Int {
         let service = AttachmentService(attachmentsBaseDirectory: baseDirectory)
         var total = 0
-        for attachment in attachments {
+        for attachment in backup.attachments {
             let url = service.absoluteURL(forRelativePath: attachment.localRelativePath)
-            let values: URLResourceValues
-            do {
-                values = try url.resourceValues(forKeys: [.fileSizeKey])
-            } catch {
-                // Fehlende/unlesbare Datei → kontrollierter Domain-Fehler.
-                throw BackupError.attachmentFileMissing(attachment.localRelativePath)
-            }
-            guard let size = values.fileSize, size > 0 else {
-                throw BackupError.attachmentFileMissing(attachment.localRelativePath)
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                throw missingFile(of: attachment, in: backup)
             }
             total += size
         }
         return total
+    }
+
+    /// Nennt die Buchung statt des internen Pfads, damit sich der Beleg in
+    /// der App finden und entfernen lässt.
+    private nonisolated static func missingFile(
+        of attachment: TransactionAttachment,
+        in backup: FinanceTrackerBackup
+    ) -> BackupError {
+        let booking = backup.transactions.first { $0.id == attachment.transactionID }
+        return .receiptFileMissing(
+            fileName: attachment.fileName,
+            booking: booking.map { "\($0.effectiveMerchantName), \(AppDateFormatter.day($0.displayDate))" } ?? ""
+        )
     }
 
     nonisolated static func package(

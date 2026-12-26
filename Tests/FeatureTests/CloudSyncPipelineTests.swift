@@ -8,17 +8,30 @@ import Testing
 /// ausschließlich `EncryptedSyncRecord`s – niemals Klartext.
 actor InMemoryCloudRelay {
     private var records: [SyncRecordID: EncryptedSyncRecord] = [:]
-    private var tombstones: [SyncRecordID: Date] = [:]
+    private var tombstones: Set<SyncRecordID> = []
+    /// Wie das Change-Tag von CloudKit: jede Änderung zählt, auch mit altem Zeitstempel.
+    private var versions: [SyncRecordID: Int] = [:]
+    private var lastVersion = 0
+
+    private func touch(_ id: SyncRecordID) -> Int {
+        lastVersion += 1
+        versions[id] = lastVersion
+        return lastVersion
+    }
 
     var recordIDs: Set<SyncRecordID> { Set(records.keys) }
 
     func record(_ id: SyncRecordID) -> EncryptedSyncRecord? { records[id] }
 
-    func store(_ record: EncryptedSyncRecord) { records[record.recordID] = record }
+    func store(_ record: EncryptedSyncRecord) {
+        records[record.recordID] = record
+        _ = touch(record.recordID)
+    }
 
     func removeAll() {
         records = [:]
-        tombstones = [:]
+        tombstones = []
+        versions = [:]
     }
 
     func allEncryptedBlobs() -> [Data] {
@@ -31,20 +44,20 @@ actor InMemoryCloudRelay {
         }
     }
 
-    func fetch(excluding alreadySeen: inout [SyncRecordID: Date]) -> CloudSyncFetchResult {
+    func fetch(excluding alreadySeen: inout [SyncRecordID: Int]) -> CloudSyncFetchResult {
         var saves: [EncryptedSyncRecord] = []
         var deletions: [SyncRecordID] = []
 
         for (id, record) in records {
-            if alreadySeen[id] != record.modifiedAt {
+            if alreadySeen[id] != versions[id] {
                 saves.append(record)
-                alreadySeen[id] = record.modifiedAt
+                alreadySeen[id] = versions[id]
             }
         }
-        for (id, deletedAt) in tombstones {
-            if alreadySeen[id] != deletedAt {
+        for id in tombstones {
+            if alreadySeen[id] != versions[id] {
                 deletions.append(id)
-                alreadySeen[id] = deletedAt
+                alreadySeen[id] = versions[id]
             }
         }
         return CloudSyncFetchResult(savedRecords: saves, deletedRecordIDs: deletions)
@@ -53,7 +66,7 @@ actor InMemoryCloudRelay {
     func push(
         saves: [EncryptedSyncRecord],
         deletions: [SyncRecordID],
-        alreadySeen: inout [SyncRecordID: Date]
+        alreadySeen: inout [SyncRecordID: Int]
     ) -> CloudSyncPushResult {
         var savedIDs: [SyncRecordID] = []
         var deletedIDs: [SyncRecordID] = []
@@ -62,22 +75,21 @@ actor InMemoryCloudRelay {
         for record in saves {
             if let existing = records[record.recordID],
                let seen = alreadySeen[record.recordID],
-               existing.modifiedAt != seen {
+               versions[record.recordID] != seen {
                 conflicts.append(existing)
-                alreadySeen[record.recordID] = existing.modifiedAt
+                alreadySeen[record.recordID] = versions[record.recordID]
                 continue
             }
             records[record.recordID] = record
-            tombstones.removeValue(forKey: record.recordID)
-            alreadySeen[record.recordID] = record.modifiedAt
+            tombstones.remove(record.recordID)
+            alreadySeen[record.recordID] = touch(record.recordID)
             savedIDs.append(record.recordID)
         }
 
-        let now = Date()
         for id in deletions {
             records.removeValue(forKey: id)
-            tombstones[id] = now
-            alreadySeen[id] = now
+            tombstones.insert(id)
+            alreadySeen[id] = touch(id)
             deletedIDs.append(id)
         }
 
@@ -93,8 +105,8 @@ actor RelayDeviceTransport: CloudSyncTransporting {
     private let relay: InMemoryCloudRelay
     private let stateStore: SyncStateStore?
     private var availability: CloudSyncAvailability
-    private var seenByDevice: [SyncRecordID: Date] = [:]
-    private var seenBeforeFetch: [SyncRecordID: Date] = [:]
+    private var seenByDevice: [SyncRecordID: Int] = [:]
+    private var seenBeforeFetch: [SyncRecordID: Int] = [:]
     private var resetsOnPush = 0
     private(set) var confirmed = 0
     private(set) var discarded = 0
@@ -752,6 +764,104 @@ struct CloudSyncPipelineTests {
         #expect(summary.deletedRemotely == 1)
         #expect(try await iphone.dependencies.accountRepository.accounts().isEmpty)
         #expect(await relay.recordIDs.contains { $0.entityKind == .account } == false)
+    }
+
+    @Test("Löscht das andere Gerät eine Buchung, verschwindet auch hier die Belegdatei")
+    func syncedDeletionRemovesReceiptFile() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let booking = Transaction(
+            accountID: account.id, source: .manual, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_780_000_000)
+        )
+        try await mac.dependencies.accountRepository.upsert([account])
+        try await mac.dependencies.transactionRepository.upsert([booking])
+        let stored = try AttachmentService(attachmentsBaseDirectory: mac.attachmentsDir)
+            .store(data: Data("beleg".utf8), fileName: "b.pdf", mimeType: "application/pdf", transactionID: booking.id)
+        try await mac.dependencies.transactionAttachmentRepository.add(TransactionAttachment(
+            id: stored.attachmentID, transactionID: booking.id, fileName: "b.pdf",
+            mimeType: "application/pdf", localRelativePath: stored.relativePath
+        ))
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        let files = AttachmentService(attachmentsBaseDirectory: iphone.attachmentsDir)
+        try #require(try files.data(forRelativePath: stored.relativePath) == Data("beleg".utf8))
+
+        try await mac.dependencies.transactionRepository.deleteTransactions(ids: [booking.id])
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        #expect(try await iphone.dependencies.transactionRepository.count() == 0)
+        #expect(throws: (any Error).self) { try files.data(forRelativePath: stored.relativePath) }
+    }
+
+    @Test("Zeigt eine Zuordnung nach dem Zusammenführen Doppelter auf die behaltene Buchung, dann auch auf dem anderen Gerät")
+    func movedOccurrenceSyncs() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let bookings = (0..<2).map { _ in
+            Transaction(
+                accountID: account.id, source: .manual, kind: .purchase,
+                amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_780_000_000)
+            )
+        }
+        let plan = RecurringCommitment(name: "Zeitung", expectedAmount: 5)
+        let link = RecurringOccurrence(commitmentID: plan.id, transactionID: bookings[0].id)
+        try await mac.dependencies.accountRepository.upsert([account])
+        try await mac.dependencies.transactionRepository.upsert(bookings)
+        try await mac.dependencies.recurringCommitmentRepository.upsert([plan])
+        try await mac.dependencies.recurringCommitmentRepository.addOccurrence(link)
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        try #require(try await iphone.dependencies.recurringCommitmentRepository.allOccurrences().map(\.transactionID) == [bookings[0].id])
+
+        let moved = RecurringOccurrence(
+            id: link.id, commitmentID: plan.id, transactionID: bookings[1].id, createdAt: link.createdAt
+        )
+        try await mac.dependencies.recurringCommitmentRepository.addOccurrence(moved)
+        try await mac.dependencies.transactionRepository.deleteTransactions(ids: [bookings[0].id])
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+        _ = try await mac.engine.synchronize()
+
+        for device in [mac.dependencies, iphone.dependencies] {
+            #expect(try await device.recurringCommitmentRepository.allOccurrences().map(\.transactionID) == [bookings[1].id])
+        }
+    }
+
+    @Test("Eingespielte Daten gelten nicht als eigene Änderung")
+    @MainActor
+    func remoteChangesDoNotCountAsLocal() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        try await mac.dependencies.accountRepository.upsert([Account(name: "Giro", type: .checking, currency: .eur, source: .manual)])
+        _ = try await mac.engine.synchronize()
+
+        let tracker = iphone.dependencies.changeTracker
+        await iphone.dependencies.cloudSyncCoordinator.setEnabled(true, dependencies: iphone.dependencies)
+        try #require(try await iphone.dependencies.accountRepository.accounts().count == 1)
+        #expect(tracker.revision > 0)
+        #expect(tracker.localRevision == 0)
     }
 
     @Test("Sind die iCloud-Daten beim Hochladen weg, wird der ganze Bestand neu hochgeladen")

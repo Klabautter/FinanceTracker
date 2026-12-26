@@ -333,4 +333,12 @@ struct Prio2DataIntegrityTests {
             .csvRow(for: expected, isoFormatter: TransactionsCSVExporter.dayFormatter())
         #expect(csv.contains(row.trimmingCharacters(in: .newlines)))
     }
+
+    @Test("Ohne Händlername bleibt die Spalte im Export leer")
+    func unknownMerchantIsEmptyInCSV() {
+        let booking = Transaction(accountID: UUID(), source: .openBanking, amount: Money(amount: -1, currency: .eur), bookedAt: Date())
+        let row = TransactionsCSVExporter(input: .init(accounts: [], categories: [], tags: []))
+            .csvRow(for: booking, isoFormatter: TransactionsCSVExporter.dayFormatter())
+        #expect(!row.contains(String(localized: "Unbekannt")))
+    }
 }

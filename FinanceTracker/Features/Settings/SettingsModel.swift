@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 @Observable
 final class SettingsModel {
-    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService & HasWalletCaptureStore
+    typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService & HasUserDefaults & HasWalletCaptureStore
 
     private let dependencies: Dependencies
     private let defaults: UserDefaults
@@ -186,6 +186,7 @@ final class SettingsModel {
                 let attachments = try AttachmentService.defaultBaseDirectory()
                 try await dependencies.backupRestoreService.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
+            await SystemCatalogSeeder(dependencies: dependencies).repairRestoredData()
             dependencies.undoService.removeAll()
             dependencies.changeTracker.markChanged()
             lastSafetyBackupURL = safetyURL

@@ -42,6 +42,27 @@ struct MerchantNormalizerTests {
         #expect(lion.merchantID != gasometer.merchantID)
     }
 
+    @Test("Zwei Geräte geben demselben neuen Händler dieselbe Kennung")
+    func newMerchantHasStableID() {
+        let first = normalizer.resolve(rawDescriptor: "Café Muster 12", index: MerchantKeyIndex([]))
+        let second = normalizer.resolve(rawDescriptor: "Café Muster 12", index: MerchantKeyIndex([]))
+        let other = normalizer.resolve(rawDescriptor: "Café Anders", index: MerchantKeyIndex([]))
+        #expect(first.merchantID != nil)
+        #expect(first.merchantID == second.merchantID)
+        #expect(first.merchantID != other.merchantID)
+    }
+
+    @Test("Der genaueste Händler gewinnt, eine bloße Geschäftsart nur bei Gleichheit", arguments: [false, true])
+    func mostSpecificMerchantWins(reversed: Bool) {
+        let merchants = ["Apotheke", "Muster", "Muster Bau"].map { Merchant(displayName: $0) }
+        let index = MerchantKeyIndex(reversed ? merchants.reversed() : merchants)
+        func name(_ text: String) -> String? { normalizer.resolve(rawDescriptor: text, index: index).displayName }
+        #expect(name("MUSTER BAU GMBH WIEN") == "Muster Bau")
+        #expect(name("MUSTER WIEN") == "Muster")
+        #expect(name("Apotheke") == "Apotheke")
+        #expect(name("LINDEN APOTHEKE") != "Apotheke")
+    }
+
     @Test("Ohne Banktext gibt es keinen Händlernamen, auch keinen Platzhalter")
     func missingDescriptorHasNoName() {
         for descriptor in [nil, "", "  "] as [String?] {

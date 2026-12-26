@@ -44,6 +44,17 @@ struct RecurringSubscriptionNoiseTests {
         #expect(subscription.medianAmount == Decimal(string: "23.90")! || subscription.medianAmount == 24)
     }
 
+    @Test("Nach dem Februar ist die nächste Zahlung wieder am 31. fällig")
+    func nextDateReturnsToMonthEnd() throws {
+        let series = RecurringPaymentsDetector().detect(
+            transactions: [(1, 31), (2, 28), (3, 31), (4, 30)].map { purchase("Miete Muster", "500", $0.0, $0.1) },
+            calendar: calendar,
+            now: calendar.date(from: DateComponents(year: 2026, month: 5, day: 2))!
+        )
+        let next = try #require(series.first?.nextExpectedDate)
+        #expect(calendar.dateComponents([.month, .day], from: next) == DateComponents(month: 5, day: 31))
+    }
+
     @Test("Häufige, unregelmäßige Einkäufe mit ähnlichen Beträgen ergeben kein Abo")
     func frequentShoppingIsNoSubscription() {
         // Einkaufstage wechseln von Monat zu Monat, die Beträge liegen eng
