@@ -59,6 +59,8 @@ struct CSVParsersTests {
         #expect(day(CSVDateParser.parse("Oct 15, 2026")) == DateComponents(year: 2026, month: 10, day: 15))
         #expect(day(CSVDateParser.parse("December 1, 2026")) == DateComponents(year: 2026, month: 12, day: 1))
 
+        #expect(day(CSVDateParser.parse("01. Mrz 2026")) == DateComponents(year: 2026, month: 3, day: 1))
+
         #expect(CSVDateParser.parse("\"01.08.2026\"") != nil)
         #expect(CSVDateParser.parse("kein datum") == nil)
         #expect(CSVDateParser.parse("") == nil)

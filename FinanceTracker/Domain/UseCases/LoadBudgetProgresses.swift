@@ -49,7 +49,10 @@ struct LoadBudgetProgresses: Sendable {
         async let budgetsTask = budgetRepository.budgets()
         async let historyTask = budgetRepository.amountHistory(budgetID: nil)
         async let commitmentsTask = commitmentRepository.commitments()
-        let (budgets, amountHistory, commitments) = try await (budgetsTask, historyTask, commitmentsTask)
+        async let occurrencesTask = commitmentRepository.allOccurrences()
+        let (budgets, amountHistory, commitments, explicitOccurrences) = try await (
+            budgetsTask, historyTask, commitmentsTask, occurrencesTask
+        )
 
         guard !budgets.isEmpty else {
             return BudgetProgressLoadResult(
@@ -96,7 +99,8 @@ struct LoadBudgetProgresses: Sendable {
                     containing: now,
                     calendar: calendar,
                     recurringCommitments: commitments,
-                    transactions: effectiveTransactions
+                    transactions: effectiveTransactions,
+                    explicitOccurrences: explicitOccurrences
                 )
             } catch {
                 guard budget.isSalaryCycle else { throw error }
@@ -158,6 +162,7 @@ struct LoadBudgetProgresses: Sendable {
                     calendar: calendar,
                     commitments: commitments,
                     transactions: effectiveTransactions,
+                    explicitOccurrences: explicitOccurrences,
                     forceCalendarMonths: forceCalendarMonths
                 )
                 for priorInterval in priorIntervals {
@@ -211,10 +216,6 @@ struct LoadBudgetProgresses: Sendable {
                 period: interval
             )
             excludedCurrencies.formUnion(currentResult.excludedCurrencies)
-            let limitOverride = historyForBudget
-                .filter { $0.periodStart <= interval.start }
-                .max { $0.periodStart < $1.periodStart }?
-                .amount
 
             progresses.append(BudgetProgress(
                 budget: budget,
@@ -222,7 +223,7 @@ struct LoadBudgetProgresses: Sendable {
                 currency: budget.currency,
                 period: interval,
                 carriedOver: carry,
-                limitOverride: limitOverride,
+                limitOverride: budget.limit(in: interval, history: historyForBudget),
                 excludedCurrencies: excludedCurrencies
             ))
         }
@@ -252,6 +253,9 @@ struct LoadBudgetProgresses: Sendable {
         return try await splitRepository.splitLines(parentTransactionIDs: transactionIDs)
     }
 
+    /// Zeiträume zwischen `anchor` und dem laufenden, ältester zuerst. Gefragt
+    /// wird nur nach Zeiträumen, die es nach `anchor` wirklich gab: Vor der
+    /// ersten bekannten Gehaltszahlung lässt sich keiner bestimmen.
     private func priorIntervals(
         for budget: Budget,
         before currentStart: Date,
@@ -259,12 +263,16 @@ struct LoadBudgetProgresses: Sendable {
         calendar: Calendar,
         commitments: [RecurringCommitment],
         transactions: [Transaction],
+        explicitOccurrences: [RecurringOccurrence],
         forceCalendarMonths: Bool
     ) throws -> [DateInterval] {
         var cursor = currentStart
         var intervals: [DateInterval] = []
 
-        for _ in 0..<1_200 {
+        while cursor > anchor {
+            guard intervals.count < 1_200 else {
+                throw BudgetProgressLoadError.tooManyPeriods(budgetID: budget.id)
+            }
             let previous: DateInterval
             if forceCalendarMonths {
                 previous = periodResolver.calendarMonthInterval(
@@ -278,18 +286,17 @@ struct LoadBudgetProgresses: Sendable {
                     containing: cursor.addingTimeInterval(-1),
                     calendar: calendar,
                     recurringCommitments: commitments,
-                    transactions: transactions
+                    transactions: transactions,
+                    explicitOccurrences: explicitOccurrences
                 )
             }
             guard previous.start < cursor else {
                 throw BudgetProgressLoadError.invalidPeriodSequence(budgetID: budget.id)
             }
-            guard previous.end > anchor else { return Array(intervals.reversed()) }
             intervals.append(previous)
             cursor = previous.start
-            if previous.start < anchor { return Array(intervals.reversed()) }
         }
 
-        throw BudgetProgressLoadError.tooManyPeriods(budgetID: budget.id)
+        return intervals.reversed()
     }
 }

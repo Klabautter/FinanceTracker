@@ -285,11 +285,19 @@ struct SettingsView: View {
                     .disabled(model.cashAccounts.isEmpty)
                     .accessibilityLabel("Bargeldkonto für automatische Abhebungen")
                 }
-                (model.cashAccounts.isEmpty
-                    ? Text("Lege unter Konten ein Bargeldkonto an, dann kann die App Abhebungen am Geldautomaten automatisch als Umbuchung dorthin erfassen.")
-                    : Text("Gilt für Abhebungen aus Bank-Sync und Datei-Import."))
-                    .font(AppTypography.sectionSubtitle)
-                    .foregroundStyle(.secondary)
+                switch ScreenState(load: model.cashAccountsLoadState, hasContent: !model.cashAccounts.isEmpty) {
+                case .failed(let message):
+                    InlineNotice(message: message, tone: .warning)
+                    Button("Erneut versuchen") { Task { await model.loadCashAccounts() } }
+                case .empty:
+                    Text("Lege unter Konten ein Bargeldkonto an, dann kann die App Abhebungen am Geldautomaten automatisch als Umbuchung dorthin erfassen.")
+                        .font(AppTypography.sectionSubtitle)
+                        .foregroundStyle(.secondary)
+                case .loading, .content:
+                    Text("Gilt für Abhebungen aus Bank-Sync und Datei-Import.")
+                        .font(AppTypography.sectionSubtitle)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             settingsSection(String(localized: "Datenquellen", comment: "Settings-Sektion: Datenquellen")) {
@@ -373,7 +381,7 @@ struct SettingsView: View {
                 Button("Backup wiederherstellen …", systemImage: "arrow.counterclockwise") {
                     showsBackupImporter = true
                 }
-                .disabled(model.isBusyWithData || dependencies.backupRestoreService == nil)
+                .disabled(model.isBusyWithData)
                 .accessibilityLabel("Backup-Datei auswählen und vor der Wiederherstellung prüfen")
                 if model.isBusyWithData {
                     (model.isRestoring ? Text("Backup wird verarbeitet …") : Text("Export wird erstellt …"))

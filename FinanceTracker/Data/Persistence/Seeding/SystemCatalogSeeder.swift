@@ -19,7 +19,7 @@ import os
 ///   als nonisolated async auf dem globalen Executor, nur die
 ///   Änderungsmeldung springt auf den MainActor (Regel 24).
 struct SystemCatalogSeeder: Sendable {
-    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
 
     private static let logger = Logger(
         subsystem: "de.klabautter.FinanceTracker",
@@ -29,7 +29,7 @@ struct SystemCatalogSeeder: Sendable {
     static let defaultsKey = "systemCatalog.appliedVersion"
 
     /// Bei neuen Katalog-Einträgen hochzählen: löst Re-Seed + Rückfill aus.
-    static let catalogVersion = 14
+    static let catalogVersion = 15
 
     let dependencies: Dependencies
     private let defaultsBox: DefaultsBox
@@ -85,16 +85,107 @@ struct SystemCatalogSeeder: Sendable {
             }
             try await dependencies.ruleRepository.upsert(catalog)
 
+            let separatedCount = try await separateMergedPharmacies(userRules: storedRules.filter { $0.origin == .user })
             let categories = try await dependencies.categoryRepository.categories()
             let assignedCount = try await backfillUncategorized(with: catalog, categories: categories)
             let transferCount = try await backfillStrongTransferSignals()
 
             defaults.set(Self.catalogVersion, forKey: Self.defaultsKey)
             await dependencies.changeTracker.markChanged()
-            Self.logger.notice("System-Katalog v\(Self.catalogVersion) angewendet, Rückfill-Kategorien: \(assignedCount, privacy: .public), Rückfill-Transfers: \(transferCount, privacy: .public)")
+            Self.logger.notice("System-Katalog v\(Self.catalogVersion) angewendet, Rückfill-Kategorien: \(assignedCount, privacy: .public), Rückfill-Transfers: \(transferCount, privacy: .public), getrennte Apotheken: \(separatedCount, privacy: .public)")
         } catch {
             Self.logger.error("System-Katalog-Seeding fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Bis Katalog v14 stand jede Buchung mit dem Wort „Apotheke" unter dem
+    /// Händler „Shop Apotheke". Der Banktext nennt die richtige Apotheke, er
+    /// wird hier wie beim Import neu aufgelöst. Unverändert bleiben Buchungen,
+    /// deren Text nur „Apotheke" sagt, und Händler, an denen eine Regel des
+    /// Nutzers oder ein Zahlungsplan hängt: Dort entschiede die App, welche
+    /// Apotheke gemeint war.
+    private func separateMergedPharmacies(userRules: [CategoryRule]) async throws -> Int {
+        let mergedName = "Shop Apotheke"
+        let mergedKey = CategoryRuleEngine.normalizedKey(mergedName)
+        let genericKey = "APOTHEKE"
+        let normalizer = MerchantNormalizer()
+
+        func namesMergedMerchant(_ text: String) -> Bool {
+            CategoryRuleEngine.containsTokenSequence(CategoryRuleEngine.normalizedKey(text), mergedKey)
+        }
+
+        let planKeys = Set(try await dependencies.recurringCommitmentRepository.commitments()
+            .compactMap(\.matchingMerchantKey)
+            .map(CategoryRuleEngine.normalizedKey))
+        let compiledRules = CategoryRuleEngine().compile(userRules)
+        func isUsedByUser(_ merchant: Merchant) -> Bool {
+            if planKeys.contains(mergedKey) || planKeys.contains(CategoryRuleEngine.normalizedKey(merchant.id.uuidString)) {
+                return true
+            }
+            var booking = Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -1, currency: .eur))
+            booking.merchantID = merchant.id
+            booking.merchantDisplayName = mergedName
+            let ruleBefore = compiledRules.firstMatch(for: booking)?.id
+            booking.merchantID = nil
+            booking.merchantDisplayName = genericKey
+            return ruleBefore != compiledRules.firstMatch(for: booking)?.id
+        }
+
+        let merchants = try await dependencies.merchantRepository.merchants()
+        // Jeder andere Banktext steht beim Händler als Alias: ohne solche
+        // Aliasse ist nichts zu trennen.
+        let merged = merchants.filter { merchant in
+            merchant.displayName == mergedName
+                && !merchant.aliases.allSatisfy(namesMergedMerchant)
+                && !isUsedByUser(merchant)
+        }
+        guard !merged.isEmpty else { return 0 }
+
+        let cleaned = merged.map { merchant in
+            var merchant = merchant
+            merchant.aliases.removeAll { !namesMergedMerchant($0) }
+            return merchant
+        }
+        var index = MerchantKeyIndex(merchants)
+        for merchant in cleaned { index.upsert(merchant) }
+
+        let mergedIDs = Set(merged.map(\.id))
+        let bookings = try await fullTransactions { transaction in
+            transaction.merchantDisplayName == mergedName && transaction.merchantID.map(mergedIDs.contains) == true
+        }
+        let separable = bookings.compactMap { booking -> (booking: Transaction, bankText: String)? in
+            guard let bankText = PaymentIntermediaryResolver.underlyingMerchant(
+                rawMerchantName: booking.rawMerchantName, rawDescription: booking.rawDescription
+            ) ?? booking.rawMerchantName ?? booking.rawDescription,
+                CategoryRuleEngine.containsTokenSequence(CategoryRuleEngine.normalizedKey(bankText), genericKey),
+                !namesMergedMerchant(bankText),
+                let name = normalizer.canonicalDisplayName(from: bankText),
+                CategoryRuleEngine.normalizedKey(name) != genericKey else { return nil }
+            return (booking, bankText)
+        }
+
+        var separatedMerchants: [Merchant.ID: Merchant] = [:]
+        var updates: [Transaction] = []
+        // Kürzere Texte zuerst: „Löwen Apotheke" vor „Löwen Apotheke Wien",
+        // damit beide denselben Händler bekommen.
+        for (booking, bankText) in separable.sorted(by: { ($0.bankText.count, $0.bankText) < ($1.bankText.count, $1.bankText) }) {
+            let resolution = normalizer.resolve(rawDescriptor: bankText, index: index)
+            if let merchant = resolution.merchantToUpsert {
+                separatedMerchants[merchant.id] = merchant
+                index.upsert(merchant)
+            }
+            var updated = booking
+            updated.merchantID = resolution.merchantID
+            updated.merchantDisplayName = resolution.displayName
+            updated.updatedAt = Date()
+            updates.append(updated)
+        }
+        try await dependencies.merchantRepository.upsert(Array(separatedMerchants.values))
+        try await dependencies.transactionRepository.upsert(updates)
+        // Zuletzt: Die Aliasse sind das Merkmal, an dem ein unterbrochener
+        // Lauf beim nächsten Start weitermacht.
+        try await dependencies.merchantRepository.upsert(cleaned)
+        return updates.count
     }
 
     /// Kategorie und Typ müssen dieselbe effektive Semantik liefern. Deshalb
@@ -145,7 +236,7 @@ struct SystemCatalogSeeder: Sendable {
         ).count
     }
 
-    /// Umbuchungen betreffen meist wenige Buchungen: Kandidaten über die
+    /// Korrekturen betreffen meist wenige Buchungen: Kandidaten über die
     /// leichte Projection finden und nur diese vollständig laden, statt
     /// den ganzen Bestand (100.000 Buchungen: rund 700 MB je Durchgang).
     private func fullTransactions(where isCandidate: (Transaction) -> Bool) async throws -> [Transaction] {

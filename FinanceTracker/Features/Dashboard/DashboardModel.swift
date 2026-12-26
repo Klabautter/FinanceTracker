@@ -79,9 +79,10 @@ final class DashboardModel {
     /// Unbezahlte Termine aus `upcomingOccurrences`, deren Fälligkeitstag vorbei ist.
     private(set) var overdueOccurrenceIDs: Set<RecurringOccurrenceKey> = []
     private(set) var commitmentsByID: [UUID: RecurringCommitment] = [:]
+    /// Die drei am stärksten beanspruchten Budgets (Mac-Übersicht, Widget).
     var attentionBudgets: [BudgetProgress] {
         Array(budgetProgresses.sorted { lhs, rhs in
-            if lhs.fraction != rhs.fraction { return lhs.fraction > rhs.fraction }
+            if lhs.usage != rhs.usage { return lhs.usage > rhs.usage }
             return lhs.budget.name.localizedStandardCompare(rhs.budget.name) == .orderedAscending
         }.prefix(3))
     }
@@ -136,8 +137,9 @@ final class DashboardModel {
     }
 
     /// Was vom Betrag noch frei ist: die eine Zahl für Plan, Mac-Übersicht,
-    /// Kurzbefehl und Widget. `nil`, solange sie nicht aus vollständigen
-    /// Daten berechnet ist.
+    /// Kurzbefehl und Widget. `nil` vor dem Laden, in vergangenen Monaten
+    /// und bei `isPlanningDataIncomplete`; ohne eingetragenen Betrag gibt es
+    /// einen Plan, nur `plan.free` ist dann leer.
     private(set) var plan: SpendingPlan?
     /// Fehler beim Festlegen des Betrags (AGENTS #37), kein Ladefehler.
     private(set) var actionError: String?
@@ -205,7 +207,21 @@ final class DashboardModel {
     /// Der Dashboard-Cashflow bleibt nutzbar, wenn optionale Planungsdaten
     /// fehlschlagen. Ein präziser Plan-Betrag darf dann aber nicht aus
     /// unvollständigen Eingaben berechnet werden.
-    private(set) var planningDataWarning: String?
+    private(set) var isPlanningDataIncomplete = false
+    /// Ein Gehaltszyklus-Budget wird mangels Historie im Kalendermonat gerechnet.
+    private(set) var hasSalaryCycleFallback = false
+    static var incompletePlanningDataMessage: String {
+        String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
+    }
+    /// Beide Hinweise gelten unabhängig voneinander; keiner verdeckt den anderen.
+    var planningDataWarning: String? {
+        var messages: [String] = []
+        if isPlanningDataIncomplete { messages.append(Self.incompletePlanningDataMessage) }
+        if hasSalaryCycleFallback {
+            messages.append(String(localized: "Mindestens ein Gehaltszyklus-Budget wird mangels ausreichender Gehaltshistorie im Kalendermonat berechnet."))
+        }
+        return messages.isEmpty ? nil : messages.joined(separator: " ")
+    }
     private(set) var lastImportBatch: ImportBatch?
     private(set) var dashboardInterval: DateInterval?
     private(set) var hasAnyTransactions = false
@@ -405,7 +421,8 @@ final class DashboardModel {
         // Alles Sichtbare wird erst am Ende in einem Schritt ausgetauscht.
         // Zwischenstände (geleerte Hinweise, Budgets ohne Zahlen …) ließen
         // die Seite beim Monatswechsel mehrfach springen.
-        var newPlanningDataWarning: String?
+        var newPlanningDataIncomplete = false
+        var newSalaryCycleFallback = false
         var newUpcomingOccurrences: [ScheduledRecurringOccurrence] = []
         var newOverdueOccurrenceIDs: Set<RecurringOccurrenceKey> = []
         var newCommitmentsByID: [UUID: RecurringCommitment] = [:]
@@ -477,7 +494,6 @@ final class DashboardModel {
 
             let baseCurrency = dependencies.baseCurrency
 
-            var hasCompleteBudgetData = true
             let activeCommitments: [RecurringCommitment]
             do {
                 let budgetResult = try await budgetProgressLoader.execute(
@@ -489,22 +505,18 @@ final class DashboardModel {
                 activeCommitments = budgetResult.commitments.filter { $0.status == .active }
                 newBudgetProgresses = budgetResult.progresses
                 newFXSnapshot = budgetResult.fxSnapshot ?? result.fxSnapshot
-                if !budgetResult.salaryCycleFallbackBudgetIDs.isEmpty {
-                    newPlanningDataWarning = String(localized: "Mindestens ein Gehaltszyklus-Budget wird mangels ausreichender Gehaltshistorie im Kalendermonat berechnet.")
-                }
+                newSalaryCycleFallback = !budgetResult.salaryCycleFallbackBudgetIDs.isEmpty
             } catch {
                 activeCommitments = []
-                hasCompleteBudgetData = false
-                newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
+                newPlanningDataIncomplete = true
             }
 
             // Plan und Termine: Occurrences und letzte Zahlungen machen
-            // geplante Fixkosten und Einnahmen planbar.
-            do {
-                let explicitOccurrences = try await dependencies.recurringCommitmentRepository.allOccurrences()
-                // Plan und anstehende Termine gibt es nur für den
-                // laufenden Monat; ein abgeschlossener Monat hat keinen Rest.
-                if hasCompleteBudgetData, isCurrentMonth {
+            // geplante Fixkosten und Einnahmen planbar. Beides gibt es nur für
+            // den laufenden Monat; ein abgeschlossener Monat hat keinen Rest.
+            if isCurrentMonth, !newPlanningDataIncomplete {
+                do {
+                    let explicitOccurrences = try await dependencies.recurringCommitmentRepository.allOccurrences()
                     let ownAmount = dependencies.preferences.plannedSpending
                     let calculationCalendar = calendar
                     let planCurrencyConverter = newFXSnapshot.map {
@@ -531,7 +543,7 @@ final class DashboardModel {
                             latestOccurrences[commitment.id] = result.latestOccurrence
                         }
                         let upcomingEnd = calculationCalendar.date(byAdding: .day, value: 30, to: now) ?? now
-                        let upcoming = activeCommitments.filter { $0.nextExpectedDate != nil || latestOccurrences[$0.id] != nil }.flatMap { commitment in
+                        let upcoming = activeCommitments.flatMap { commitment in
                             // Inklusive heute fälliger und kürzlich überfälliger Termine.
                             resolver.openOccurrences(
                                 commitment: commitment,
@@ -563,10 +575,8 @@ final class DashboardModel {
                         planning.1.filter { $0.isOverdue(now: now, calendar: calculationCalendar) }.map(\.id)
                     )
                     newCommitmentsByID = Dictionary(uniqueKeysWithValues: activeCommitments.map { ($0.id, $0) })
-                }
-            } catch {
-                if newPlanningDataWarning == nil {
-                    newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
+                } catch {
+                    newPlanningDataIncomplete = true
                 }
             }
 
@@ -583,7 +593,8 @@ final class DashboardModel {
             hasAccounts = newHasAccounts
             fxSnapshot = newFXSnapshot
             budgetProgresses = newBudgetProgresses
-            planningDataWarning = newPlanningDataWarning
+            isPlanningDataIncomplete = newPlanningDataIncomplete
+            hasSalaryCycleFallback = newSalaryCycleFallback
             plan = newPlan
             planRevision = revision
             planDay = calendar.startOfDay(for: today)

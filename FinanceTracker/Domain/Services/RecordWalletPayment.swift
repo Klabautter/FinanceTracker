@@ -293,22 +293,15 @@ struct RecordWalletPayment: Sendable {
 /// offene Wallet-Vormerkungen, für die bereits eine passende Bank- oder
 /// Datei-Buchung auf demselben Konto vorliegt.
 ///
-/// Sicherheitsregeln:
-/// - Speichert die übernommene Zeile IMMER vor dem Löschen des Duplikats,
-///   damit deren `ImportBatch` nicht als vermeintlich leer mitgelöscht wird
-///   (sonst scheitern Backups an „Importnachweis fehlt“).
-/// - Schützt Splits, Belege, Gruppenanteile und Sammlungs-Overrides auf
-///   beiden Seiten: Besitzt ausschließlich die Bankzeile solche Nutzerdaten,
-///   bleibt die Bank-ID erhalten; besitzen beide Seiten eigene Splits/Belege
-///   oder würde eine Betragsänderung bestehende Splits ungültig machen, wird
-///   nicht automatisch gelöscht.
+/// Die Vormerkung bleibt und übernimmt die Bankdaten; was der Nutzer an der
+/// Bankzeile angelegt hat (Notiz, Splits, Belege, Zahlungszuordnungen …),
+/// zieht mit um. Haben beide Zeilen eigene Splits oder Gruppenanteile, oder
+/// passten die Splits nicht mehr zum Bankbetrag, ginge dabei etwas verloren:
+/// Solche Paare bleiben stehen.
 struct ReconcileWalletPayments: Sendable {
     let transactionRepository: any TransactionRepository
-    let annotationRepository: any TransactionAnnotationRepository
     let splitRepository: any TransactionSplitRepository
-    let attachmentRepository: any TransactionAttachmentRepository
     let sharedExpenseShareRepository: any SharedExpenseShareRepository
-    let collectionOverrideRepository: any TransactionCollectionOverrideRepository
 
     @discardableResult
     func run() async throws -> Int {
@@ -339,145 +332,64 @@ struct ReconcileWalletPayments: Sendable {
             var candidates = try await transactionRepository.transactions(matching: query)
                 .filter { $0.status.isEffective && $0.source != .manual && !$0.isWalletShortcutOrigin }
 
-            var rowsToUpsert: [Transaction] = []
-            var redundantIDsToDelete = Set<UUID>()
-            let now = Date()
+            var keptRows: [Transaction] = []
+            var removing: [Transaction.ID: Transaction.ID] = [:]
 
             for pending in pendings {
                 guard let bank = matcher.matchAuthoritative(for: pending, among: candidates) else {
                     continue
                 }
                 candidates.removeAll { $0.id == bank.id }
-
-                let pendingDependents = try await userDependentsSummary(for: pending.id)
-                let bankDependents = try await userDependentsSummary(for: bank.id)
-
-                // Besitzen beide Seiten eigene Splits/Belege/Anteile/Overrides,
-                // nicht still verwerfen.
-                if pendingDependents.hasAny && bankDependents.hasAny {
-                    continue
-                }
-                // Würde ein abweichender Bankbetrag bestehende Wallet-Splits
-                // ungültig machen (Backup-Invariante), nicht still überschreiben.
-                if pendingDependents.hasSplits && pending.amount != bank.amount {
-                    continue
-                }
-
-                if bankDependents.hasAny && !pendingDependents.hasAny {
-                    // Bank-ID trägt Splits/Belege → Bank-ID behalten und
-                    // Wallet-Metadaten (authorizedAt, fehlende Kategorie/Annotation) übertragen.
-                    var keptBank = bank
-                    keptBank.authorizedAt = pending.authorizedAt ?? bank.authorizedAt
-                    if keptBank.categoryID == nil {
-                        keptBank.categoryID = pending.categoryID
-                    }
-                    keptBank.updatedAt = now
-                    rowsToUpsert.append(keptBank)
-                    redundantIDsToDelete.insert(pending.id)
-
-                    try await mergeMissingAnnotation(from: pending.id, into: bank.id, now: now)
-                } else {
-                    // Standardfall: Wallet-ID behalten (Belege/Splits/Overrides/Kategorie
-                    // bleiben erhalten) und führende Bank-/Auszugsdaten übernehmen.
-                    var adopted = pending
-                    adopted.source = bank.source
-                    adopted.externalID = bank.externalID
-                    adopted.sourceFingerprint = bank.sourceFingerprint
-                    if adopted.status.canTransition(to: bank.status) {
-                        adopted.status = bank.status
-                    }
-                    if bank.kind != .unknown { adopted.kind = bank.kind }
-                    adopted.amount = bank.amount
-                    adopted.originalAmount = bank.originalAmount ?? adopted.originalAmount
-                    adopted.originalCurrency = bank.originalCurrency ?? adopted.originalCurrency
-                    if let bookedAt = bank.bookedAt { adopted.bookedAt = bookedAt }
-                    if let valueDate = bank.valueDate { adopted.valueDate = valueDate }
-                    adopted.authorizedAt = pending.authorizedAt ?? bank.authorizedAt
-                    if let desc = bank.rawDescription { adopted.rawDescription = desc }
-                    if let rawMerchant = bank.rawMerchantName { adopted.rawMerchantName = rawMerchant }
-                    if let merchantID = bank.merchantID { adopted.merchantID = merchantID }
-                    if let displayName = bank.merchantDisplayName { adopted.merchantDisplayName = displayName }
-                    if adopted.categoryID == nil { adopted.categoryID = bank.categoryID }
-                    if let paymentMethod = bank.paymentMethod { adopted.paymentMethod = paymentMethod }
-                    if let cashback = bank.cashbackAmount { adopted.cashbackAmount = cashback }
-                    if let cashbackCurrency = bank.cashbackCurrency { adopted.cashbackCurrency = cashbackCurrency }
-                    adopted.importBatchID = bank.importBatchID
-                    adopted.updatedAt = now
-                    rowsToUpsert.append(adopted)
-                    redundantIDsToDelete.insert(bank.id)
-
-                    try await mergeMissingAnnotation(from: bank.id, into: pending.id, now: now)
-                }
+                guard try await canMerge(bank, into: pending) else { continue }
+                keptRows.append(Self.adopting(bank, into: pending))
+                removing[bank.id] = pending.id
             }
 
-            // WICHTIG: Erst upserten (hängt `importBatchID` auf die behaltene Zeile um),
-            // DANACH das Duplikat löschen – sonst löscht `deleteTransactions` den
-            // vermeintlich leeren ImportBatch und bricht anschließende Backups!
-            if !rowsToUpsert.isEmpty {
-                try await transactionRepository.upsert(rowsToUpsert)
-                mergedCount += rowsToUpsert.count
-            }
-            if !redundantIDsToDelete.isEmpty {
-                try await transactionRepository.deleteTransactions(ids: redundantIDsToDelete)
+            if !removing.isEmpty {
+                try await transactionRepository.mergeTransactions(into: keptRows, removing: removing)
+                mergedCount += removing.count
             }
         }
 
         return mergedCount
     }
 
-    private struct UserDependentsSummary {
-        let hasSplits: Bool
-        let hasAttachments: Bool
-        let hasShares: Bool
-        let hasCollectionOverrides: Bool
-
-        var hasAny: Bool {
-            hasSplits || hasAttachments || hasShares || hasCollectionOverrides
+    private func canMerge(_ bank: Transaction, into pending: Transaction) async throws -> Bool {
+        let pendingSplits = try await splitRepository.splitLines(parentTransactionID: pending.id)
+        if !pendingSplits.isEmpty {
+            guard pending.amount == bank.amount,
+                  try await splitRepository.splitLines(parentTransactionID: bank.id).isEmpty else { return false }
         }
+        let pendingShares = try await sharedExpenseShareRepository.shares(transactionID: pending.id)
+        guard !pendingShares.isEmpty else { return true }
+        return try await sharedExpenseShareRepository.shares(transactionID: bank.id).isEmpty
     }
 
-    private func userDependentsSummary(for transactionID: UUID) async throws -> UserDependentsSummary {
-        UserDependentsSummary(
-            hasSplits: !(try await splitRepository.splitLines(parentTransactionID: transactionID)).isEmpty,
-            hasAttachments: !(try await attachmentRepository.attachments(transactionID: transactionID)).isEmpty,
-            hasShares: !(try await sharedExpenseShareRepository.shares(transactionID: transactionID)).isEmpty,
-            hasCollectionOverrides: try await collectionOverrideRepository.allOverrides()
-                .contains { $0.transactionID == transactionID }
-        )
-    }
-
-    private func mergeMissingAnnotation(from sourceID: UUID, into targetID: UUID, now: Date) async throws {
-        guard let sourceAnnotation = try await annotationRepository.annotation(transactionID: sourceID) else {
-            return
+    private static func adopting(_ bank: Transaction, into pending: Transaction) -> Transaction {
+        var adopted = pending
+        adopted.source = bank.source
+        adopted.externalID = bank.externalID
+        adopted.sourceFingerprint = bank.sourceFingerprint
+        if adopted.status.canTransition(to: bank.status) {
+            adopted.status = bank.status
         }
-        var targetAnnotation = try await annotationRepository.annotation(transactionID: targetID)
-            ?? TransactionAnnotation(transactionID: targetID)
-        var changed = false
-        if targetAnnotation.note == nil, let note = sourceAnnotation.note {
-            targetAnnotation.note = note
-            changed = true
-        }
-        if (targetAnnotation.tagIDs ?? []).isEmpty,
-           let sourceTags = sourceAnnotation.tagIDs,
-           !sourceTags.isEmpty {
-            targetAnnotation.tagIDs = sourceTags
-            changed = true
-        }
-        if targetAnnotation.manualKindOverride == nil, let kindOverride = sourceAnnotation.manualKindOverride {
-            targetAnnotation.manualKindOverride = kindOverride
-            changed = true
-        }
-        if !targetAnnotation.reviewed && sourceAnnotation.reviewed {
-            targetAnnotation.reviewed = true
-            changed = true
-        }
-        if !targetAnnotation.excludedFromAnalytics && sourceAnnotation.excludedFromAnalytics {
-            targetAnnotation.excludedFromAnalytics = true
-            changed = true
-        }
-        if changed {
-            targetAnnotation.updatedAt = now
-            try await annotationRepository.upsert([targetAnnotation])
-        }
+        if bank.kind != .unknown { adopted.kind = bank.kind }
+        adopted.amount = bank.amount
+        adopted.originalAmount = bank.originalAmount ?? adopted.originalAmount
+        adopted.originalCurrency = bank.originalCurrency ?? adopted.originalCurrency
+        if let bookedAt = bank.bookedAt { adopted.bookedAt = bookedAt }
+        if let valueDate = bank.valueDate { adopted.valueDate = valueDate }
+        adopted.authorizedAt = pending.authorizedAt ?? bank.authorizedAt
+        if let desc = bank.rawDescription { adopted.rawDescription = desc }
+        if let rawMerchant = bank.rawMerchantName { adopted.rawMerchantName = rawMerchant }
+        if let merchantID = bank.merchantID { adopted.merchantID = merchantID }
+        if let displayName = bank.merchantDisplayName { adopted.merchantDisplayName = displayName }
+        if adopted.categoryID == nil { adopted.categoryID = bank.categoryID }
+        if let paymentMethod = bank.paymentMethod { adopted.paymentMethod = paymentMethod }
+        if let cashback = bank.cashbackAmount { adopted.cashbackAmount = cashback }
+        if let cashbackCurrency = bank.cashbackCurrency { adopted.cashbackCurrency = cashbackCurrency }
+        adopted.importBatchID = bank.importBatchID
+        adopted.updatedAt = Date()
+        return adopted
     }
 }

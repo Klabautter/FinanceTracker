@@ -251,15 +251,21 @@ struct CategoryRuleEngineTests {
         #expect(transaction.categoryID == restaurants.id)
     }
 
-    @Test("Regel aus Korrektur entfernt variable Ziffern-Tokens")
-    func correctionStripsVariableTokens() {
-        let rule = CategoryRule.makeFromCorrection(
-            transaction: txn(merchant: "REWE SAGT DANKE 832741 MUENCHEN"),
-            categoryID: groceries.id,
-            existingRules: []
-        )
+    @Test("Regel aus Korrektur trifft immer ihre eigene Buchung", arguments: [
+        ("Studio 54 Wien", "Studio 54 Wien"),
+        ("REWE SAGT DANKE 832741", "REWE SAGT DANKE"),
+        ("0815 Bäckerei Muster 12 4711", "Bäckerei Muster"),
+        ("*** Kiosk 7", "Kiosk"),
+        ("4711", "4711")
+    ])
+    func correctionMatchesItsSource(merchant: String, learned: String) throws {
+        let source = txn(merchant: merchant)
+        let rule = try #require(CategoryRule.makeFromCorrection(
+            transaction: source, categoryID: groceries.id, existingRules: []
+        ))
 
-        #expect(rule?.condition == .merchantContains("REWE SAGT DANKE MUENCHEN"))
+        #expect(rule.condition == .merchantContains(learned))
+        #expect(engine.firstMatch(in: [rule], for: source)?.id == rule.id)
     }
 
     @Test("Regel aus Korrektur: enthält Händler und gewinnt vor älteren User-Regeln")

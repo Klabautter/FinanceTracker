@@ -115,20 +115,23 @@ extension PersistenceModelActor {
         try modelContext.saveIfNeeded()
     }
 
+    /// Löscht einen Zahlungsplan mit seinen Zuordnungen. Budgets, die von
+    /// diesem Gehalt zum nächsten liefen, laufen danach im Kalendermonat.
     func deleteRecurringCommitment(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDRecurringCommitmentEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
+        try saveAtomically {
+            try deleteRows(#Predicate<SDRecurringCommitmentEntity> { $0.id == id })
+            try deleteRows(#Predicate<SDRecurringOccurrenceEntity> { $0.commitmentID == id })
+            let incomeID: UUID? = id
+            for budget in try modelContext.fetch(FetchDescriptor<SDBudget2Entity>(
+                predicate: #Predicate { $0.salaryIncomeID == incomeID }
+            )) {
+                let policy = BudgetPeriodPolicy.calendarMonth(startDay: 1)
+                budget.periodPolicyRaw = policy.storageKey
+                budget.startDay = 1
+                budget.salaryIncomeID = nil
+                budget.updatedAt = Date()
+            }
         }
-        let occurrenceDescriptor = FetchDescriptor<SDRecurringOccurrenceEntity>(
-            predicate: #Predicate { $0.commitmentID == id }
-        )
-        for entity in try modelContext.fetch(occurrenceDescriptor) {
-            modelContext.delete(entity)
-        }
-        try modelContext.saveIfNeeded()
     }
 
     func loadRecurringOccurrences(commitmentID: UUID) throws -> [RecurringOccurrence] {
@@ -158,13 +161,26 @@ extension PersistenceModelActor {
     }
 
     func addRecurringOccurrence(_ occurrence: RecurringOccurrence) throws {
-        modelContext.insert(SDRecurringOccurrenceEntity(
-            id: occurrence.id,
-            commitmentID: occurrence.commitmentID,
-            transactionID: occurrence.transactionID,
-            createdAt: occurrence.createdAt
-        ))
-        try modelContext.saveIfNeeded()
+        let commitmentID = occurrence.commitmentID
+        let transactionID = occurrence.transactionID
+        try saveAtomically {
+            let rows = try modelContext.fetch(FetchDescriptor<SDRecurringOccurrenceEntity>(
+                predicate: #Predicate { $0.commitmentID == commitmentID && $0.transactionID == transactionID }
+            ))
+            // Haben zwei Geräte dieselbe Zahlung zugeordnet, behalten beide
+            // die kleinste ID. Sonst löschte jedes die Zuordnung des anderen.
+            let survivorID = (rows.map(\.id) + [occurrence.id]).min(by: Self.idPrecedes)
+            for row in rows where row.id != survivorID {
+                modelContext.delete(row)
+            }
+            guard survivorID == occurrence.id, !rows.contains(where: { $0.id == survivorID }) else { return }
+            modelContext.insert(SDRecurringOccurrenceEntity(
+                id: occurrence.id,
+                commitmentID: commitmentID,
+                transactionID: transactionID,
+                createdAt: occurrence.createdAt
+            ))
+        }
     }
 
     func deleteRecurringOccurrence(id: UUID) throws {

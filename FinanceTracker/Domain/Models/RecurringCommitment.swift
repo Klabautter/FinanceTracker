@@ -147,25 +147,51 @@ enum RecurringPaymentMatcher {
         in transactions: [Transaction],
         calendar: Calendar = .current
     ) -> [Transaction] {
-        guard let rawKey = commitment.matchingMerchantKey?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !rawKey.isEmpty else {
+        guard let key = merchantKey(of: commitment) else {
             return amountOnlyMatches(for: commitment, in: transactions, calendar: calendar)
         }
+        return merchantMatches(for: commitment, key: key, in: transactions) {
+            fitsExpectedAmount($0, of: commitment)
+        }
+    }
+
+    /// Alle Buchungen beim Händler des Plans, auch mit anderem Betrag. Sie
+    /// gelten nicht als Zahlung des Plans, zeigen aber einen neuen Preis.
+    /// Ohne Händlerschlüssel leer.
+    static func merchantTransactions(
+        for commitment: RecurringCommitment,
+        in transactions: [Transaction]
+    ) -> [Transaction] {
+        guard let key = merchantKey(of: commitment) else { return [] }
+        return merchantMatches(for: commitment, key: key, in: transactions) { _ in true }
+    }
+
+    /// Betragstoleranz eines festen Plans; schwankende passen immer.
+    static func fitsExpectedAmount(_ txn: Transaction, of commitment: RecurringCommitment) -> Bool {
+        guard commitment.amountPolicy == .fixed else { return true }
+        let tolerance = max(Decimal(string: "0.50")!, commitment.expectedAmount * Decimal(string: "0.10")!)
+        return abs(abs(txn.amount.amount) - commitment.expectedAmount) <= tolerance
+    }
+
+    private static func merchantKey(of commitment: RecurringCommitment) -> String? {
+        let key = commitment.matchingMerchantKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key?.isEmpty == false ? key : nil
+    }
+
+    private static func merchantMatches(
+        for commitment: RecurringCommitment,
+        key rawKey: String,
+        in transactions: [Transaction],
+        accepting acceptsAmount: (Transaction) -> Bool
+    ) -> [Transaction] {
         let normalizedKey = CategoryRuleEngine.normalizedKey(rawKey)
         guard !normalizedKey.isEmpty else { return [] }
         // Eine Händler-ID steht nie im Buchungstext: Textvergleich unnötig.
         let keyIsMerchantID = UUID(uuidString: rawKey) != nil
 
-        let tolerance = max(Decimal(string: "0.50")!, commitment.expectedAmount * Decimal(string: "0.10")!)
-
         return transactions.filter { txn in
-            guard passesBaseChecks(txn, for: commitment) else { return false }
-
-            // Betragstoleranz nur bei fixen Commitments, vor dem Händlervergleich.
-            if commitment.amountPolicy == .fixed {
-                let magnitude = abs(txn.amount.amount)
-                guard abs(magnitude - commitment.expectedAmount) <= tolerance else { return false }
-            }
+            // Der Betrag kommt vor dem teureren Händlervergleich.
+            guard passesBaseChecks(txn, for: commitment), acceptsAmount(txn) else { return false }
 
             // Merchant-Signatur: normalisierter merchantKey muss im
             // Merchant-Namen der Transaktion enthalten sein (Varianten-
@@ -177,9 +203,11 @@ enum RecurringPaymentMatcher {
             // läuft nur noch für Buchungen, die alle anderen Prüfungen bestehen.
             if txn.merchantID?.uuidString.caseInsensitiveCompare(rawKey) == .orderedSame { return true }
             guard !keyIsMerchantID else { return false }
-            let merchantSignatures = [txn.effectiveMerchantName, txn.rawMerchantName, txn.rawDescription]
+            let merchantSignatures = [txn.merchantName, txn.rawMerchantName, txn.rawDescription]
                 .compactMap { $0 }
-            return merchantSignatures.contains { CategoryRuleEngine.normalizedKey($0).contains(normalizedKey) }
+            return merchantSignatures.contains {
+                CategoryRuleEngine.containsTokenSequence(CategoryRuleEngine.normalizedKey($0), normalizedKey)
+            }
         }
     }
 

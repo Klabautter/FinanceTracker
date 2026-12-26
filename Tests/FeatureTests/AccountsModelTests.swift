@@ -337,4 +337,24 @@ struct AccountsModelTests {
         #expect(openingText == "Aus Anfangsbestand")
     }
 
+    @Test("Letzte Transaktionen stehen nach dem angezeigten Datum, auch vorgemerkte")
+    func accountDetailSortsByDisplayDate() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let importedAt = Date(timeIntervalSince1970: 1_790_000_000)
+        // Heute importiert, aber drei Wochen alt.
+        let pending = Transaction(accountID: account.id, source: .manual, status: .pending,
+            amount: Money(amount: -1, currency: .eur),
+            authorizedAt: importedAt.addingTimeInterval(-21 * 86_400), createdAt: importedAt)
+        let booked = Transaction(accountID: account.id, source: .manual, status: .booked,
+            amount: Money(amount: -2, currency: .eur),
+            bookedAt: importedAt.addingTimeInterval(-2 * 86_400), createdAt: importedAt)
+        try await dependencies.transactionRepository.upsert([pending, booked])
+
+        let model = AccountDetailModel(account: account, dependencies: dependencies)
+        await model.load()
+
+        #expect(model.transactions.map(\.id) == [booked.id, pending.id])
+    }
 }

@@ -64,7 +64,8 @@ struct SalaryCycleActivePeriodTests {
             containing: reference,
             calendar: makeCalendar(),
             recurringCommitments: [commitment],
-            transactions: payments.map { salaryTransaction(on: $0) }
+            transactions: payments.map { salaryTransaction(on: $0) },
+            explicitOccurrences: []
         )
     }
 
@@ -74,8 +75,8 @@ struct SalaryCycleActivePeriodTests {
             containing: date(2026, 8, 15),
             payments: [date(2026, 6, 28), date(2026, 7, 28)]
         )
-        #expect(interval.start == date(2026, 7, 28))
-        #expect(interval.end == date(2026, 8, 28))
+        #expect(interval.start == date(2026, 7, 28, 0))
+        #expect(interval.end == date(2026, 8, 28, 0))
         // Der angefragte Zeitpunkt liegt WIRKLICH im Intervall.
         #expect(interval.contains(date(2026, 8, 15)))
     }
@@ -86,8 +87,8 @@ struct SalaryCycleActivePeriodTests {
             containing: date(2026, 8, 15),
             payments: [date(2026, 7, 28)]
         )
-        #expect(interval.start == date(2026, 7, 28))
-        #expect(interval.end == date(2026, 8, 28))
+        #expect(interval.start == date(2026, 7, 28, 0))
+        #expect(interval.end == date(2026, 8, 28, 0))
         #expect(interval.contains(date(2026, 8, 15)))
     }
 
@@ -100,8 +101,8 @@ struct SalaryCycleActivePeriodTests {
             containing: date(2026, 8, 20),
             payments: [date(2026, 7, 28), date(2026, 8, 25)]
         )
-        #expect(interval.start == date(2026, 7, 28))
-        #expect(interval.end == date(2026, 8, 25))
+        #expect(interval.start == date(2026, 7, 28, 0))
+        #expect(interval.end == date(2026, 8, 25, 0))
         #expect(interval.contains(date(2026, 8, 20)))
     }
 
@@ -112,7 +113,7 @@ struct SalaryCycleActivePeriodTests {
             containing: date(2026, 8, 30),
             payments: [date(2026, 6, 28), date(2026, 7, 28)]
         )
-        #expect(interval.start == date(2026, 7, 28))
+        #expect(interval.start == date(2026, 7, 28, 0))
         #expect(interval.containsHalfOpen(date(2026, 8, 30)))
         // Der ganze heutige Tag gehört dazu, auch eine Buchung am Abend.
         #expect(interval.containsHalfOpen(date(2026, 8, 30, 23)))
@@ -124,8 +125,25 @@ struct SalaryCycleActivePeriodTests {
             containing: date(2026, 8, 30),
             payments: [date(2026, 7, 28), date(2026, 8, 31)]
         )
-        #expect(interval.start == date(2026, 7, 28))
-        #expect(interval.end == date(2026, 8, 31))
+        #expect(interval.start == date(2026, 7, 28, 0))
+        #expect(interval.end == date(2026, 8, 31, 0))
+    }
+
+    @Test("Eine Spesenerstattung des Arbeitgebers eröffnet auch im Budget keinen Zyklus")
+    func smallEmployerPaymentDoesNotStartCycle() throws {
+        var salary = income()
+        salary.amountPolicy = .fluctuating
+        var expenses = salaryTransaction(on: date(2026, 8, 10))
+        expenses.amount = Money(amount: 60, currency: .eur)
+        let interval = try BudgetPeriodResolver().interval(
+            for: Budget(name: "Gehalts-Budget", amount: 300, periodPolicy: .salaryCycle(recurringIncomeID: salary.id)),
+            containing: date(2026, 8, 15),
+            calendar: makeCalendar(),
+            recurringCommitments: [salary],
+            transactions: [salaryTransaction(on: date(2026, 7, 28)), expenses],
+            explicitOccurrences: []
+        )
+        #expect(interval.start == date(2026, 7, 28, 0))
     }
 
     @Test("Keine Zahlung vor der Referenz → insufficientSalaryHistory")

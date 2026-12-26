@@ -23,7 +23,8 @@ struct PlanRecurringPresentation {
         var id: Date { date }
     }
 
-    /// Überfälliges zuerst, dann nach Tag, zuletzt Offenes ohne Termin.
+    /// Überfälliges zuerst, dann nach Tag. Pläne ohne Termin und ohne Zahlung
+    /// sind nicht fällig und stehen nur in der Liste der Zahlungspläne.
     /// Termine des Folgemonats nur, wenn in diesem Monat nichts mehr offen ist.
     let upcoming: [FixkostenPresentation.UpcomingSection]
     /// Neuester Buchungstag zuerst.
@@ -53,8 +54,6 @@ struct PlanRecurringPresentation {
         var settled: [SettledItem] = []
         var settledKeys: Set<RecurringOccurrenceKey> = []
         var open: [RecurringOccurrenceKey: OpenItem] = [:]
-        var undated: [RecurringCommitment] = []
-        var undatedCount = 0
 
         for commitment in model.commitments where commitment.status == .active {
             guard let resolution = model.currentPeriodResolutions[commitment.id] else { continue }
@@ -62,26 +61,14 @@ struct PlanRecurringPresentation {
                 resolution.paidTransactions.map { ($0.id, $0) },
                 uniquingKeysWith: { first, _ in first }
             )
-            // Ohne geplanten Termin und ohne Zahlung ist nur bekannt, dass
-            // etwas offen ist, nicht wann: kein erfundenes Datum zeigen.
-            let hasKnownDate = commitment.nextExpectedDate != nil
-                || model.latestOccurrenceDates[commitment.id] != nil
-            var openWithoutDate = 0
-
             for occurrence in resolution.scheduled where month.containsHalfOpen(occurrence.scheduledDate) {
                 let key = Self.key(commitment, occurrence.scheduledDate, calendar)
                 if let id = occurrence.matchedTransactionID, let transaction = transactions[id] {
                     settled.append(SettledItem(commitment: commitment, transaction: transaction))
                     settledKeys.insert(key)
-                } else if hasKnownDate {
-                    open[key] = OpenItem(commitment: commitment, date: occurrence.scheduledDate)
                 } else {
-                    openWithoutDate += 1
+                    open[key] = OpenItem(commitment: commitment, date: occurrence.scheduledDate)
                 }
-            }
-            if openWithoutDate > 0 {
-                undated.append(commitment)
-                undatedCount += openWithoutDate
             }
         }
 
@@ -94,12 +81,11 @@ struct PlanRecurringPresentation {
         }
 
         let openUntilMonthEnd = open.values.filter { $0.date < month.end }
-        let isMonthOpen = !undated.isEmpty || openUntilMonthEnd.contains { $0.date >= month.start }
+        let isMonthOpen = openUntilMonthEnd.contains { $0.date >= month.start }
         let visible = (isMonthOpen ? openUntilMonthEnd : Array(open.values)).sorted(by: Self.isBefore)
 
         upcoming = Self.sections(
             dated: visible,
-            undated: undated,
             limit: limit,
             today: calendar.startOfDay(for: now),
             calendar: calendar,
@@ -108,7 +94,7 @@ struct PlanRecurringPresentation {
         )
         settledDays = Self.days(for: settled, calendar: calendar)
         paidCount = settled.count
-        dueCount = settled.count + openUntilMonthEnd.count + undatedCount
+        dueCount = settled.count + openUntilMonthEnd.count
     }
 
     // MARK: - Private
@@ -139,14 +125,13 @@ struct PlanRecurringPresentation {
 
     private static func sections(
         dated: [OpenItem],
-        undated: [RecurringCommitment],
         limit: Int,
         today: Date,
         calendar: Calendar,
         nextDate: (RecurringCommitment) -> Date?,
         resolution: (RecurringCommitment) -> RecurringOccurrenceResolution?
     ) -> [FixkostenPresentation.UpcomingSection] {
-        func item(_ commitment: RecurringCommitment, date: Date?) -> FixkostenPresentation.MobileItem {
+        func item(_ commitment: RecurringCommitment, date: Date) -> FixkostenPresentation.MobileItem {
             FixkostenPresentation.MobileItem(
                 row: FixkostenOverviewRow(
                     commitment: commitment,
@@ -167,11 +152,10 @@ struct PlanRecurringPresentation {
         let scheduled = dated
             .filter { $0.date >= today }
             .map { item($0.commitment, date: $0.date) }
-        let withoutDate = undated.sorted(by: isOrdered).map { item($0, date: nil) }
 
         let visibleLimit = max(0, limit)
         let visibleOverdue = Array(overdue.prefix(visibleLimit))
-        let visibleRest = Array((scheduled + withoutDate).prefix(visibleLimit - visibleOverdue.count))
+        let visibleRest = Array(scheduled.prefix(visibleLimit - visibleOverdue.count))
 
         var sections: [FixkostenPresentation.UpcomingSection] = []
         if !visibleOverdue.isEmpty {

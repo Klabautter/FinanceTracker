@@ -65,8 +65,7 @@ trap cleanup EXIT
 
 # Leistungsmessungen gehören nicht zu den Bedientests, sie starten zudem die
 # echte App-Kennung. Die README-Bilder entstehen nur auf ausdrücklichen Aufruf.
-SKIP=(-skip-testing:FinanceTrackerUITests_macOS/TransactionScrollPerfUITests
-    -skip-testing:FinanceTrackerUITests_macOS/UIPerformanceMetricsUITests)
+SKIP=(-skip-testing:FinanceTrackerUITests_macOS/TransactionScrollPerfUITests)
 case "$*" in
     *testCaptureReadmeScreenshots*) ;;
     *) SKIP+=(-skip-testing:FinanceTrackerUITests_macOS/VisualQAUITests/testCaptureReadmeScreenshots) ;;

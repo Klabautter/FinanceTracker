@@ -70,6 +70,9 @@ struct ProviderParseResult: Sendable, Equatable {
     /// Rückfrage nach dem zeigt, was die Datei wirklich enthält.
     var ambiguousAmountExample: String?
     var ambiguousDateExample: String?
+    /// Datumsreihenfolge der Datei, aus den Buchungszeilen oder vom Nutzer.
+    /// `nil`, wenn die Zeilen sie nicht verraten.
+    var monthFirst: Bool?
     var usedSavedFormat = false
     /// Freie Kundenreferenzen können sich auch in späteren Auszügen wiederholen.
     var hasStableTransactionIDs = true

@@ -830,6 +830,16 @@
         }
       }
     },
+    "%@, getrennt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, disconnected"
+          }
+        }
+      }
+    },
     "%@, sonst meist um %@." : {
       "localizations" : {
         "en" : {
@@ -1560,6 +1570,16 @@
         }
       }
     },
+    "%lld Transaktionen verwenden diese Kategorie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld transactions use this category."
+          }
+        }
+      }
+    },
     "%lld Transaktionen verwenden diese Kategorie. Sie werden „Ohne Kategorie“ zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -2216,6 +2236,16 @@
         }
       }
     },
+    "1 Transaktion verwendet diese Kategorie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 transaction uses this category."
+          }
+        }
+      }
+    },
     "1 Transaktion verwendet diese Kategorie. Sie wird „Ohne Kategorie“ zugeordnet." : {
       "localizations" : {
         "de" : {
@@ -2466,6 +2496,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Credit Withdrawals To"
+          }
+        }
+      }
+    },
+    "Abhebungen konnten dem Bargeldkonto nicht gutgeschrieben werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Withdrawals could not be credited to the cash account"
           }
         }
       }
@@ -6392,6 +6432,16 @@
         }
       }
     },
+    "Bitte mindestens ein Konto oder eine Karte auswählen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please select at least one account or card."
+          }
+        }
+      }
+    },
     "Bitte mindestens ein aktives Konto oder eine aktive Karte auswählen." : {
       "localizations" : {
         "de" : {
@@ -7897,6 +7947,16 @@
         }
       }
     },
+    "Der Beleg konnte nicht entfernt werden und bleibt erhalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The receipt could not be removed and has been kept."
+          }
+        }
+      }
+    },
     "Der Beleg konnte nicht wiederhergestellt werden." : {
       "localizations" : {
         "en" : {
@@ -8083,12 +8143,32 @@
         }
       }
     },
+    "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Gerät. Lade die .pem-Datei unter Konten → Daten hinzufügen erneut." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key of your Enable Banking application is missing on this device. Load the .pem file again under Accounts → Add Data."
+          }
+        }
+      }
+    },
     "Der Schlüssel deiner Enable-Banking-Anwendung fehlt auf diesem Mac. Lade die .pem-Datei unter Konten → Daten hinzufügen erneut." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The key of your Enable Banking application is missing on this Mac. Load the .pem file again under Accounts → Add Data."
+          }
+        }
+      }
+    },
+    "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Gerät entfernt. %@, bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key for your Enable Banking application will be removed from this device. %@ until you load it again. Accounts and transactions will be kept."
           }
         }
       }
@@ -8103,12 +8183,32 @@
         }
       }
     },
+    "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem und deinen anderen Geräten mit iCloud-Sync entfernt. %@, bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key for your Enable Banking application will be removed from this device and your other devices with iCloud Sync. %@ until you load it again. Accounts and transactions will be kept."
+          }
+        }
+      }
+    },
     "Der Schlüssel für das Backup konnte nicht berechnet werden." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The key for the backup could not be derived."
+          }
+        }
+      }
+    },
+    "Der Schlüssel konnte nicht auf allen Geräten entfernt werden. Bitte erneut versuchen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key could not be removed from all devices. Please try again."
           }
         }
       }
@@ -9107,6 +9207,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The transactions and running balances do not match the opening balance, money in, money out and closing balance in the account summary. Rows may be missing."
+          }
+        }
+      }
+    },
+    "Die Transaktionen konnten nicht durchsucht werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transactions couldn’t be searched."
           }
         }
       }
@@ -10800,6 +10910,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There's no active account and no active card."
+          }
+        }
+      }
+    },
+    "Es gibt noch keine Transaktionen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no transactions yet."
           }
         }
       }
@@ -13316,6 +13436,26 @@
         }
       }
     },
+    "In der Datenbank ist ein Betrag nicht lesbar (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An amount in the database cannot be read (%@)."
+          }
+        }
+      }
+    },
+    "In der Datenbank ist ein Wert nicht lesbar (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A value in the database cannot be read (%@)."
+          }
+        }
+      }
+    },
     "In der Kontenliste ausblenden" : {
       "localizations" : {
         "en" : {
@@ -14237,6 +14377,16 @@
         }
       }
     },
+    "Keine Internetverbindung. Sobald du wieder online bist, erneut versuchen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet connection. Try again once you are back online."
+          }
+        }
+      }
+    },
     "Keine Kategorien" : {
       "localizations" : {
         "de" : {
@@ -14784,6 +14934,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open Accounts"
+          }
+        }
+      }
+    },
+    "Konten, Kategorien und Tags konnten nicht geladen werden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts, categories, and tags couldn’t be loaded."
           }
         }
       }
@@ -16132,6 +16292,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deletion failed."
+          }
+        }
+      }
+    },
+    "Löschen fehlgeschlagen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deletion failed: %@"
           }
         }
       }
@@ -18065,6 +18235,16 @@
         }
       }
     },
+    "Nur Eingänge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Income only"
+          }
+        }
+      }
+    },
     "Nur Kontostand übernehmen" : {
       "localizations" : {
         "de" : {
@@ -18729,6 +18909,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Planning"
+          }
+        }
+      }
+    },
+    "Planungsdaten sind derzeit unvollständig." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planning data is currently incomplete."
           }
         }
       }
@@ -22399,6 +22589,16 @@
         }
       }
     },
+    "Umbuchungen zwischen eigenen Konten konnten nicht verknüpft werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfers between your own accounts could not be linked"
+          }
+        }
+      }
+    },
     "Umbuchungen zwischen unterschiedlichen Währungen benötigen eine explizite Umrechnung." : {
       "localizations" : {
         "en" : {
@@ -24248,6 +24448,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Payment"
+          }
+        }
+      }
+    },
+    "Zahlungen in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payments in %@"
           }
         }
       }
@@ -26671,6 +26881,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” will be removed. You can undo this right afterwards."
+          }
+        }
+      }
+    },
+    "„%@“ wird gelöscht. %lld Transaktionen werden der gewählten Kategorie zugeordnet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will be deleted. %lld transactions will be assigned to the category you choose."
+          }
+        }
+      }
+    },
+    "„%@“ wird gelöscht. 1 Transaktion wird der gewählten Kategorie zugeordnet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” will be deleted. 1 transaction will be assigned to the category you choose."
           }
         }
       }

@@ -9,20 +9,29 @@ struct RecurringHeadline: View {
 
     var body: some View {
         let progress = model.monthProgress
+        let status = model.monthStatus
         VStack(alignment: .leading, spacing: 4) {
-            (model.openTotal > 0
-                ? Text("Noch offen im \(Date(), format: .dateTime.month(.wide))")
-                : Text(Date(), format: .dateTime.month(.wide)))
+            (status == .settled || status == .nothingDue
+                ? Text(Date(), format: .dateTime.month(.wide))
+                : Text("Noch offen im \(Date(), format: .dateTime.month(.wide))"))
                 .font(.body)
                 .foregroundStyle(.secondary)
-            if model.openTotal > 0 {
-                HeroAmountText(value: model.openTotal, currency: model.currency)
-            } else if progress.due == 0 {
-                // Nichts fällig ist nicht „alles bezahlt“.
+            switch status {
+            case .open(let amount, _):
+                HeroAmountText(value: amount, currency: model.currency)
+            case .openForeign(let currencies):
+                Text("Zahlungen in \(codes(currencies))")
+                    .font(AppTypography.largeMetric)
+                    .padding(.vertical, 4)
+            case .openIncome:
+                Text("Nur Eingänge")
+                    .font(AppTypography.largeMetric)
+                    .padding(.vertical, 4)
+            case .nothingDue:
                 Text("Nichts fällig")
                     .font(AppTypography.largeMetric)
                     .padding(.vertical, 4)
-            } else {
+            case .settled:
                 HStack(spacing: AppSpacing.s) {
                     Text("Alles bezahlt")
                     Image(systemName: "checkmark.circle.fill")
@@ -46,7 +55,7 @@ struct RecurringHeadline: View {
                 }
                 .padding(.top, AppSpacing.xs)
             }
-            Text(contextLine)
+            Text(contextLine(status))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .padding(.top, 2)
@@ -55,10 +64,17 @@ struct RecurringHeadline: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var contextLine: String {
-        let expenses = String(localized: "Ø \(money(model.monthlyTotal)) pro Monat")
-        guard model.incomeTotal > 0 else { return expenses }
-        return String(localized: "\(expenses) · \(money(model.incomeTotal)) Eingänge")
+    private func contextLine(_ status: FixkostenModel.MonthStatus) -> String {
+        var line = String(localized: "Ø \(money(model.monthlyTotal)) pro Monat")
+        if model.incomeTotal > 0 {
+            line = String(localized: "\(line) · \(money(model.incomeTotal)) Eingänge")
+        }
+        guard case .open(_, let excluded) = status, !excluded.isEmpty else { return line }
+        return String(localized: "Ohne \(codes(excluded))") + " · " + line
+    }
+
+    private func codes(_ currencies: [CurrencyCode]) -> String {
+        currencies.map(\.rawValue).joined(separator: ", ")
     }
 
     private func money(_ value: Decimal) -> String {
@@ -263,8 +279,7 @@ struct RecurringSuggestionReviewSheet: View {
                 .secondaryActionStyle()
                 Button {
                     Task {
-                        await model.confirmSuggestion(series, categoryID: selected)
-                        confirmCount += 1
+                        if await model.confirmSuggestion(series, categoryID: selected) { confirmCount += 1 }
                     }
                 } label: {
                     Text("Übernehmen").frame(maxWidth: .infinity)

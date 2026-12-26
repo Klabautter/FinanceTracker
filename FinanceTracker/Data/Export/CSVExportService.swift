@@ -8,6 +8,9 @@ import Foundation
 /// geladen (DB-seitiges Paging via fetchOffset/fetchLimit) statt einer
 /// Voll-Hydration, gleiche Spalten/Reihenfolge, gleiche Domain-API.
 ///
+/// Exportiert die Buchungen so, wie die App sie zeigt: mit Notiz, Tags,
+/// Prüfstatus, Ausschluss und Art aus den Annotationen des Nutzers.
+///
 /// Versioniert (Regel 34): Jede Zeile trägt `TransactionsCSVExporter
 /// .formatVersion` in der Spalte `FormatVersion`. Der Export enthält nur
 /// Buchungsdaten, nie Zugangsdaten oder Tokens eines Anbieters.
@@ -16,7 +19,7 @@ import Foundation
 /// `makeDocument` innerhalb von `BankSyncCoordinator.runExclusively` auf,
 /// damit das Paging keinen halb geschriebenen Abruf liest.
 enum CSVExportService {
-    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasTagRepository & HasTransactionRepository
+    typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     /// Batch-Größe für den Streaming-Export (DB-Paging).
     static let exportPageSize = 1000
@@ -61,7 +64,9 @@ enum CSVExportService {
                 offset: offset,
                 limit: pageSize
             )
-            for txn in page.transactions {
+            let transactions = try await dependencies.transactionAnnotationRepository
+                .applyingAnnotations(to: page.transactions)
+            for txn in transactions {
                 lines.append(exporter.csvRow(for: txn, isoFormatter: isoFormatter))
             }
             if !page.hasMore || page.transactions.isEmpty { break }

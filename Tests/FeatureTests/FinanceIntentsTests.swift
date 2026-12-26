@@ -15,7 +15,7 @@ struct FinanceIntentsTests {
         let summary = try await MonthSummary.current(dependencies: dependencies)
         let model = DashboardModel(dependencies: dependencies)
         await model.load()
-        #expect(summary.spending == model.snapshot?.totalSpending)
+        #expect(summary.spending == model.spendingPace?.currentTotal)
         #expect(summary.plan?.free == model.plan?.free)
         #expect(summary.spending > 0)
     }
@@ -23,8 +23,17 @@ struct FinanceIntentsTests {
     @Test("Ohne Buchungen meldet der Kurzbefehl das statt 0 €")
     func emptyStoreSaysSo() async throws {
         let dependencies = try AppDependencies.inMemory()
-        let summary = try? await MonthSummary.current(dependencies: dependencies)
-        #expect(summary == nil || summary?.spending == 0)
+        await #expect(throws: FinanceIntentError.noData) {
+            _ = try await MonthSummary.current(dependencies: dependencies)
+        }
+    }
+
+    @Test("Ein Ladefehler heißt nicht „keine Transaktionen“")
+    func loadFailureIsNotEmpty() async throws {
+        let dependencies = try AppDependencies.inMemory().replacing(transactions: BrokenReadRepository())
+        await #expect(throws: FinanceIntentError.loadFailed) {
+            _ = try await MonthSummary.current(dependencies: dependencies)
+        }
     }
 }
 #endif

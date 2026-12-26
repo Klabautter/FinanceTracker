@@ -166,6 +166,15 @@ struct SalaryCycleTests {
         let dashboardProgress = try #require(dashboard.budgetProgresses.first)
         #expect(dashboardProgress.period == budgetProgress.period)
         #expect(dashboardProgress.spent == budgetProgress.spent)
+
+        // Fehlt zusätzlich der Plan, darf der Gehaltshinweis das nicht verdecken.
+        let broken = dependencies.replacing(commitments: FailableRecurringCommitmentRepository(
+            base: dependencies.recurringCommitmentRepository, failing: [.allOccurrences]
+        ))
+        let incomplete = DashboardModel(dependencies: broken, calendar: calendar, now: { now })
+        await incomplete.load()
+        #expect(incomplete.plan == nil)
+        #expect(incomplete.planningDataWarning?.contains(DashboardModel.incompletePlanningDataMessage) == true)
     }
 
     @Test("Gehalt überfällig: Ausgaben nach dem prognostizierten Termin zählen im offenen Zyklus")
@@ -228,5 +237,114 @@ struct SalaryCycleTests {
         let progress = try #require(model.progresses.first)
         #expect(progress.period.containsHalfOpen(now))
         #expect(progress.spent == 150)
+    }
+
+    // MARK: - Gemeinsame Eingaben und Limits
+
+    private let calendar = Calendar.berlin
+
+    private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 12) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
+    }
+
+    private let income = RecurringCommitment(
+        name: "Gehalt", merchantKey: "ACME", direction: .income, expectedAmount: 2000
+    )
+
+    /// Gehaltszahlungen von ACME an den genannten Tagen.
+    private func dependencies(salaries: [Date]) async throws -> (AppDependencies, Account) {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.recurringCommitmentRepository.upsert([income])
+        try await dependencies.transactionRepository.upsert(salaries.map { salary($0, account: account) })
+        return (dependencies, account)
+    }
+
+    private func salary(_ date: Date, employer: String = "ACME", account: Account) -> Transaction {
+        Transaction(
+            accountID: account.id, source: .manual, status: .booked, kind: .income,
+            amount: Money(amount: 2000, currency: .eur), bookedAt: date, rawDescription: employer
+        )
+    }
+
+    private func progress(_ dependencies: AppDependencies, now: Date) async throws -> BudgetProgress {
+        let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })
+        await model.load()
+        #expect(model.salaryCycleFallbackBudgetIDs.isEmpty)
+        return try #require(model.progresses.first)
+    }
+
+    @Test("Zugeordnetes Gehalt eines neuen Arbeitgebers beginnt Budget und Plan am selben Tag")
+    func assignedSalaryStartsSameCycleEverywhere() async throws {
+        let (dependencies, account) = try await dependencies(salaries: [date(2026, 5, 15)])
+        let newJob = salary(date(2026, 6, 15), employer: "NEUE FIRMA", account: account)
+        try await dependencies.transactionRepository.upsert([newJob])
+        try await dependencies.recurringCommitmentRepository.addOccurrence(
+            RecurringOccurrence(commitmentID: income.id, transactionID: newJob.id)
+        )
+        try await dependencies.budgetRepository.upsert([Budget(
+            name: "Alltag", amount: 1000, periodPolicy: .salaryCycle(recurringIncomeID: income.id),
+            rolloverPolicy: .accumulate, createdAt: date(2026, 5, 20)
+        )])
+
+        let now = date(2026, 6, 20)
+        let progress = try await progress(dependencies, now: now)
+        #expect(progress.period == DateInterval(start: date(2026, 6, 15, hour: 0), end: date(2026, 7, 15, hour: 0)))
+        // Auch die Vorperiode endet mit dem zugeordneten Gehalt.
+        #expect(progress.carriedOver == 1000)
+
+        let dashboard = DashboardModel(dependencies: dependencies, calendar: calendar, now: { now })
+        await dashboard.load()
+        #expect(dashboard.plan?.period.interval == progress.period)
+    }
+
+    @Test("Neues Ansparbudget mit nur einer bekannten Gehaltszahlung bleibt im Gehaltszeitraum")
+    func rolloverWithoutPriorPeriodKeepsSalaryCycle() async throws {
+        let (dependencies, _) = try await dependencies(salaries: [date(2026, 6, 15)])
+        try await dependencies.budgetRepository.upsert([Budget(
+            name: "Rücklage", amount: 100, periodPolicy: .salaryCycle(recurringIncomeID: income.id),
+            rolloverPolicy: .accumulate, createdAt: date(2026, 6, 20)
+        )])
+        let progress = try await progress(dependencies, now: date(2026, 6, 25))
+        #expect(progress.period == DateInterval(start: date(2026, 6, 15, hour: 0), end: date(2026, 7, 15, hour: 0)))
+        #expect(progress.carriedOver == 0)
+    }
+
+    @Test("Geändertes Limit gilt sofort im laufenden Gehaltszeitraum und in keinem abgeschlossenen")
+    func limitChangeAppliesToRunningCycleOnly() async throws {
+        let (dependencies, _) = try await dependencies(
+            salaries: [date(2026, 11, 28), date(2026, 12, 28), date(2027, 1, 28)]
+        )
+        var budget = Budget(
+            name: "Alltag", amount: 1000, periodPolicy: .salaryCycle(recurringIncomeID: income.id),
+            rolloverPolicy: .accumulate, createdAt: date(2026, 12, 5), updatedAt: date(2026, 12, 5)
+        )
+        try await dependencies.budgetRepository.upsert([budget])
+        budget.amount = 1200
+        budget.updatedAt = date(2027, 1, 5)
+        try await dependencies.budgetRepository.upsert([budget])
+        #expect(try await progress(dependencies, now: date(2027, 1, 10)).limit == 1200)
+        #expect(try await progress(dependencies, now: date(2026, 12, 20)).limit == 1000)
+
+        // Im selben Kalendermonat, aber schon nach dem nächsten Gehalt.
+        budget.amount = 1500
+        budget.updatedAt = date(2027, 1, 30)
+        try await dependencies.budgetRepository.upsert([budget])
+        let february = try await progress(dependencies, now: date(2027, 2, 10))
+        #expect(february.limit == 1500)
+        // 1.000 aus dem ersten und 1.200 aus dem zweiten Zeitraum.
+        #expect(february.carriedOver == 2200)
+    }
+
+    @Test("Speichern ohne neuen Betrag erzeugt keinen Eintrag im Verlauf")
+    func renamingKeepsHistory() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        var budget = Budget(name: "Alltag", amount: 1000, updatedAt: date(2026, 12, 5))
+        try await dependencies.budgetRepository.upsert([budget])
+        budget.name = "Haushalt"
+        budget.updatedAt = date(2026, 12, 9)
+        try await dependencies.budgetRepository.upsert([budget])
+        #expect(try await dependencies.budgetRepository.amountHistory(budgetID: budget.id).map(\.amount) == [1000])
     }
 }

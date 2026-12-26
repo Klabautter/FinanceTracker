@@ -53,6 +53,44 @@ struct SheetModelTests {
         #expect(saved.origin == .user)
     }
 
+    @Test("Regel-Editor: Vorschau trifft, was die Regel trifft, und gehört immer zur Eingabe")
+    func ruleBuilderPreviewFollowsEngineAndInput() async throws {
+        let (dependencies, _) = try await makeDependenciesWithCategory()
+        try await dependencies.transactionRepository.upsert([
+            transaction(merchant: "H & M"), transaction(merchant: "COCA-COLA"), transaction(merchant: "Kiosk")
+        ])
+        let model = RuleBuilderModel(dependencies: dependencies)
+        for value in ["H&M", "Coca Cola"] {
+            model.conditionValue = value
+            await model.loadPreview()
+            #expect(model.preview?.totalCount == 1)
+        }
+
+        // Während der Prüfung geändert: kein Ergebnis der alten Eingabe.
+        let load = Task { await model.loadPreview() }
+        while !model.isPreviewLoading { await Task.yield() }
+        model.conditionValue = "Kiosk"
+        #expect(model.isPreviewLoading == false)
+        await load.value
+        #expect(model.preview == nil)
+
+        await model.loadPreview()
+        #expect(model.preview?.totalCount == 1)
+        model.conditionType = .merchantEquals
+        #expect(model.preview == nil)
+    }
+
+    @Test("Regel-Editor: Speichern meldet die Änderung an andere Ansichten")
+    func ruleBuilderSaveAnnouncesChange() async throws {
+        let (dependencies, _) = try await makeDependenciesWithCategory()
+        let model = RuleBuilderModel(dependencies: dependencies)
+        await model.loadCategories()
+        model.conditionValue = "Kiosk"
+        let before = dependencies.changeTracker.revision
+        #expect(await model.save())
+        #expect(dependencies.changeTracker.revision == before + 1)
+    }
+
     @Test("Regel-Editor: ohne Wert kein Speichern")
     func ruleBuilderRejectsEmptyValue() async throws {
         let model = RuleBuilderModel(dependencies: try AppDependencies.inMemory())
@@ -141,6 +179,70 @@ struct SheetModelTests {
         await model.unassign(transactionID: txn.id)
         #expect(!model.explicitlyAssignedIDs.contains(txn.id))
         #expect(try await dependencies.recurringCommitmentRepository.occurrences(commitmentID: commitment.id).isEmpty)
+    }
+
+    @Test("Zahlungsplan: Detail und Liste erkennen dieselben Zahlungen, auch ausgeschlossene und ältere")
+    func fixkostenDetailMatchesList() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let commitment = RecurringCommitment(
+            name: "Wasser", merchantKey: "STADTWERKE", direction: .expense, cadence: .quarterly,
+            amountPolicy: .fixed, expectedAmount: 60, currency: .eur
+        )
+        try await dependencies.recurringCommitmentRepository.upsert([commitment])
+        let payment = transaction(daysAgo: 80)
+        try await dependencies.transactionRepository.upsert([payment])
+
+        let list = FixkostenModel(dependencies: dependencies)
+        let detail = FixkostenDetailModel(commitment: commitment, dependencies: dependencies)
+        await list.load()
+        await detail.load()
+        #expect(list.latestOccurrenceDates[commitment.id] == payment.displayDate)
+        #expect(detail.paidTransactions.map(\.id) == [payment.id])
+
+        try await dependencies.transactionAnnotationRepository.upsert([
+            TransactionAnnotation(transactionID: payment.id, excludedFromAnalytics: true)
+        ])
+        await list.load()
+        await detail.load()
+        #expect(list.latestOccurrenceDates[commitment.id] == nil)
+        #expect(detail.paidTransactions.isEmpty)
+    }
+
+    @Test("Zahlungsplan: gespeicherte Zuordnung mit Fehler beim Nachladen ist ein Ladefehler")
+    func fixkostenAssignSeparatesReloadFailure() async throws {
+        let base = try AppDependencies.inMemory()
+        let repository = FailableRecurringCommitmentRepository(base: base.recurringCommitmentRepository)
+        let dependencies = base.replacing(commitments: repository)
+        let commitment = RecurringCommitment(
+            name: "Strom", merchantKey: "STROMANBIETER", direction: .expense, cadence: .monthly,
+            amountPolicy: .fixed, expectedAmount: 60, currency: .eur
+        )
+        try await repository.upsert([commitment])
+        let txn = transaction(merchant: "Irgendwas", amount: -61)
+        try await dependencies.transactionRepository.upsert([txn])
+        let model = FixkostenDetailModel(commitment: commitment, dependencies: dependencies)
+        await model.load()
+
+        await repository.setFailing([.addOccurrence])
+        await model.assign(txn)
+        #expect(model.actionError != nil)
+        #expect(model.loadState == .loaded)
+
+        await repository.setFailing([.occurrences])
+        await model.assign(txn)
+        #expect(model.actionError == nil)
+        #expect(model.loadState.failureMessage != nil)
+
+        // Erneut angetippt: keine zweite Zuordnung, Entfernen räumt ganz auf.
+        await repository.setFailing([])
+        await model.assign(txn)
+        #expect(model.loadState == .loaded)
+        #expect(try await repository.occurrences(commitmentID: commitment.id).count == 1)
+        await repository.setFailing([.occurrences])
+        await model.unassign(transactionID: txn.id)
+        #expect(model.actionError == nil)
+        #expect(model.loadState.failureMessage != nil)
+        #expect(try await base.recurringCommitmentRepository.occurrences(commitmentID: commitment.id).isEmpty)
     }
 
     @Test("Belege: ablegen, auflisten, löschen; Datei liegt im Belegordner")

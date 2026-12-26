@@ -8,28 +8,7 @@ extension PersistenceModelActor {
         updates: [Transaction]
     ) throws {
         do {
-            let allByID = (inserts + updates).reduce(into: [UUID: Transaction]()) { result, transaction in
-                result[transaction.id] = transaction
-            }
-            let all = Array(allByID.values)
-            if !all.isEmpty {
-                let ids = Set(allByID.keys)
-                let descriptor = FetchDescriptor<SDTransactionEntity>(
-                    predicate: #Predicate { ids.contains($0.id) }
-                )
-                let existingRows = try modelContext.fetch(descriptor)
-                let existingByID = Dictionary(uniqueKeysWithValues: existingRows.map { ($0.id, $0) })
-
-                for transaction in all {
-                    if let entity = existingByID[transaction.id] {
-                        entity.update(from: transaction)
-                    } else {
-                        modelContext.insert(SDTransactionEntity(from: transaction))
-                    }
-                }
-
-                try syncDerivedTransactionIndexes(for: all)
-            }
+            try stageTransactions(inserts + updates, annotations: [])
 
             let batchID = batch.id
             let batchDescriptor = FetchDescriptor<SDImportBatchEntity>(

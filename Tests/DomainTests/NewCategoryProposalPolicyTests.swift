@@ -37,6 +37,13 @@ struct NewCategoryProposalPolicyTests {
         #expect(NewCategoryProposalPolicy.cleanedName("Zahlungen", merchantName: "X") == nil)
     }
 
+    @Test("Allgemeinplätze sind keine Kategorie", arguments: [
+        "Allgemein", "Diverses", "Andere", "Sonstiges", "Ausgaben", "Unbekannt"
+    ])
+    func meaninglessNames(name: String) {
+        #expect(NewCategoryProposalPolicy.cleanedName(name, merchantName: "X") == nil)
+    }
+
     @Test("Teile vorhandener Namen sind keine neue Kategorie")
     func overlap() {
         let food = FinanceTracker.Category(name: "Essen & Trinken", systemIconName: "fork.knife", colorToken: .orange)

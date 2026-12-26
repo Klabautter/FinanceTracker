@@ -176,7 +176,8 @@ struct CloudSyncPipelineTests {
             container: store.container,
             baseCurrency: .eur,
             preferences: preferences,
-            cloudSyncCoordinator: coordinator
+            cloudSyncCoordinator: coordinator,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         )
         let engine = CloudSyncEngine(
             dependencies: dependencies,
@@ -496,6 +497,10 @@ struct CloudSyncPipelineTests {
         #expect(coordinator.isEnabled)
         #expect(coordinator.status == .unavailable("Kein iCloud-Konto"))
 
+        // Die Einstellungen lesen beim Öffnen neu ein: Der Status bleibt.
+        await coordinator.configure(with: device.dependencies)
+        #expect(coordinator.status == .unavailable("Kein iCloud-Konto"))
+
         await coordinator.setEnabled(false, dependencies: device.dependencies)
         #expect(!coordinator.isEnabled)
         #expect(coordinator.status == .disabled)
@@ -627,7 +632,8 @@ struct CloudSyncPipelineTests {
             container: store.container,
             baseCurrency: .eur,
             preferences: InMemoryAppPreferences(),
-            cloudSyncCoordinator: coordinator
+            cloudSyncCoordinator: coordinator,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         )
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
@@ -790,6 +796,59 @@ struct CloudSyncPipelineTests {
         #expect(try await iphone.dependencies.accountRepository.accounts().map(\.name) == ["Giro"])
     }
 
+    @Test("Anforderungen während eines Abgleichs führen zu genau einem weiteren Lauf")
+    func requestsDuringSyncLeadToOneFollowingRun() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let transport = GatedFetchTransport()
+        let coordinator = CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore(), transport: transport)
+        let dependencies = AppDependencies.make(
+            container: store.container,
+            baseCurrency: .eur,
+            preferences: InMemoryAppPreferences(),
+            cloudSyncCoordinator: coordinator,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
+        )
+        let first = Task { await coordinator.setEnabled(true, dependencies: dependencies) }
+        await transport.waitForFirstFetch()
+
+        await coordinator.configure(with: dependencies)
+        #expect(coordinator.status == .syncing)
+
+        let requests = (0..<3).map { _ in Task { await coordinator.syncNow(dependencies: dependencies) } }
+        for _ in 0..<10 { await Task.yield() }
+        await transport.openGate()
+        await first.value
+        for request in requests { await request.value }
+
+        #expect(await transport.fetches == 2)
+        guard case .idle = coordinator.status else {
+            Issue.record("Erwartet: abgeglichen, war \(coordinator.status)")
+            return
+        }
+    }
+
+    @Test("Geteiltes Paket ist auch mit einer Speicherung und einer Löschung kleiner")
+    func batchHalvesAlwaysShrink() {
+        let save = EncryptedSyncRecord(
+            recordID: SyncRecordID(entityKind: .account, entityKey: "a"),
+            formatVersion: 1,
+            modifiedAt: Date(timeIntervalSince1970: 0),
+            encryptedPayload: Data(),
+            encryptedAttachmentData: nil
+        )
+        let deletion = SyncRecordID(entityKind: .account, entityKey: "b")
+        for (saves, deletions) in [(1, 1), (2, 0), (0, 2), (1, 2), (3, 1)] {
+            let halves = CloudKitSyncTransport.halves(
+                saves: Array(repeating: save, count: saves), deletions: Array(repeating: deletion, count: deletions)
+            )
+            let left = halves.left.saves.count + halves.left.deletions.count
+            let right = halves.right.saves.count + halves.right.deletions.count
+            #expect(left > 0 && right > 0)
+            #expect(halves.left.saves.count + halves.right.saves.count == saves)
+            #expect(halves.left.deletions.count + halves.right.deletions.count == deletions)
+        }
+    }
+
     @Test("syncNow holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")
     func syncNowPullsRemoteChangesWhenEnabled() async throws {
         let relay = InMemoryCloudRelay()
@@ -835,6 +894,43 @@ private actor UnreadableRecordsTransport: CloudSyncTransporting {
 
     func fetchChanges() async throws -> CloudSyncFetchResult {
         CloudSyncFetchResult(savedRecords: [], deletedRecordIDs: [], unreadableRecordCount: 2)
+    }
+
+    func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
+        CloudSyncPushResult(savedRecordIDs: saves.map(\.recordID), deletedRecordIDs: deletions, serverConflicts: [])
+    }
+
+    func stop() async {}
+}
+
+/// Hält den ersten Abruf an, bis der Test ihn freigibt.
+private actor GatedFetchTransport: CloudSyncTransporting {
+    private(set) var fetches = 0
+    private var gate: CheckedContinuation<Void, Never>?
+    private var firstFetchWaiter: CheckedContinuation<Void, Never>?
+
+    func waitForFirstFetch() async {
+        if fetches > 0 { return }
+        await withCheckedContinuation { firstFetchWaiter = $0 }
+    }
+
+    func openGate() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func checkAvailability() async -> CloudSyncAvailability { .available }
+
+    func fetchChanges() async throws -> CloudSyncFetchResult {
+        fetches += 1
+        if fetches == 1 {
+            await withCheckedContinuation {
+                gate = $0
+                firstFetchWaiter?.resume()
+                firstFetchWaiter = nil
+            }
+        }
+        return CloudSyncFetchResult(savedRecords: [], deletedRecordIDs: [])
     }
 
     func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {

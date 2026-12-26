@@ -20,6 +20,10 @@ import Foundation
 /// Nennt der Auszug für diesen Tag verschiedene Beträge, gibt es keinen
 /// Stand statt eines geratenen (#17). Verfügbare Beträge (mit Dispo- oder
 /// Kreditrahmen) sind kein Guthaben und zählen nicht.
+///
+/// `monthFirst` ist die Reihenfolge der Datei, wie die Buchungszeilen sie
+/// ergeben. Verraten sie keine, gilt die der übrigen Daten im Text; bleibt
+/// ein Datum mehrdeutig, gibt es dazu keinen Stand.
 enum StatementBalanceExtractor {
     private static let keywords = [
         "KONTOSTAND", "SALDO", "ENDSALDO", "GUTHABEN AM",
@@ -36,17 +40,14 @@ enum StatementBalanceExtractor {
 
     private static let datePatterns: [(regex: NSRegularExpression, order: (day: Int, month: Int, year: Int))] = [
         (try! NSRegularExpression(pattern: #"\b(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})\b"#), (1, 2, 3)),
-        (try! NSRegularExpression(pattern: #"\b(\d{4})-(\d{2})-(\d{2})\b"#), (3, 2, 1)),
-        (try! NSRegularExpression(pattern: #"\b(\d{1,2})/(\d{1,2})/(\d{4})\b"#), (1, 2, 3))
+        (try! NSRegularExpression(pattern: #"\b(\d{4})-(\d{2})-(\d{2})\b"#), (3, 2, 1))
     ]
+    /// „09/30/2026" oder „30/09/2026": Die Reihenfolge gibt die Datei vor.
+    private static let slashDate = try! NSRegularExpression(pattern: #"\b(\d{1,2})/(\d{1,2})/(\d{4})\b"#)
     /// „31 Oct 2026", „1. September 2026", „30 Sept. 2026".
     private static let monthNameDate = try! NSRegularExpression(
         pattern: #"\b(\d{1,2})\.?\s+([A-Za-zÄäÖöÜü]{3,9})\.?\s+(\d{4})\b"#
     )
-    private static let monthNames: [String: Int] = [
-        "JAN": 1, "FEB": 2, "MAR": 3, "MAE": 3, "MRZ": 3, "APR": 4, "MAY": 5, "MAI": 5, "JUN": 6, "JUL": 7,
-        "AUG": 8, "SEP": 9, "OCT": 10, "OKT": 10, "NOV": 11, "DEC": 12, "DEZ": 12
-    ]
     /// Betrag mit zwei Nachkommastellen, optional mit Tausendertrennern
     /// und Vorzeichen davor oder dahinter („2.415,65-").
     private static let amountRegex = try! NSRegularExpression(
@@ -63,7 +64,8 @@ enum StatementBalanceExtractor {
             (text.contains("KONTOSTAND AM") && text.contains("AUSZUG NR"))
     }
 
-    static func openingBalance(in lines: [String], currency: CurrencyCode) -> Money? {
+    static func openingBalance(in lines: [String], currency: CurrencyCode, monthFirst: Bool? = nil) -> Money? {
+        let monthFirst = monthFirst ?? CSVDateParser.order(inText: lines).isMonthFirst
         var amounts = Set<Money>()
         var dated: [Date: Set<Money>] = [:]
         for line in lines {
@@ -73,23 +75,23 @@ enum StatementBalanceExtractor {
             // Periodengrenzen belegt, welcher Betrag der Anfangsstand ist.
             if text.trimmingCharacters(in: .whitespaces).hasPrefix("KONTOSTAND AM "),
                !excluded.contains(where: text.contains),
-               let match = date(in: line, calendar: .current) {
-                let rest = (line as NSString).replacingCharacters(in: match.1, with: " ")
+               let match = dates(in: line, calendar: .current, monthFirst: monthFirst).first, let day = match.day {
+                let rest = (line as NSString).replacingCharacters(in: match.range, with: " ")
                 if let code = statedCurrency(in: rest, default: currency), let value = lastAmount(in: rest) {
-                    dated[match.0, default: []].insert(Money(amount: value, currency: code))
+                    dated[day, default: []].insert(Money(amount: value, currency: code))
                 }
             }
             guard isOpening(text), !closingKeywords.contains(where: text.contains),
                   !excluded.contains(where: text.contains) else { continue }
             var rest = line as NSString
-            for match in dates(in: line, calendar: .current).reversed() {
+            for match in dates(in: line, calendar: .current, monthFirst: monthFirst).reversed() {
                 rest = rest.replacingCharacters(in: match.range, with: " ") as NSString
             }
             guard let code = statedCurrency(in: rest as String, default: currency),
                   let value = lastAmount(in: rest as String) else { continue }
             amounts.insert(Money(amount: value, currency: code))
         }
-        if dated.count == 2, let period = statementPeriod(in: lines, calendar: .current),
+        if dated.count == 2, let period = statementPeriod(in: lines, calendar: .current, monthFirst: monthFirst),
            let first = dated[period.start], let last = dated[period.end],
            last.count == 1, first.first?.currency == last.first?.currency {
             amounts.formUnion(first)
@@ -100,23 +102,27 @@ enum StatementBalanceExtractor {
     static func closingBalance(
         in lines: [String],
         currency: CurrencyCode,
+        monthFirst: Bool? = nil,
         calendar: Calendar = .current
     ) -> ReportedBalance? {
+        let monthFirst = monthFirst ?? CSVDateParser.order(inText: lines).isMonthFirst
         var candidates: [(day: Date, amount: Money)] = []
         for line in lines {
             guard !excluded.contains(where: normalized(line).contains),
-                  let (day, dateRange) = date(in: line, calendar: calendar) else { continue }
+                  // Das erste Datum der Zeile zählt.
+                  let match = dates(in: line, calendar: calendar, monthFirst: monthFirst).first,
+                  let day = match.day else { continue }
             // Das Stichwort steht vor dem Datum („Kontostand am …"); eine
             // Buchungszeile beginnt mit dem Datum und zählt nicht.
-            let beforeDate = normalized((line as NSString).substring(to: dateRange.location))
+            let beforeDate = normalized((line as NSString).substring(to: match.range.location))
             guard !isOpening(normalized(line)), keywords.contains(where: beforeDate.contains) else { continue }
-            let rest = (line as NSString).replacingCharacters(in: dateRange, with: " ")
+            let rest = (line as NSString).replacingCharacters(in: match.range, with: " ")
             guard let lineCurrency = statedCurrency(in: rest, default: currency),
                   let amount = lastAmount(in: rest) else { continue }
             candidates.append((day, Money(amount: amount, currency: lineCurrency)))
         }
         if candidates.isEmpty,
-           let periodEnd = statementPeriod(in: lines, calendar: calendar)?.end,
+           let periodEnd = statementPeriod(in: lines, calendar: calendar, monthFirst: monthFirst)?.end,
            let amount = undatedClosingAmount(in: lines, currency: currency, calendar: calendar) {
             candidates.append((periodEnd, amount))
         }
@@ -135,11 +141,11 @@ enum StatementBalanceExtractor {
     /// Ende des Auszugszeitraums: eine Zeile mit genau zwei Daten, die ein
     /// Bis-Wort oder Strich verbindet, und ohne Betrag. Nennt der Auszug
     /// verschiedene Zeiträume, ist das Ende unklar.
-    private static func statementPeriod(in lines: [String], calendar: Calendar) -> DateInterval? {
+    private static func statementPeriod(in lines: [String], calendar: Calendar, monthFirst: Bool?) -> DateInterval? {
         var periods = Set<DateInterval>()
         for line in lines {
-            let found = dates(in: line, calendar: calendar)
-            guard found.count == 2 else { continue }
+            let found = dates(in: line, calendar: calendar, monthFirst: monthFirst)
+            guard found.count == 2, let first = found[0].day, let second = found[1].day else { continue }
             let between = (line as NSString).substring(
                 with: NSRange(location: found[0].range.location + found[0].range.length,
                               length: found[1].range.location - found[0].range.location - found[0].range.length)
@@ -148,7 +154,7 @@ enum StatementBalanceExtractor {
             var rest = line as NSString
             for match in found.reversed() { rest = rest.replacingCharacters(in: match.range, with: " ") as NSString }
             guard lastAmount(in: rest as String) == nil else { continue }
-            periods.insert(DateInterval(start: min(found[0].day, found[1].day), end: max(found[0].day, found[1].day)))
+            periods.insert(DateInterval(start: min(first, second), end: max(first, second)))
         }
         return periods.count == 1 ? periods.first : nil
     }
@@ -160,7 +166,7 @@ enum StatementBalanceExtractor {
             let text = normalized(line)
             guard !excluded.contains(where: text.contains),
                   closingKeywords.contains(where: text.contains),
-                  dates(in: line, calendar: calendar).isEmpty,
+                  dates(in: line, calendar: calendar, monthFirst: nil).isEmpty,
                   let lineCurrency = statedCurrency(in: line, default: currency),
                   let amount = lastAmount(in: line) else { continue }
             amounts.insert(Money(amount: amount, currency: lineCurrency))
@@ -172,47 +178,52 @@ enum StatementBalanceExtractor {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "de_DE")).uppercased()
     }
 
-    private static func date(in line: String, calendar: Calendar) -> (Date, NSRange)? {
-        // Das erste Datum der Zeile zählt.
-        dates(in: line, calendar: calendar).first.map { ($0.day, $0.range) }
+    /// Ein Datum in einer Zeile. `day` fehlt, wenn ein Datum mit
+    /// Schrägstrichen dasteht, sein Tag aber nicht feststeht („04/03/2026"
+    /// ohne Reihenfolge der Datei).
+    private struct FoundDate {
+        let day: Date?
+        let range: NSRange
     }
 
-    /// Alle gültigen Daten einer Zeile in Lesereihenfolge.
-    private static func dates(in line: String, calendar: Calendar) -> [(day: Date, range: NSRange)] {
+    /// Alle Daten einer Zeile in Lesereihenfolge.
+    private static func dates(in line: String, calendar: Calendar, monthFirst: Bool?) -> [FoundDate] {
         let range = NSRange(line.startIndex..., in: line)
-        var found: [(day: Int, month: Int, year: Int, range: NSRange)] = []
+        func text(_ match: NSTextCheckingResult, _ group: Int) -> String {
+            (line as NSString).substring(with: match.range(at: group))
+        }
+        func number(_ match: NSTextCheckingResult, _ group: Int) -> Int? { Int(text(match, group)) }
+        var found: [FoundDate] = []
         for pattern in datePatterns {
             for match in pattern.regex.matches(in: line, range: range) {
-                func value(_ group: Int) -> Int? {
-                    Range(match.range(at: group), in: line).flatMap { Int(line[$0]) }
+                if let day = startOfDay(number(match, pattern.order.day), number(match, pattern.order.month),
+                                        number(match, pattern.order.year), calendar) {
+                    found.append(FoundDate(day: day, range: match.range))
                 }
-                guard let day = value(pattern.order.day), let month = value(pattern.order.month),
-                      let year = value(pattern.order.year) else { continue }
-                found.append((day, month, year, match.range))
             }
         }
+        for match in slashDate.matches(in: line, range: range) {
+            let year = number(match, 3)
+            let readings = (monthFirst.map { [$0] } ?? [false, true]).compactMap { monthFirst in
+                startOfDay(number(match, monthFirst ? 2 : 1), number(match, monthFirst ? 1 : 2), year, calendar)
+            }
+            found.append(FoundDate(day: Set(readings).count == 1 ? readings[0] : nil, range: match.range))
+        }
         for match in monthNameDate.matches(in: line, range: range) {
-            guard let dayRange = Range(match.range(at: 1), in: line),
-                  let nameRange = Range(match.range(at: 2), in: line),
-                  let yearRange = Range(match.range(at: 3), in: line),
-                  let day = Int(line[dayRange]), let year = Int(line[yearRange]) else { continue }
-            // „März" wird zu „MARZ", „Maerz" bleibt „MAE".
-            guard let month = monthNames[String(normalized(String(line[nameRange])).prefix(3))] else { continue }
-            found.append((day, month, year, match.range))
+            if let day = startOfDay(number(match, 1), CSVDateParser.month(named: text(match, 2)), number(match, 3), calendar) {
+                found.append(FoundDate(day: day, range: match.range))
+            }
         }
-        var result: [(day: Date, range: NSRange)] = []
-        for candidate in found.sorted(by: { $0.range.location < $1.range.location }) {
-            let year = candidate.year < 100 ? candidate.year + 2000 : candidate.year
-            var components = DateComponents()
-            components.year = year
-            components.month = candidate.month
-            components.day = candidate.day
-            guard let date = calendar.date(from: components),
-                  calendar.component(.day, from: date) == candidate.day,
-                  calendar.component(.month, from: date) == candidate.month else { continue }
-            result.append((calendar.startOfDay(for: date), candidate.range))
-        }
-        return result
+        return found.sorted { $0.range.location < $1.range.location }
+    }
+
+    private static func startOfDay(_ day: Int?, _ month: Int?, _ year: Int?, _ calendar: Calendar) -> Date? {
+        guard let day, let month, let year else { return nil }
+        let components = DateComponents(year: year < 100 ? year + 2000 : year, month: month, day: day)
+        guard let date = calendar.date(from: components),
+              calendar.component(.day, from: date) == day,
+              calendar.component(.month, from: date) == month else { return nil }
+        return calendar.startOfDay(for: date)
     }
 
     private static func lastAmount(in text: String) -> Decimal? {

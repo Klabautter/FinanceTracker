@@ -44,22 +44,35 @@ struct EnableBankingSetupTests {
         #expect(!model.canSaveEnableBankingCredentials)
         await model.importPrivateKeyFile(at: url)
 
-        #expect(model.keyFileLoaded)
-        #expect(model.applicationIDInput == id)
+        #expect(model.credentialsForm.keyFile?.isLoaded == true)
+        #expect(model.credentialsForm.applicationID == id)
         #expect(model.privateKeyInputIsValid)
         #expect(model.canSaveEnableBankingCredentials)
+    }
+
+    @Test("Nach dem Entfernen des Schlüssels beginnt das Formular leer, auch ohne „Schlüssel geladen“")
+    func deletionClearsLoadedKeyFile() async throws {
+        let model = try makeModel()
+        let url = try writeTemporaryFile(named: "private.pem", contents: EnableBankingTestKeys.privatePEM)
+        await model.importPrivateKeyFile(at: url)
+        #expect(model.credentialsForm.keyFile?.isLoaded == true)
+
+        model.deleteCredentials()
+
+        #expect(model.credentialsForm.keyFile == nil)
+        #expect(model.credentialsForm.privateKey.isEmpty)
     }
 
     @Test("Eine bereits eingetragene Application ID wird nicht überschrieben")
     func keepsTypedApplicationID() async throws {
         let model = try makeModel()
-        model.applicationIDInput = "manuell-eingetragen"
+        model.credentialsForm.applicationID = "manuell-eingetragen"
         let url = try writeTemporaryFile(
             named: "12345678-9abc-def0-1234-56789abcdef0.pem",
             contents: EnableBankingTestKeys.privatePEM
         )
         await model.importPrivateKeyFile(at: url)
-        #expect(model.applicationIDInput == "manuell-eingetragen")
+        #expect(model.credentialsForm.applicationID == "manuell-eingetragen")
     }
 
     @Test("Eine Datei ohne Schlüssel wird abgelehnt und nichts übernommen")
@@ -68,10 +81,9 @@ struct EnableBankingSetupTests {
         let url = try writeTemporaryFile(named: "12345678-9abc-def0-1234-56789abcdef0.pem", contents: "kein Schlüssel")
         await model.importPrivateKeyFile(at: url)
 
-        #expect(!model.keyFileLoaded)
-        #expect(model.keyFileMessage != nil)
-        #expect(model.privateKeyInput.isEmpty)
-        #expect(model.applicationIDInput.isEmpty)
+        #expect(model.credentialsForm.keyFile?.isLoaded == false)
+        #expect(model.credentialsForm.privateKey.isEmpty)
+        #expect(model.credentialsForm.applicationID.isEmpty)
         #expect(!model.canSaveEnableBankingCredentials)
     }
 }

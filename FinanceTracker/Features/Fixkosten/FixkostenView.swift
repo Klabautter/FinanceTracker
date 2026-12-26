@@ -53,7 +53,7 @@ struct FixkostenView: View {
         Group {
             switch ScreenState(
                 load: model.loadState,
-                hasContent: !(model.commitments.isEmpty && model.suggestions.isEmpty && model.hiddenSuggestions.isEmpty)
+                hasContent: model.hasContent
             ) {
             case .loading:
                 LoadingStateView()
@@ -73,7 +73,7 @@ struct FixkostenView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: AppSpacing.s) {
-                if !model.commitments.isEmpty, let errorMessage = model.loadState.failureMessage {
+                if model.hasContent, let errorMessage = model.loadState.failureMessage {
                     HStack(spacing: AppSpacing.m) {
                         InlineNotice(message: errorMessage, title: String(localized: "Zahlungspläne konnten nicht neu geladen werden"), tone: .critical)
                         Button("Erneut versuchen") { Task { await model.load() } }
@@ -1145,7 +1145,6 @@ enum FixkostenPresentation {
         enum Kind: Hashable, Sendable {
             case overdue
             case day(Date)
-            case undated
         }
 
         let kind: Kind
@@ -1160,13 +1159,11 @@ enum FixkostenPresentation {
                 return String(localized: "Überfällig")
             case .day(let date):
                 return AppDateFormatter.relativeShortDay(date)
-            case .undated:
-                return String(localized: "Ohne Termin")
             }
         }
     }
 
-    /// Gruppiert bereits sortierte Einträge nach Kalendertag.
+    /// Gruppiert bereits sortierte Einträge mit Termin nach Kalendertag.
     static func daySections(
         for items: [MobileItem],
         calendar: Calendar = .current
@@ -1174,7 +1171,8 @@ enum FixkostenPresentation {
         var order: [UpcomingSection.Kind] = []
         var grouped: [UpcomingSection.Kind: [MobileItem]] = [:]
         for item in items {
-            let kind: UpcomingSection.Kind = item.date.map { .day(calendar.startOfDay(for: $0)) } ?? .undated
+            guard let date = item.date else { continue }
+            let kind = UpcomingSection.Kind.day(calendar.startOfDay(for: date))
             if grouped[kind] == nil {
                 order.append(kind)
             }

@@ -118,8 +118,10 @@ struct DecimalInputField: View {
 
     /// Bearbeitbarer Text im Format der Systemsprache, ohne Tausenderpunkte,
     /// mit zwei Nachkommastellen wie überall sonst („985,00“).
-    nonisolated static func editText(_ value: Decimal, locale: Locale = .current) -> String {
-        value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(2...8)))
+    nonisolated static func editText(
+        _ value: Decimal, locale: Locale = .current, maximumFractionDigits: Int = 8
+    ) -> String {
+        value.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(2...maximumFractionDigits)))
     }
 
     /// „€“, „$“ … im Format der Systemsprache; sonst der ISO-Code.

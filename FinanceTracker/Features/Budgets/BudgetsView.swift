@@ -472,7 +472,7 @@ struct BudgetOverviewRow: Identifiable, Sendable {
 
     init(_ progress: BudgetProgress, now: Date = Date(), calendar: Calendar = .current) {
         self.progress = progress
-        paceMarker = BudgetOverviewPresentation.expectedFraction(for: progress, now: now, calendar: calendar)
+        paceMarker = BudgetOverviewPresentation.expectedFraction(in: progress.period, now: now, calendar: calendar)
         let pace = progress.pace(now: now, calendar: calendar)
         projection = pace?.projectedSpent
         projectedOverrun = pace?.projectedOverrun
@@ -533,12 +533,12 @@ enum BudgetOverviewPresentation {
     /// Anteil des Zeitraums, der heute vergangen ist; `nil` außerhalb des
     /// Zeitraums. Dient als „heute“-Markierung auf dem Fortschrittsbalken.
     static func expectedFraction(
-        for progress: BudgetProgress,
+        in period: DateInterval,
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> Double? {
-        guard progress.period.containsHalfOpen(now) else { return nil }
-        let counts = BudgetPeriodResolver().progress(in: progress.period, now: now, calendar: calendar)
+        guard period.containsHalfOpen(now) else { return nil }
+        let counts = BudgetPeriodResolver().progress(in: period, now: now, calendar: calendar)
         guard counts.totalDays > 0 else { return nil }
         return min(1, max(0, Double(counts.elapsedDays) / Double(counts.totalDays)))
     }
@@ -553,12 +553,12 @@ enum BudgetOverviewPresentation {
 
     /// Verbleibende Tage des Zeitraums einschließlich heute; `nil` außerhalb.
     static func daysLeft(
-        for progress: BudgetProgress,
+        in period: DateInterval,
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> Int? {
-        guard progress.period.containsHalfOpen(now) else { return nil }
-        let counts = BudgetPeriodResolver().progress(in: progress.period, now: now, calendar: calendar)
+        guard period.containsHalfOpen(now) else { return nil }
+        let counts = BudgetPeriodResolver().progress(in: period, now: now, calendar: calendar)
         return max(1, counts.totalDays - counts.elapsedDays + 1)
     }
 
@@ -592,8 +592,9 @@ struct BudgetProgressBar: View {
 
 #if os(iOS)
 /// Kopf der Budgets (iPhone): was in allen Budgets der Basiswährung
-/// zusammen noch übrig ist, der Gesamtverbrauch als Balken und wie lange
-/// der Zeitraum noch läuft. Fremdwährungs-Budgets fließen nicht ein.
+/// zusammen noch übrig ist, der Gesamtverbrauch als Balken und, wenn alle
+/// denselben Zeitraum haben, wie lange er noch läuft. Fremdwährungs-Budgets
+/// fließen nicht ein.
 /// Die Zahl bleibt neutral; der Balken wird bei Überschreitung rot.
 struct BudgetsHeadline: View {
     let model: BudgetsModel
@@ -603,8 +604,8 @@ struct BudgetsHeadline: View {
         let limit = model.totalLimit
         let spent = model.totalSpent
         let remaining = limit - spent
-        let reference = model.progresses.first { $0.currency == model.currency }
-        let days = reference.flatMap { BudgetOverviewPresentation.daysLeft(for: $0) }
+        let period = model.sharedPeriod
+        let days = period.flatMap { BudgetOverviewPresentation.daysLeft(in: $0) }
         VStack(alignment: .leading, spacing: 4) {
             Text(remaining < 0 ? String(localized: "Insgesamt überschritten") : String(localized: "In den Budgets noch übrig"))
                 .font(.body)
@@ -615,7 +616,7 @@ struct BudgetsHeadline: View {
                     fraction: NSDecimalNumber(decimal: spent / limit).doubleValue,
                     tone: .neutral,
                     height: 8,
-                    marker: reference.flatMap { BudgetOverviewPresentation.expectedFraction(for: $0) },
+                    marker: period.flatMap { BudgetOverviewPresentation.expectedFraction(in: $0) },
                     fillColor: remaining < 0 ? AppPalette.critical : AppPalette.spent
                 )
                 .padding(.top, AppSpacing.s)

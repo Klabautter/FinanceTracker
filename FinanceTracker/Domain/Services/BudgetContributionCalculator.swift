@@ -141,25 +141,19 @@ struct BudgetContributionCalculator: Sendable {
                   passesNonCurrencyScope(txn),
                   matchesCategory(txn.categoryID, budget: budget) else { continue }
 
-            guard let rate = rateToBudgetCurrency(txn) else { continue }
-            let isConverted = txn.amount.currency != budget.currency
-
-            // Umrechnung VOR der Policy: Vorzeichen-/Refund-Semantik bleibt
-            // unverändert (Kurse sind immer positiv).
-            var converted = txn
-            converted.amount = Money(amount: txn.amount.amount * rate, currency: budget.currency)
-
-            // .neutral (Transfer) zählt nicht (#38)
-            guard case .spending(let contribution) = policy.contribution(for: converted) else { continue }
+            // Erst die Art, dann der Kurs, wie oben: Umbuchungen (#38) und
+            // Einnahmen fehlen nicht, auch wenn es keinen Kurs gibt.
+            guard case .spending(let contribution) = policy.contribution(for: txn),
+                  let rate = rateToBudgetCurrency(txn) else { continue }
             result.append(BudgetContribution(
                 id: txn.id,
                 transactionID: txn.id,
-                amount: contribution,
+                amount: contribution * rate,
                 date: txn.displayDate,
                 merchantName: txn.effectiveMerchantName,
                 isSplitLine: false,
                 note: nil,
-                convertedFrom: isConverted ? txn.amount.currency : nil,
+                convertedFrom: txn.amount.currency == budget.currency ? nil : txn.amount.currency,
                 categoryID: txn.categoryID
             ))
         }

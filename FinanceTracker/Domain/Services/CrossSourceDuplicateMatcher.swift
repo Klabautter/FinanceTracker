@@ -41,10 +41,8 @@ struct CrossSourceDuplicateMatcher: Sendable {
         let left = CategoryRuleEngine.normalizedKey(merchantText(lhs))
         let right = CategoryRuleEngine.normalizedKey(merchantText(rhs))
         guard !left.isEmpty, !right.isEmpty else { return true }
-        // Enthalten nur als ganze Wörter: „REWE“ steckt nicht in „BREWERY“.
-        if CategoryRuleEngine.containsTokenSequence(left, right)
-            || CategoryRuleEngine.containsTokenSequence(right, left) { return true }
-        return CategoryRuleEngine.sharesSignificantWord(left, right)
+        return CategoryRuleEngine.isSameMerchant(left, right)
+            || CategoryRuleEngine.sharesSignificantWord(left, right)
     }
 
     /// Kartenauszüge hängen Ort, Originalbetrag und Kartenendziffern an. Die

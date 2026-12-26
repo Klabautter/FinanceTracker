@@ -39,39 +39,22 @@ struct SpendingPlanPeriodResolver: Sendable {
             kind: .calendarMonth,
             incomeID: nil
         )
-        let today = calendar.startOfDay(for: now)
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
-              let income = anchor(in: commitments, baseCurrency: baseCurrency, converter: currencyConverter) else {
-            return month
-        }
-        // Eine kleine Zahlung desselben Arbeitgebers (Spesen) eröffnet keinen
-        // Gehaltszeitraum; bei schwankendem Gehalt prüft der Abgleich keinen Betrag.
-        let assignedIDs = Set(explicitOccurrences.map(\.transactionID))
-        let candidates = transactions.filter {
-            assignedIDs.contains($0.id) || abs($0.amount.amount) * 2 >= income.expectedAmount
-        }
-        // Stichtag ist das Ende des heutigen Tages, wie bei den Ausgaben.
-        guard let cycle = try? BudgetPeriodResolver().salaryCycleInterval(
-            incomeID: income.id,
-            containing: tomorrow.addingTimeInterval(-1),
-            calendar: calendar,
-            recurringCommitments: [income],
-            transactions: candidates,
-            explicitOccurrences: explicitOccurrences
-        ), let due = RecurringScheduleService().nextDate(
-            after: cycle.start, cadence: income.cadence, calendar: calendar
-        ) else { return month }
-
-        let start = calendar.startOfDay(for: cycle.start)
-        let end = max(calendar.startOfDay(for: cycle.end), tomorrow)
-        let isDue = end == tomorrow && calendar.startOfDay(for: due) <= today
-        if isDue {
-            let daysLate = calendar.dateComponents([.day], from: calendar.startOfDay(for: due), to: today).day ?? .max
+        guard let income = anchor(in: commitments, baseCurrency: baseCurrency, converter: currencyConverter),
+              let cycle = try? BudgetPeriodResolver().salaryCycle(
+                  incomeID: income.id,
+                  containing: now,
+                  calendar: calendar,
+                  recurringCommitments: [income],
+                  transactions: transactions,
+                  explicitOccurrences: explicitOccurrences
+              ) else { return month }
+        if let due = cycle.overdueSince {
+            let daysLate = calendar.dateComponents([.day], from: due, to: calendar.startOfDay(for: now)).day ?? .max
             guard daysLate <= RecurringOccurrenceResolver.overdueGraceDays else { return month }
         }
         return SpendingPlanPeriod(
-            interval: DateInterval(start: start, end: end),
-            kind: .salary(payday: isDue ? nil : end),
+            interval: cycle.interval,
+            kind: .salary(payday: cycle.overdueSince == nil ? cycle.interval.end : nil),
             incomeID: income.id
         )
     }

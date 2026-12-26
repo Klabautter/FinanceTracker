@@ -19,6 +19,7 @@ struct FinanceQuestion: Equatable, Sendable {
     var periodLabel: String
     var categoryIDs: Set<UUID> = []
     var categoryNames: [String] = []
+    /// Vergleichsform des Händlers (`CategoryRuleEngine.normalizedKey`).
     var merchantKey: String?
     var merchantName: String?
 }
@@ -86,14 +87,12 @@ enum FinanceQuestionParser {
             question.categoryIDs.insert(category.id)
         }
 
-        // Händler: längster bekannter Name, der als ganzes Wort vorkommt.
+        // Händler: längster bekannter Name, der als ganze Wörter vorkommt.
+        // Ein einzelner Buchstabe ist in einer Frage kein Händler.
+        let questionKey = CategoryRuleEngine.normalizedKey(text)
         let candidates = merchantNames
-            .map { (name: $0, key: normalize($0)) }
-            // Alle Wörter des Händlernamens müssen in der Frage stehen.
-            .filter { candidate in
-                let parts = candidate.key.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-                return candidate.key.count >= 3 && !parts.isEmpty && parts.allSatisfy(words.contains)
-            }
+            .map { (name: $0, key: CategoryRuleEngine.normalizedKey($0)) }
+            .filter { $0.key.count >= 2 && CategoryRuleEngine.containsTokenSequence(questionKey, $0.key) }
             .sorted { $0.key.count > $1.key.count }
         if let merchant = candidates.first {
             question.merchantKey = merchant.key
@@ -137,7 +136,9 @@ enum FinanceQuestionParser {
         for txn in scoped where txn.status.isEffective && !policy.isExcluded(txn) {
             guard question.period.containsHalfOpen(txn.displayDate) else { continue }
             if let merchantKey = question.merchantKey,
-               !normalize(txn.effectiveMerchantName).contains(merchantKey) { continue }
+               !CategoryRuleEngine.containsTokenSequence(
+                   CategoryRuleEngine.normalizedKey(txn.merchantName ?? ""), merchantKey
+               ) { continue }
 
             var contribution = txn
             switch (question.measure, policy.contribution(for: txn)) {

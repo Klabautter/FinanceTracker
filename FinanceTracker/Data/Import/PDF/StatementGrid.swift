@@ -104,10 +104,10 @@ struct StatementPeriod {
                 let issued = lines.filter { $0.lowercased().hasPrefix("statement date:") }
                     .compactMap { $0.split(whereSeparator: \.isWhitespace).last.map(String.init) }
                 let order = CSVDateParser.order(in: dates + issued)
-                if dates.count == 2, !order.conflict, order.monthFirst || order.dayFirst,
-                   let start = CSVDateParser.parse(dates[0], monthFirst: order.monthFirst),
-                   let end = CSVDateParser.parse(dates[1], monthFirst: order.monthFirst) {
-                    period.usDates = order.monthFirst
+                if dates.count == 2, let monthFirst = order.isMonthFirst,
+                   let start = CSVDateParser.parse(dates[0], monthFirst: monthFirst),
+                   let end = CSVDateParser.parse(dates[1], monthFirst: monthFirst) {
+                    period.usDates = monthFirst
                     period.addMonths(from: start, to: end, calendar: calendar)
                 }
                 continue

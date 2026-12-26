@@ -59,7 +59,7 @@ extension SDCategoryEntity {
     convenience init(from category: Category) {
         self.init(
             id: category.id,
-            name: category.name,
+            name: category.storedName,
             systemIconName: category.systemIconName,
             colorTokenRaw: category.colorToken.rawValue,
             parentID: category.parentID
@@ -67,7 +67,7 @@ extension SDCategoryEntity {
     }
 
     func update(from category: Category) {
-        name = category.name
+        name = category.storedName
         systemIconName = category.systemIconName
         colorTokenRaw = category.colorToken.rawValue
         parentID = category.parentID
@@ -76,7 +76,7 @@ extension SDCategoryEntity {
     func toDomain() -> Category {
         Category(
             id: id,
-            name: Category.displayName(id: id, storedName: name),
+            name: name,
             systemIconName: systemIconName,
             colorToken: colorTokenRaw.flatMap(CategoryColorToken.init(rawValue:)) ?? .gray,
             parentID: parentID

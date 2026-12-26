@@ -32,7 +32,10 @@ def build_dir():
     sys.exit("OBJROOT nicht gefunden")
 
 
-MACOS_STRINGSDATA = "FinanceTracker.build/Debug/FinanceTracker_macOS.build/Objects-normal/*/*.stringsdata"
+MACOS_STRINGSDATA = [
+    f"FinanceTracker.build/Debug/{target}.build/Objects-normal/*/*.stringsdata"
+    for target in ("FinanceTracker_macOS", "FinanceTrackerWidgets_macOS")
+]
 IOS_STRINGSDATA = "FinanceTracker.build/Debug-iphonesimulator/FinanceTracker_iOS.build/Objects-normal/*/*.stringsdata"
 
 
@@ -47,7 +50,7 @@ def build_ios():
 
 def extracted_keys():
     objroot = build_dir()
-    paths = glob.glob(os.path.join(objroot, MACOS_STRINGSDATA))
+    paths = [path for pattern in MACOS_STRINGSDATA for path in glob.glob(os.path.join(objroot, pattern))]
     ios_paths = glob.glob(os.path.join(objroot, IOS_STRINGSDATA))
     if not ios_paths:
         print("Hinweis: kein iOS-Simulator-Build gefunden, iOS-only-Texte ungeprüft (--build-ios).", file=sys.stderr)

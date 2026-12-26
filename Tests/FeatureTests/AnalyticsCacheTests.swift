@@ -87,6 +87,31 @@ struct AnalyticsCacheTests {
         #expect(counting.recordedQueries.count > afterFirst) // Cache invalidiert → neu geladen
     }
 
+    @Test("Am nächsten Tag reicht der Vergleich einen Tag weiter, auch ohne Datenänderung")
+    func nextDayMovesPreviousPeriodCutoff() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let account = Account(name: "A", type: .checking, currency: .eur, source: .demo)
+        try await dependencies.accountRepository.upsert([account])
+        let calendar = Calendar.gmt
+        func day(_ month: Int, _ day: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
+        }
+        func expense(_ amount: Decimal, on date: Date) -> Transaction {
+            Transaction(accountID: account.id, source: .demo, status: .booked, kind: .purchase,
+                        amount: Money(amount: -amount, currency: .eur), bookedAt: date, rawMerchantName: "Test")
+        }
+        try await dependencies.transactionRepository.upsert([
+            expense(25, on: try day(6, 3)), expense(50, on: try day(8, 10))
+        ])
+        let model = AnalyticsModel(dependencies: dependencies, calendar: calendar)
+        model.range = .last3Months
+
+        await model.load(now: try day(11, 9))
+        #expect(model.previousSnapshot?.totalSpending == 25)
+        await model.load(now: try day(11, 10))
+        #expect(model.previousSnapshot?.totalSpending == 75)
+    }
+
     @Test("LRU: über Kapazität hinaus wird der älteste Eintrag verdrängt")
     func lruEviction() async throws {
         let (dependencies, counting) = try makeDependencies()

@@ -46,7 +46,7 @@ extension SDTransactionSplitLineEntity {
     }
 
     func toDomain() throws -> TransactionSplitLine {
-        guard let amount = Decimal(string: amountValue) else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "splitAmount", raw: amountValue)
         }
         return TransactionSplitLine(

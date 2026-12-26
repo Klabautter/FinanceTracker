@@ -23,9 +23,10 @@ final class CloudSyncCoordinator {
     @ObservationIgnored private let transport: any CloudSyncTransporting
 
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
-    @ObservationIgnored private var isSyncing = false
-    /// Wartet auf das Ende eines laufenden Abgleichs (`waitUntilIdle`).
-    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Der laufende Abgleich samt dem, der wegen `syncRequested` noch folgt.
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
+    /// Seit dem Start des letzten Laufs wurde ein Abgleich angefordert.
+    @ObservationIgnored private var syncRequested = false
     /// Verhindert eine Rückkopplung, wenn der Sync selbst `changeTracker.markChanged()`
     /// nach dem Einspielen entfernter Daten aufruft.
     @ObservationIgnored private var lastRevisionFromRemoteSync: Int?
@@ -40,12 +41,16 @@ final class CloudSyncCoordinator {
         self.transport = transport ?? CloudKitSyncTransport(stateStore: stateStore)
     }
 
+    /// Liest die gespeicherten Einstellungen. Der Status bleibt dabei stehen:
+    /// Ihn ändern nur ein Abgleich und das Ein- oder Ausschalten.
     func configure(with dependencies: Dependencies) async {
-        isEnabled = dependencies.preferences.iCloudSyncEnabled
-        syncBankCredentialsEnabled = dependencies.preferences.iCloudBankCredentialsSyncEnabled
         let savedState = await stateStore.load()
+        syncBankCredentialsEnabled = dependencies.preferences.iCloudBankCredentialsSyncEnabled
+        let enabled = dependencies.preferences.iCloudSyncEnabled
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
         lastSyncedAt = savedState.lastSyncedAt
-        status = isEnabled ? .idle(lastSyncedAt: lastSyncedAt) : .disabled
+        status = enabled ? .idle(lastSyncedAt: lastSyncedAt) : .disabled
     }
 
     func startIfEnabled(dependencies: Dependencies) async {
@@ -99,6 +104,8 @@ final class CloudSyncCoordinator {
         debounceTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, let self else { return }
+            // Ab hier bricht eine weitere Änderung den Abgleich nicht mehr ab.
+            self.debounceTask = nil
             await self.syncNow(dependencies: dependencies)
         }
     }
@@ -116,7 +123,6 @@ final class CloudSyncCoordinator {
         // Erst den iCloud-Stand holen, auch wenn gerade ein Abgleich läuft:
         // Nur so sieht dieses Gerät, dass das andere die Banken eben erst
         // abgerufen hat, und lässt sie in Ruhe (Abruflimit der Banken).
-        await waitUntilIdle()
         await syncNow(dependencies: dependencies)
         let summary = await dependencies.bankSyncCoordinator.syncAll(
             trigger: trigger,
@@ -127,19 +133,32 @@ final class CloudSyncCoordinator {
         }
     }
 
-    /// Synchronisiert mit iCloud. Ist iCloud-Sync ausgeschaltet oder läuft
-    /// bereits ein Sync, kehrt der Aufruf sofort ohne Fehler zurück.
+    /// Synchronisiert mit iCloud und kehrt nach dem Abgleich zurück; ist
+    /// iCloud-Sync ausgeschaltet, sofort. Läuft bereits ein Abgleich, folgt
+    /// ihm genau ein weiterer, gleich wie viele Anforderungen dazukommen:
+    /// Der laufende hat den lokalen Stand womöglich schon erfasst.
     func syncNow(dependencies: Dependencies) async {
-        guard isEnabled, !isSyncing else { return }
-        isSyncing = true
+        guard isEnabled else { return }
+        syncRequested = true
         status = .syncing
-        defer {
-            isSyncing = false
-            let waiters = idleWaiters
-            idleWaiters.removeAll()
-            waiters.forEach { $0.resume() }
+        if syncTask == nil {
+            syncTask = Task { await self.runRequestedSyncs(dependencies: dependencies) }
         }
+        await syncTask?.value
+    }
 
+    private func runRequestedSyncs(dependencies: Dependencies) async {
+        defer { syncTask = nil }
+        var outcome: CloudSyncStatus?
+        while isEnabled, syncRequested {
+            syncRequested = false
+            outcome = await synchronize(dependencies: dependencies)
+        }
+        if isEnabled, let outcome { status = outcome }
+    }
+
+    /// Ein Durchlauf. `nil`: beim Warten abgeschaltet, nichts abgeglichen.
+    private func synchronize(dependencies: Dependencies) async -> CloudSyncStatus? {
         if syncBankCredentialsEnabled {
             await syncBankCredentials(dependencies: dependencies)
         }
@@ -164,51 +183,40 @@ final class CloudSyncCoordinator {
                 guard self.isEnabled else { return nil }
                 return try await engine.synchronize()
             }
-            guard let summary else {
-                status = .disabled
-                return
-            }
+            guard let summary else { return nil }
             let savedState = await stateStore.load()
             lastSyncedAt = savedState.lastSyncedAt
             if summary.unreadableRemoteRecords > 0 {
                 // Der Abgleich lief durch, aber einzelne Datensätze fehlen noch:
                 // sichtbar melden statt als Erfolg ausweisen.
-                status = .failed(CloudKitSyncTransport.userFacingErrorMessage(
+                return .failed(CloudKitSyncTransport.userFacingErrorMessage(
                     for: CloudKitSyncTransportError.unreadableRecords(count: summary.unreadableRemoteRecords)
                 ))
-            } else {
-                status = .idle(lastSyncedAt: lastSyncedAt)
             }
+            return .idle(lastSyncedAt: lastSyncedAt)
         } catch let error as CloudSyncEngineError {
             switch error {
             case .unavailable(let reason):
-                status = .unavailable(reason)
+                return .unavailable(reason)
             }
         } catch let error as SyncKeyStoreError {
             Self.logger.error("iCloud-Sync-Schlüsselbundfehler: \(String(reflecting: error), privacy: .private)")
-            status = .failed(error.localizedDescription)
+            return .failed(error.localizedDescription)
         } catch let error as SyncEncryptionError {
             Self.logger.error("iCloud-Sync-Entschlüsselung fehlgeschlagen: \(String(reflecting: error), privacy: .private)")
-            status = .failed(error.localizedDescription)
+            return .failed(error.localizedDescription)
         } catch {
             let nsError = error as NSError
             Self.logger.error("iCloud-Sync fehlgeschlagen: domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
-            status = .failed(CloudKitSyncTransport.userFacingErrorMessage(for: error))
+            return .failed(CloudKitSyncTransport.userFacingErrorMessage(for: error))
         }
-    }
-
-    /// Kehrt zurück, sobald kein Abgleich mehr läuft.
-    func waitUntilIdle() async {
-        guard isSyncing else { return }
-        await withCheckedContinuation { idleWaiters.append($0) }
     }
 
     private func syncBankCredentials(dependencies: Dependencies) async {
         let store = dependencies.enableBankingCredentialStore
         await Task.detached(priority: .utility) {
             do {
-                _ = try store.pullFromCloudKeychainIfNeeded()
-                try store.pushToCloudKeychainIfPresent()
+                try store.syncWithCloudKeychain()
             } catch {
                 // Bank-Schlüssel-Sync blockiert den Daten-Sync nicht; Fehler wird geloggt.
                 Self.logger.error("Enable-Banking-Schlüsselbund-Sync fehlgeschlagen: \(String(reflecting: error), privacy: .private)")

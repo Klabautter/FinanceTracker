@@ -112,16 +112,64 @@ struct RecurringScheduleServiceTests {
     @Test("Occurrence-Generierung: mehrere wöchentliche Termine im Intervall")
     func multipleWeeklyOccurrences() {
         let calendar = calendar()
-        let commitment = commitment(cadence: .weekly)
+        let commitment = commitment(cadence: .weekly, nextExpected: date(2026, 1, 1, calendar: calendar))
         let interval = DateInterval(
             start: date(2026, 1, 1, calendar: calendar),
             end: date(2026, 1, 31, calendar: calendar)
         )
 
         let occurrences = service.occurrences(for: commitment, in: interval, calendar: calendar)
-        // Fällt vom Seed 01.01. wöchentlich: 01., 08., 15., 22., 29.
+        // Ab dem Anker 01.01. wöchentlich: 01., 08., 15., 22., 29.
         let days = occurrences.map { components(of: $0, calendar: calendar).day }
         #expect(days == [1, 8, 15, 22, 29])
+    }
+
+    private func days(
+        from anchor: Date, months: Int, knownDates: [Date] = [], calendar: Calendar
+    ) -> [Int] {
+        let end = calendar.date(byAdding: .month, value: months, to: anchor)!
+        return service.occurrences(
+            for: commitment(cadence: .monthly, nextExpected: anchor),
+            in: DateInterval(start: anchor, end: end),
+            calendar: calendar,
+            knownDates: knownDates
+        ).map { components(of: $0, calendar: calendar).day }
+    }
+
+    @Test("Der 29. und 30. kehren nach dem Februar zurück, das Monatsende bleibt Monatsende")
+    func shortMonthDoesNotMoveThePlan() {
+        let calendar = calendar()
+        #expect(days(from: date(2026, 1, 30, calendar: calendar), months: 5, calendar: calendar) == [30, 28, 30, 30, 30])
+        #expect(days(from: date(2026, 1, 29, calendar: calendar), months: 4, calendar: calendar) == [29, 28, 29, 29])
+        #expect(days(from: date(2026, 1, 31, calendar: calendar), months: 5, calendar: calendar) == [31, 28, 31, 30, 31])
+    }
+
+    @Test("Gekürzter Anker: bekannte Termine nennen den gemeinten Tag, sonst gilt das Monatsende")
+    func clampedAnchorUsesKnownDates() {
+        let calendar = calendar()
+        let february = date(2026, 2, 28, calendar: calendar)
+        func march(_ knownDates: [Date]) -> Int {
+            components(of: service.nextDate(
+                after: february, cadence: .monthly, calendar: calendar, knownDates: knownDates
+            )!, calendar: calendar).day
+        }
+        #expect(march([]) == 31)
+        #expect(march([february, date(2026, 1, 28, calendar: calendar)]) == 28)
+        #expect(march([february, date(2026, 1, 30, calendar: calendar)]) == 30)
+        #expect(march([february, date(2026, 1, 31, calendar: calendar)]) == 31)
+        // Der 30. April ist selbst ein letzter Monatstag und entscheidet nichts.
+        #expect(march([date(2025, 4, 30, calendar: calendar), date(2025, 3, 30, calendar: calendar)]) == 30)
+        #expect(march([date(2025, 4, 30, calendar: calendar), date(2025, 3, 31, calendar: calendar)]) == 31)
+    }
+
+    @Test("Ohne Termin gibt es kein Vorkommen", arguments: RecurringCommitment.Cadence.allCases)
+    func undatedPlanHasNoOccurrences(cadence: RecurringCommitment.Cadence) {
+        let calendar = calendar()
+        #expect(service.occurrences(
+            for: commitment(cadence: cadence),
+            in: DateInterval(start: date(2026, 1, 1, calendar: calendar), end: date(2027, 1, 1, calendar: calendar)),
+            calendar: calendar
+        ).isEmpty)
     }
 
     @Test("Occurrence am Intervallende gehört zur Folgeperiode")

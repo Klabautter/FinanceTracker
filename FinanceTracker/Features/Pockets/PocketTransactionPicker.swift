@@ -47,8 +47,7 @@ struct PocketTransactionPicker: View {
                             MoneyText(money: row.transaction.amount, signed: true)
                             Button("Hinzufügen") {
                                 Task {
-                                    await model.include(row.transaction)
-                                    dismiss()
+                                    if await model.include(row.transaction) { dismiss() }
                                 }
                             }
                             .disabled(model.isMutating)
@@ -63,6 +62,7 @@ struct PocketTransactionPicker: View {
                     #endif
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { PocketNotices(model: model) }
             .searchable(text: $searchText, prompt: "Händler, Konto oder Kategorie")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

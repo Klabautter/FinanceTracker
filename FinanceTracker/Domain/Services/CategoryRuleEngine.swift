@@ -78,7 +78,7 @@ struct CategoryRuleEngine: Sendable {
         /// Verlauf-Vorschläge (`CategorySuggestionService` stimmt über alle
         /// Treffer ab, statt nur den ersten zu werten).
         func allMatches(for transaction: Transaction) -> [CategoryRule] {
-            let merchantKey = CategoryRuleEngine.normalizedKey(transaction.effectiveMerchantName)
+            let merchantKey = CategoryRuleEngine.normalizedKey(transaction.merchantName ?? "")
             let descriptionKey = CategoryRuleEngine.normalizedKey(transaction.rawDescription ?? "")
             let merchantTokens = merchantKey.split(separator: " ")
             let descriptionTokens = descriptionKey.split(separator: " ")
@@ -142,6 +142,12 @@ struct CategoryRuleEngine: Sendable {
         let inputTokens = normalizedInput.split(separator: " ")
         let needleTokens = normalizedNeedle.split(separator: " ").map(String.init)
         return containsTokenSequence(inputTokens, needleTokens)
+    }
+
+    /// Ob zwei normalisierte Händlertexte denselben Händler nennen: Einer
+    /// enthält den anderen als ganze Wörter („REWE" steckt nicht in „BREWERY").
+    static func isSameMerchant(_ left: String, _ right: String) -> Bool {
+        containsTokenSequence(left, right) || containsTokenSequence(right, left)
     }
 
     /// Mindestens ein gemeinsames Namenswort zweier normalisierter Schlüssel:
@@ -245,10 +251,9 @@ extension CategoryRule {
         if let merchantID = transaction.merchantID {
             condition = .merchantIDEquals(merchantID)
         } else {
-            let rawMerchant = transaction.effectiveMerchantName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let merchantName = Self.strippedVariableTokens(from: rawMerchant)
-            guard !merchantName.isEmpty, merchantName != "Unbekannt" else { return nil }
-            condition = .merchantContains(merchantName)
+            guard let merchantName = transaction.merchantName,
+                  !CategoryRuleEngine.normalizedKey(merchantName).isEmpty else { return nil }
+            condition = .merchantContains(Self.trimmingVariableTokens(from: merchantName))
         }
 
         if var existing = existingRules.first(where: {
@@ -271,14 +276,18 @@ extension CategoryRule {
         )
     }
 
-    static func strippedVariableTokens(from input: String) -> String {
-        let tokens = input
-            .components(separatedBy: CharacterSet.whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-        let meaningful = tokens.filter { token in
-            !token.allSatisfy { $0.isNumber } && token.rangeOfCharacter(from: .decimalDigits) == nil
+    /// Ohne Filial- und Belegnummern am Anfang und Ende. Nummern dazwischen
+    /// bleiben: Die Regel vergleicht zusammenhängende Wörter und muss ihre
+    /// eigene Buchung treffen („Studio 54 Wien").
+    private static func trimmingVariableTokens(from input: String) -> String {
+        let tokens = input.split(whereSeparator: \.isWhitespace)
+        func isName(_ token: Substring) -> Bool {
+            token.rangeOfCharacter(from: .decimalDigits) == nil && token.rangeOfCharacter(from: .alphanumerics) != nil
         }
-        return (meaningful.isEmpty ? tokens : meaningful).joined(separator: " ")
+        guard let first = tokens.firstIndex(where: isName), let last = tokens.lastIndex(where: isName) else {
+            return tokens.joined(separator: " ")
+        }
+        return tokens[first...last].joined(separator: " ")
     }
 
     static func defaultCatalog() -> [CategoryRule] {
@@ -287,7 +296,7 @@ extension CategoryRule {
 
         var rules: [CategoryRule] = []
         func add(_ priority: Int, _ condition: RuleCondition, _ categoryName: String) {
-            guard let categoryID = catalog.first(where: { $0.name == categoryName })?.id,
+            guard let categoryID = catalog.first(where: { $0.storedName == categoryName })?.id,
                   assignableIDs.contains(categoryID) else { return }
             rules.append(CategoryRule(
                 id: stableSystemRuleID(condition: condition, categoryName: categoryName),

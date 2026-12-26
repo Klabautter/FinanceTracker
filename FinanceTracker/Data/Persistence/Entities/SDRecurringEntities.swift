@@ -83,11 +83,11 @@ extension SDRecurringCommitmentEntity {
         nextExpectedDate = commitment.nextExpectedDate
         statusRaw = commitment.status.rawValue
         originRaw = commitment.origin.rawValue
-        updatedAt = Date()
+        updatedAt = commitment.updatedAt
     }
 
     func toDomain() throws -> RecurringCommitment {
-        guard let amount = Decimal(string: expectedAmountValue) else {
+        guard let amount = Decimal.strictPersistence(expectedAmountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "expectedAmount", raw: expectedAmountValue)
         }
         guard let direction = RecurringCommitment.Direction(rawValue: directionRaw) else {

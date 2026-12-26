@@ -393,8 +393,8 @@ enum PDFStatementConverter {
             if let lastHeader, !beforeHeader.isEmpty {
                 let continuation = Header(columns: lastHeader.columns, y: -.infinity, mapping: lastHeader.mapping,
                                           compact: lastHeader.compact)
-                if hasDateInDateColumn(beforeHeader, header: continuation),
-                   !anchorLines(in: beforeHeader, header: continuation).isEmpty {
+                let anchors = anchorLines(in: beforeHeader, header: continuation)
+                if !anchors.isEmpty, hasDateInDateColumn(beforeHeader, header: continuation, anchors: anchors) {
                     sections.insert((continuation, .continuation), at: 0)
                 }
             }
@@ -749,6 +749,12 @@ enum PDFStatementConverter {
                 "terms and conditions", "important notices"].contains(key)
     }
 
+    /// Beginnt eine Buchungszeile mit diesem Text der Datumsspalte?
+    /// Vollständiges Datum in jeder Reihenfolge oder „15.10." ohne Jahr.
+    private static func isRowDate(_ text: String) -> Bool {
+        CSVDateParser.isDate(text) || StatementPeriod.shortDate(text) != nil
+    }
+
     private static func isShortSlashDate(_ text: String) -> Bool {
         guard text.count <= 5, text.contains("/") else { return false }
         let parts = text.split(separator: "/", omittingEmptySubsequences: false)
@@ -799,7 +805,7 @@ enum PDFStatementConverter {
                 if amountColumns.contains(column) { fields[column, default: []].append(word) }
             }
             let dateText = date.joined(separator: " ")
-            let dated = !dateText.isEmpty && (CSVDateParser.isDate(dateText) || StatementPeriod.shortDate(dateText) != nil)
+            let dated = isRowDate(dateText)
             guard dated || !fields.isEmpty else { continue }
             let monetary = fields.values.first { words in
                 let raw = words.map(\.text).joined(separator: " ")
@@ -825,24 +831,33 @@ enum PDFStatementConverter {
         return anchors.sorted()
     }
 
-    private static func hasDateInDateColumn(_ body: [Word], header: Header) -> Bool {
+    /// Setzt sich die Tabelle ohne neue Überschrift fort? Es gelten dieselben
+    /// Datumsformen wie für die Buchungszeilen selbst. „10/15" zählt nur
+    /// neben einem Betrag, denn so sehen auch Seitenzahlen aus.
+    private static func hasDateInDateColumn(_ body: [Word], header: Header, anchors: [Double]) -> Bool {
         guard let dateColumnIndex = header.names.firstIndex(of: header.mapping.dateColumn) else {
             return false
         }
-        let dateEntries: [(y: Double, text: String)] = lines(of: body).compactMap { line in
+        let height = medianHeight(body)
+        let dateEntries: [(y: Double, first: String, text: String)] = lines(of: body).compactMap { line in
             let dateWords = line.filter { columnIndex(for: $0, in: header.columns) == dateColumnIndex }
             guard let first = dateWords.first else { return nil }
             let text = dateWords.map(\.text).joined(separator: " ")
-            return (first.midY, text)
+            return (first.midY, first.text, text)
         }
-        if dateEntries.contains(where: { CSVDateParser.parse($0.text) != nil }) {
+        // Buchungstag und Wertstellung können beide in dieser Spalte liegen
+        // („15.10. 16.10."): Dann belegt schon das erste Wort die Zeile.
+        if dateEntries.contains(where: { entry in
+            isRowDate(entry.text) || isRowDate(entry.first)
+                || (isShortSlashDate(entry.first) && anchors.contains { abs($0 - entry.y) <= height })
+        }) {
             return true
         }
         // Zweizeilige Datumsangaben („10 Okt." / „2026") auf Folgeseiten zulassen.
-        let maxPairGap = 3.0 * medianHeight(body)
+        let maxPairGap = 3.0 * height
         for pair in zip(dateEntries, dateEntries.dropFirst()) {
             guard pair.1.y - pair.0.y <= maxPairGap else { continue }
-            if CSVDateParser.parse("\(pair.0.text) \(pair.1.text)") != nil {
+            if CSVDateParser.isDate("\(pair.0.text) \(pair.1.text)") {
                 return true
             }
         }

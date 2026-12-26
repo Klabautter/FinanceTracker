@@ -33,60 +33,84 @@ enum DecimalParser {
         // Typografisches Minus (U+2212) aus angezeigten Beträgen wie „-“ lesen.
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\u{2212}", with: "-")
-        guard var input = numericCore(of: trimmed) else { return nil }
+        guard let core = numericCore(of: trimmed),
+              let number = normalizedNumber(core.number, decimalSeparator: hint),
+              let value = Decimal(string: number, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+        return core.isNegative ? -value : value
+    }
 
-        let hasComma = input.contains(",")
-        let hasDot = input.contains(".")
+    /// Deutet die Trenner einer Zahl ohne Vorzeichen und Währung:
+    /// „1.234,56" → „1234.56". Einzige Stelle, an der entschieden wird, was
+    /// Dezimal- und was Tausendertrenner ist, für Eingabefelder und Import.
+    ///
+    /// - Der letzte von zwei verschiedenen Trennern ist der Dezimaltrenner
+    ///   und kommt nur einmal vor; ein wiederholter Trenner gruppiert.
+    /// - Ein einzelner Trenner ist der Dezimaltrenner, außer er ist laut
+    ///   `hint` der andere und bildet eine Dreiergruppe („1.500" bei Komma).
+    ///   Hinter einer führenden Null gibt es keine Tausender („0.125").
+    /// - Tausendergruppen, auch mit Leerzeichen oder Apostroph, sind nach
+    ///   der ersten immer dreistellig. Sonst `nil` („1.234.56", „12.34.5").
+    static func normalizedNumber(_ raw: String, decimalSeparator hint: Character?) -> String? {
+        guard let number = joiningSpacedGroups(raw), number.contains(where: \.isASCIIDigit),
+              number.allSatisfy({ $0.isASCIIDigit || isSeparator($0) }) else { return nil }
 
-        // Mehrfach-Vorkommen: das LETZTE Trennzeichen ist der Dezimalseparator,
-        // alle anderen sind Tausendergruppen und werden entfernt.
-        if hasComma && hasDot {
-            let lastComma = input.lastIndex(of: ",")!
-            let lastDot = input.lastIndex(of: ".")!
-            let decimalSeparator: Character = lastComma > lastDot ? "," : "."
-            let thousands: Character = decimalSeparator == "," ? "." : ","
-            input = input.replacingOccurrences(of: String(thousands), with: "")
-            input = input.replacingOccurrences(of: String(decimalSeparator), with: ".")
-        } else if let hint, let single = singleSeparator(in: input), single != hint,
-                  hint == "," || hint == ".",
-                  let tail = input.split(separator: single, omittingEmptySubsequences: false).last,
-                  tail.count == 3, tail.allSatisfy(\.isNumber) {
-            // Tausendertrenner der Sprache ohne Dezimalanteil („1.500" auf Deutsch).
-            input = input.replacingOccurrences(of: String(single), with: "")
-        } else if hasComma {
-            let parts = input.components(separatedBy: ",")
-            if parts.count == 2 {
-                input = parts.joined(separator: ".")
+        let separators = number.filter(isSeparator)
+        var decimalIndex: String.Index?
+        if let last = separators.last {
+            let repeats = separators.filter { $0 == last }.count > 1
+            let groups: Bool
+            if separators.contains(where: { $0 != last }) {
+                guard !repeats else { return nil }
+                groups = false
             } else {
-                input = parts.joined() // Tausenderkommas
+                let hintIsOther = hint.map { isSeparator($0) && $0 != last } ?? false
+                groups = repeats || (hintIsOther && number.first != "0" && number.dropLast(3).last == last)
             }
-        } else if hasDot {
-            let parts = input.components(separatedBy: ".")
-            if parts.count > 2 {
-                input = parts.joined() // Tausenderpunkte
-            }
-            // Ein Punkt = Dezimaltrenner (SwiftData-Canonical-Form).
+            decimalIndex = groups ? nil : number.lastIndex(of: last)
         }
 
-        // Ein Minus nur ganz vorn; „12-3" ist keine Zahl.
-        guard !input.dropFirst().contains("-") else { return nil }
-        return Decimal(string: input, locale: Locale(identifier: "en_US_POSIX"))
+        let integerPart = decimalIndex.map { number[..<$0] } ?? number[...]
+        let fraction = decimalIndex.map { number[number.index(after: $0)...] } ?? ""
+        let thousands = integerPart.split(omittingEmptySubsequences: false, whereSeparator: isSeparator)
+        if thousands.count > 1 {
+            guard let first = thousands.first, (1...3).contains(first.count),
+                  thousands.dropFirst().allSatisfy({ $0.count == 3 }) else { return nil }
+        }
+        let digits = thousands.joined()
+        let integerDigits = digits.isEmpty ? "0" : digits
+        return fraction.isEmpty ? integerDigits : integerDigits + "." + fraction
+    }
+
+    /// „1 234,56" und „1'234.56" ohne ihre Gruppenzeichen. Getrennte Zahlen
+    /// werden nicht zu einer verklebt („12 34,5" ergibt `nil`).
+    private static func joiningSpacedGroups(_ number: String) -> String? {
+        let groups = number.split(omittingEmptySubsequences: false) { $0.isWhitespace || $0 == "'" || $0 == "\u{2019}" }
+        guard groups.count > 1 else { return number }
+        guard let leading = groups.first, (1...3).contains(leading.count), leading.allSatisfy(\.isNumber),
+              let trailing = groups.last, trailing.prefix(while: \.isNumber).count == 3,
+              trailing.filter(isSeparator).count <= 1,
+              groups.dropFirst().dropLast().allSatisfy({ $0.count == 3 && $0.allSatisfy(\.isNumber) }) else { return nil }
+        return groups.joined()
+    }
+
+    private static func isSeparator(_ character: Character) -> Bool {
+        character == "," || character == "."
     }
 
     /// Zerlegt die Eingabe in Präfix, Zahlenkern und Suffix und liefert den
-    /// Kern samt Vorzeichen („-1234,5"), oder `nil`, wenn die Eingabe Text
-    /// enthält, der kein Währungszeichen/-code ist.
+    /// Kern und das Vorzeichen, oder `nil`, wenn die Eingabe Text enthält,
+    /// der kein Währungszeichen/-code ist.
     ///
     /// Erlaubt sind vor und hinter der Zahl nur Leerraum, Währungssymbole
     /// („€", „$") oder ein ISO-Code aus drei Großbuchstaben („EUR"); vorn
     /// zusätzlich ein Vorzeichen. Innerhalb der Zahl sind Ziffern, „." und
     /// „," sowie Leerzeichen/Apostrophe als Tausendergruppen erlaubt.
-    /// Buchstaben im oder am Zahlenkern („12abc34", „12abc") ergeben `nil`,
-    /// statt still zu „1234" bzw. „12" zu werden (Regel 17).
-    private static func numericCore(of input: String) -> String? {
+    /// Buchstaben am Zahlenkern („12abc") ergeben `nil`, statt still zu „12"
+    /// zu werden (Regel 17); den Kern selbst prüft `normalizedNumber`.
+    private static func numericCore(of input: String) -> (number: String, isNegative: Bool)? {
         let characters = Array(input)
         func isNumeric(_ character: Character) -> Bool {
-            character.isASCII && (character.isNumber || character == "." || character == ",")
+            character.isASCIIDigit || isSeparator(character)
         }
         guard let first = characters.firstIndex(where: \.isASCIIDigit),
               let last = characters.lastIndex(where: \.isASCIIDigit) else { return nil }
@@ -100,21 +124,18 @@ enum DecimalParser {
         var prefix = String(characters[..<start]).filter { !$0.isWhitespace }
         let suffix = String(characters[(end + 1)...]).filter { !$0.isWhitespace }
 
-        var sign = ""
+        var isNegative = false
         let signs = prefix.filter { $0 == "-" || $0 == "+" }
         guard signs.count <= 1 else { return nil }
         if let signCharacter = signs.first {
             // Vorzeichen nur am Anfang oder direkt vor der Zahl („-€12", „€-12").
             guard prefix.first == signCharacter || prefix.last == signCharacter else { return nil }
-            if signCharacter == "-" { sign = "-" }
+            isNegative = signCharacter == "-"
             prefix.removeAll { $0 == signCharacter }
         }
         guard isCurrencyAffix(prefix), isCurrencyAffix(suffix) else { return nil }
 
-        var core = String(characters[start...end])
-        core.removeAll { $0.isWhitespace || $0 == "'" || $0 == "\u{2019}" }
-        guard core.allSatisfy(isNumeric) else { return nil }
-        return sign + core
+        return (String(characters[start...end]), isNegative)
     }
 
     /// Leer, nur Währungssymbole oder ein ISO-Währungscode („EUR").
@@ -124,12 +145,6 @@ enum DecimalParser {
             return true
         }
         return affix.count == 3 && affix.allSatisfy { $0.isASCII && $0.isUppercase && $0.isLetter }
-    }
-
-    /// Der einzige Trenner der Eingabe, wenn genau einer genau einmal vorkommt.
-    private static func singleSeparator(in input: String) -> Character? {
-        let separators = input.filter { $0 == "," || $0 == "." }
-        return separators.count == 1 ? separators.first : nil
     }
 }
 

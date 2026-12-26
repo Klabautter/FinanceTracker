@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct FixkostenDetailSheet: View {
-    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     let dependencies: Dependencies
     let onChanged: () -> Void
@@ -158,8 +158,8 @@ struct FixkostenDetailSheet: View {
                     }
                 }
 
-                if let errorMessage = model.loadState.failureMessage ?? model.actionError {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle")
+                ForEach([model.loadState.failureMessage, model.actionError].compactMap(\.self), id: \.self) { message in
+                    Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AppPalette.critical)
                 }
 
@@ -219,7 +219,7 @@ struct FixkostenDetailSheet: View {
 @MainActor
 @Observable
 final class FixkostenDetailModel {
-    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     private(set) var commitment: RecurringCommitment
     var name: String
@@ -279,28 +279,24 @@ final class FixkostenDetailModel {
     }
 
     private func loadPayments() async throws {
-        async let monthTxnsTask = dependencies.transactionRepository.transactions(matching: Self.recentMatchingHistoryQuery())
+        async let historyTask = RecurringPaymentHistory.load(from: dependencies, now: Date())
         async let occurrencesTask = dependencies.recurringCommitmentRepository.occurrences(commitmentID: commitment.id)
-        let monthTxns = try await monthTxnsTask
+        let history = try await historyTask
         let occurrences = try await occurrencesTask
         explicitOccurrences = occurrences
 
         let resolver = RecurringOccurrenceResolver()
-        let period = DateInterval(
-            start: monthTxns.map(\.displayDate).min() ?? .distantPast,
-            end: Date()
-        )
         let resolution = resolver.resolveOccurrences(
             commitment: commitment,
             explicitOccurrences: occurrences,
-            allTransactions: monthTxns,
-            period: period,
+            allTransactions: history.transactions,
+            period: history.interval,
             calendar: Calendar.current,
             latestPaymentDate: resolver.resolve(
                 commitment: commitment,
                 explicitOccurrences: occurrences,
-                allTransactions: monthTxns,
-                period: period
+                allTransactions: history.transactions,
+                period: history.interval
             ).latestOccurrence
         )
         paidTransactions = resolution.paidTransactions.sorted { $0.displayDate > $1.displayDate }
@@ -310,17 +306,9 @@ final class FixkostenDetailModel {
                 .compactMap(\.matchedTransactionID)
         )
         let paidIDs = Set(paidTransactions.map(\.id))
-        unassignedTransactions = monthTxns
+        unassignedTransactions = history.transactions
             .filter { !paidIDs.contains($0.id) }
             .sorted { $0.displayDate > $1.displayDate }
-    }
-
-    private static func recentMatchingHistoryQuery() -> TransactionQuery {
-        var query = TransactionQuery()
-        if let start = Calendar.current.date(byAdding: .day, value: -45, to: Date()) {
-            query.dateInterval = DateInterval(start: start, end: Date())
-        }
-        return query
     }
 
     /// WP5 (§37/§38): Persistiert die Änderungen; `false` bei ungültiger
@@ -379,29 +367,35 @@ final class FixkostenDetailModel {
         }
     }
 
+    /// Speichern und Nachladen melden getrennt: Nach erfolgreichem Speichern
+    /// ist ein Fehler beim Nachladen ein Ladefehler (`loadState`).
     func assign(_ txn: Transaction) async {
         do {
             try await dependencies.recurringCommitmentRepository.addOccurrence(
                 RecurringOccurrence(commitmentID: commitment.id, transactionID: txn.id)
             )
-            dependencies.changeTracker.markChanged()
-            try await loadPayments()
-            actionError = nil
         } catch {
             actionError = String(localized: "Zuordnung konnte nicht gespeichert werden. Bitte erneut versuchen.")
+            return
         }
+        actionError = nil
+        dependencies.changeTracker.markChanged()
+        await load()
     }
 
     func unassign(transactionID: UUID) async {
         do {
-            guard let occurrence = explicitOccurrences.first(where: { $0.transactionID == transactionID }) else { return }
-            try await dependencies.recurringCommitmentRepository.removeOccurrence(id: occurrence.id)
-            dependencies.changeTracker.markChanged()
-            try await loadPayments()
-            actionError = nil
+            // Ältere Bestände können dieselbe Zuordnung mehrfach enthalten.
+            for occurrence in explicitOccurrences where occurrence.transactionID == transactionID {
+                try await dependencies.recurringCommitmentRepository.removeOccurrence(id: occurrence.id)
+            }
         } catch {
             actionError = String(localized: "Zuordnung konnte nicht entfernt werden. Bitte erneut versuchen.")
+            return
         }
+        actionError = nil
+        dependencies.changeTracker.markChanged()
+        await load()
     }
 }
 

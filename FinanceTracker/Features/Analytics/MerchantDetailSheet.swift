@@ -56,9 +56,13 @@ final class MerchantDetailModel {
         fxSnapshot = nil
 
         do {
-            var query = scope.query(searchText: merchantName)
+            var query = scope.query
             query.categoryIDs = []
-            let candidates = try await dependencies.transactionRepository.transactions(matching: query)
+            let inScope = try await dependencies.transactionRepository.transactions(matching: query)
+            let merchantKey = CategoryRuleEngine.normalizedKey(merchantName)
+            let candidates = Dictionary(grouping: inScope, by: \.effectiveMerchantName)
+                .filter { CategoryRuleEngine.normalizedKey($0.key) == merchantKey }
+                .flatMap(\.value)
             let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: candidates)
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
@@ -66,11 +70,9 @@ final class MerchantDetailModel {
             let scoped = TransactionCategoryScope.projectingAmounts(
                 transactions: effective, splitLines: splits, categoryIDs: scope.query.categoryIDs
             )
-            let targetName = normalizedMerchantName(merchantName)
             let baseCurrency = dependencies.baseCurrency
             let matchingSpending = scoped.filter { transaction in
-                normalizedMerchantName(transaction.effectiveMerchantName) == targetName
-                    && transaction.status.isEffective
+                transaction.status.isEffective
                     && !cashflowPolicy.isExcluded(transaction)
                     && cashflowPolicy.netSpendingContribution(transaction) != nil
             }
@@ -125,13 +127,6 @@ final class MerchantDetailModel {
             convertedCurrencies = []
             failure = String(localized: "Händler-Daten konnten nicht geladen werden.")
         }
-    }
-
-    private func normalizedMerchantName(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).folding(
-            options: [.caseInsensitive, .diacriticInsensitive],
-            locale: .current
-        )
     }
 }
 
@@ -190,11 +185,13 @@ struct MerchantDetailSheet: View {
                     amount: model.total.map { amountText($0) } ?? "–"
                 )
                 .accessibilityLabel("Ausgaben im Analysebereich: \(model.scope.summary)")
+                .accessibilityValue(model.total.map { spokenAmount($0) } ?? "–")
                 PlainFactStrip(facts: [
                     PlainFact(label: String(localized: "Transaktionen"), value: "\(model.transactionCount)"),
                     PlainFact(
                         label: String(localized: "Durchschnitt pro Kauf"),
-                        value: model.average.map { amountText($0) } ?? "–"
+                        value: model.average.map { amountText($0) } ?? "–",
+                        accessibilityValue: model.average.map { spokenAmount($0) }
                     )
                 ])
             }
@@ -211,21 +208,14 @@ struct MerchantDetailSheet: View {
             Section {
                 #if os(macOS)
                 if let total = model.total {
-                    LabeledMetric(
-                        label: String(localized: "Ausgaben im Analysebereich"),
-                        value: amountText(total),
-                        valueColor: .primary
-                    )
+                    amountMetric(String(localized: "Ausgaben im Analysebereich"), total)
                 }
                 LabeledMetric(
                     label: String(localized: "Transaktionen"),
                     value: "\(model.transactionCount)"
                 )
                 if let average = model.average {
-                    LabeledMetric(
-                        label: String(localized: "Durchschnitt pro Kauf"),
-                        value: amountText(average)
-                    )
+                    amountMetric(String(localized: "Durchschnitt pro Kauf"), average)
                 }
                 #endif
                 if !model.convertedCurrencies.isEmpty {
@@ -281,7 +271,7 @@ struct MerchantDetailSheet: View {
             }
             Spacer(minLength: AppSpacing.m)
             VStack(alignment: .trailing, spacing: AppSpacing.xs) {
-                Text(transactionAmountText(amounts.baseAmount))
+                Text(PrivacyAwareMoney.signed(amounts.baseAmount, privacy: privacyState))
                     .amountStyle()
                 originalAmountCaption(amounts.originalAmount)
             }
@@ -295,7 +285,7 @@ struct MerchantDetailSheet: View {
             }
             Spacer(minLength: AppSpacing.m)
             VStack(alignment: .trailing, spacing: AppSpacing.xs) {
-                Text(transactionAmountText(amounts.baseAmount))
+                Text(PrivacyAwareMoney.signed(amounts.baseAmount, privacy: privacyState))
                     .font(.callout.monospacedDigit())
                 originalAmountCaption(amounts.originalAmount)
             }
@@ -313,23 +303,25 @@ struct MerchantDetailSheet: View {
     @ViewBuilder
     private func originalAmountCaption(_ amount: Money?) -> some View {
         if let amount {
-            Text(transactionAmountText(amount))
+            Text(PrivacyAwareMoney.signed(amount, privacy: privacyState))
                 .font(AppTypography.metadata.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }
 
     private func amountText(_ amount: Decimal) -> String {
-        guard !privacyState.hidesAmounts else { return String(localized: "Betrag verborgen") }
-        return PrivacyAwareMoney.decimalString(
-            amount,
-            currency: model.currency,
-            privacy: privacyState
-        )
+        PrivacyAwareMoney.decimalString(amount, currency: model.currency, privacy: privacyState)
     }
 
-    private func transactionAmountText(_ amount: Money) -> String {
-        guard !privacyState.hidesAmounts else { return String(localized: "Betrag verborgen") }
-        return PrivacyAwareMoney.signed(amount, privacy: privacyState)
+    private func spokenAmount(_ amount: Decimal) -> String {
+        PrivacyAwareMoney.accessibilityLabel(amount, currency: model.currency, privacy: privacyState)
     }
+
+    #if os(macOS)
+    private func amountMetric(_ label: String, _ amount: Decimal) -> some View {
+        LabeledMetric(label: label, value: amountText(amount))
+            .accessibilityLabel(label)
+            .accessibilityValue(spokenAmount(amount))
+    }
+    #endif
 }

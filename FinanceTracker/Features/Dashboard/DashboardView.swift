@@ -195,8 +195,6 @@ struct DashboardView: View {
             case .newAccount:
                 AccountEditorSheet(
                     dependencies: dependencies,
-                    editing: nil,
-                    transactionCount: 0,
                     onSaved: { Task { await model.load() } }
                 )
             case .addTransaction:

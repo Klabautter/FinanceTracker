@@ -304,10 +304,11 @@ final class Performance50kTests: XCTestCase {
         let dependencies = try makeDependencies()
         measureAsync("Search 50k", signpostNames: ["TransactionSearch"]) {
             var query = TransactionQuery()
-            query.searchText = "händler 123"
-            _ = try await dependencies.transactionRepository.transactionPage(
+            query.searchText = "händler 77"
+            let page = try await dependencies.transactionRepository.transactionPage(
                 matching: query, sort: .dateDescending, offset: 0, limit: 300
             )
+            XCTAssertEqual(page.transactions.count, 300)
         }
     }
 

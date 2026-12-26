@@ -62,7 +62,7 @@ Requires macOS 15 or later.
 
 ## Connecting a bank
 
-The app guides you through it under *Accounts → Add Data Source → Connect Bank
+The app guides you through it under *Accounts → Add Data → Connect Bank
 Account*: create a free application in the
 [Enable Banking control panel](https://enablebanking.com/cp/applications),
 link your own accounts there, then load the downloaded key file into the app.

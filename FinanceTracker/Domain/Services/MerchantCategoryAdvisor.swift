@@ -41,10 +41,11 @@ enum NewCategoryProposalPolicy {
     }
 
     /// Allgemeinplätze sind keine Kategorie.
-    private static let meaninglessNames: Set<String> = [
-        "zahlung", "ausgab", "sonstig", "sonstiges", "kategori", "einkauf", "rechnung",
-        "dienstleistung", "allgemein", "diver", "unbekannt", "andere"
-    ]
+    private static let meaninglessNames = Set([
+        "Zahlung", "Ausgabe", "Sonstige", "Sonstiges", "Kategorie", "Einkauf", "Rechnung",
+        "Dienstleistung", "Allgemein", "Allgemeines", "Divers", "Diverse", "Diverses",
+        "Unbekannt", "Andere", "Anderes"
+    ].map(key))
 
     /// Das Modell muss das Branchenwort nennen, und es muss wirklich im
     /// Händlernamen stehen (mindestens vier Zeichen).

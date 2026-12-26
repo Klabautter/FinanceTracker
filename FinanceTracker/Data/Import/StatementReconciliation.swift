@@ -20,9 +20,10 @@ struct StatementReconciliation: Equatable, Sendable, Identifiable {
     var needsReview: Bool { runningBalanceConflict || (difference ?? 0) != 0 }
 
     static func check(_ transactions: [ImportedTransaction], lines: [String],
-                      defaultCurrency: CurrencyCode, closing: ReportedBalance?) -> [Self] {
+                      defaultCurrency: CurrencyCode, closing: ReportedBalance?,
+                      monthFirst: Bool? = nil) -> [Self] {
         let grouped = Dictionary(grouping: transactions.filter { $0.status == .booked }, by: \.amount.currency)
-        let opening = StatementBalanceExtractor.openingBalance(in: lines, currency: defaultCurrency)
+        let opening = StatementBalanceExtractor.openingBalance(in: lines, currency: defaultCurrency, monthFirst: monthFirst)
         let statedEnd = StatementBalanceExtractor.undatedClosingAmount(in: lines, currency: defaultCurrency)
         return grouped.map { currency, payments in
             var check = Self(currency: currency)

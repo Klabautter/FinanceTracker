@@ -150,6 +150,74 @@ struct SystemCatalogSeederTests {
         #expect(Set(catalog.map(\.id)).isSubset(of: Set(categories.map(\.id))))
     }
 
+    /// Bestand, wie ihn Katalog v14 hinterlassen hat: alles „Shop Apotheke".
+    private func seedMergedPharmacies(_ dependencies: AppDependencies) async throws -> (merged: Merchant, bookings: [String: UUID]) {
+        let account = try await makeAccount(dependencies)
+        let texts = ["Shop Apotheke Europe", "GASOMETER APOTHEKE", "Löwen Apotheke", "Löwen Apotheke Wien 12", "APOTHEKE 4711"]
+        let merged = Merchant(displayName: "Shop Apotheke", aliases: texts)
+        try await dependencies.merchantRepository.upsert([merged])
+        var bookings: [String: UUID] = [:]
+        for text in texts {
+            var booking = try await insertTransaction(
+                dependencies, accountID: account.id, merchant: text, categoryID: Category.health.id
+            )
+            booking.merchantID = merged.id
+            booking.merchantDisplayName = merged.displayName
+            try await dependencies.transactionRepository.upsert([booking])
+            bookings[text] = booking.id
+        }
+        return (merged, bookings)
+    }
+
+    @Test("Zusammengelegte Apotheken werden nach dem Banktext getrennt")
+    func separatesMergedPharmacies() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let (merged, bookings) = try await seedMergedPharmacies(dependencies)
+
+        await SystemCatalogSeeder(dependencies: dependencies, defaults: makeDefaults()).seedIfNeeded()
+
+        func stored(_ text: String) async throws -> Transaction {
+            let id = try #require(bookings[text])
+            return try #require(await dependencies.transactionRepository.transaction(id: id))
+        }
+        #expect(try await stored("GASOMETER APOTHEKE").merchantDisplayName == "GASOMETER APOTHEKE")
+        #expect(try await stored("GASOMETER APOTHEKE").categoryID == Category.health.id)
+        let lion = try await stored("Löwen Apotheke")
+        #expect(lion.merchantDisplayName == "Löwen Apotheke")
+        #expect(try await stored("Löwen Apotheke Wien 12").merchantID == lion.merchantID)
+        // Der echte Händler und der Text ohne Namen bleiben.
+        #expect(try await stored("Shop Apotheke Europe").merchantID == merged.id)
+        #expect(try await stored("APOTHEKE 4711").merchantID == merged.id)
+
+        let merchants = try await dependencies.merchantRepository.merchants()
+        #expect(merchants.first { $0.id == merged.id }?.aliases == ["Shop Apotheke Europe"])
+        // Der nächste Import findet den getrennten Händler.
+        let next = MerchantNormalizer().resolve(rawDescriptor: "GASOMETER APOTHEKE", index: MerchantKeyIndex(merchants))
+        let gasometer = try await stored("GASOMETER APOTHEKE")
+        #expect(next.merchantID == gasometer.merchantID)
+    }
+
+    @Test("Hängt eine Nutzerregel oder ein Zahlungsplan am Händler, bleibt er zusammen", arguments: [true, false])
+    func keepsPharmaciesUsedByUser(hasRule: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let (merged, _) = try await seedMergedPharmacies(dependencies)
+        if hasRule {
+            try await dependencies.ruleRepository.upsert([
+                CategoryRule(priority: 1, condition: .merchantIDEquals(merged.id), categoryID: Category.health.id)
+            ])
+        } else {
+            try await dependencies.recurringCommitmentRepository.upsert([
+                RecurringCommitment(name: "Apotheke", merchantKey: merged.id.uuidString, expectedAmount: 10)
+            ])
+        }
+
+        await SystemCatalogSeeder(dependencies: dependencies, defaults: makeDefaults()).seedIfNeeded()
+
+        let stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(stored.allSatisfy { $0.merchantID == merged.id })
+        #expect(try await dependencies.merchantRepository.merchants() == [merged])
+    }
+
     @Test("User-Regel schlägt System-Katalog")
     func userRuleWinsOverSystemCatalog() async throws {
         let dependencies = try AppDependencies.inMemory()

@@ -44,12 +44,12 @@ struct ForecastSnapshot: Sendable, Equatable {
 /// Currency Safety: Nur Zahlungspläne in `baseCurrency` fließen in die
 /// Summen; Fremdwährungen werden gemeldet (`foreignCurrenciesExcluded`).
 struct ForecastService: Sendable {
-    private let scheduleService = RecurringScheduleService()
     private let occurrenceResolver = RecurringOccurrenceResolver()
 
     /// - Parameters:
     ///   - transactions: Buchungen mindestens des Zeitraums; ältere dürfen
-    ///     dabei sein und zählen nur für explizit zugeordnete Zahlungen.
+    ///     dabei sein. Sie zählen in keiner Summe, zeigen aber zugeordnete
+    ///     Zahlungen und den Monatstag eines Plans.
     ///   - incomeStartingPeriod: Zahlungsplan, dessen Eingang den Zeitraum
     ///     eröffnet hat. Sein nächster Termin beendet ihn und gehört auch
     ///     verspätet zum Folgezeitraum, zählt hier also nicht als erwartet.
@@ -73,12 +73,7 @@ struct ForecastService: Sendable {
             // sie fällig sind; bis dahin gilt der geplante Termin.
             let startOfToday = calendar.startOfDay(for: now)
             let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
-            let assignedIDs = Set(explicitOccurrences.map(\.transactionID))
-            let effective = transactions.filter { txn in
-                txn.status.isEffective
-                    && txn.displayDate < startOfTomorrow
-                    && (period.containsHalfOpen(txn.displayDate) || assignedIDs.contains(txn.id))
-            }
+            let effective = transactions.filter { $0.status.isEffective && $0.displayDate < startOfTomorrow }
 
             // 1) Realisierte Ströme
             var breakdown = ForecastSnapshot.Breakdown()
@@ -156,7 +151,7 @@ struct ForecastService: Sendable {
 
     /// Fällige, unbezahlte Termine. Termine und Zahlungen löst
     /// derselbe `RecurringOccurrenceResolver` auf wie in „Wiederkehrend".
-    /// Ohne gespeicherten Termin und ohne Zahlung ist nichts planbar → 0.
+    /// Ohne gespeicherten Termin und ohne Zahlung gibt es keine.
     private func openOccurrenceCount(
         of commitment: RecurringCommitment,
         explicitOccurrences: [RecurringOccurrence],
@@ -179,17 +174,8 @@ struct ForecastService: Sendable {
         var planned = commitment
         if let stored = commitment.nextExpectedDate {
             if stored >= period.start { planned.nextExpectedDate = min(stored, firstPayment ?? stored) }
-        } else if let firstPayment {
-            planned.nextExpectedDate = firstPayment
-        } else if let latestOccurrence {
-            planned.nextExpectedDate = scheduleService.seed(
-                afterLatestPayment: latestOccurrence,
-                in: period,
-                cadence: commitment.cadence,
-                calendar: calendar
-            ) ?? latestOccurrence
         } else {
-            return 0
+            planned.nextExpectedDate = firstPayment ?? latestOccurrence
         }
         let resolution = occurrenceResolver.resolveOccurrences(
             commitment: planned,

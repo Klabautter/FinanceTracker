@@ -82,8 +82,6 @@ struct AddDataSourceView: View {
             .sheet(isPresented: $showsAccountEditor) {
                 AccountEditorSheet(
                     dependencies: dependencies,
-                    editing: nil,
-                    transactionCount: 0,
                     onSaved: { onDismiss() }
                 )
             }

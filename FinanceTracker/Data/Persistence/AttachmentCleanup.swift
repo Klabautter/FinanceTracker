@@ -1,7 +1,8 @@
 import Foundation
 import os
 
-/// Files stay recoverable until the owning database mutation has committed.
+/// Hält Belegdateien und ihre Zeilen beim Anlegen, Löschen und Zurückholen
+/// zusammen. Files stay recoverable until the owning database mutation has committed.
 enum AttachmentCleanup {
     typealias Dependencies = any HasTransactionAttachmentRepository
 
@@ -57,26 +58,36 @@ enum AttachmentCleanup {
         }
     }
 
-    /// Only the database closure is rollback-capable. After it commits, metadata
-    /// cleanup errors retain quarantine files rather than falsely restoring files
-    /// for transactions that no longer exist. File IO never runs on MainActor.
-    @MainActor
+    /// Löscht Buchungen samt ihren Belegdateien; `perform` entfernt dabei auch
+    /// die Zeilen der Belege (`deleteTransactionDependents`).
+    /// - Returns: Anzahl der entfernten Belege.
     @discardableResult
     static func withAttachmentCleanup(
         of transactionIDs: Set<UUID>,
         dependencies: Dependencies,
         baseDirectory: URL? = nil,
+        isolation: isolated (any Actor)? = #isolation,
         perform: () async throws -> Void
     ) async throws -> Int {
-        guard !transactionIDs.isEmpty else {
-            try await perform()
-            return 0
-        }
-        let attachments = try await dependencies.transactionAttachmentRepository.allAttachments()
+        let attachments = try await transactionIDs.isEmpty ? [] : dependencies.transactionAttachmentRepository
+            .allAttachments()
             .filter { transactionIDs.contains($0.transactionID) }
+        try await removingFiles(of: attachments, baseDirectory: baseDirectory, perform: perform)
+        return attachments.count
+    }
+
+    /// Entfernt die Dateien zusammen mit den Zeilen, die `perform` löscht.
+    /// Wirft `perform`, liegen alle Dateien wieder an ihrem Platz. Datei-I/O
+    /// läuft nie auf dem Actor des Aufrufers.
+    static func removingFiles(
+        of attachments: [TransactionAttachment],
+        baseDirectory: URL? = nil,
+        isolation: isolated (any Actor)? = #isolation,
+        perform: () async throws -> Void
+    ) async throws {
         guard !attachments.isEmpty else {
             try await perform()
-            return 0
+            return
         }
         let base = try baseDirectory ?? AttachmentService.defaultBaseDirectory()
         let quarantine = try await Task.detached(priority: .userInitiated) {
@@ -88,13 +99,27 @@ enum AttachmentCleanup {
             await Task.detached(priority: .userInitiated) { quarantine.restore() }.value
             throw error
         }
-        for attachment in attachments {
-            try await dependencies.transactionAttachmentRepository.delete(id: attachment.id)
-        }
         await Task.detached(priority: .utility) {
             // Post-commit temporary-file cleanup is best effort; never rollback DB success.
             try? FileManager.default.removeItem(at: quarantine.directory)
         }.value
-        return attachments.count
+    }
+
+    /// Trägt eine frisch abgelegte Datei ein. Wirft `perform`, bleibt auch
+    /// keine Datei ohne Eintrag zurück.
+    static func keepingFile(
+        at relativePath: String,
+        in service: AttachmentService,
+        isolation: isolated (any Actor)? = #isolation,
+        perform: () async throws -> Void
+    ) async throws {
+        do {
+            try await perform()
+        } catch {
+            await Task.detached(priority: .utility) {
+                try? service.delete(relativePath: relativePath)
+            }.value
+            throw error
+        }
     }
 }

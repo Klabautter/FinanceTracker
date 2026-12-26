@@ -7,8 +7,7 @@ import Foundation
 ///   Übertragung von Schulden in den Folgemonat nicht sinnvoll.
 /// - `.reset`: Kein Rollover, jede Periode startet bei 0.
 ///
-/// History-aware: Das Vorperioden-Limit kommt aus `BudgetAmountHistory`
-/// (jüngster Eintrag mit periodStart ≤ Vorperioden-Start), nie das
+/// Das Vorperioden-Limit kommt aus `Budget.limit(in:history:)`, nie das
 /// heutige Limit rückwirkend.
 struct BudgetRolloverCalculator: Sendable {
     /// Carry aus der Vorperiode. `0` bei `.reset`.
@@ -26,11 +25,7 @@ struct BudgetRolloverCalculator: Sendable {
     ) -> Decimal {
         guard budget.rolloverPolicy == .accumulate else { return 0 }
 
-        let previousLimit = amountHistory
-            .filter { $0.budgetID == budget.id && $0.periodStart <= previousInterval.start }
-            .max { $0.periodStart < $1.periodStart }?
-            .amount ?? budget.amount
-
+        let previousLimit = budget.limit(in: previousInterval, history: amountHistory)
         return max(0, previousLimit + incomingCarry - previousSpent)
     }
 }

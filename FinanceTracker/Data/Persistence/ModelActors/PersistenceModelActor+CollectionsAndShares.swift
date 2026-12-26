@@ -47,12 +47,6 @@ extension PersistenceModelActor {
         try modelContext.saveIfNeeded()
     }
 
-    func deleteAllTransactionCollections() throws {
-        try modelContext.delete(model: SDTransactionCollectionOverrideEntity.self)
-        try modelContext.delete(model: SDTransactionCollectionEntity.self)
-        try modelContext.saveIfNeeded()
-    }
-
     func loadTransactionCollectionOverrides(collectionID: UUID) throws -> [TransactionCollectionOverride] {
         let descriptor = FetchDescriptor<SDTransactionCollectionOverrideEntity>(
             predicate: #Predicate { $0.collectionID == collectionID }
@@ -108,11 +102,6 @@ extension PersistenceModelActor {
         try modelContext.saveIfNeeded()
     }
 
-    func deleteAllTransactionCollectionOverrides() throws {
-        try modelContext.delete(model: SDTransactionCollectionOverrideEntity.self)
-        try modelContext.saveIfNeeded()
-    }
-
     // MARK: - Shared Expense Shares (Schema V12, #27/#11)
 
     func loadAllSharedExpenseShares() throws -> [SharedExpenseShare] {
@@ -152,11 +141,6 @@ extension PersistenceModelActor {
         for entity in try modelContext.fetch(descriptor) {
             modelContext.delete(entity)
         }
-        try modelContext.saveIfNeeded()
-    }
-
-    func deleteAllSharedExpenseShares() throws {
-        try modelContext.delete(model: SDSharedExpenseShareEntity.self)
         try modelContext.saveIfNeeded()
     }
 

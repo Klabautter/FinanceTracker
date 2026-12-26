@@ -313,4 +313,24 @@ struct Prio2DataIntegrityTests {
         #expect(lines.count == 3)
         #expect(lines.dropFirst().allSatisfy { $0.hasSuffix(",\(TransactionsCSVExporter.formatVersion)") })
     }
+
+    @Test("CSV-Export enthält, was der Nutzer an der Buchung geändert hat")
+    func csvExportAppliesAnnotations() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let txn = transaction(amount: -12)
+        try await dependencies.transactionRepository.upsert([txn])
+        try await dependencies.transactionAnnotationRepository.upsert([TransactionAnnotation(
+            transactionID: txn.id, note: "Geschenk", reviewed: true, excludedFromAnalytics: true, manualKindOverride: .transfer
+        )])
+
+        let csv = try await CSVExportService.makeDocument(dependencies: dependencies)
+        var expected = txn
+        expected.note = "Geschenk"
+        expected.reviewed = true
+        expected.excludedFromAnalytics = true
+        expected.kind = .transfer
+        let row = TransactionsCSVExporter(input: .init(accounts: [], categories: [], tags: []))
+            .csvRow(for: expected, isoFormatter: TransactionsCSVExporter.dayFormatter())
+        #expect(csv.contains(row.trimmingCharacters(in: .newlines)))
+    }
 }

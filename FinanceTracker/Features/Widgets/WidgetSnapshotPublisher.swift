@@ -4,7 +4,7 @@ import WidgetKit
 #endif
 
 /// Berechnet den Widget-Stand wie die Übersicht (dieselben Zahlen wie
-/// Kurzbefehle und Dashboard) und legt ihn im App-Group-Ordner ab.
+/// Plan, Kurzbefehle und Dashboard) und legt ihn im App-Group-Ordner ab.
 @MainActor
 enum WidgetSnapshotPublisher {
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasPreferences & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
@@ -14,9 +14,9 @@ enum WidgetSnapshotPublisher {
         hidesAmounts: Bool,
         now: Date = Date()
     ) async -> WidgetSnapshot? {
-        let model = DashboardModel(dependencies: dependencies)
+        let model = DashboardModel(dependencies: dependencies, now: { now })
         await model.load()
-        guard let analytics = model.snapshot else { return nil }
+        guard let pace = model.spendingPace else { return nil }
         let budgets = model.attentionBudgets.prefix(3).map { progress in
             WidgetSnapshot.BudgetLine(
                 id: progress.budget.id,
@@ -31,12 +31,13 @@ enum WidgetSnapshotPublisher {
         return WidgetSnapshot(
             updatedAt: now,
             currency: dependencies.baseCurrency.rawValue,
-            monthSpending: analytics.totalSpending,
+            monthSpending: model.plan?.spent ?? pace.currentTotal,
             availableUntilMonthEnd: model.plan?.free,
             budgets: Array(budgets),
             hidesAmounts: hidesAmounts,
             availableUntilSalary: model.plan.map { $0.period.kind != .calendarMonth },
-            excludedCurrencies: model.plan?.forecast.foreignCurrenciesExcluded.map(\.rawValue)
+            excludedCurrencies: model.plan?.forecast.foreignCurrenciesExcluded.map(\.rawValue),
+            isPlanIncomplete: model.isPlanningDataIncomplete
         )
     }
 

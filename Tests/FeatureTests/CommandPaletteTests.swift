@@ -49,11 +49,11 @@ struct CommandPaletteTests {
             )
         ])
 
-        let results = await model.transactionEntries(query: "rewe")
+        let results = try await model.transactionEntries(query: "rewe")
         #expect(results.count == 1)
         #expect(results.first?.title == "REWE")
 
-        let empty = await model.transactionEntries(query: "")
+        let empty = try await model.transactionEntries(query: "")
         #expect(empty.isEmpty)
     }
 
@@ -80,11 +80,46 @@ struct CommandPaletteTests {
             )
         ])
 
-        let results = await model.transactionEntries(query: "billa")
+        let results = try await model.transactionEntries(query: "billa")
         #expect(results.count == 1)
         let subtitle = try #require(results.first?.subtitle)
         #expect(subtitle.contains("•••"))
         #expect(!subtitle.contains("12,34"))
         #expect(!subtitle.contains("12.34"))
+    }
+
+    @Test("Bereiche werden auch mit Leerzeichen am Ende gefunden")
+    func navigationIgnoresSurroundingSpaces() throws {
+        let model = CommandPaletteModel(dependencies: try AppDependencies.inMemory(), privacyState: PrivacyPresentationState())
+        let title = AppSection.budgets.title
+        #expect(model.navigationEntries(query: "\(title) ", reviewCount: nil).contains { $0.kind == .section(.budgets) })
+    }
+
+    @Test("„Keine Treffer“ nur nach vollständiger Suche, nie nach einem Fehler")
+    func failuresAreNotReportedAsNoMatches() async throws {
+        let base = try AppDependencies.inMemory()
+        let accounts = SwitchableAccountRepository(base: base.accountRepository, failsReads: true)
+        let model = CommandPaletteModel(
+            dependencies: base.replacing(accounts: accounts), privacyState: PrivacyPresentationState()
+        )
+        await model.loadStaticEntries()
+        await model.search("qqq")
+        #expect(model.loadState.failureMessage != nil)
+        #expect(!model.hasNoMatches(query: "qqq", reviewCount: nil))
+
+        accounts.failsReads = false
+        await model.loadStaticEntries()
+        #expect(model.hasNoMatches(query: "qqq", reviewCount: nil))
+        model.resetSearch()
+        #expect(!model.hasNoMatches(query: "qqq", reviewCount: nil))
+
+        let failingSearch = CommandPaletteModel(
+            dependencies: base.replacing(transactions: PageFailingTransactionRepository(base: base.transactionRepository)),
+            privacyState: PrivacyPresentationState()
+        )
+        await failingSearch.loadStaticEntries()
+        await failingSearch.search("qqq")
+        #expect(failingSearch.searchState.failureMessage != nil)
+        #expect(!failingSearch.hasNoMatches(query: "qqq", reviewCount: nil))
     }
 }

@@ -90,20 +90,24 @@ final class SettingsModel {
         isRestoring = true
         dataMessage = nil
         defer { isRestoring = false }
+        var safetyURL: URL?
         do {
             let dependencies = dependencies
-            let target = try await dependencies.bankSyncCoordinator.runExclusively {
-                let target = try await Self.writeSafetyBackup(prefix: "FinanceTracker-vor-Loeschen-", dependencies: dependencies)
+            try await dependencies.bankSyncCoordinator.runExclusively {
+                safetyURL = try await Self.writeSafetyBackup(prefix: "FinanceTracker-vor-Loeschen-", dependencies: dependencies)
                 try await dependencies.cloudSyncCoordinator.disconnectBeforeReset(dependencies: dependencies)
+                dependencies.undoService.removeAll()
                 try await LocalDataResetService(dependencies: dependencies).wipe()
-                return target
             }
-            dependencies.undoService.removeAll()
-            lastSafetyBackupURL = target
+            lastSafetyBackupURL = safetyURL
             await notificationRefresher.clear()
             dataMessage = String(localized: "Alle Daten wurden gelöscht. Der vorherige Stand ist als Sicherheitskopie gespeichert.")
         } catch {
-            dataMessage = String(localized: "Löschen abgebrochen, es wurde nichts entfernt: \(error.localizedDescription)")
+            lastSafetyBackupURL = safetyURL
+            dataMessage = safetyURL == nil
+                ? String(localized: "Löschen abgebrochen, es wurde nichts entfernt: \(error.localizedDescription)")
+                : String(localized: "Löschen fehlgeschlagen: \(error.localizedDescription)")
+                    + " " + String(localized: "Der vorherige Stand ist als Sicherheitskopie gespeichert.")
         }
     }
 
@@ -166,7 +170,7 @@ final class SettingsModel {
     func cancelRestore() { preparedRestore = nil }
 
     func confirmRestore() async {
-        guard !isBusyWithData, let preparedRestore, let service = dependencies.backupRestoreService else { return }
+        guard !isBusyWithData, let preparedRestore else { return }
         isRestoring = true
         dataMessage = nil
         defer { isRestoring = false; self.preparedRestore = nil }
@@ -180,7 +184,7 @@ final class SettingsModel {
             try await dependencies.bankSyncCoordinator.runExclusively {
                 safetyURL = try await Self.writeSafetyBackup(prefix: "FinanceTracker-", dependencies: dependencies)
                 let attachments = try AttachmentService.defaultBaseDirectory()
-                try await service.replace(with: preparedRestore, attachmentsDirectory: attachments)
+                try await dependencies.backupRestoreService.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
             dependencies.undoService.removeAll()
             dependencies.changeTracker.markChanged()
@@ -239,6 +243,7 @@ final class SettingsModel {
     /// Aktive Bargeldkonten als Ziel für erkannte Abhebungen.
     private(set) var cashAccounts: [Account] = []
     private(set) var accountColors = AccountColors()
+    private(set) var cashAccountsLoadState: LoadState = .idle
 
     /// Ziel der Bargeld-Automatik (nil = aus); Änderungen landen sofort in
     /// den Einstellungen.
@@ -250,7 +255,15 @@ final class SettingsModel {
     }
 
     func loadCashAccounts() async {
-        let accounts = (try? await dependencies.accountRepository.accounts()) ?? []
+        cashAccountsLoadState = .loading
+        let accounts: [Account]
+        do {
+            accounts = try await dependencies.accountRepository.accounts()
+            cashAccountsLoadState = .loaded
+        } catch {
+            cashAccountsLoadState = .failed(String(localized: "Konten konnten nicht geladen werden."))
+            return
+        }
         accountColors = AccountColors(accounts)
         cashAccounts = accounts
             .filter { $0.type == .cash && $0.isActive }

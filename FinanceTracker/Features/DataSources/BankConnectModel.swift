@@ -36,12 +36,54 @@ final class BankConnectModel {
 
     private(set) var phase: Phase = .credentials
 
-    // Enable Banking
-    var applicationIDInput: String = ""
-    var privateKeyInput: String = ""
-    /// Redirect-URL, die im Control Panel registriert ist (Dev-Flow: Nutzer
-    /// fügt die finale Browser-URL hier ein).
-    var redirectURLInput: String = "https://enablebanking.com/redirect"
+    /// Eingaben der geführten Einrichtung. Nach dem Speichern und nach dem
+    /// Entfernen des Schlüssels beginnt das Formular leer.
+    struct CredentialsForm {
+        struct KeyFile {
+            let message: String
+            let isLoaded: Bool
+        }
+
+        var applicationID = ""
+        var privateKey = ""
+        /// Rückmeldung zur gewählten Schlüsseldatei (Erfolg oder Problem).
+        var keyFile: KeyFile?
+        /// Eingabefehler bleiben im Formular, kein Fehlerschritt.
+        var validationMessage: String?
+    }
+
+    var credentialsForm = CredentialsForm()
+
+    private struct Renewal {
+        let purpose: RenewalPurpose
+        /// Letzter erfolgreicher Abruf der Verbindung, die erneuert wird.
+        let lastSync: Date?
+    }
+
+    /// Alles, was zu einer Bank-Anmeldung gehört. Jede Anmeldung beginnt mit
+    /// einem neuen Wert; nach Fehler, Abbruch und Entfernen des Schlüssels
+    /// gibt es keinen.
+    private struct SignInAttempt {
+        let institution: BankInstitution
+        let renewal: Renewal?
+        var historyRange: HistoryRange
+        /// Zufallswert dieser Anmeldung. Die Bank schickt ihn in der
+        /// Rückkehr-Adresse zurück; eine Adresse mit anderem oder ohne Wert
+        /// schließt sie nicht ab. `nil`: Der Anmeldecode ist eingelöst.
+        var state: String?
+        /// Vom Nutzer eingefügte Rückkehr-Adresse.
+        var pastedAddress = ""
+        var historyNotice: String?
+        var consentValidUntil: Date?
+    }
+
+    private var attempt: SignInAttempt?
+
+    var redirectURLInput: String {
+        get { attempt?.pastedAddress ?? "" }
+        set { attempt?.pastedAddress = newValue }
+    }
+    var pendingAuthorizationState: String? { attempt?.state }
 
     private(set) var country: String = "DE"
     var searchText: String = ""
@@ -56,14 +98,6 @@ final class BankConnectModel {
     /// nicht: Bei DE → AT → DE trüge die alte DE-Antwort dasselbe Land.
     private var institutionsRequestID = 0
 
-    private var selectedInstitution: BankInstitution?
-    private var pendingConnectionID: String?
-    /// Zufallswert der laufenden Anmeldung. Die Bank schickt ihn in der
-    /// Rückkehr-Adresse zurück; eine Adresse mit anderem oder ohne Wert
-    /// gehört nicht zu dieser Anmeldung und schließt sie nicht ab.
-    private(set) var pendingAuthorizationState: String?
-    /// Eingabefehler der Zugangsdaten: bleiben im Formular, kein Fehlerschritt.
-    private(set) var credentialsValidationMessage: String?
     private var provider: any BankDataProvider
     /// Die Anwendung kennt den App-Rücksprung: Die Anmeldung kehrt von selbst
     /// in die App zurück (Fallback bleibt das Einfügen der Adresse).
@@ -79,6 +113,7 @@ final class BankConnectModel {
     private let healthEvaluator = ConnectionHealthEvaluator()
 
     private(set) var connections: [Connection] = []
+    private var accountCounts: [UUID: Int] = [:]
     /// Laden der Verbindungsliste (AGENTS #37); Trennen-Fehler stehen in
     /// `connectionsActionError`.
     private(set) var connectionsLoadState: LoadState = .idle
@@ -95,7 +130,8 @@ final class BankConnectModel {
     /// Ergebnis von `GET /application`: Umgebung, Aktivierung, Redirect-URLs.
     private(set) var applicationInfo: BankApplicationInfo?
     private(set) var applicationCheckMessage: String?
-    private(set) var isCheckingApplication = false
+    private var applicationCheck: Task<Void, Never>?
+    var isCheckingApplication: Bool { applicationCheck != nil }
 
     init(
         dependencies: Dependencies,
@@ -141,11 +177,14 @@ final class BankConnectModel {
         }
     }
 
-    var historyRange: HistoryRange = .bankDefault
+    var historyRange: HistoryRange {
+        get { attempt?.historyRange ?? .bankDefault }
+        set { attempt?.historyRange = newValue }
+    }
 
     /// Was nach dem Verbinden tatsächlich geliefert wurde, ehrlich, auch
     /// wenn die Bank weniger herausgibt als angefragt.
-    private(set) var historyNotice: String?
+    var historyNotice: String? { attempt?.historyNotice }
 
     /// Wofür eine bestehende Verbindung gerade neu freigegeben wird.
     enum RenewalPurpose: Sendable, Equatable {
@@ -155,12 +194,10 @@ final class BankConnectModel {
         case olderTransactions
     }
 
-    private(set) var renewalPurpose: RenewalPurpose?
-    /// Letzter erfolgreicher Abruf der Verbindung, die gerade erneuert wird.
-    private var renewedLastSync: Date?
+    var renewalPurpose: RenewalPurpose? { attempt?.renewal?.purpose }
 
     /// Bis wann die Bank den Lesezugriff nach dem Verbinden erlaubt.
-    private(set) var consentValidUntil: Date?
+    var consentValidUntil: Date? { attempt?.consentValidUntil }
 
     nonisolated static func historyNotice(requestedStart: Date?, earliestDelivered: Date?) -> String? {
         guard let earliestDelivered else {
@@ -197,33 +234,9 @@ final class BankConnectModel {
         guard let institutionID = connection.institutionID,
               let name = institutionID.split(separator: "|", maxSplits: 1).last.map(String.init),
               !name.isEmpty else { return }
-        renewalPurpose = purpose
-        renewedLastSync = connection.lastSuccessfulSyncAt
-        if purpose == .olderTransactions, historyRange == .bankDefault { historyRange = .oneYear }
         let institution = institutions.first { $0.id == institutionID }
             ?? BankInstitution(id: institutionID, name: name)
-        await startConnection(for: institution)
-    }
-
-    /// Nach einer neuen Freigabe für dieselbe Bank hängen die Konten an der
-    /// neuen Verbindung; die alte ist leer und wird entfernt, damit die Bank
-    /// nicht doppelt in der Liste steht.
-    private func removeSupersededConnections(keeping connection: Connection) async {
-        do {
-            let accounts = try await dependencies.accountRepository.accounts()
-            let usedConnectionIDs = Set(accounts.compactMap(\.connectionID))
-            let superseded = try await dependencies.connectionRepository.connections().filter {
-                $0.id != connection.id
-                    && $0.provider == connection.provider
-                    && $0.institutionID == connection.institutionID
-                    && !usedConnectionIDs.contains($0.id)
-            }
-            for old in superseded {
-                try await dependencies.connectionRepository.delete(id: old.id)
-            }
-        } catch {
-            // Aufräumen ist Zusatz; die neue Verbindung steht bereits.
-        }
+        await signIn(at: institution, renewal: Renewal(purpose: purpose, lastSync: connection.lastSuccessfulSyncAt))
     }
 
     // MARK: - Geführte Einrichtung (Enable Banking)
@@ -239,10 +252,6 @@ final class BankConnectModel {
     /// Muss in der Enable-Banking-Anwendung als Redirect-URL stehen.
     static var setupRedirectURL: String { EnableBankingProviderFactory.defaultRedirectURL }
 
-    /// Rückmeldung zur geladenen Schlüsseldatei (Erfolg oder Problem).
-    private(set) var keyFileMessage: String?
-    private(set) var keyFileLoaded = false
-
     /// Das Control Panel speichert den Schlüssel als „<Application ID>.pem".
     /// Liefert die ID, wenn der Dateiname so aussieht.
     nonisolated static func applicationID(fromKeyFileName fileName: String) -> String? {
@@ -255,12 +264,12 @@ final class BankConnectModel {
 
     /// Ob der eingegebene Schlüssel ein lesbarer privater Schlüssel ist.
     var privateKeyInputIsValid: Bool {
-        let trimmed = privateKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = credentialsForm.privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmed.isEmpty && (try? EnableBankingJWTSigner.loadPrivateKey(pem: trimmed)) != nil
     }
 
     var canSaveEnableBankingCredentials: Bool {
-        !applicationIDInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && privateKeyInputIsValid
+        !credentialsForm.applicationID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && privateKeyInputIsValid
     }
 
     /// Lädt die vom Control Panel heruntergeladene .pem-Datei. Die
@@ -282,24 +291,27 @@ final class BankConnectModel {
         }
         guard let pem = content?.trimmingCharacters(in: .whitespacesAndNewlines),
               (try? EnableBankingJWTSigner.loadPrivateKey(pem: pem)) != nil else {
-            keyFileLoaded = false
-            keyFileMessage = String(localized: "Diese Datei enthält keinen lesbaren privaten Schlüssel. Wähle die .pem-Datei, die beim Anlegen der Anwendung heruntergeladen wurde.")
+            credentialsForm.keyFile = .init(
+                message: String(localized: "Diese Datei enthält keinen lesbaren privaten Schlüssel. Wähle die .pem-Datei, die beim Anlegen der Anwendung heruntergeladen wurde."),
+                isLoaded: false
+            )
             return
         }
-        privateKeyInput = pem
-        keyFileLoaded = true
-        if applicationIDInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        credentialsForm.privateKey = pem
+        if credentialsForm.applicationID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let applicationID = Self.applicationID(fromKeyFileName: url.lastPathComponent) {
-            applicationIDInput = applicationID
-            keyFileMessage = String(localized: "Schlüssel geladen, Application ID aus dem Dateinamen übernommen.")
+            credentialsForm.applicationID = applicationID
+            credentialsForm.keyFile = .init(
+                message: String(localized: "Schlüssel geladen, Application ID aus dem Dateinamen übernommen."),
+                isLoaded: true
+            )
         } else {
-            keyFileMessage = String(localized: "Schlüssel geladen.")
+            credentialsForm.keyFile = .init(message: String(localized: "Schlüssel geladen."), isLoaded: true)
         }
     }
 
     func keyFileSelectionFailed() {
-        keyFileLoaded = false
-        keyFileMessage = String(localized: "Die Datei konnte nicht geöffnet werden.")
+        credentialsForm.keyFile = .init(message: String(localized: "Die Datei konnte nicht geöffnet werden."), isLoaded: false)
     }
 
     /// Ob gerade geprüft wird, ob Zugangsdaten im Schlüsselbund liegen.
@@ -322,19 +334,30 @@ final class BankConnectModel {
     }
 
     /// Prüft Zugangsdaten und Setup der Anwendung ohne Bankkontakt. Fehler
-    /// blockieren den Ablauf nicht, werden aber sichtbar gemacht.
+    /// blockieren den Ablauf nicht, werden aber sichtbar gemacht. Läuft schon
+    /// eine Prüfung, wartet der Aufruf auf ihr Ergebnis.
     func checkApplication() async {
-        guard let checker = provider as? BankApplicationInfoProviding else { return }
-        guard !isCheckingApplication else { return }
-        isCheckingApplication = true
-        defer { isCheckingApplication = false }
+        guard let checker = provider as? any BankApplicationInfoProviding else { return }
+        if let applicationCheck {
+            await applicationCheck.value
+            return
+        }
+        let check = Task { await self.runApplicationCheck(checker) }
+        applicationCheck = check
+        await check.value
+        if applicationCheck == check { applicationCheck = nil }
+    }
+
+    private func runApplicationCheck(_ checker: any BankApplicationInfoProviding) async {
         applicationCheckMessage = nil
         do {
             let info = try await checker.applicationInfo()
+            guard !Task.isCancelled else { return }
             applicationInfo = info
             adoptAppRedirectIfRegistered(info)
             BankSyncService.logger.info("Anwendung geprüft: \(String(describing: info.environment), privacy: .public), aktiv=\(info.isActive, privacy: .public), \(info.redirectURLs.count, privacy: .public) Redirect-URLs")
         } catch {
+            guard !Task.isCancelled else { return }
             applicationInfo = nil
             applicationCheckMessage = Self.applicationCheckFailureMessage(error)
             BankSyncService.logger.error("Anwendungsprüfung fehlgeschlagen: \(BankSyncService.describe(error), privacy: .public)")
@@ -365,8 +388,6 @@ final class BankConnectModel {
         if !info.isActive {
             warnings.append(String(localized: "Die Anwendung ist inaktiv. Im Control Panel „Activate by linking accounts“ für die eigenen Konten ausführen."))
         }
-        // Verglichen wird nur die Adresse ohne `?state=…&code=…`: Nach einer
-        // Freigabe steht im Feld die vollständige Rücksprung-URL der Bank.
         if let base = redirectBase(redirectURL),
            !info.redirectURLs.contains(where: { redirectBase($0) == base }) {
             warnings.append(String(localized: "Die Redirect-URL \(base) ist in der Anwendung nicht hinterlegt, die Bank-Autorisierung würde scheitern."))
@@ -388,7 +409,8 @@ final class BankConnectModel {
     }
 
     var applicationWarnings: [String] {
-        applicationInfo.map { Self.applicationWarnings($0, redirectURL: redirectURLInput) } ?? []
+        let redirectURL = usesAppRedirect ? EnableBankingProviderFactory.appRedirectURL : Self.setupRedirectURL
+        return applicationInfo.map { Self.applicationWarnings($0, redirectURL: redirectURL) } ?? []
     }
 
     static func environmentLabel(_ environment: BankApplicationInfo.Environment) -> String {
@@ -400,25 +422,24 @@ final class BankConnectModel {
     }
 
     func saveCredentialsAndContinue() async {
-        let trimmedAppID = applicationIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedKey = privateKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAppID = credentialsForm.applicationID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = credentialsForm.privateKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedAppID.isEmpty, !trimmedKey.isEmpty else {
-            credentialsValidationMessage = String(localized: "Bitte Application ID und privaten Schlüssel einfügen.")
+            credentialsForm.validationMessage = String(localized: "Bitte Application ID und privaten Schlüssel einfügen.")
             return
         }
-        credentialsValidationMessage = nil
+        credentialsForm.validationMessage = nil
         // Schlüssel validieren BEVOR er gespeichert wird: ein kaputter
         // PEM soll nicht erst beim Auth-Aufruf auffallen.
         do {
             _ = try EnableBankingJWTSigner.loadPrivateKey(pem: trimmedKey)
         } catch {
-            credentialsValidationMessage = String(localized: "Der private Schlüssel konnte nicht gelesen werden. Bitte die komplette .pem-Datei (inkl. BEGIN/END-Zeilen) einfügen.")
+            credentialsForm.validationMessage = String(localized: "Der private Schlüssel konnte nicht gelesen werden. Bitte die komplette .pem-Datei (inkl. BEGIN/END-Zeilen) einfügen.")
             return
         }
         do {
             try enableBankingCredentialStore.save(applicationID: trimmedAppID, privateKeyPEM: trimmedKey)
-            applicationIDInput = ""
-            privateKeyInput = ""
+            credentialsForm = CredentialsForm()
             phase = .institutions
             await loadInstitutions()
             await checkApplication()
@@ -433,17 +454,25 @@ final class BankConnectModel {
         connections.filter { $0.provider == .enablebanking }.map(\.displayName)
     }
 
+    /// Der Schlüssel ist über iCloud geteilt: Entfernen gilt für alle Geräte.
+    var sharesCredentialsAcrossDevices: Bool {
+        dependencies.preferences.iCloudSyncEnabled && dependencies.preferences.iCloudBankCredentialsSyncEnabled
+    }
+
     func deleteCredentials() {
+        applicationCheck?.cancel()
+        applicationCheck = nil
         applicationInfo = nil
         applicationCheckMessage = nil
-        enableBankingCredentialStore.deleteAll()
-        applicationIDInput = ""
-        privateKeyInput = ""
-        credentialsValidationMessage = nil
-        selectedInstitution = nil
-        pendingConnectionID = nil
-        pendingAuthorizationState = nil
-        renewalPurpose = nil
+        // Die nächste Anwendung kennt den App-Rücksprung vielleicht nicht.
+        useAppRedirect(false)
+        credentialsForm = CredentialsForm()
+        attempt = nil
+        do {
+            try enableBankingCredentialStore.remove(onAllDevices: sharesCredentialsAcrossDevices)
+        } catch {
+            credentialsForm.validationMessage = String(localized: "Der Schlüssel konnte nicht auf allen Geräten entfernt werden. Bitte erneut versuchen.")
+        }
         // Eine noch laufende Bankliste-Anfrage darf den Zugangsdaten-Schritt
         // weder mit einem Fehler überdecken noch eine Liste nachreichen.
         invalidateInstitutionsRequest()
@@ -576,6 +605,8 @@ final class BankConnectModel {
     /// Trennt nur diese Bank. Ihre Konten und Buchungen bleiben erhalten,
     /// die Zugangsdaten des Anbieters und andere Banken bleiben unberührt.
     func disconnect(_ connection: Connection) async {
+        connectionsActionError = nil
+        lastSyncNotice = nil
         do {
             try await dependencies.connectionRepository.disconnect(id: connection.id)
             syncIssues[connection.id] = nil
@@ -592,21 +623,39 @@ final class BankConnectModel {
     }
 
     func startConnection(for institution: BankInstitution) async {
-        selectedInstitution = institution
+        await signIn(at: institution, renewal: nil)
+    }
+
+    /// Der eine Weg zur Freigabe, für neue Banken wie für Erneuerungen.
+    private func signIn(at institution: BankInstitution, renewal: Renewal?) async {
+        let state = UUID().uuidString
+        attempt = SignInAttempt(
+            institution: institution,
+            renewal: renewal,
+            historyRange: renewal?.purpose == .olderTransactions ? .oneYear : .bankDefault,
+            state: state
+        )
         phase = .connecting
+        // Von der Prüfung hängt ab, wohin die Bank zurückleitet.
+        if applicationInfo == nil { await checkApplication() }
+        guard attempt?.state == state else { return }
 
         do {
-            let state = UUID().uuidString
             let result = try await provider.createConnection(institutionID: institution.id, redirectURL: nil, state: state)
-            pendingConnectionID = result.connectionID
-            pendingAuthorizationState = state
+            guard attempt?.state == state else { return }
             phase = .codeExchange(
                 institutionName: institution.name,
                 authURL: result.authorizationURL
             )
         } catch {
-            phase = .failed(String(localized: "Die Verbindung zur Bank konnte nicht initialisiert werden."))
+            guard attempt?.state == state else { return }
+            failSignIn(String(localized: "Die Verbindung zur Bank konnte nicht initialisiert werden."))
         }
+    }
+
+    private func failSignIn(_ message: String) {
+        attempt = nil
+        phase = .failed(message)
     }
 
     // MARK: - Enable Banking: App-Rücksprung
@@ -614,14 +663,16 @@ final class BankConnectModel {
     /// Ist der App-Rücksprung in der Anwendung eingetragen, läuft die
     /// Anmeldung darüber; sonst bleibt alles beim Einfügen der Adresse.
     func adoptAppRedirectIfRegistered(_ info: BankApplicationInfo) {
-        guard canSwitchToAppRedirect,
-              info.redirectURLs.contains(EnableBankingProviderFactory.appRedirectURL),
-              !usesAppRedirect else { return }
+        useAppRedirect(info.redirectURLs.contains(EnableBankingProviderFactory.appRedirectURL))
+    }
+
+    private func useAppRedirect(_ usesApp: Bool) {
+        guard canSwitchToAppRedirect, usesApp != usesAppRedirect else { return }
         provider = EnableBankingProviderFactory(
-            redirectURL: EnableBankingProviderFactory.appRedirectURL,
+            redirectURL: usesApp ? EnableBankingProviderFactory.appRedirectURL : EnableBankingProviderFactory.defaultRedirectURL,
             credentialStore: enableBankingCredentialStore
         ).makeBankDataProvider()
-        usesAppRedirect = true
+        usesAppRedirect = usesApp
     }
 
     /// Eine von der Bank zurückgeschickte App-Adresse (`financetracker://…`)
@@ -644,17 +695,17 @@ final class BankConnectModel {
     /// Extrahiert den `code` aus der eingefügten Redirect-URL (nimmt die
     /// letzte URL im Text) und finalisiert die Verbindung.
     func finishWithRedirectURL(_ text: String) async {
-        guard pendingConnectionID != nil,
-              let institution = selectedInstitution else { return }
+        guard case .codeExchange = phase, let signIn = attempt else { return }
+        let institution = signIn.institution
 
         guard let url = Self.firstURL(in: text),
               let code = url.queryItems?.first(where: { $0.name == "code" })?.value,
               !code.isEmpty else {
-            phase = .failed(String(localized: "In der eingefügten URL fehlt der Parameter „code“. Bitte die komplette URL nach der Bank-Autorisierung einfügen."))
+            failSignIn(String(localized: "In der eingefügten URL fehlt der Parameter „code“. Bitte die komplette URL nach der Bank-Autorisierung einfügen."))
             return
         }
-        if let expected = pendingAuthorizationState, Self.returnedState(in: url.url) != expected {
-            phase = .failed(String(localized: "Die eingefügte URL gehört nicht zu dieser Anmeldung. Bitte die Bank-Autorisierung neu starten und die URL einfügen, die danach erscheint."))
+        guard Self.returnedState(in: url.url) == signIn.state else {
+            failSignIn(String(localized: "Die eingefügte URL gehört nicht zu dieser Anmeldung. Bitte die Bank-Autorisierung neu starten und die URL einfügen, die danach erscheint."))
             return
         }
 
@@ -662,9 +713,8 @@ final class BankConnectModel {
         BankSyncService.logger.info("Autorisierung: Code-Tausch für \(institution.name, privacy: .public) gestartet")
         do {
             let sessionID = try await provider.authorizeSession(code: code)
-            pendingConnectionID = sessionID
             // Einmalwert: nach dem Tausch gilt er für keine weitere Rückkehr.
-            pendingAuthorizationState = nil
+            attempt?.state = nil
             BankSyncService.logger.info("Autorisierung: Session …\(sessionID.suffix(4), privacy: .private(mask: .hash)) angelegt")
 
             let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -672,12 +722,12 @@ final class BankConnectModel {
                 institution: institution,
                 providerConnectionID: sessionID
             )
-            let requestedStart = historyRange.startDate(now: Date())
+            let requestedStart = signIn.historyRange.startDate(now: Date())
             // Nach einer Erneuerung ab dem letzten Abruf weiter (sieben Tage
             // Überlappung, Dubletten fängt der Abgleich), statt den ganzen
             // Zeitraum der Bank erneut zu laden.
-            let resumeStart = requestedStart == nil && renewalPurpose == .reauthorize
-                ? BankSyncService.overlapStart(afterLastSync: renewedLastSync)
+            let resumeStart = requestedStart == nil && signIn.renewal?.purpose == .reauthorize
+                ? BankSyncService.overlapStart(afterLastSync: signIn.renewal?.lastSync)
                 : nil
             // Über den Koordinator: Der automatische Abruf darf die neue
             // Verbindung nicht gleichzeitig abrufen.
@@ -692,19 +742,14 @@ final class BankConnectModel {
                 // bestehende Verbindung derselben Bank bleibt unberührt.
                 BankSyncService.logger.info("Autorisierung: \(institution.name, privacy: .public) lieferte keine Konten, Verbindung verworfen")
                 try? await dependencies.connectionRepository.delete(id: connection.id)
-                pendingConnectionID = nil
-                pendingAuthorizationState = nil
-                renewalPurpose = nil
                 phase = .noAccounts(institutionName: institution.name)
                 dependencies.changeTracker.markChanged()
                 await loadConnections()
                 return
             }
-            historyNotice = Self.historyNotice(requestedStart: requestedStart, earliestDelivered: result.earliestBookingDate)
-            await removeSupersededConnections(keeping: connection)
-            consentValidUntil = try? await dependencies.connectionRepository.connections()
-                .first { $0.id == connection.id }?.consentExpiresAt
-            renewalPurpose = nil
+            attempt?.historyNotice = Self.historyNotice(requestedStart: requestedStart, earliestDelivered: result.earliestBookingDate)
+            attempt?.consentValidUntil = try? await dependencies.connectionRepository
+                .connection(id: connection.id)?.consentExpiresAt
             phase = .success(accountsCreated: result.accountsSynced)
             dependencies.changeTracker.markChanged()
             await loadConnections()
@@ -712,7 +757,7 @@ final class BankConnectModel {
             // Rule 17/§38: Die konkrete Ursache sichtbar machen. Enable
             // Banking meldet im Fehler-Body z. B. abgelaufene Codes.
             BankSyncService.logger.error("Autorisierung fehlgeschlagen: \(BankSyncService.describe(error), privacy: .public)")
-            phase = .failed(Self.authorizationFailureMessage(error))
+            failSignIn(Self.authorizationFailureMessage(error))
         }
     }
 
@@ -741,28 +786,18 @@ final class BankConnectModel {
     /// Zurück zur Bankauswahl, ohne die Freigabe abzuschließen. Die bei
     /// Enable Banking angelegte Anfrage verfällt von selbst.
     func chooseAnotherBank() {
-        selectedInstitution = nil
-        pendingConnectionID = nil
-        pendingAuthorizationState = nil
-        // Eine abgebrochene Erneuerung ist keine mehr: die nächste Wahl
-        // ist eine normale Verbindung.
-        renewalPurpose = nil
-        redirectURLInput = "https://enablebanking.com/redirect"
+        attempt = nil
         showInstitutions()
     }
 
     /// Nach dem Verknüpfen im Control Panel dieselbe Bank erneut freigeben.
     func retryAfterLinkingAccounts() async {
-        guard let institution = selectedInstitution else {
-            showInstitutions()
-            return
-        }
-        await startConnection(for: institution)
+        guard case .noAccounts = phase, let attempt else { return }
+        await signIn(at: attempt.institution, renewal: attempt.renewal)
     }
 
     func retryAfterFailure() async {
         guard case .failed(_, let retry) = phase else { return }
-        renewalPurpose = nil
         switch retry {
         case .credentials:
             phase = .credentials
@@ -782,6 +817,8 @@ final class BankConnectModel {
         defer { connectionsLoadState = failure.map { .failed($0) } ?? .loaded }
         do {
             let fetched = try await dependencies.connectionRepository.connections()
+            let accounts = try await dependencies.accountRepository.accounts()
+            accountCounts = Dictionary(accounts.compactMap(\.connectionID).map { ($0, 1) }, uniquingKeysWith: +)
             connections = fetched.sorted { $0.updatedAt > $1.updatedAt }
         } catch {
             failure = String(localized: "Die Bankverbindungen konnten nicht geladen werden.")
@@ -810,11 +847,21 @@ final class BankConnectModel {
     }
 
     func statusLabel(for connection: Connection, now: Date = Date()) -> String {
-        ConnectionStatusPresentation.label(for: connection, health: health(for: connection, now: now), now: now)
+        ConnectionStatusPresentation.label(
+            for: connection,
+            health: health(for: connection, now: now),
+            now: now,
+            accountCount: accountCounts[connection.id, default: 0]
+        )
     }
 
     func needsReconnect(_ connection: Connection, now: Date = Date()) -> Bool {
-        ConnectionStatusPresentation.needsReconnect(connection, health: health(for: connection, now: now), now: now)
+        ConnectionStatusPresentation.needsReconnect(
+            connection,
+            health: health(for: connection, now: now),
+            now: now,
+            accountCount: accountCounts[connection.id, default: 0]
+        )
     }
 
     /// Erneuter Sync einer bestehenden Connection (read-only: kein neuer
@@ -825,6 +872,7 @@ final class BankConnectModel {
         syncingConnectionID = connection.id
         syncIssues[connection.id] = nil
         syncIssueMessages[connection.id] = nil
+        connectionsActionError = nil
         lastSyncNotice = nil
         defer { syncingConnectionID = nil }
         do {

@@ -114,6 +114,26 @@ struct PlanRecurringPresentationTests {
         ])
     }
 
+    @Test("Alles bezahlt nur, wenn auch Fremdwährungen und Eingänge erledigt sind")
+    func monthStatusCoversEverythingDue() async throws {
+        let now = Self.day(21)
+        let rent = plan("Miete", amount: 985, due: Self.day(2))
+        let software = plan("Software", amount: 20, due: Self.day(5), currency: .usd)
+        let salary = plan("Gehalt", amount: 2850, due: Self.day(20), direction: .income)
+        let paidRent = booking("Miete", amount: -985, on: Self.day(2))
+        let paidSoftware = booking("Software", amount: -20, on: Self.day(5), currency: .usd)
+        let paidSalary = booking("Gehalt", amount: 2850, on: Self.day(20), kind: .income)
+
+        func status(_ plans: [RecurringCommitment], _ bookings: [Transaction]) async throws -> FixkostenModel.MonthStatus {
+            try await loadedModel(try AppDependencies.inMemory(), plans: plans, bookings: bookings, now: now).monthStatus
+        }
+        #expect(try await status([software], []) == .openForeign([.usd]))
+        #expect(try await status([rent, software], []) == .open(985, excluding: [.usd]))
+        #expect(try await status([rent, salary], [paidRent]) == .openIncome)
+        #expect(try await status([rent, software, salary], [paidRent, paidSoftware, paidSalary]) == .settled)
+        #expect(try await status([plan("Steuer", amount: 90, due: Self.day(5, month: 1, year: 2027))], []) == .nothingDue)
+    }
+
     @Test("Erledigt zeigt den echten Umsatz am Buchungstag, auch Gehalt und Fremdwährung")
     func settledUsesActualTransactions() async throws {
         let now = Self.day(21)
@@ -222,8 +242,8 @@ struct PlanRecurringPresentationTests {
         #expect(result.dueCount == 2)
     }
 
-    @Test("Offener Plan ohne Termin bekommt kein erfundenes Datum")
-    func openWithoutDate() async throws {
+    @Test("Plan ohne Termin und ohne Zahlung steht nicht als offen da")
+    func undatedPlanIsNotListed() async throws {
         let now = Self.day(21)
         let model = try await loadedModel(
             try AppDependencies.inMemory(),
@@ -233,9 +253,9 @@ struct PlanRecurringPresentationTests {
 
         let result = present(model, now: now)
 
-        #expect(result.upcoming.map(\.kind) == [.undated])
-        #expect(result.upcoming.first?.items.map(\.date) == [nil])
-        #expect(result.paidCount == 0)
-        #expect(result.dueCount == 1)
+        #expect(result.upcoming.isEmpty)
+        #expect(result.dueCount == 0)
+        #expect(model.openTotal == 0)
+        #expect(model.monthlyTotal == 77)
     }
 }

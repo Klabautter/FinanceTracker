@@ -133,6 +133,21 @@ struct BudgetForeignCurrencyTests {
         #expect(result.excludedCurrencies == [exotic])
     }
 
+    @Test("Umbuchungen und Einnahmen ohne Kurs fehlen dem Budget nicht", arguments: [
+        TransactionKind.transfer, .income
+    ])
+    func neutralForeignTransactionIsNotReported(kind: TransactionKind) {
+        var transaction = txn(
+            merchant: "Eigenes Konto", amount: 100, currency: CurrencyCode("XYZ"), day: 4, categoryID: categoryID
+        )
+        transaction.kind = kind
+        let result = calculator.result(
+            budget: eurBudget, transactions: [transaction], splitLines: [], period: period
+        )
+        #expect(result.contributions.isEmpty)
+        #expect(result.excludedCurrencies.isEmpty)
+    }
+
     @Test("Nicht passende Transaktionen erzeugen keine Fremdwährungs-Meldung")
     func unrelatedForeignTransactionIsNotReported() {
         let exotic = CurrencyCode("XYZ")

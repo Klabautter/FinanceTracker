@@ -3,6 +3,13 @@ import Testing
 
 @testable import FinanceTracker
 
+/// Das gemeinsame Speichern scheitert, Einzelzugriffe gelingen.
+private struct FailingSaveTransactionRepository: ForwardingTransactionRepository {
+    struct SaveFailed: Error {}
+    let base: any TransactionRepository
+    func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws { throw SaveFailed() }
+}
+
 @Suite("Bargeldabhebung → Geldbeutel")
 struct CashWithdrawalTests {
     private func txn(_ amount: String, account: UUID, description: String?, merchant: String? = nil, currency: CurrencyCode = .eur, status: TransactionStatus = .booked) -> Transaction {
@@ -69,6 +76,31 @@ struct CashWithdrawalTests {
         await model.load()
         let summary = try #require(await MainActor.run { model.accounts.first { $0.id == cash.id } })
         #expect(summary.balance?.amount == 120)
+    }
+
+    @Test("Scheitert das Speichern, bleibt keine halbe Umbuchung; der nächste Versuch legt beides an")
+    func failedMirrorLeavesNothingBehind() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([giro, cash])
+        let withdrawal = txn("-100", account: giro.id, description: "GELDAUTOMAT 4711")
+        try await dependencies.transactionRepository.upsert([withdrawal])
+
+        let failing = MirrorCashWithdrawal(dependencies: dependencies.replacing(
+            transactions: FailingSaveTransactionRepository(base: dependencies.transactionRepository)
+        ))
+        await #expect(throws: FailingSaveTransactionRepository.SaveFailed.self) {
+            _ = try await failing.mirror(withdrawal, into: cash, sourceAccountName: giro.name)
+        }
+        #expect(try await dependencies.transactionRepository.count() == 1)
+        #expect(try await dependencies.transactionAnnotationRepository.annotation(transactionID: withdrawal.id)?.manualKindOverride == nil)
+
+        guard case .created = try await MirrorCashWithdrawal(dependencies: dependencies)
+            .mirror(withdrawal, into: cash, sourceAccountName: giro.name) else {
+            Issue.record("Erwartet .created"); return
+        }
+        #expect(try await dependencies.transactionAnnotationRepository.annotation(transactionID: withdrawal.id)?.manualKindOverride == .transfer)
     }
 
     @Test("Fremdwährung, Einnahmen und Buchungen des Bargeldkontos selbst werden nicht gespiegelt")

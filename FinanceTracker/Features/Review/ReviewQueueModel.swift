@@ -122,7 +122,8 @@ final class ReviewQueueModel {
 
     // MARK: - Nachladen bei Datenänderungen
 
-    /// Revision, deren Stand die Liste zeigt (`nil` = noch nie geladen).
+    /// Revision, deren Stand die Liste zeigt (`nil` = noch nicht geladen oder
+    /// gerade beim Laden).
     private(set) var loadedRevision: Int?
 
     var dataRevision: Int { dependencies.changeTracker.revision }
@@ -139,9 +140,7 @@ final class ReviewQueueModel {
     /// Eigene Änderung melden: Übersicht und Analyse laden nach, die
     /// Prüfliste selbst nur, wenn sie ohnehin veraltet war.
     private func markLocallyChanged() {
-        let wasCurrent = loadedRevision == dataRevision
-        dependencies.changeTracker.markChanged()
-        if wasCurrent { loadedRevision = dataRevision }
+        dependencies.changeTracker.markChanged(shownBy: &loadedRevision)
     }
 
     func load() async {
@@ -150,6 +149,9 @@ final class ReviewQueueModel {
 
     private func loadOnce() async -> String? {
         let revision = dataRevision
+        // Eine eigene Änderung während des Ladens steht evtl. nicht im
+        // Ergebnis; ohne aktuellen Stand lädt die Liste danach noch einmal.
+        loadedRevision = nil
         var failure: String?
         defer { if failure == nil { loadedRevision = revision } }
 
@@ -430,7 +432,7 @@ final class ReviewQueueModel {
         let accepted = bulkAcceptableEntries.compactMap { entry in
             suggestions[entry.id].map { (entry: entry, categoryID: $0.categoryID) }
         }
-        let undoChange: ReviewUndoChange
+        let undoChange: TransactionEditChange
         switch scope {
         case .transactionOnly:
             undoChange = await assignSuggestedTransactions(
@@ -443,9 +445,9 @@ final class ReviewQueueModel {
     }
 
     /// Schreibt alle Einzelzuordnungen in einem Vorgang (ganz oder gar nicht).
-    private func assignSuggestedTransactions(_ suggested: [Transaction.ID: Category.ID]) async -> ReviewUndoChange {
+    private func assignSuggestedTransactions(_ suggested: [Transaction.ID: Category.ID]) async -> TransactionEditChange {
         let targets = suggested.filter { !processingTransactionIDs.contains($0.key) }
-        guard !targets.isEmpty else { return ReviewUndoChange() }
+        guard !targets.isEmpty else { return TransactionEditChange() }
         let operationIDs = Set(targets.keys)
         processingTransactionIDs.formUnion(operationIDs)
         defer { processingTransactionIDs.subtract(operationIDs) }
@@ -454,37 +456,26 @@ final class ReviewQueueModel {
         let allowed = Set(hierarchy.assignableCategories(in: categories).map(\.id))
         guard targets.values.allSatisfy(allowed.contains) else {
             actionError = String(localized: "Diese Kategorie kann Transaktionen nicht direkt zugewiesen werden.")
-            return ReviewUndoChange()
+            return TransactionEditChange()
         }
         do {
-            // Vollständige Buchungen laden (leichte Projection nie
-            // zurückschreiben). Inzwischen anders zugeordnete bleiben.
-            let now = Date()
-            let updates = try await dependencies.transactionRepository.transactions(ids: operationIDs)
-                .compactMap { stored -> Transaction? in
-                    guard stored.categoryID == nil, let categoryID = targets[stored.id] else { return nil }
-                    var updated = stored
-                    updated.categoryID = categoryID
-                    updated.updatedAt = now
-                    return updated
-                }
-            if !updates.isEmpty {
-                try await dependencies.transactionRepository.upsert(updates)
-                let updatedIDs = Set(updates.map(\.id))
-                applyAssignedCategories(targets.filter { updatedIDs.contains($0.key) })
+            // Inzwischen anders zugeordnete Buchungen bleiben.
+            var change = TransactionEditChange()
+            try await change.write(operationIDs, category: { $0.categoryID ?? targets[$0.id] }, using: dependencies)
+            let writtenIDs = change.transactionIDs
+            if !writtenIDs.isEmpty {
+                applyAssignedCategories(targets.filter { writtenIDs.contains($0.key) })
                 markLocallyChanged()
             }
             actionError = nil
-            if updates.count < targets.count {
+            if writtenIDs.count < targets.count {
                 // Die Liste war veraltet: Bestand neu lesen.
                 await load()
             }
-            return ReviewUndoChange(categories: updates.map {
-                .init(transactionID: $0.id, previous: nil, updated: $0.categoryID)
-            })
+            return change
         } catch {
             actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
-            return ReviewUndoChange()
+            return TransactionEditChange()
         }
     }
 
@@ -492,8 +483,8 @@ final class ReviewQueueModel {
     /// Geschwister ihren `.uncategorized`-Grund und werden übersprungen.
     private func assignSuggestedMerchants(
         _ accepted: [(entry: ReviewQueueEntry, categoryID: Category.ID)]
-    ) async -> ReviewUndoChange {
-        var undoChange = ReviewUndoChange()
+    ) async -> TransactionEditChange {
+        var undoChange = TransactionEditChange()
         var firstError: String?
         for (entry, categoryID) in accepted {
             let stillOpen = items.contains {
@@ -557,27 +548,10 @@ final class ReviewQueueModel {
     /// schreibt direkt über die Repositories und braucht dieses Model nicht:
     /// ⌘Z wirkt auch, nachdem die Prüfliste geschlossen wurde. Ist sie noch
     /// offen, lädt sie über die neue Datenrevision nach.
-    private func registerUndo(_ change: ReviewUndoChange, name: String) {
-        guard !change.isEmpty else { return }
-        let dependencies = self.dependencies
-        dependencies.undoService.register(
-            name: name,
-            owner: session,
-            revert: { [weak self] in
-                do {
-                    try await change.revert(using: dependencies)
-                } catch {
-                    self?.actionError = String(localized: "Rückgängig konnte nicht angewendet werden.")
-                }
-            },
-            apply: { [weak self] in
-                do {
-                    try await change.apply(using: dependencies)
-                } catch {
-                    self?.actionError = String(localized: "Änderung konnte nicht gespeichert werden.")
-                }
-            }
-        )
+    private func registerUndo(_ change: TransactionEditChange, name: String) {
+        dependencies.undoService.register(change, name: name, owner: session, using: dependencies) { [weak self] failure in
+            if let failure { self?.actionError = failure }
+        }
     }
 
     func assignCategory(
@@ -595,8 +569,8 @@ final class ReviewQueueModel {
         _ transaction: Transaction,
         categoryID: UUID,
         scope: CategoryAssignmentScope
-    ) async -> ReviewUndoChange {
-        var undoChange = ReviewUndoChange()
+    ) async -> TransactionEditChange {
+        var undoChange = TransactionEditChange()
         let operationIDs: Set<Transaction.ID>
         if scope == .merchant {
             operationIDs = matchingUncategorizedTransactionIDs(for: transaction)
@@ -611,63 +585,30 @@ final class ReviewQueueModel {
             return undoChange
         }
         do {
-            // Die Buchung stammt aus der leichten Projection: vor einer
-            // Mutation die vollständige Transaktion laden, damit keine
-            // Felder der Persistenz verloren gehen.
-            guard var updated = try await dependencies.transactionRepository.transaction(id: transaction.id) else {
+            guard let updated = try await undoChange.write(
+                [transaction.id], category: { _ in categoryID }, using: dependencies
+            ).first else {
                 actionError = String(localized: "Die Transaktion konnte nicht geladen werden.")
                 return undoChange
             }
-            let previousCategoryID = updated.categoryID
-            updated.categoryID = categoryID
-            updated.updatedAt = Date()
-
-            try await dependencies.transactionRepository.upsert([updated])
-            var affectedIDs: Set<Transaction.ID> = [updated.id]
-            undoChange.categories.append(
-                .init(transactionID: updated.id, previous: previousCategoryID, updated: categoryID)
-            )
-
+            // Die Buchung ist zugeordnet, auch wenn die Merkregel scheitert.
+            var ruleFailure: String?
             if scope == .merchant {
-                let existingRules = try await dependencies.ruleRepository.rules()
-                guard let rule = CategoryRule.makeFromCorrection(
-                    transaction: updated,
-                    categoryID: categoryID,
-                    existingRules: existingRules
-                ) else {
-                    actionError = String(localized: "Für diesen Händler kann keine sichere Merkregel angelegt werden.")
-                    applyAssignedCategories([updated.id: categoryID])
-                    markLocallyChanged()
-                    return undoChange
+                do {
+                    let learned = try await undoChange.learnMerchant(of: updated, categoryID: categoryID, using: dependencies)
+                    if !learned {
+                        ruleFailure = String(localized: "Für diesen Händler kann keine sichere Merkregel angelegt werden.")
+                    }
+                } catch {
+                    ruleFailure = String(localized: "Die Regel konnte nicht gespeichert werden.")
                 }
-                let previousRule = existingRules.first(where: { $0.id == rule.id })
-                if previousRule != rule {
-                    try await dependencies.ruleRepository.upsert([rule])
-                    undoChange.rules.append(.init(previous: previousRule, updated: rule))
-                }
-                // Die Regel ordnet nur bislang unkategorisierte Buchungen zu.
-                let ruleAssignedIDs = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
-                    matching: [rule],
-                    assignableCategoryIDs: [categoryID]
-                )
-                undoChange.categories += ruleAssignedIDs.subtracting([updated.id]).sorted { $0.uuidString < $1.uuidString }.map {
-                    .init(transactionID: $0, previous: nil, updated: categoryID)
-                }
-                affectedIDs.formUnion(ruleAssignedIDs)
             }
-
-            applyAssignedCategories(Dictionary(uniqueKeysWithValues: affectedIDs.map { ($0, categoryID) }))
-            actionError = nil
+            let assignedIDs = undoChange.transactionIDs.union([updated.id])
+            applyAssignedCategories(Dictionary(uniqueKeysWithValues: assignedIDs.map { ($0, categoryID) }))
+            actionError = ruleFailure
             markLocallyChanged()
         } catch {
-            if undoChange.categories.isEmpty {
-                actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
-            } else {
-                // Die Buchung ist zugeordnet, nur die Merkregel fehlt.
-                applyAssignedCategories([transaction.id: categoryID])
-                actionError = String(localized: "Die Regel konnte nicht gespeichert werden.")
-                markLocallyChanged()
-            }
+            actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
         }
         return undoChange
     }
@@ -676,17 +617,13 @@ final class ReviewQueueModel {
         guard processingTransactionIDs.insert(transaction.id).inserted else { return }
         defer { processingTransactionIDs.remove(transaction.id) }
         do {
-            let previousAnnotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: transaction.id)
-            var annotation = previousAnnotation ?? .legacyFallback(for: transaction)
-            annotation.reviewed = true
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            registerUndo(
-                ReviewUndoChange(annotations: [
-                    .init(previous: previousAnnotation, updated: annotation)
-                ]),
-                name: String(localized: "Prüfstatus")
-            )
+            var change = TransactionEditChange()
+            let stored = try await change.write([transaction.id], annotation: { $0.reviewed = true }, using: dependencies)
+            guard !stored.isEmpty else {
+                actionError = String(localized: "Die Transaktion konnte nicht geladen werden.")
+                return
+            }
+            registerUndo(change, name: String(localized: "Prüfstatus"))
             items.removeAll { $0.transaction.id == transaction.id }
             actionError = nil
             markLocallyChanged()
@@ -720,43 +657,25 @@ final class ReviewQueueModel {
         processingTransactionIDs.formUnion(operationIDs)
         defer { processingTransactionIDs.subtract(operationIDs) }
         do {
-            let transfersCategory = try await dependencies.categoryRepository.categories()
-                .first { $0.id == Category.transfers.id }
-
-            // Vollständige Transaktionen laden (leichte Projection
-            // nie zurückschreiben).
-            guard let main = try await dependencies.transactionRepository.transaction(id: transaction.id) else {
+            let hasTransfersCategory = try await dependencies.categoryRepository.categories()
+                .contains { $0.id == Category.transfers.id }
+            guard try await dependencies.transactionRepository.transaction(id: transaction.id) != nil else {
                 actionError = String(localized: "Die Transaktion konnte nicht geladen werden.")
                 return
             }
-            var pair = [main]
-            if let linkedTransactionID,
-               let linked = try await dependencies.transactionRepository.transaction(id: linkedTransactionID) {
-                pair.insert(linked, at: 0)
-            }
-            var updates: [Transaction] = []
-            var annotations: [TransactionAnnotation] = []
-            var undoChange = ReviewUndoChange()
-            for var updated in pair {
-                let previousAnnotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: updated.id)
-                var annotation = previousAnnotation ?? .legacyFallback(for: updated)
-                annotation.manualKindOverride = .transfer
-                annotation.reviewed = true
-                annotation.updatedAt = Date()
-                annotations.append(annotation)
-                undoChange.annotations.append(.init(previous: previousAnnotation, updated: annotation))
-                if let cat = transfersCategory {
-                    undoChange.categories.append(.init(transactionID: updated.id, previous: updated.categoryID, updated: cat.id))
-                    updated.categoryID = cat.id
-                }
-                updated.updatedAt = Date()
-                updates.append(updated)
-            }
-
-            try await dependencies.transactionRepository.upsert(updates)
-            try await dependencies.transactionAnnotationRepository.upsert(annotations)
-            registerUndo(undoChange, name: String(localized: "Umbuchung bestätigen"))
-            let affectedIDs = Set(updates.map(\.id))
+            // Beide Seiten samt Annotationen in einem Vorgang.
+            var change = TransactionEditChange()
+            let stored = try await change.write(
+                operationIDs,
+                category: { hasTransfersCategory ? Category.transfers.id : $0.categoryID },
+                annotation: {
+                    $0.manualKindOverride = .transfer
+                    $0.reviewed = true
+                },
+                using: dependencies
+            )
+            registerUndo(change, name: String(localized: "Umbuchung bestätigen"))
+            let affectedIDs = Set(stored.map(\.id))
             items.removeAll { affectedIDs.contains($0.transaction.id) }
             actionError = nil
             markLocallyChanged()

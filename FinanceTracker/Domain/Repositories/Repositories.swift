@@ -5,6 +5,11 @@ struct TransactionPage: Sendable, Equatable {
     let hasMore: Bool
 }
 
+enum TransactionMergeError: Error, Equatable {
+    /// Eine entfernte Buchung verweist auf keine der behaltenen.
+    case missingKeptTransaction
+}
+
 protocol TransactionRepository: Sendable {
     func transactionPage(
         matching query: TransactionQuery,
@@ -17,10 +22,18 @@ protocol TransactionRepository: Sendable {
     func recentTransactions(limit: Int) async throws -> [Transaction]
     func transaction(id: UUID) async throws -> Transaction?
     func upsert(_ transactions: [Transaction]) async throws
+    /// Speichert Buchungen und Annotationen gemeinsam, ganz oder gar nicht.
+    func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws
+    /// Führt doppelte Buchungen in einem Schreibvorgang zusammen, ganz oder
+    /// gar nicht: speichert die behaltenen Buchungen, hängt alles vom Nutzer
+    /// Angelegte (Annotation, Splits, Anteile, Belege, Sammlungs-Overrides,
+    /// Zahlungszuordnungen) um, wo die behaltene Buchung nichts Eigenes hat,
+    /// und löscht die übrigen.
+    /// - Parameter removing: entfernte ID → ID einer Buchung aus `kept`.
+    func mergeTransactions(into kept: [Transaction], removing: [Transaction.ID: Transaction.ID]) async throws
     /// Entfernt einzelne Buchungen samt abhängiger Zeilen (atomar).
     func deleteTransactions(ids: Set<UUID>) async throws
     func count() async throws -> Int
-    func deleteAll() async throws
 
     /// Leichte Review-Projection (globale Kandidaten
     /// ohne Full-Domain-Hydration).
@@ -84,7 +97,6 @@ protocol TransactionAnnotationRepository: Sendable {
     func annotation(transactionID: UUID) async throws -> TransactionAnnotation?
     func upsert(_ annotations: [TransactionAnnotation]) async throws
     func delete(transactionID: UUID) async throws
-    func deleteAll() async throws
 }
 
 protocol TransactionCollectionRepository: Sendable {
@@ -93,7 +105,6 @@ protocol TransactionCollectionRepository: Sendable {
     func upsert(_ collections: [TransactionCollection]) async throws
     /// Löscht zuerst alle Overrides der Collection.
     func delete(id: UUID) async throws
-    func deleteAll() async throws
 }
 
 protocol TransactionCollectionOverrideRepository: Sendable {
@@ -101,7 +112,6 @@ protocol TransactionCollectionOverrideRepository: Sendable {
     func allOverrides() async throws -> [TransactionCollectionOverride]
     func upsert(_ overrides: [TransactionCollectionOverride]) async throws
     func delete(collectionID: UUID, transactionID: UUID) async throws
-    func deleteAll() async throws
 }
 
 extension TransactionAnnotationRepository {
@@ -122,7 +132,6 @@ extension TransactionAnnotationRepository {
 
 protocol TransactionSplitRepository: Sendable {
     func allSplitLines() async throws -> [TransactionSplitLine]
-    func deleteAll() async throws
     func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine]
     func splitLines(parentTransactionIDs: Set<UUID>) async throws -> [TransactionSplitLine]
     func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws
@@ -136,17 +145,17 @@ protocol SharedExpenseShareRepository: Sendable {
     func shares(transactionID: UUID) async throws -> [SharedExpenseShare]
     func upsert(_ shares: [SharedExpenseShare]) async throws
     func delete(id: UUID) async throws
-    func deleteAll() async throws
 }
 
 protocol RecurringCommitmentRepository: Sendable {
     func commitments() async throws -> [RecurringCommitment]
     func upsert(_ commitments: [RecurringCommitment]) async throws
     func delete(id: UUID) async throws
-    func deleteAll() async throws
 
     func occurrences(commitmentID: UUID) async throws -> [RecurringOccurrence]
     func allOccurrences() async throws -> [RecurringOccurrence]
+    /// Eine Zuordnung je Zahlungsplan und Buchung: Ein zweiter Aufruf für
+    /// dasselbe Paar legt nichts doppelt an.
     func addOccurrence(_ occurrence: RecurringOccurrence) async throws
     func removeOccurrence(id: UUID) async throws
 }
@@ -156,9 +165,6 @@ protocol TransactionAttachmentRepository: Sendable {
     func allAttachments() async throws -> [TransactionAttachment]
     func add(_ attachment: TransactionAttachment) async throws
     func delete(id: UUID) async throws
-    /// Alle Attachment-Metadaten entfernen (Dateien orchestriert
-    /// der Aufrufer, damit Dateisystem + Metadaten konsistent bleiben).
-    func deleteAll() async throws
 }
 
 protocol AccountRepository: Sendable {
@@ -166,7 +172,6 @@ protocol AccountRepository: Sendable {
     func account(id: UUID) async throws -> Account?
     func account(providerAccountID: String, connectionID: UUID) async throws -> Account?
     func upsert(_ accounts: [Account]) async throws
-    func deleteAll() async throws
 
     /// Entfernt ein Konto zusammen mit allen seinen Buchungen (atomar).
     func deleteAccountWithTransactions(id: UUID) async throws
@@ -179,7 +184,6 @@ protocol AccountRepository: Sendable {
 protocol CategoryRepository: Sendable {
     func categories() async throws -> [Category]
     func upsert(_ categories: [Category]) async throws
-    func deleteAll() async throws
 
     func usageCounts() async throws -> [UUID: Int]
 
@@ -193,7 +197,6 @@ protocol CategoryRepository: Sendable {
 protocol MerchantRepository: Sendable {
     func merchants() async throws -> [Merchant]
     func upsert(_ merchants: [Merchant]) async throws
-    func deleteAll() async throws
     /// Löscht den Händler nur, wenn auf diesem Gerät nichts mehr auf ihn
     /// verweist. Gibt `false` zurück, wenn er bleibt (noch referenziert oder
     /// nicht vorhanden); Verweise werden nie umgeschrieben.
@@ -215,15 +218,12 @@ protocol ConnectionRepository: Sendable {
     /// Verbindung gespeichert und die Verbindung gelöscht, alles in einem
     /// Schreibvorgang (ganz oder gar nicht).
     func disconnect(id: UUID) async throws
-    /// Alle Connections entfernen (nicht die Keychain-Credentials).
-    func deleteAll() async throws
 }
 
 protocol BudgetRepository: Sendable {
     func budgets() async throws -> [Budget]
     func upsert(_ budgets: [Budget]) async throws
     func delete(id: UUID) async throws
-    func deleteAll() async throws
 
     func amountHistory(budgetID: UUID?) async throws -> [BudgetAmountHistory]
     func upsertAmountHistory(_ entry: BudgetAmountHistory) async throws
@@ -240,7 +240,6 @@ protocol TagRepository: Sendable {
     func upsert(_ tags: [Tag]) async throws
     func delete(id: UUID) async throws
     func usageCounts() async throws -> [UUID: Int]
-    func deleteAll() async throws
 }
 
 /// Schlanke Bewegungszeile für Kontostände.

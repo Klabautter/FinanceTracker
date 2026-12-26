@@ -5,8 +5,8 @@ import Foundation
 /// wenn zwei Geräte dieselbe Buchung abrufen und sich danach abgleichen: Der
 /// Abgleich ordnet Buchungen nach ihrer UUID zu.
 ///
-/// Die älteste Zeile bleibt (Kategorie, Notiz, Tags des Nutzers), die
-/// Provider-Fakten kommen von der neuesten. Idempotent.
+/// Die älteste Zeile bleibt, die Provider-Fakten kommen von der neuesten.
+/// Was der Nutzer an den übrigen angelegt hat, zieht mit um. Idempotent.
 struct EnableBankingExternalIDMigration: Sendable {
     let transactionRepository: any TransactionRepository
 
@@ -49,40 +49,43 @@ struct EnableBankingExternalIDMigration: Sendable {
     }
 
     private func merge(_ transactions: [Transaction]) async throws -> Outcome {
-        var updates: [Transaction] = []
-        var deletions = Set<UUID>()
-        var outcome = Outcome()
+        var keptRows: [Transaction] = []
+        var removing: [Transaction.ID: Transaction.ID] = [:]
         for rows in Self.groups(of: transactions).values where rows.count > 1 {
-            let ordered = rows.sorted { $0.createdAt < $1.createdAt }
-            guard var kept = ordered.first, let newest = ordered.last else { continue }
+            let ordered = rows.sorted(by: Self.isOlder)
+            guard var kept = ordered.first else { continue }
             // Nur echte Doppelte zusammenführen: gleicher Betrag, gleicher Tag.
             let duplicates = ordered.dropFirst().filter { Self.isSameBooking($0, kept) }
-            if !duplicates.isEmpty, Self.isSameBooking(newest, kept) {
-                kept.rawMerchantName = newest.rawMerchantName
-                kept.merchantID = newest.merchantID
-                kept.merchantDisplayName = newest.merchantDisplayName
-                kept.rawDescription = newest.rawDescription ?? kept.rawDescription
-                kept.sourceFingerprint = newest.sourceFingerprint
-                if kept.categoryID == nil {
-                    kept.categoryID = newest.categoryID
-                    kept.kind = newest.kind
-                }
-                kept.updatedAt = Date()
-                updates.append(kept)
+            guard let newest = duplicates.last else { continue }
+            kept.rawMerchantName = newest.rawMerchantName
+            kept.merchantID = newest.merchantID
+            kept.merchantDisplayName = newest.merchantDisplayName
+            kept.rawDescription = newest.rawDescription ?? kept.rawDescription
+            kept.sourceFingerprint = newest.sourceFingerprint
+            // Beide Geräte ordnen nach denselben Regeln ein. Weichen die
+            // Kategorien ab, hat der Nutzer eine geändert: Die letzte gilt.
+            if let categorized = ([kept] + duplicates).filter({ $0.categoryID != nil })
+                .max(by: { $0.updatedAt < $1.updatedAt }) {
+                kept.categoryID = categorized.categoryID
+                kept.kind = categorized.kind
             }
+            kept.updatedAt = Date()
+            keptRows.append(kept)
             for duplicate in duplicates {
-                deletions.insert(duplicate.id)
-                outcome.merged += 1
+                removing[duplicate.id] = kept.id
             }
         }
+        guard !removing.isEmpty else { return Outcome() }
+        try await transactionRepository.mergeTransactions(into: keptRows, removing: removing)
+        return Outcome(merged: removing.count)
+    }
 
-        if !deletions.isEmpty {
-            try await transactionRepository.deleteTransactions(ids: deletions)
-        }
-        if !updates.isEmpty {
-            try await transactionRepository.upsert(updates)
-        }
-        return outcome
+    /// Auf beiden Geräten dieselbe Reihenfolge, sonst löschte jedes die Zeile,
+    /// die das andere behält. Der Abgleich überträgt nur ganze Sekunden.
+    private static func isOlder(_ lhs: Transaction, _ rhs: Transaction) -> Bool {
+        let left = lhs.createdAt.timeIntervalSince1970.rounded(.down)
+        let right = rhs.createdAt.timeIntervalSince1970.rounded(.down)
+        return left == right ? lhs.id.uuidString < rhs.id.uuidString : left < right
     }
 
     /// Gruppen je Konto + Währung + ID (nur Enable-Banking-Zeilen).

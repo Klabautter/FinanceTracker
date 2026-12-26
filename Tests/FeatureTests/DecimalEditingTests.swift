@@ -50,6 +50,23 @@ struct DecimalEditingTests {
         #expect(DecimalParser.parse(".") == nil)
     }
 
+    @Test("Parser: fehlerhafte Tausendergruppen werden abgelehnt, nicht verklebt oder abgeschnitten",
+          arguments: ["1.234.56", "12.34.5", "1,234,56", "1.234,567,89", "1,234.567,89", "12 34,5", "1'23"])
+    func malformedGroupsYieldNil(input: String) {
+        #expect(DecimalParser.parse(input) == nil)
+        #expect(DecimalParser.parse(input, decimalSeparator: ",") == nil)
+        #expect(DecimalParser.parse(input, decimalSeparator: ".") == nil)
+    }
+
+    @Test("Parser: Zwischenstände beim Tippen und führende Null bleiben lesbar")
+    func partialInput() {
+        #expect(DecimalParser.parse("5,", decimalSeparator: ",") == 5)
+        #expect(DecimalParser.parse("1.234,", decimalSeparator: ",") == 1234)
+        #expect(DecimalParser.parse(",5", decimalSeparator: ",") == Decimal(string: "0.5"))
+        #expect(DecimalParser.parse("1'234.50") == Decimal(string: "1234.5"))
+        #expect(DecimalParser.parse("0.125", decimalSeparator: ",") == Decimal(string: "0.125"))
+    }
+
     // MARK: - Budget Edit Semantik (§30-32)
 
     @MainActor

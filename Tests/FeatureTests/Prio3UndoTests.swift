@@ -309,6 +309,87 @@ struct Prio3UndoTests {
         #expect(model.loadedRevision == model.dataRevision)
     }
 
+    // MARK: - Spätere Änderungen bleiben
+
+    @Test("Kategorie zurücknehmen und wiederholen lässt eine inzwischen gebuchte Vormerkung gebucht", arguments: [false, true])
+    func categoryUndoKeepsBankFacts(bulk: Bool) async throws {
+        let fixture = try await makeFixture()
+        let repository = fixture.dependencies.transactionRepository
+        var pending = transaction("Bäcker", categoryID: nil, in: fixture)
+        pending.source = .openBanking
+        pending.status = .pending
+        pending.bookedAt = nil
+        pending.authorizedAt = Date()
+        try await repository.upsert([pending])
+        let list = TransactionsModel(dependencies: fixture.dependencies)
+        await list.refresh()
+        if bulk {
+            await list.bulkChangeCategory(fixture.food.id, for: [pending.id])
+        } else {
+            await list.changeCategory(pending, to: fixture.food.id)
+        }
+
+        // Der Bankabruf bucht die Vormerkung.
+        var booked = try #require(await repository.transaction(id: pending.id))
+        booked.status = .booked
+        booked.bookedAt = Date()
+        booked.sourceFingerprint = "gebucht"
+        try await repository.upsert([booked])
+
+        await list.undo()
+        var stored = try #require(await repository.transaction(id: pending.id))
+        #expect(stored.categoryID == nil)
+        #expect(stored.status == .booked)
+        #expect(stored.bookedAt != nil)
+        #expect(stored.sourceFingerprint == "gebucht")
+
+        await list.redo()
+        stored = try #require(await repository.transaction(id: pending.id))
+        #expect(stored.categoryID == fixture.food.id)
+        #expect(stored.status == .booked)
+    }
+
+    @Test("Prüfstatus zurücknehmen lässt die später gutgeschriebene Abhebung eine Umbuchung")
+    func reviewUndoKeepsLaterKind() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([cash])
+        let withdrawal = transaction("Geldautomat", categoryID: nil, in: fixture)
+        try await dependencies.transactionRepository.upsert([withdrawal])
+
+        await ReviewQueueModel(dependencies: dependencies).markReviewed(withdrawal)
+        let list = TransactionsModel(dependencies: dependencies)
+        await list.refresh()
+        await list.mirrorCashWithdrawal(try #require(list.transaction(withID: withdrawal.id)), into: cash)
+        await list.undo()
+
+        let annotation = try #require(
+            await dependencies.transactionAnnotationRepository.annotation(transactionID: withdrawal.id)
+        )
+        #expect(annotation.manualKindOverride == .transfer)
+        #expect(!annotation.reviewed)
+    }
+
+    @Test("Zuordnung zurücknehmen lässt eine inzwischen bearbeitete neue Händler-Regel stehen")
+    func undoKeepsEditedRule() async throws {
+        let fixture = try await makeFixture()
+        let dependencies = fixture.dependencies
+        try await seedSuggestionHistory(in: fixture)
+        let rulesBefore = Set(try await dependencies.ruleRepository.rules())
+        let model = ReviewQueueModel(dependencies: dependencies)
+        await model.load()
+        await model.acceptSuggestion(try #require(model.bulkAcceptableEntries.first), scope: .merchant)
+        var edited = try #require(await dependencies.ruleRepository.rules().first { !rulesBefore.contains($0) })
+        edited.enabled = false
+        try await dependencies.ruleRepository.upsert([edited])
+
+        await dependencies.undoService.undo()
+
+        #expect(try await dependencies.ruleRepository.rules().contains(edited))
+        #expect(try await uncategorizedCount(dependencies) == 3)
+    }
+
     // MARK: - Verlauf
 
     @Test("Ein Verlauf für alle: Namen folgen der Stack-Spitze über Bereiche hinweg")

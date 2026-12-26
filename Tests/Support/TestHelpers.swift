@@ -21,7 +21,9 @@ extension AppDependencies {
         categories: (any CategoryRepository)? = nil,
         rules: (any CategoryRuleRepository)? = nil,
         importBatches: (any ImportBatchRepository)? = nil,
-        splits: (any TransactionSplitRepository)? = nil
+        splits: (any TransactionSplitRepository)? = nil,
+        connections: (any ConnectionRepository)? = nil,
+        commitments: (any RecurringCommitmentRepository)? = nil
     ) -> AppDependencies {
         AppDependencies(
             transactionRepository: transactions ?? transactionRepository,
@@ -33,12 +35,12 @@ extension AppDependencies {
             merchantRepository: merchantRepository,
             ruleRepository: rules ?? ruleRepository,
             importBatchRepository: importBatches ?? importBatchRepository,
-            connectionRepository: connectionRepository,
+            connectionRepository: connections ?? connectionRepository,
             budgetRepository: budgetRepository,
             tagRepository: tagRepository,
             transactionSplitRepository: splits ?? transactionSplitRepository,
             sharedExpenseShareRepository: sharedExpenseShareRepository,
-            recurringCommitmentRepository: recurringCommitmentRepository,
+            recurringCommitmentRepository: commitments ?? recurringCommitmentRepository,
             transactionAttachmentRepository: transactionAttachmentRepository,
             bankProviderFactory: bankProviderFactory,
             importProviders: importProviders,
@@ -46,6 +48,7 @@ extension AppDependencies {
             baseCurrency: baseCurrency,
             notificationScheduler: notificationScheduler,
             fxRateProvider: fxRateProvider,
+            backupRestoreService: backupRestoreService,
             preferences: preferences
         )
     }

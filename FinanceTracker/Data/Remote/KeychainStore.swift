@@ -5,6 +5,13 @@ enum KeychainError: Error {
     case unexpectedStatus(OSStatus)
 }
 
+/// Ablage für Geheimnisse; Tests nutzen eine im Arbeitsspeicher.
+protocol KeychainStoring: Sendable {
+    func save(_ value: String, account: String) throws
+    func readResult(account: String) -> KeychainStore.ReadResult
+    func delete(account: String)
+}
+
 /// WP-MacUX (Keychain-Prompt bei Bankverbindungen): Gespeichert wird
 /// primär im Data-Protection-Keychain (`kSecUseDataProtectionKeychain`).
 /// Dort hängt der Zugriff am Application-Identifier statt an der ACL des
@@ -15,7 +22,7 @@ enum KeychainError: Error {
 /// zurück; ein dort gefundener Eintrag wird best-effort in den
 /// DP-Keychain migriert, damit Legacy-Installationen einmalig migrieren
 /// und danach prompt-frei laufen.
-struct KeychainStore: Sendable {
+struct KeychainStore: KeychainStoring {
     let service: String
     /// Synchronisiert den Eintrag Ende-zu-Ende-verschlüsselt über den
     /// iCloud-Schlüsselbund (Mac ↔ iPhone). Erfordert Data-Protection-Keychain.

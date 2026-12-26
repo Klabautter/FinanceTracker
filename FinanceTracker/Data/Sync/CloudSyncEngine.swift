@@ -20,11 +20,8 @@ actor CloudSyncEngine {
 
     private let changeTracker: DataChangeTracker
     private let transactionRepository: any TransactionRepository
-    private let annotationRepository: any TransactionAnnotationRepository
     private let splitRepository: any TransactionSplitRepository
-    private let attachmentRepository: any TransactionAttachmentRepository
     private let sharedExpenseShareRepository: any SharedExpenseShareRepository
-    private let collectionOverrideRepository: any TransactionCollectionOverrideRepository
     private let mapper: SyncRecordMapper
     private let stateStore: SyncStateStore
     private let keyStore: any SyncKeyStoring
@@ -41,11 +38,8 @@ actor CloudSyncEngine {
     ) {
         self.changeTracker = dependencies.changeTracker
         self.transactionRepository = dependencies.transactionRepository
-        self.annotationRepository = dependencies.transactionAnnotationRepository
         self.splitRepository = dependencies.transactionSplitRepository
-        self.attachmentRepository = dependencies.transactionAttachmentRepository
         self.sharedExpenseShareRepository = dependencies.sharedExpenseShareRepository
-        self.collectionOverrideRepository = dependencies.transactionCollectionOverrideRepository
         self.mapper = SyncRecordMapper(
             dependencies: dependencies,
             attachmentsDirectoryURL: attachmentsDirectoryURL
@@ -203,11 +197,8 @@ actor CloudSyncEngine {
                 // zusammenführen, damit beide Geräte danach sauber bleiben.
                 _ = try await ReconcileWalletPayments(
                     transactionRepository: transactionRepository,
-                    annotationRepository: annotationRepository,
                     splitRepository: splitRepository,
-                    attachmentRepository: attachmentRepository,
-                    sharedExpenseShareRepository: sharedExpenseShareRepository,
-                    collectionOverrideRepository: collectionOverrideRepository
+                    sharedExpenseShareRepository: sharedExpenseShareRepository
                 ).run()
             }
             if summary.downloaded > 0 || summary.deletedLocally > 0 {

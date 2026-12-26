@@ -28,7 +28,7 @@ protocol HasChangeTracker: Sendable { var changeTracker: DataChangeTracker { get
 protocol HasBaseCurrency: Sendable { var baseCurrency: CurrencyCode { get } }
 protocol HasNotificationScheduler: Sendable { var notificationScheduler: NotificationScheduler { get } }
 protocol HasFxRateProvider: Sendable { var fxRateProvider: any FXRateProvider { get } }
-protocol HasBackupRestoreService: Sendable { var backupRestoreService: BackupRestoreService? { get } }
+protocol HasBackupRestoreService: Sendable { var backupRestoreService: BackupRestoreService { get } }
 protocol HasPreferences: Sendable { var preferences: any AppPreferences { get } }
 protocol HasUserDefaults: Sendable { var userDefaults: UserDefaults { get } }
 protocol HasCategoryAdvisor: Sendable { var categoryAdvisor: (any MerchantCategoryAdvisor)? { get } }

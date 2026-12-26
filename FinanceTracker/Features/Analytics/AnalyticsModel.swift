@@ -40,12 +40,6 @@ struct AnalyticsScope: Hashable, Sendable {
                               accountNames: accountNames, categoryNames: categoryNames, source: source)
     }
 
-    func query(searchText: String) -> TransactionQuery {
-        var scopedQuery = query
-        scopedQuery.searchText = searchText
-        return scopedQuery
-    }
-
     private func selectionSummary(
         _ names: [String],
         allTitle: String,
@@ -81,21 +75,20 @@ final class AnalyticsModel {
             }
         }
 
-        var monthsBack: Int {
+        func monthsBack(now: Date, calendar: Calendar) -> Int {
             switch self {
             case .last3Months: 3
             case .last6Months: 6
             case .last12Months: 12
-            case .thisYear: Calendar.current.component(.month, from: Date())
+            case .thisYear: calendar.component(.month, from: now)
             }
         }
 
-        func interval(calendar: Calendar) -> DateInterval? {
-            let now = Date()
+        func interval(calendar: Calendar, now: Date = Date()) -> DateInterval? {
             switch self {
             case .last3Months, .last6Months, .last12Months:
                 guard let currentStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now)),
-                      let start = calendar.date(byAdding: .month, value: -(monthsBack - 1), to: currentStart),
+                      let start = calendar.date(byAdding: .month, value: -(monthsBack(now: now, calendar: calendar) - 1), to: currentStart),
                       let end = calendar.date(byAdding: .month, value: 1, to: currentStart) else { return nil }
                 return DateInterval(start: start, end: end)
             case .thisYear:
@@ -137,7 +130,9 @@ final class AnalyticsModel {
     private struct CacheKey: Hashable {
         let revision: Int
         let range: DateRange
-        let currentMonth: Date?
+        /// Der Tag, nicht nur der Monat: Bis zu ihm reicht der Vergleich mit
+        /// der Vorperiode.
+        let day: Date
         let accounts: Set<UUID>
         let categories: Set<UUID>
         let source: TransactionSource?
@@ -252,7 +247,7 @@ final class AnalyticsModel {
     /// committen.
     private var loadGeneration = 0
 
-    func load() async {
+    func load(now: Date = Date()) async {
         loadGeneration += 1
         let generation = loadGeneration
         loadState = .loading
@@ -267,7 +262,7 @@ final class AnalyticsModel {
         let key = CacheKey(
             revision: dataRevision,
             range: range,
-            currentMonth: Self.monthStart(of: Date(), calendar: calendar),
+            day: calendar.startOfDay(for: now),
             accounts: filterAccountIDs,
             categories: filterCategoryIDs,
             source: filterSource,
@@ -303,8 +298,8 @@ final class AnalyticsModel {
         }
 
         do {
-            let currentInterval = range.interval(calendar: calendar) ?? DateInterval(start: .distantPast, duration: 0)
-            let prevInterval = Self.previousInterval(current: currentInterval, now: Date(), calendar: calendar)
+            let currentInterval = range.interval(calendar: calendar, now: now) ?? DateInterval(start: .distantPast, duration: 0)
+            let prevInterval = Self.previousInterval(current: currentInterval, now: now, calendar: calendar)
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let accountsTask = dependencies.accountRepository.accounts()
 
@@ -351,7 +346,7 @@ final class AnalyticsModel {
                 converter: resolvedFX.map { $0.converter } ?? CurrencyConverter()
             )
             let calculationCalendar = calendar
-            let monthsBack = key.range.monthsBack
+            let monthsBack = key.range.monthsBack(now: now, calendar: calendar)
             let calculations = await Task.detached(priority: .userInitiated) {
                 let snapshot = calculator.snapshot(
                     transactions: transactions,
@@ -372,6 +367,7 @@ final class AnalyticsModel {
                     monthsBack: monthsBack,
                     calendar: calculationCalendar,
                     splitLines: splitLines,
+                    referenceDate: now,
                     categoryIDs: currentScope.query.categoryIDs
                 )
                 let months = Self.monthSnapshots(

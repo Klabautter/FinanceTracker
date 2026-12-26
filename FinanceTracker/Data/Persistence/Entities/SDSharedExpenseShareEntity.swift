@@ -76,7 +76,7 @@ extension SDSharedExpenseShareEntity {
     /// Strikte Auflösung (#23): korrupte Beträge oder Teilnehmer werfen
     /// statt still 0/leer/gleich zu maskieren.
     func toDomain() throws -> SharedExpenseShare {
-        guard let amount = Decimal(string: shareAmountValue) else {
+        guard let amount = Decimal.strictPersistence(shareAmountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "sharedExpenseShareAmount", raw: shareAmountValue)
         }
         do {

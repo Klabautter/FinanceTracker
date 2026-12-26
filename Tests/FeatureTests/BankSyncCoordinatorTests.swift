@@ -530,6 +530,20 @@ struct BankSyncCoordinatorTests {
         #expect(dependencies.bankSyncCoordinator.lastSummary == nil)
     }
 
+    @Test("Eine nicht lesbare Verbindung wird gemeldet, nicht still übergangen")
+    func unreadableConnectionIsReported() async throws {
+        let base = try makeDependencies(providers: [:])
+        let dependencies = base.replacing(
+            connections: FailableConnectionRepository(base: base.connectionRepository, failing: [.readOne])
+        )
+        try await dependencies.connectionRepository.upsert([connection(session: "a", name: "Bank A")])
+
+        let summary = try #require(await dependencies.bankSyncCoordinator.syncAll(trigger: .manual, dependencies: dependencies))
+
+        #expect(summary.failures.map(\.connectionName) == ["Bank A"])
+        #expect(summary.message.contains("Bank A"))
+    }
+
     @Test("Einstellung: ohne gespeicherten Wert an, Änderung bleibt erhalten")
     func preferenceDefaultsToOnAndPersists() throws {
         let suite = "BankSyncCoordinatorTests-\(UUID().uuidString)"

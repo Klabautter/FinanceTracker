@@ -2,7 +2,10 @@ import Foundation
 
 /// Formularzustand für „Konto anlegen/bearbeiten": reine Logik ohne
 /// SwiftUI, damit Validierung und Ergebnis testbar sind.
-struct AccountEditorDraft: Equatable, Sendable {
+struct AccountEditorDraft: Identifiable, Equatable, Sendable {
+    /// Steht ab dem Öffnen des Editors fest: Mehrfaches Speichern trifft
+    /// immer dasselbe Konto.
+    let id: UUID
     var name: String
     var type: AccountType
     var currency: CurrencyCode
@@ -12,26 +15,38 @@ struct AccountEditorDraft: Equatable, Sendable {
     var excludedFromTotal: Bool
     var isHiddenInList: Bool
     let editing: Account?
-    let transactionCount: Int
-
-    init(editing: Account?, transactionCount: Int, baseCurrency: CurrencyCode, now: Date = Date()) {
-        self.editing = editing
-        self.transactionCount = transactionCount
-        name = editing?.name ?? ""
-        type = editing?.type ?? .cash
-        currency = editing?.currency ?? baseCurrency
-        hasOpeningBalance = editing?.openingBalance != nil
-        openingBalance = editing?.openingBalance
-        openingBalanceDate = editing?.openingBalanceDate ?? now
-        excludedFromTotal = editing?.excludedFromTotal ?? false
-        isHiddenInList = editing?.isHiddenInList ?? false
-    }
-
     /// Die Währung bleibt fest, sobald Buchungen daran hängen (nie
     /// Währungen vermischen) oder die Bank sie vorgibt.
-    var canChangeCurrency: Bool {
-        guard let editing else { return true }
-        return transactionCount == 0 && editing.source != .openBanking
+    let canChangeCurrency: Bool
+
+    /// Neues Konto.
+    init(baseCurrency: CurrencyCode, now: Date = Date()) {
+        id = UUID()
+        editing = nil
+        canChangeCurrency = true
+        name = ""
+        type = .cash
+        currency = baseCurrency
+        hasOpeningBalance = false
+        openingBalance = nil
+        openingBalanceDate = now
+        excludedFromTotal = false
+        isHiddenInList = false
+    }
+
+    /// Vorhandenes Konto mit der geladenen Zahl seiner Buchungen.
+    init(editing: Account, transactionCount: Int, now: Date = Date()) {
+        id = editing.id
+        self.editing = editing
+        canChangeCurrency = transactionCount == 0 && editing.source != .openBanking
+        name = editing.name
+        type = editing.type
+        currency = editing.currency
+        hasOpeningBalance = editing.openingBalance != nil
+        openingBalance = editing.openingBalance
+        openingBalanceDate = editing.openingBalanceDate ?? now
+        excludedFromTotal = editing.excludedFromTotal
+        isHiddenInList = editing.isHiddenInList
     }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -47,7 +62,7 @@ struct AccountEditorDraft: Equatable, Sendable {
     var canSave: Bool { validationMessage == nil }
 
     func makeAccount() -> Account {
-        var account = editing ?? Account(name: trimmedName, type: type, currency: currency, source: .manual)
+        var account = editing ?? Account(id: id, name: trimmedName, type: type, currency: currency, source: .manual)
         account.name = trimmedName
         account.type = type
         if canChangeCurrency { account.currency = currency }

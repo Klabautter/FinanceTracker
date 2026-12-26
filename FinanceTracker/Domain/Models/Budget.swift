@@ -176,7 +176,7 @@ struct BudgetProgress: Identifiable, Hashable, Sendable {
     let period: DateInterval
     /// Rollover-Rest aus der Vorperiode (nur bei .accumulate > 0).
     var carriedOver: Decimal = 0
-    /// Roadmap #99: Historischer Betrag (überschreibt budget.amount).
+    /// Betrag, der in `period` galt (`Budget.limit(in:history:)`).
     var limitOverride: Decimal?
     /// Währungen ohne Referenzkurs, deren Transaktionen auf dieses Budget
     /// gezählt hätten. Bewusst NICHT in `spent` enthalten: die UI muss sie
@@ -186,10 +186,15 @@ struct BudgetProgress: Identifiable, Hashable, Sendable {
     var limit: Decimal { limitOverride ?? budget.amount }
     var effectiveLimit: Decimal { max(0, limit + carriedOver) }
 
-    var fraction: Double {
-        guard effectiveLimit > 0 else { return 0 }
-        return max(0, min(1, NSDecimalNumber(decimal: spent / effectiveLimit).doubleValue))
+    /// Verbrauchter Anteil ohne Deckel, für die Rangfolge: 300 % steht vor
+    /// 110 %. Ausgaben bei einem Limit von 0 stehen ganz vorn.
+    var usage: Double {
+        guard effectiveLimit > 0 else { return spent > 0 ? .infinity : 0 }
+        return NSDecimalNumber(decimal: spent / effectiveLimit).doubleValue
     }
+
+    /// Füllung des Balkens (0…1).
+    var fraction: Double { max(0, min(1, usage)) }
 
     var isOverBudget: Bool { spent > effectiveLimit }
     var remaining: Decimal { max(0, effectiveLimit - spent) }
@@ -198,6 +203,17 @@ struct BudgetProgress: Identifiable, Hashable, Sendable {
 }
 
 extension Budget {
+    /// Das Limit eines Zeitraums: der letzte Betrag, der vor dessen Ende
+    /// festgelegt wurde. Eine Änderung gilt so sofort im laufenden Zeitraum
+    /// und ändert keinen abgeschlossenen, egal ob er am Ersten oder mit dem
+    /// Gehalt beginnt. Ohne passenden Eintrag gilt der heutige Betrag.
+    func limit(in period: DateInterval, history: [BudgetAmountHistory]) -> Decimal {
+        history
+            .filter { $0.budgetID == id && $0.periodStart < period.end }
+            .max { $0.periodStart < $1.periodStart }?
+            .amount ?? amount
+    }
+
     /// Die Kategorie, deren Farbe das Budget überall trägt: bei mehreren die
     /// alphabetisch erste. `categoryIDs` selbst hat keine feste Reihenfolge.
     func leadCategory(in categoriesByID: [UUID: Category]) -> Category? {

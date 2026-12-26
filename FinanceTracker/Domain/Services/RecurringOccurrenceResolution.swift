@@ -176,7 +176,6 @@ extension RecurringOccurrenceResolver {
             period: DateInterval(start: lookbackStart, end: monthEnd),
             calendar: calendar
         ).latestOccurrence
-        guard commitment.nextExpectedDate != nil || latestPayment != nil else { return nil }
         let open = openOccurrences(
             commitment: commitment,
             explicitOccurrences: explicitOccurrences,
@@ -199,7 +198,7 @@ extension RecurringOccurrenceResolver {
     /// - Parameters:
     ///   - period: Zeitraum, für den geplante Vorkommen aufgelöst werden.
     ///   - latestPaymentDate: Datum der letzten bekannten realen Zahlung,
-    ///     dient als Schedule-Seed, damit wöchentliche/monatliche Termine am
+    ///     dient als Anker, damit wöchentliche/monatliche Termine am
     ///     realen Rhythmus hängen (nicht an einem arbiträren Intervallstart).
     ///   - explicitOccurrences: alle manuellen Zuordnungen des Commitments.
     ///     Eine zugeordnete Buchung bezahlt nur ein Vorkommen dieses
@@ -226,28 +225,28 @@ extension RecurringOccurrenceResolver {
 
         // 1) Explizite Nutzerzuordnungen zuerst (authoritative).
         //    Heuristische Kandidaten: nur aus dem Zeitraum, ohne zugeordnete.
-        let heuristicCandidates = RecurringPaymentMatcher.matchingTransactions(
+        let recognizedPayments = RecurringPaymentMatcher.matchingTransactions(
             for: commitment,
             in: allTransactions,
             calendar: calendar
         )
-        .filter { period.containsHalfOpen($0.displayDate) }
-        .filter { transactionsByID[$0.id] == nil }
-        .sorted { $0.displayDate < $1.displayDate }
+        let heuristicCandidates = recognizedPayments
+            .filter { period.containsHalfOpen($0.displayDate) }
+            .filter { transactionsByID[$0.id] == nil }
+            .sorted { $0.displayDate < $1.displayDate }
 
-        // 2) Geplante Vorkommen im Zeitraum generieren. Seed: letzte reale
-        //    Zahlung → nächster Turnus; sonst gespeicherte Planung.
+        // 2) Geplante Vorkommen im Zeitraum. Anker: letzte reale Zahlung,
+        //    sonst gespeicherte Planung; ohne beides ist nichts fällig.
+        //    Gespeicherter Termin und Zahlungen klären zusammen, welcher
+        //    Monatstag hinter einem gekürzten Anker steckt.
         let stepWindow = Self.cadenceStepDays(for: commitment.cadence)
         let schedule = RecurringScheduleService()
         var planned = commitment
         var earlierDates: [Date] = []
+        let knownDates = (commitment.nextExpectedDate.map { [$0] } ?? [])
+            + (recognizedPayments + transactionsByID.values).map(\.displayDate).sorted(by: >)
         if let latestPaymentDate {
-            planned.nextExpectedDate = schedule.seed(
-                afterLatestPayment: latestPaymentDate,
-                in: period,
-                cadence: commitment.cadence,
-                calendar: calendar
-            ) ?? commitment.nextExpectedDate
+            planned.nextExpectedDate = latestPaymentDate
             // Auch die früheren Termine bis zur ersten Zahlung im Zeitraum:
             // Ohne sie bezahlte deren Zahlung einen späteren Termin.
             let firstPayment = (transactionsByID.values.map(\.displayDate)
@@ -257,14 +256,16 @@ extension RecurringOccurrenceResolver {
                     before: latestPaymentDate,
                     notBefore: max(period.start, firstPayment.addingTimeInterval(-stepWindow / 2)),
                     cadence: commitment.cadence,
-                    calendar: calendar
+                    calendar: calendar,
+                    knownDates: knownDates
                 )
             }
         }
         let scheduledDates = earlierDates + schedule.occurrences(
             for: planned,
             in: period,
-            calendar: calendar
+            calendar: calendar,
+            knownDates: knownDates
         )
 
         // Zuordnung: jede explizite Transaktion auf das zeitlich nächste

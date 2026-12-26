@@ -47,7 +47,7 @@ extension SDAccountReportedBalanceEntity {
     /// Strikt (#23): korrupte Werte werden nicht als 0 oder Standardquelle
     /// maskiert.
     func toDomain() throws -> ReportedBalance {
-        guard let amount = Decimal(string: amountValue), !amount.isNaN else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "reportedBalance", raw: amountValue)
         }
         guard let source = ReportedBalance.Source(rawValue: sourceRaw) else {

@@ -1,5 +1,22 @@
 import CryptoKit
 import Foundation
+import os
+
+/// Schritt nach dem Speichern der Buchungen. Scheitert er, bleibt der Import
+/// gültig, und das Ergebnis nennt, was fehlt.
+enum ImportFollowUp: String, Sendable, Hashable {
+    case transferLinking
+    case reportedBalance
+    case cashCredit
+
+    var warning: String {
+        switch self {
+        case .transferLinking: String(localized: "Umbuchungen zwischen eigenen Konten konnten nicht verknüpft werden")
+        case .reportedBalance: String(localized: "Kontostand aus der Datei konnte nicht gespeichert werden")
+        case .cashCredit: String(localized: "Abhebungen konnten dem Bargeldkonto nicht gutgeschrieben werden")
+        }
+    }
+}
 
 struct ImportResult: Sendable, Equatable {
     let providerIdentifier: String
@@ -30,17 +47,33 @@ struct ImportResult: Sendable, Equatable {
     /// sie erscheinen.
     var earliestTransactionDate: Date? = nil
     var latestTransactionDate: Date? = nil
-    /// Der Kontostand aus der Datei konnte nicht gespeichert werden. Nicht
-    /// fatal (die Buchungen sind gespeichert), aber sichtbar statt still
-    /// verschluckt (§18).
-    var reportedBalanceSaveFailed: Bool = false
+    /// Nicht fatale Fehler nach dem Speichern der Buchungen, sichtbar statt
+    /// still verschluckt (§18).
+    private(set) var failedFollowUps: [ImportFollowUp] = []
 
     /// UI-Label für Duplikate, bewusst identisch mit der ImportView-Preview
     /// („Duplikate übersprungen: N"), damit Summary + Preview konsistent bleiben (#5).
     static var duplicateLabel: String { String(localized: "Duplikate übersprungen") }
 
-    static var reportedBalanceSaveFailedWarning: String {
-        String(localized: "Kontostand aus der Datei konnte nicht gespeichert werden")
+    private static let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "import")
+
+    /// Einziger Weg für alles, was auf den gespeicherten Import folgt: Ein
+    /// Fehler wird protokolliert und als Warnung vermerkt, nie geworfen.
+    /// Liefert, ob der Schritt gelungen ist.
+    @discardableResult
+    mutating func followUp(
+        _ step: ImportFollowUp,
+        isolation: isolated (any Actor)? = #isolation,
+        _ work: () async throws -> Void
+    ) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch {
+            Self.logger.error("Nach dem Import fehlgeschlagen: \(step.rawValue, privacy: .public) (\(String(describing: type(of: error)), privacy: .public))")
+            failedFollowUps.append(step)
+            return false
+        }
     }
 }
 
@@ -821,11 +854,13 @@ struct ImportPipeline: Sendable {
         let targetAccountIsEmpty = foreignFileCurrency != nil && accountWideExisting.isEmpty
         let accountCurrency = targetAccount?.currency ?? (provider as? GenericCSVProvider)?.fallbackCurrency ?? .eur
         let candidateBalance = targetAccount.flatMap { account in
-            StatementBalanceExtractor.closingBalance(in: input.lines, currency: account.currency)
+            StatementBalanceExtractor.closingBalance(in: input.lines, currency: account.currency,
+                                                     monthFirst: parseResult.monthFirst)
                 ?? ImportedBalanceExtractor.latestBalance(in: importedTransactions, currency: account.currency)
         }
         let reconciliation = StatementReconciliation.check(importedTransactions, lines: input.lines,
-                                                            defaultCurrency: accountCurrency, closing: candidateBalance)
+                                                            defaultCurrency: accountCurrency, closing: candidateBalance,
+                                                            monthFirst: parseResult.monthFirst)
         // Ein unvollständiger Auszug kann trotzdem einzeln geprüfte Umsätze
         // liefern. Sein letzter laufender Saldo ist kein verlässlicher Endstand.
         let untrusted = !parseResult.issues.isEmpty
@@ -1069,21 +1104,17 @@ struct ImportPipeline: Sendable {
         // werden beide Seiten verknüpft und zählen nicht mehr doppelt. Ein
         // neues Paar enthält immer eine Zeile dieser Datei: deren Zeitraum
         // reicht als Suchfenster.
-        try await LinkOwnTransfers(transactionRepository: transactionRepository)
-            .run(around: (prepared.transactions + prepared.updates).map(\.displayDate))
         var result = prepared.importResultPreview
+        await result.followUp(.transferLinking) {
+            try await LinkOwnTransfers(transactionRepository: transactionRepository)
+                .run(around: (prepared.transactions + prepared.updates).map(\.displayDate))
+        }
         if let balance = prepared.reportedBalance, let accountRepository {
-            // Nicht fatal: Die Buchungen sind schon gespeichert. Ein älterer
-            // Auszug ersetzt keinen neueren Stand. Ein Fehler wird aber
-            // gemeldet statt verschluckt (§18).
-            do {
+            // Ein älterer Auszug ersetzt keinen neueren Stand.
+            let saved = await result.followUp(.reportedBalance) {
                 try await accountRepository.saveReportedBalance(balance, accountID: prepared.targetAccountID)
-                if prepared.reportedBalanceIsNew {
-                    result.savedBalance = balance
-                }
-            } catch {
-                result.reportedBalanceSaveFailed = true
             }
+            if saved, prepared.reportedBalanceIsNew { result.savedBalance = balance }
         }
 
         return result

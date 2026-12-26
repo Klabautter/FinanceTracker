@@ -402,6 +402,13 @@ final class AccountDetailModel {
         self.dependencies = dependencies
     }
 
+    /// Zum Bearbeiten erst, wenn Konto und Buchungszahl feststehen: Von der
+    /// Zahl hängt ab, ob sich die Währung ändern lässt.
+    var editorDraft: AccountEditorDraft? {
+        guard loadState == .loaded else { return nil }
+        return AccountEditorDraft(editing: account, transactionCount: transactionCount)
+    }
+
     func category(for transaction: Transaction) -> Category? {
         transaction.categoryID.flatMap { categoriesByID[$0] }
     }
@@ -431,9 +438,7 @@ final class AccountDetailModel {
             )
             foreignCurrencies = Set(active.map(\.amount.currency)).subtracting([account.currency])
             categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
-            let latest = Array(active.sorted {
-                ($0.bookedAt ?? $0.createdAt) > ($1.bookedAt ?? $1.createdAt)
-            }.prefix(50))
+            let latest = Array(active.sorted { $0.displayDate > $1.displayDate }.prefix(50))
             transactions = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: latest)
         } catch {
             failure = String(localized: "Konto-Daten konnten nicht geladen werden.")

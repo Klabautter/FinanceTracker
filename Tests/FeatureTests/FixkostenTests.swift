@@ -153,6 +153,13 @@ struct FixkostenTests {
         }
     }
 
+    @Test("Ein Händler im Inneren eines anderen Worts bezahlt den Plan nicht")
+    func merchantKeyMatchesWholeWords() {
+        let commitment = makeCommitment(name: "Rewe", amount: 20)
+        #expect(RecurringPaymentMatcher.matchingTransactions(for: commitment, in: [txn(merchant: "BREWERY", amount: -20)]).isEmpty)
+        #expect(RecurringPaymentMatcher.matchingTransactions(for: commitment, in: [txn(merchant: "REWE Markt", amount: -20)]).count == 1)
+    }
+
     @Test("Manuelles Commitment ohne merchantKey passt nur über den Betrag")
     func manualWithoutKeyNoHeuristic() {
         // Der Name ist keine Identity: ohne merchantKey zählt nur ein fester
@@ -290,7 +297,10 @@ struct FixkostenTests {
 
     /// Lädt eine monatliche Netflix-Reihe, die als Vorschlag erkannt wird.
     /// Eigene Defaults-Suite, weil Ausblenden dort gespeichert wird.
-    private func loadedSuggestion(suite: String) async throws -> (model: FixkostenModel, series: RecurringSeries) {
+    private func loadedSuggestion(
+        suite: String,
+        wrapping: (AppDependencies) -> AppDependencies = { $0 }
+    ) async throws -> (model: FixkostenModel, series: RecurringSeries) {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
         let accountID = UUID()
@@ -301,9 +311,34 @@ struct FixkostenTests {
         }
         try await dependencies.transactionRepository.upsert(history)
 
-        let model = FixkostenModel(dependencies: dependencies)
+        let model = FixkostenModel(dependencies: wrapping(dependencies))
         await model.load()
         return (model, try #require(model.suggestions.first))
+    }
+
+    @Test("Vorschläge ohne Zahlungsplan: fehlgeschlagenes Bestätigen und Nachladen werden gemeldet")
+    func suggestionFailuresAreReported() async throws {
+        let suite = Self.isolatedSuite()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        var repository: FailableRecurringCommitmentRepository?
+        let (model, series) = try await loadedSuggestion(suite: suite) { dependencies in
+            let failable = FailableRecurringCommitmentRepository(base: dependencies.recurringCommitmentRepository)
+            repository = failable
+            return dependencies.replacing(commitments: failable)
+        }
+        let failable = try #require(repository)
+
+        await failable.setFailing([.upsert])
+        #expect(await model.confirmSuggestion(series, categoryID: nil) == false)
+        #expect(model.actionError != nil)
+        #expect(model.suggestions.map(\.id) == [series.id])
+
+        // Die Vorschläge bleiben stehen; der Ladefehler gehört als Hinweis darüber.
+        await failable.setFailing([.allOccurrences])
+        await model.load()
+        #expect(model.commitments.isEmpty)
+        #expect(model.hasContent)
+        #expect(model.loadState.failureMessage != nil)
     }
 
     @Test("Ausgeblendeter Vorschlag lässt sich zurückholen und per Widerrufen wiederherstellen")
@@ -333,7 +368,7 @@ struct FixkostenTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let (model, series) = try await loadedSuggestion(suite: suite)
 
-        await model.confirmSuggestion(series, categoryID: nil)
+        #expect(await model.confirmSuggestion(series, categoryID: nil))
         #expect(model.commitments.count == 1)
         #expect(model.suggestions.isEmpty)
         #expect(model.lastSuggestionUndo?.undoName == "Vorschlag bestätigen")

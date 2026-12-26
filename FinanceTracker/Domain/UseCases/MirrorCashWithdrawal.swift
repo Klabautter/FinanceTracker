@@ -65,13 +65,13 @@ struct MirrorCashWithdrawal: Sendable {
             categoryID: Category.transfers.id,
             paymentMethod: .cash
         )
-        try await transactionRepository.upsert([counterpart])
-
         var annotation = try await annotationRepository.annotation(transactionID: source.id)
             ?? TransactionAnnotation.legacyFallback(for: source)
         annotation.manualKindOverride = .transfer
         annotation.updatedAt = Date()
-        try await annotationRepository.upsert([annotation])
+        // Gegenbuchung und Typwechsel gehören zusammen: Mit nur einer von
+        // beiden zählte die Abhebung weiter als Ausgabe.
+        try await transactionRepository.save([counterpart], annotations: [annotation])
         return .created(counterpart)
     }
 

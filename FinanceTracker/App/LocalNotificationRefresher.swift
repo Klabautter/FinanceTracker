@@ -28,10 +28,12 @@ struct LocalNotificationRefresher {
         let current = try await currentNotifications(now: now, calendar: calendar)
         // Während des Lesens ausgeschaltet: nichts mehr zustellen.
         guard isEnabled, !Task.isCancelled else { return }
-        // Merken ohne Unterbrechung vor der Zustellung: Zwei Läufe
+        // Vormerken ohne Unterbrechung vor der Zustellung: Zwei Läufe
         // gleichzeitig stellen denselben Hinweis so nicht doppelt zu.
+        // Gemerkt bleibt nur, was das System angenommen hat.
         let due = takeUndelivered(from: current, now: now)
-        await service.replaceScheduled(with: due)
+        let accepted = await service.replaceScheduled(with: due)
+        forget(Set(due.map(\.id)).subtracting(accepted))
     }
 
     /// Alles zurücknehmen und vergessen (ausgeschaltet oder Daten gelöscht).
@@ -52,6 +54,11 @@ struct LocalNotificationRefresher {
         for notification in due { delivered[notification.id] = notification.fireDate ?? now }
         defaults.set(delivered, forKey: Self.deliveredKey)
         return due
+    }
+
+    private func forget(_ ids: Set<PendingLocalNotification.ID>) {
+        guard !ids.isEmpty, let stored = defaults.dictionary(forKey: Self.deliveredKey) else { return }
+        defaults.set(stored.filter { !ids.contains($0.key) }, forKey: Self.deliveredKey)
     }
 
     /// Budgets mit ihren eingestellten Zeiträumen über dieselbe Berechnung

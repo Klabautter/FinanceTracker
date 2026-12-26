@@ -233,13 +233,20 @@ final class BankSyncCoordinator {
                 // Fenster geschlossen oder App beendet: nicht weiter abrufen.
                 if Task.isCancelled { break }
                 await syncIfDue(
-                    connection.id,
+                    connection,
                     trigger: trigger,
                     dependencies: dependencies,
                     now: now,
                     provider: prefetched[connection.id],
                     into: &summary
                 )
+            }
+            if summary.hasProblems {
+                // Ein Abruf kann eine ältere Verbindung derselben Bank
+                // abgelöst haben: Ihr Problem ist damit erledigt.
+                let existing = Set(try await dependencies.connectionRepository.connections().map(\.id))
+                summary.failures.removeAll { !existing.contains($0.connectionID) }
+                summary.reauthorizations.removeAll { !existing.contains($0.connectionID) }
             }
         } catch {
             BankSyncService.logger.error("Sammelabruf: Verbindungen nicht lesbar: \(String(describing: type(of: error)), privacy: .public)")
@@ -287,7 +294,7 @@ final class BankSyncCoordinator {
     }
 
     private func syncIfDue(
-        _ connectionID: UUID,
+        _ listed: Connection,
         trigger: BankSyncPolicy.Trigger,
         dependencies: Dependencies,
         now: Date,
@@ -298,7 +305,16 @@ final class BankSyncCoordinator {
         defer { release() }
         // Erst jetzt lesen: Ein Einzelabruf kann die Verbindung in der
         // Wartezeit schon aktualisiert oder der Nutzer sie getrennt haben.
-        guard let connection = try? await dependencies.connectionRepository.connection(id: connectionID) else { return }
+        let connectionID = listed.id
+        let connection: Connection
+        do {
+            guard let current = try await dependencies.connectionRepository.connection(id: connectionID) else { return }
+            connection = current
+        } catch {
+            BankSyncService.logger.error("Sammelabruf: Verbindung nicht lesbar: \(BankSyncService.describe(error), privacy: .public)")
+            summary.failures.append(.init(connectionID: connectionID, connectionName: listed.displayName, kind: .transientRetry))
+            return
+        }
 
         let decision = policy.decision(
             for: connection,

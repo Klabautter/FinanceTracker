@@ -497,7 +497,8 @@ struct GenericCSVProvider: ImportProvider {
         guard !order.conflict else {
             throw ImportError.unsupportedFormat(reason: String(localized: "Die Datei mischt Tag/Monat und Monat/Tag. Bitte prüfe die Datumsangaben."))
         }
-        let monthFirst = order.monthFirst || (order.ambiguousExample != nil && monthFirstChoice == true)
+        let fileOrder = order.isMonthFirst ?? (order.ambiguousExample == nil ? nil : monthFirstChoice)
+        let monthFirst = fileOrder ?? false
         let headerCodes = CSVMoneyParser.currencyCodes(in: mapping.amountColumn, context: fallbackCurrency)
         let headerCurrency = headerCodes.first.map(CurrencyCode.init)
         guard headerCodes.count <= 1 else {
@@ -610,33 +611,23 @@ struct GenericCSVProvider: ImportProvider {
 
             // Art der Buchung: Nutzerentscheidung vor Wörterbuch; Unbekanntes
             // bleibt beim Vorzeichen und wird der Vorschau gemeldet.
-            var kind = TransactionKind.unknown
-            var signedMoney = money
+            var meaning: TransactionTypeMeaning?
             if let typeKey = TransactionTypeVocabulary.normalizedKey(rawType) {
-                if let meaning = typeMeanings[typeKey] ?? TransactionTypeVocabulary.meaning(of: detailsType)
+                meaning = typeMeanings[typeKey] ?? TransactionTypeVocabulary.meaning(of: detailsType)
                     ?? Self.verifiedCredit(typeKey, description: rawDescription, amount: money, verifiedSigns: verifiedSigns)
-                    ?? TransactionTypeVocabulary.meaning(of: rawType) {
-                    if !amountsAreSigned {
-                        signedMoney = meaning.signed(money)
-                        kind = meaning.kind
-                    } else if meaning.agrees(withSignOf: money) {
-                        kind = meaning.kind
-                    }
-                } else if !Self.isSecuritiesTrade(rawType) && !["DEBIT", "CREDIT"].contains(typeKey) {
+                    ?? TransactionTypeVocabulary.meaning(of: rawType)
+                if meaning == nil, !Self.isSecuritiesTrade(rawType) && !["DEBIT", "CREDIT"].contains(typeKey) {
                     // Wertpapierhandel ist erkannt (Kategorie Geldanlage),
                     // die Richtung gibt das Vorzeichen: keine Rückfrage.
                     let known = unknownTypes[typeKey]
                     unknownTypes[typeKey] = (known?.label ?? rawType ?? typeKey, (known?.count ?? 0) + 1)
                 }
+            } else if mapping.typeColumn == nil {
+                // Ohne Spalte für die Art: Ist die Beschreibung als Ganzes
+                // eine bekannte Art („Swap", „Top-up"), gilt sie.
+                meaning = TransactionTypeVocabulary.exactMeaning(of: rawDescription ?? rawMerchant)
             }
-            // Ohne Spalte für die Art: Ist die Beschreibung als Ganzes eine
-            // bekannte Art („Swap", „Top-up"), gilt sie, sofern das
-            // Vorzeichen passt.
-            if mapping.typeColumn == nil,
-               let meaning = TransactionTypeVocabulary.exactMeaning(of: rawDescription ?? rawMerchant),
-               !amountsAreSigned || meaning.agrees(withSignOf: money) {
-                kind = meaning.kind
-            }
+            let (kind, signedMoney) = meaning?.applied(to: money, fileHasSigns: amountsAreSigned) ?? (.unknown, money)
 
             // Auch Nebenbeträge sind Finanzdaten. Defekte Zusätze werden
             // einmal pro betroffener Zeile gemeldet.
@@ -652,7 +643,7 @@ struct GenericCSVProvider: ImportProvider {
                 ?? cashbackRaw.flatMap(CSVMoneyParser.statedCurrency)
             let columnOriginalAmount = CSVMoneyParser.parse(originalRaw, decimalSeparator: decimalSeparator).map { abs($0) }
             let cashback = CSVMoneyParser.parse(cashbackRaw, decimalSeparator: decimalSeparator)
-            let crypto = CSVMoneyParser.parse(cryptoRaw)
+            let crypto = CSVMoneyParser.parse(cryptoRaw, decimalSeparator: decimalSeparator)
             let balance = CSVMoneyParser.parse(balanceRaw, decimalSeparator: decimalSeparator)
             let invalidExtra = (originalRaw != nil && columnOriginalAmount == nil)
                 || (cashbackRaw != nil && cashback == nil) || (cryptoRaw != nil && crypto == nil)
@@ -665,7 +656,7 @@ struct GenericCSVProvider: ImportProvider {
                 continue
             }
             let embeddedOriginal = (columnOriginalAmount == nil && columnOriginalCurrency == nil)
-                ? Self.embeddedOriginalMoney(in: rawDescription)
+                ? Self.embeddedOriginalMoney(in: rawDescription, decimalSeparator: decimalSeparator)
                 : nil
             let originalCurrency = columnOriginalCurrency ?? embeddedOriginal?.currency
             let originalAmount = columnOriginalAmount ?? embeddedOriginal?.amount
@@ -758,6 +749,7 @@ struct GenericCSVProvider: ImportProvider {
                 ? nil
                 : amountSamples.first(where: CSVMoneyParser.isAmbiguous)?.trimmingCharacters(in: .whitespaces),
             ambiguousDateExample: monthFirstChoice == nil ? order.ambiguousExample : nil,
+            monthFirst: fileOrder,
             usedSavedFormat: (monthFirstChoice != nil && order.ambiguousExample != nil)
                 || (decimalSeparatorChoice != nil && isAmbiguous),
             hasStableTransactionIDs: hasStableIDs,
@@ -966,13 +958,13 @@ struct GenericCSVProvider: ImportProvider {
 
     /// Liest „Original: EUR 11.12 (1 EUR = …)" aus PDF-Kartenauszügen,
     /// wenn keine eigenen Spalten für Originalbetrag/-währung existieren.
-    static func embeddedOriginalMoney(in description: String?) -> (amount: Decimal, currency: CurrencyCode)? {
+    static func embeddedOriginalMoney(in description: String?, decimalSeparator: Character?) -> (amount: Decimal, currency: CurrencyCode)? {
         guard let description, !description.isEmpty else { return nil }
         let range = NSRange(description.startIndex..., in: description)
         guard let match = embeddedOriginalRegex.firstMatch(in: description, range: range),
               let ccyRange = Range(match.range(at: 1), in: description),
               let amountRange = Range(match.range(at: 2), in: description),
-              let amount = CSVMoneyParser.parse(String(description[amountRange])) else {
+              let amount = CSVMoneyParser.parse(String(description[amountRange]), decimalSeparator: decimalSeparator) else {
             return nil
         }
         return (abs(amount), CurrencyCode(String(description[ccyRange]).uppercased()))

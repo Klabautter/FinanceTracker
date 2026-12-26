@@ -119,4 +119,38 @@ struct CategoryDeletionReferencesTests {
         #expect(try await fixture.dependencies.recurringCommitmentRepository.commitment(id: fixture.commitmentID)?.categoryID == fixture.doomed.id)
         #expect(try await fixture.dependencies.ruleRepository.rules().count == 1)
     }
+
+    @Test("Umzugsziele: nur Kategorien, denen sich Buchungen zuordnen lassen, und jedes davon klappt")
+    func reassignmentTargetsAlwaysSucceed() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let parent = FinanceTracker.Category(name: "Mobilität", systemIconName: "car")
+        let child = FinanceTracker.Category(name: "Tanken", systemIconName: "fuelpump", parentID: parent.id)
+        let leaf = FinanceTracker.Category(name: "Freizeit", systemIconName: "figure.walk")
+        let doomed = FinanceTracker.Category(name: "Restaurants", systemIconName: "fork.knife")
+        try await dependencies.categoryRepository.upsert([parent, child, leaf, doomed])
+        let model = CategoriesModel(dependencies: dependencies)
+        await model.load()
+
+        let targets = model.reassignmentTargets(for: doomed)
+        #expect(Set(targets.map(\.id)) == [child.id, leaf.id])
+        for target in targets {
+            try await dependencies.categoryRepository.upsert([doomed])
+            await model.load()
+            await model.delete(doomed, reassignTo: target.id)
+            #expect(model.actionError == nil)
+            #expect(try await dependencies.categoryRepository.category(id: doomed.id) == nil)
+        }
+    }
+
+    @Test("Regel ein- oder ausschalten meldet die Datenänderung")
+    func togglingRuleMarksChange() async throws {
+        let fixture = try await makeFixture { doomed, _ in [doomed.id] }
+        let rule = try #require(fixture.model.rules.first)
+        let revision = fixture.dependencies.changeTracker.revision
+
+        await fixture.model.toggleRule(rule)
+
+        #expect(fixture.dependencies.changeTracker.revision == revision + 1)
+        #expect(try await fixture.dependencies.ruleRepository.rules().first?.enabled == !rule.enabled)
+    }
 }

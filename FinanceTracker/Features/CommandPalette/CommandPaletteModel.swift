@@ -45,6 +45,15 @@ final class CommandPaletteModel {
     private(set) var accountColors = AccountColors()
     private(set) var categories: [Category] = []
     private(set) var tags: [Tag] = []
+    /// Laden der Konten, Kategorien und Tags.
+    private(set) var loadState: LoadState = .idle
+
+    /// Buchungen zur aktuellen Eingabe.
+    private(set) var transactionResults: [Entry] = []
+    /// Antwort, wenn die Eingabe eine Frage ist („Wie viel für Restaurants im Sommer?").
+    private(set) var questionAnswer: QuestionAnswer?
+    /// `.idle`, solange zur aktuellen Eingabe noch kein Ergebnis vorliegt.
+    private(set) var searchState: LoadState = .idle
 
     init(dependencies: Dependencies, privacyState: PrivacyPresentationState) {
         self.dependencies = dependencies
@@ -52,16 +61,66 @@ final class CommandPaletteModel {
     }
 
     func loadStaticEntries() async {
+        loadState = .loading
         do {
             async let accountsTask = dependencies.accountRepository.accounts()
-            async let categoriesTask = dependencies.categoryRepository.categories()
+            async let categoriesTask = sortedCategories()
             async let tagsTask = dependencies.tagRepository.tags()
-            accounts = try await accountsTask
-            categories = try await categoriesTask.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            tags = try await tagsTask.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            let loaded = try await (accountsTask, categoriesTask, tagsTask)
+            accounts = loaded.0
+            categories = loaded.1
+            tags = loaded.2.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            loadState = .loaded
         } catch {
-            // Palette funktioniert auch ohne statische Einträge (Sektionen + Suche)
+            // Bereiche und Buchungssuche funktionieren trotzdem.
+            loadState = .failed(String(localized: "Konten, Kategorien und Tags konnten nicht geladen werden."))
         }
+    }
+
+    private func sortedCategories() async throws -> [Category] {
+        try await dependencies.categoryRepository.categories()
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Verwirft die Ergebnisse der vorigen Eingabe.
+    func resetSearch() {
+        transactionResults = []
+        questionAnswer = nil
+        searchState = .idle
+    }
+
+    /// Sucht Buchungen und beantwortet eine Frage. Eine überholte
+    /// (abgebrochene) Suche überschreibt die Ergebnisse der neuen nicht.
+    func search(_ query: String) async {
+        var found: [Entry] = []
+        var failure: String?
+        do {
+            found = try await transactionEntries(query: query)
+        } catch {
+            failure = String(localized: "Die Transaktionen konnten nicht durchsucht werden.")
+        }
+        guard !Task.isCancelled else { return }
+        let answer = await self.answer(question: query)
+        guard !Task.isCancelled else { return }
+        transactionResults = found
+        questionAnswer = answer
+        searchState = failure.map { .failed($0) } ?? .loaded
+    }
+
+    /// „Keine Treffer" gilt erst, wenn alles geladen und durchsucht ist.
+    func hasNoMatches(query: String, reviewCount: Int?) -> Bool {
+        LoadState.combined([loadState, searchState]) == .loaded
+            && questionAnswer == nil
+            && matchingEntries(query: query, reviewCount: reviewCount).isEmpty
+    }
+
+    /// Alle Treffer in Anzeige-Reihenfolge.
+    func matchingEntries(query: String, reviewCount: Int?) -> [Entry] {
+        navigationEntries(query: query, reviewCount: reviewCount)
+            + accountEntries(query: query)
+            + categoryEntries(query: query)
+            + tagEntries(query: query)
+            + transactionResults
     }
 
     func sectionEntries() -> [Entry] {
@@ -85,6 +144,10 @@ final class CommandPaletteModel {
 
     func navigationEntries(reviewCount: Int?) -> [Entry] {
         sectionEntries() + [reviewQueueEntry(openCount: reviewCount), settingsEntry()]
+    }
+
+    func navigationEntries(query: String, reviewCount: Int?) -> [Entry] {
+        filter(navigationEntries(reviewCount: reviewCount), query: query)
     }
 
     func accountEntries(query: String) -> [Entry] {
@@ -116,28 +179,24 @@ final class CommandPaletteModel {
     }
 
     /// Transaktions-Suche über DB-Pushdown (searchableText).
-    func transactionEntries(query: String, limit: Int = 15) async -> [Entry] {
+    func transactionEntries(query: String, limit: Int = 15) async throws -> [Entry] {
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return [] }
-        do {
-            var txnQuery = TransactionQuery()
-            txnQuery.searchText = needle.lowercased()
-            let page = try await dependencies.transactionRepository.transactionPage(
-                matching: txnQuery,
-                sort: .dateDescending,
-                offset: 0,
-                limit: limit
+        var txnQuery = TransactionQuery()
+        txnQuery.searchText = needle.lowercased()
+        let page = try await dependencies.transactionRepository.transactionPage(
+            matching: txnQuery,
+            sort: .dateDescending,
+            offset: 0,
+            limit: limit
+        )
+        return page.transactions.map { txn in
+            Entry(
+                id: "txn-\(txn.id.uuidString)",
+                title: txn.effectiveMerchantName,
+                subtitle: "\(AppDateFormatter.day(txn.displayDate)) · \(PrivacyAwareMoney.signed(txn.amount, privacy: privacyState))",
+                kind: .transaction(txn)
             )
-            return page.transactions.map { txn in
-                Entry(
-                    id: "txn-\(txn.id.uuidString)",
-                    title: txn.effectiveMerchantName,
-                    subtitle: "\(AppDateFormatter.day(txn.displayDate)) · \(PrivacyAwareMoney.signed(txn.amount, privacy: privacyState))",
-                    kind: .transaction(txn)
-                )
-            }
-        } catch {
-            return []
         }
     }
 
@@ -154,6 +213,9 @@ final class CommandPaletteModel {
     func answer(question text: String, now: Date = Date()) async -> QuestionAnswer? {
         guard Self.looksLikeQuestion(text) else { return nil }
         do {
+            // Eigenes Laden statt der Liste für die Suche: Fehlte sie, zählte
+            // die Antwort still alle Ausgaben.
+            let categories = try await sortedCategories()
             let merchantNames = try await dependencies.merchantRepository.merchants().map(\.displayName)
             var question = FinanceQuestionParser.parse(text, categories: categories, merchantNames: merchantNames, now: now)
             // Nennt die Frage weder eine Kategorie noch einen Händler beim

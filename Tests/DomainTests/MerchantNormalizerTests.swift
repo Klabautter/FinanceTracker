@@ -30,6 +30,34 @@ struct MerchantNormalizerTests {
         #expect(try #require(normalizer.canonicalDisplayName(from: "UBER TRIP")) == "Uber")
     }
 
+    @Test("Jede Apotheke ist ein eigener Händler, nur Shop Apotheke heißt so")
+    func pharmaciesStaySeparate() {
+        #expect(normalizer.canonicalDisplayName(from: "SHOP-APOTHEKE EUROPE 4711") == "Shop Apotheke")
+        #expect(normalizer.canonicalDisplayName(from: "GASOMETER APOTHEKE") == "GASOMETER APOTHEKE")
+
+        let gasometer = normalizer.resolve(rawDescriptor: "GASOMETER APOTHEKE", index: MerchantKeyIndex([]))
+        let index = MerchantKeyIndex([gasometer.merchantToUpsert].compactMap { $0 })
+        let lion = normalizer.resolve(rawDescriptor: "Löwen Apotheke Wien", index: index)
+        #expect(lion.displayName == "Löwen Apotheke Wien")
+        #expect(lion.merchantID != gasometer.merchantID)
+    }
+
+    @Test("Ohne Banktext gibt es keinen Händlernamen, auch keinen Platzhalter")
+    func missingDescriptorHasNoName() {
+        for descriptor in [nil, "", "  "] as [String?] {
+            #expect(normalizer.resolve(rawDescriptor: descriptor, index: MerchantKeyIndex([])).displayName == nil)
+        }
+        var transaction = Transaction(accountID: UUID(), source: .openBanking, amount: Money(amount: -1, currency: .eur))
+        #expect(transaction.merchantName == nil)
+        #expect(transaction.effectiveMerchantName == String(localized: "Unbekannt"))
+        // So haben es frühere Versionen gespeichert.
+        transaction.merchantDisplayName = "Unbekannt"
+        #expect(transaction.merchantName == nil)
+        #expect(transaction.effectiveMerchantName == String(localized: "Unbekannt"))
+        #expect(ReviewQueueBuilder().buildItems(transactions: [transaction], baseCurrency: .eur)
+            .contains { $0.reason == .unknownMerchant })
+    }
+
     @Test("Unbekannte Deskriptoren: Ziffern-Tokens entfernt, Rest erhalten")
     func unknownFallback() throws {
         let result = try #require(normalizer.canonicalDisplayName(from: "HP*INSTANT GAMING 4711"))

@@ -14,7 +14,6 @@ struct ImportRollbackAndAtomicityTests {
         func batch(id: UUID) async throws -> ImportBatch? { try await base.batch(id: id) }
         func upsert(_ batches: [ImportBatch]) async throws { try await base.upsert(batches) }
         func delete(id: UUID) async throws { try await base.delete(id: id) }
-        func deleteAll() async throws { try await base.deleteAll() }
         func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws {
             throw InjectedError()
         }

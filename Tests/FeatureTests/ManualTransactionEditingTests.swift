@@ -56,6 +56,59 @@ struct ManualTransactionEditingTests {
         #expect(annotation.note == "korrigiert")
     }
 
+    @Test("Nur die Notiz ändern: Betrag, stillgelegtes Konto und fehlende Kategorie bleiben, wie sie sind")
+    func editStoresExactlyWhatTheBookingHolds() async throws {
+        let (dependencies, _) = try makeDependencies()
+        try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
+        var account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        try await dependencies.accountRepository.upsert([account])
+        let amount = try #require(Decimal(string: "-12.3456789012"))
+        let original = Transaction(
+            accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+            amount: Money(amount: amount, currency: .eur), bookedAt: Date(),
+            rawDescription: "Bäckerei Müller", rawMerchantName: "Bäckerei Müller", merchantDisplayName: "Bäckerei Müller"
+        )
+        try await dependencies.transactionRepository.upsert([original])
+        // Die Bank wurde getrennt.
+        account.isActive = false
+        try await dependencies.accountRepository.upsert([account])
+
+        let editor = AddTransactionModel(dependencies: dependencies, editing: original, locale: Locale(identifier: "de_DE"))
+        await editor.load()
+        #expect(editor.draft.amountText == "12,3456789012")
+        #expect(editor.accounts.map(\.id) == [account.id])
+        #expect(editor.suggestedCategory == nil)
+        editor.draft.note = "Frühstück"
+        #expect(await editor.save())
+
+        let stored = try #require(await dependencies.transactionRepository.transaction(id: original.id))
+        #expect(stored.amount == original.amount)
+        #expect(stored.accountID == account.id)
+        #expect(stored.categoryID == nil)
+        #expect(try await dependencies.transactionAnnotationRepository.annotation(transactionID: original.id)?.note == "Frühstück")
+    }
+
+    @Test("Nach dem Zurückholen bearbeitet: Wiederholen und erneutes Rückgängig bewahren die Bearbeitung")
+    func redoneDeletionRestoresLaterEdit() async throws {
+        let (dependencies, _) = try makeDependencies()
+        let account = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        let doomed = try await addExpense(dependencies, account: account, amount: "5", merchant: "Kiosk")
+        let model = TransactionsModel(dependencies: dependencies)
+        await model.refresh()
+        await model.deleteManualTransactions([doomed])
+        await model.undo()
+
+        let editor = AddTransactionModel(dependencies: dependencies, editing: doomed)
+        await editor.load()
+        editor.draft.amountText = "8"
+        #expect(await editor.save())
+        await model.redo()
+        await model.undo()
+
+        #expect(try await dependencies.transactionRepository.transaction(id: doomed.id)?.amount.amount == -8)
+    }
+
     @Test("Auswahl löschen: nur manuelle Buchungen, in einem Schritt und rückholbar")
     func deleteSelectionAndUndo() async throws {
         let (dependencies, _) = try makeDependencies()

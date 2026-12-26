@@ -37,20 +37,19 @@ protocol EnableBankingCredentialStoring: Sendable {
     func save(applicationID: String, privateKeyPEM: String) throws
     func readApplicationID() -> String?
     func readPrivateKey() -> String?
-    func deleteAll()
-    /// Spiegelt vorhandene lokale Zugangsdaten in den iCloud-Schlüsselbund.
-    func pushToCloudKeychainIfPresent() throws
-    /// Übernimmt Zugangsdaten aus dem iCloud-Schlüsselbund, wenn lokal noch keine vorliegen.
-    @discardableResult
-    func pullFromCloudKeychainIfNeeded() throws -> Bool
+    /// Entfernt die Zugangsdaten von diesem Gerät. `onAllDevices` hält das
+    /// Entfernen als Entscheidung fest, der die anderen Geräte beim nächsten
+    /// `syncWithCloudKeychain()` folgen, bis wieder ein Schlüssel gespeichert wird.
+    func remove(onAllDevices: Bool) throws
+    /// Gleicht mit dem iCloud-Schlüsselbund ab: Die jüngere Entscheidung gilt,
+    /// ob Schlüssel gespeichert oder Schlüssel entfernt.
+    func syncWithCloudKeychain() throws
     /// Entfernt die synchronisierte Kopie im iCloud-Schlüsselbund (lokale Kopie bleibt).
     func deleteCloudKeychainCopy()
 }
 
 extension EnableBankingCredentialStoring {
-    func pushToCloudKeychainIfPresent() throws {}
-    @discardableResult
-    func pullFromCloudKeychainIfNeeded() throws -> Bool { false }
+    func syncWithCloudKeychain() throws {}
     func deleteCloudKeychainCopy() {}
 }
 
@@ -62,98 +61,162 @@ extension EnableBankingCredentialStoring {
 /// (eine Abfrage statt zwei), einmal gelesen und im Arbeitsspeicher
 /// gehalten. Eine Instanz pro App (AppDependencies).
 final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring, @unchecked Sendable {
-    private struct Stored: Codable {
-        let applicationID: String
-        let privateKeyPEM: String
+    /// Letzte Entscheidung des Nutzers: Schlüssel gespeichert, oder ohne
+    /// Schlüssel und mit Zeitpunkt: entfernt. Ältere App-Versionen speichern
+    /// keinen Zeitpunkt (solche Einträge gelten als älter als jede datierte
+    /// Entscheidung) und lesen einen Entfernt-Vermerk als „kein Schlüssel".
+    private struct Decision: Codable, Equatable {
+        var applicationID: String?
+        var privateKeyPEM: String?
+        var decidedAt: Date?
+
+        var hasKey: Bool { applicationID != nil && privateKeyPEM != nil }
+
+        /// `nil` bei unlesbarem Inhalt.
+        init?(json: String) {
+            guard let decoded = try? JSONDecoder().decode(Decision.self, from: Data(json.utf8)),
+                  decoded.hasKey || decoded.decidedAt != nil else { return nil }
+            self = decoded
+        }
+
+        init(applicationID: String? = nil, privateKeyPEM: String? = nil, decidedAt: Date) {
+            self.applicationID = applicationID
+            self.privateKeyPEM = privateKeyPEM
+            self.decidedAt = decidedAt
+        }
+
+        func isNewer(than other: Decision) -> Bool {
+            (decidedAt ?? .distantPast) > (other.decidedAt ?? .distantPast)
+        }
     }
 
     private static let combinedAccount = "credentials"
 
-    private let keychain: KeychainStore
-    private let cloudKeychain: KeychainStore
+    private let keychain: any KeychainStoring
+    private let cloudKeychain: any KeychainStoring
+    /// Schützt auch die Zugriffe auf den Schlüsselbund: Ein Abgleich im
+    /// Hintergrund darf einen gerade entfernten Schlüssel nicht zurückschreiben.
     private let lock = NSLock()
 
-    /// `keychain`: nur Tests geben einen Wegwerf-Dienst an.
+    /// Nur Tests geben andere Ablagen an.
     init(
-        keychain: KeychainStore = .enableBanking,
-        cloudKeychain: KeychainStore = .enableBankingSync
+        keychain: any KeychainStoring = KeychainStore.enableBanking,
+        cloudKeychain: any KeychainStoring = KeychainStore.enableBankingSync
     ) {
         self.keychain = keychain
         self.cloudKeychain = cloudKeychain
     }
-    private var cached: Stored?
+    private var cached: Decision?
     private var hasLoaded = false
 
     func save(applicationID: String, privateKeyPEM: String) throws {
-        let stored = Stored(applicationID: applicationID, privateKeyPEM: privateKeyPEM)
-        try write(stored)
-        lock.withLock {
-            cached = stored
-            hasLoaded = true
+        try lock.withLock {
+            try storeLocally(Decision(
+                applicationID: applicationID,
+                privateKeyPEM: privateKeyPEM,
+                decidedAt: nextDecisionDate()
+            ))
         }
     }
 
-    func readApplicationID() -> String? { load()?.applicationID }
-    func readPrivateKey() -> String? { load()?.privateKeyPEM }
+    func readApplicationID() -> String? { lock.withLock { try? localDecision()?.applicationID } }
+    func readPrivateKey() -> String? { lock.withLock { try? localDecision()?.privateKeyPEM } }
 
-    func deleteAll() {
-        keychain.delete(account: Self.combinedAccount)
-        cloudKeychain.delete(account: Self.combinedAccount)
-        lock.withLock {
-            cached = nil
-            hasLoaded = true
-        }
-    }
-
-    func pushToCloudKeychainIfPresent() throws {
-        guard let stored = load() else { return }
-        let json = String(decoding: try JSONEncoder().encode(stored), as: UTF8.self)
-        try cloudKeychain.save(json, account: Self.combinedAccount)
-    }
-
-    @discardableResult
-    func pullFromCloudKeychainIfNeeded() throws -> Bool {
-        if load() != nil { return false }
-        switch cloudKeychain.readResult(account: Self.combinedAccount) {
-        case .found(let json):
-            guard let stored = try? JSONDecoder().decode(Stored.self, from: Data(json.utf8)) else {
-                return false
+    func remove(onAllDevices: Bool) throws {
+        try lock.withLock {
+            guard onAllDevices else {
+                deleteLocally()
+                deleteCloudKey()
+                return
             }
-            try save(applicationID: stored.applicationID, privateKeyPEM: stored.privateKeyPEM)
-            return true
-        case .notFound:
-            return false
-        case .failed(let status):
-            throw KeychainError.unexpectedStatus(status)
+            let removal = Decision(decidedAt: nextDecisionDate())
+            do {
+                try storeLocally(removal)
+            } catch {
+                // In iCloud genügt der Vermerk: Von dort kommt er zurück.
+                try write(removal, to: cloudKeychain)
+                return
+            }
+            do {
+                try write(removal, to: cloudKeychain)
+            } catch {
+                // Der Vermerk liegt auf diesem Gerät; der nächste Abgleich trägt ihn nach.
+                BankSyncService.logger.error("Entfernen des Bank-Schlüssels noch nicht in iCloud: \(String(reflecting: error), privacy: .private)")
+            }
         }
+    }
+
+    func syncWithCloudKeychain() throws {
+        try lock.withLock { try reconcileWithCloud() }
     }
 
     func deleteCloudKeychainCopy() {
-        cloudKeychain.delete(account: Self.combinedAccount)
+        lock.withLock { deleteCloudKey() }
     }
 
-    private func load() -> Stored? {
-        lock.lock()
-        defer { lock.unlock() }
-        if hasLoaded { return cached }
-        switch keychain.readResult(account: Self.combinedAccount) {
-        case .found(let json):
-            hasLoaded = true
-            cached = try? JSONDecoder().decode(Stored.self, from: Data(json.utf8))
-            return cached
-        case .failed:
-            // Vorübergehend nicht lesbar (z. B. gesperrt): nicht als „kein
-            // Schlüssel" merken, beim nächsten Zugriff erneut versuchen.
-            return nil
-        case .notFound:
-            hasLoaded = true
-            return nil
+    // MARK: - Nur mit gehaltenem `lock`
+
+    private func reconcileWithCloud() throws {
+        let local = try localDecision()
+        let cloud = try cloudDecision()
+        guard local != cloud else { return }
+        if let cloud, local.map(cloud.isNewer(than:)) ?? true {
+            try storeLocally(cloud)
+        } else if let local {
+            try write(local, to: cloudKeychain)
         }
     }
 
-    private func write(_ stored: Stored) throws {
-        let json = String(decoding: try JSONEncoder().encode(stored), as: UTF8.self)
-        try keychain.save(json, account: Self.combinedAccount)
+    /// Ein Entfernt-Vermerk bleibt stehen: Geräte, die ihn noch nicht kennen,
+    /// brächten den Schlüssel sonst zurück.
+    private func deleteCloudKey() {
+        if let cloud = try? cloudDecision(), !cloud.hasKey { return }
+        cloudKeychain.delete(account: Self.combinedAccount)
+    }
+
+    /// Eine neue Entscheidung ist immer jünger als die bekannte, auch wenn
+    /// die Uhr eines anderen Geräts vorgeht.
+    private func nextDecisionDate() -> Date {
+        let known = (try? localDecision())?.decidedAt ?? .distantPast
+        return max(Date(), known.addingTimeInterval(1))
+    }
+
+    /// Wirft, wenn der Schlüsselbund vorübergehend nicht lesbar ist (z. B.
+    /// gesperrt): Das heißt nicht „kein Schlüssel" und wird nicht gemerkt.
+    private func localDecision() throws -> Decision? {
+        if hasLoaded { return cached }
+        cached = try read(from: keychain)
+        hasLoaded = true
+        return cached
+    }
+
+    private func cloudDecision() throws -> Decision? { try read(from: cloudKeychain) }
+
+    private func read(from store: any KeychainStoring) throws -> Decision? {
+        switch store.readResult(account: Self.combinedAccount) {
+        case .found(let json): return Decision(json: json)
+        case .notFound: return nil
+        case .failed(let status): throw KeychainError.unexpectedStatus(status)
+        }
+    }
+
+    private func deleteLocally() {
+        keychain.delete(account: Self.combinedAccount)
+        cached = nil
+        hasLoaded = true
+    }
+
+    private func storeLocally(_ decision: Decision) throws {
+        // Der Schlüssel ist auch dann weg, wenn sich der Vermerk nicht speichern lässt.
+        if !decision.hasKey { deleteLocally() }
+        try write(decision, to: keychain)
+        cached = decision
+        hasLoaded = true
+    }
+
+    private func write(_ decision: Decision, to store: any KeychainStoring) throws {
+        let json = String(decoding: try JSONEncoder().encode(decision), as: UTF8.self)
+        try store.save(json, account: Self.combinedAccount)
     }
 }
 
@@ -191,7 +254,7 @@ final class InMemoryEnableBankingCredentialStore: EnableBankingCredentialStoring
         return privateKeyPEM
     }
 
-    func deleteAll() {
+    func remove(onAllDevices: Bool) {
         lock.lock()
         defer { lock.unlock() }
         applicationID = nil

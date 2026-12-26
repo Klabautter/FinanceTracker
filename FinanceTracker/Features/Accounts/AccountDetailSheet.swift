@@ -15,7 +15,7 @@ struct AccountDetailSheet: View {
     let isPushed: Bool
 
     @State private var model: AccountDetailModel
-    @State private var showsEditor = false
+    @State private var editorDraft: AccountEditorDraft?
     @State private var showsDeleteConfirmation = false
 
     init(
@@ -46,11 +46,10 @@ struct AccountDetailSheet: View {
 
     var body: some View {
         container
-        .sheet(isPresented: $showsEditor) {
+        .sheet(item: $editorDraft) { draft in
             AccountEditorSheet(
                 dependencies: dependencies,
-                editing: model.account,
-                transactionCount: model.transactionCount,
+                draft: draft,
                 onSaved: { Task { await model.load() } }
             )
         }
@@ -104,7 +103,8 @@ struct AccountDetailSheet: View {
             // macOS-Sheets ohne NavigationStack zeigen nur Dialogleisten-
             // Placements; `.primaryAction` würde dort nicht gerendert.
             ToolbarItem(placement: editPlacement) {
-                Button("Bearbeiten") { showsEditor = true }
+                Button("Bearbeiten") { editorDraft = model.editorDraft }
+                    .disabled(model.editorDraft == nil)
                     .accessibilityLabel("Konto bearbeiten")
                     .help("Name, Typ oder Anfangsbestand ändern")
             }

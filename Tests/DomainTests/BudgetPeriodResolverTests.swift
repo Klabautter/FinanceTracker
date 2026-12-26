@@ -31,7 +31,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 1),
             containing: date(2026, 3, 15),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         #expect(day(of: interval.start) == (3, 1))
         #expect(day(of: interval.end) == (4, 1))
@@ -42,7 +43,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 1),
             containing: date(2026, 12, 20),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         #expect(day(of: interval.start) == (12, 1))
         #expect(day(of: interval.end) == (1, 1))
@@ -55,7 +57,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 15),
             containing: date(2026, 2, 10),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         #expect(day(of: interval.start) == (1, 15))
         #expect(day(of: interval.end) == (2, 15))
@@ -66,7 +69,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 15),
             containing: date(2026, 2, 20),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         #expect(day(of: interval.start) == (2, 15))
         #expect(day(of: interval.end) == (3, 15))
@@ -77,7 +81,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 31),
             containing: date(2024, 2, 15),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         // Periode: 31.01.2024: 29.02.2024 (geklämmt)
         #expect(day(of: interval.start) == (1, 31))
@@ -89,7 +94,8 @@ struct BudgetPeriodResolverTests {
         let interval = try resolver.interval(
             for: budget(startDay: 31),
             containing: date(2026, 2, 15),
-            calendar: calendar()
+            calendar: calendar(),
+            explicitOccurrences: []
         )
         #expect(day(of: interval.start) == (1, 31))
         #expect(day(of: interval.end) == (2, 28))
@@ -153,7 +159,8 @@ struct BudgetPeriodResolverTests {
                 containing: date(2026, 3, 15),
                 calendar: calendar(),
                 recurringCommitments: [],
-                transactions: []
+                transactions: [],
+                explicitOccurrences: []
             )
         }
     }

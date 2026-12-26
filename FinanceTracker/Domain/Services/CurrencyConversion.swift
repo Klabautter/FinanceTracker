@@ -138,6 +138,16 @@ struct DailyFXRates: Sendable, Equatable {
     var dayKeys: [Int] { days }
     func rates(forDayKey key: Int) -> [CurrencyCode: Decimal]? { ratesByDay[key] }
 
+    /// Zwischen zwei Tagen liegt mindestens einer, für den `rates(on:)`
+    /// nichts mehr findet.
+    var hasGap: Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let dates = days.compactMap { calendar.date(from: Self.components($0)) }
+        let longestStep = TimeInterval(Self.maximumLookbackDays + 1) * 24 * 60 * 60
+        return zip(dates, dates.dropFirst()).contains { $1.timeIntervalSince($0) > longestStep }
+    }
+
     /// Tag einer Buchung als yyyymmdd in der Kalenderzeitzone des Nutzers.
     static func dayKey(_ date: Date, calendar: Calendar = .current) -> Int {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)

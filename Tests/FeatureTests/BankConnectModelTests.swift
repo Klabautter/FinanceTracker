@@ -166,8 +166,168 @@ struct BankConnectModelTests {
         #expect(ConnectionStatusPresentation.needsReconnect(connection, health: health, accountCount: 0))
         #expect(ConnectionStatusPresentation.label(for: connection, health: health, accountCount: 2) == "Verbunden")
         #expect(!ConnectionStatusPresentation.needsReconnect(connection, health: health, accountCount: 2))
-        // Ohne Kontenzahl zählt nur der Zustand der Verbindung.
-        #expect(ConnectionStatusPresentation.label(for: connection, health: health) == "Verbunden")
+    }
+
+    private func storedConnection(
+        institutionID: String = "DE|VR Bank Beispiel", createdAt: Date = Date(), consentExpiresAt: Date? = nil
+    ) -> Connection {
+        Connection(
+            id: UUID(),
+            userID: UUID(),
+            provider: .enablebanking,
+            providerConnectionID: "old-session",
+            institutionID: institutionID,
+            status: .active,
+            consentExpiresAt: consentExpiresAt,
+            lastSuccessfulSyncAt: Date(),
+            createdAt: createdAt,
+            updatedAt: createdAt
+        )
+    }
+
+    @Test("Der Verbindungsdialog zeigt eine Verbindung ohne Konten wie die Kontenseite")
+    func dialogStatusCountsAccounts() async throws {
+        let (dependencies, _, model) = try makeMockSetup()
+        let empty = storedConnection()
+        let used = storedConnection(institutionID: "DE|DKB")
+        try await dependencies.connectionRepository.upsert([empty, used])
+        try await dependencies.accountRepository.upsert([
+            Account(connectionID: used.id, name: "DKB", type: .checking, currency: .eur, source: .openBanking)
+        ])
+
+        await model.loadConnections()
+
+        #expect(model.statusLabel(for: empty) == "Keine Konten freigegeben")
+        #expect(model.needsReconnect(empty))
+        #expect(model.statusLabel(for: used) == "Verbunden")
+        #expect(!model.needsReconnect(used))
+    }
+
+    /// Kennt die Anwendung und scheitert auf Wunsch beim ersten Abruf.
+    private final class RenewalProvider: BankDataProviderStub, BankApplicationInfoProviding, @unchecked Sendable {
+        let identifier = ConnectionProvider.enablebanking.rawValue
+        var failsFetching = false
+        private(set) var calls: [String] = []
+
+        func applicationInfo() async throws -> BankApplicationInfo {
+            calls.append("application")
+            return BankApplicationInfo(name: "A", environment: .production, isActive: true, redirectURLs: [], countries: ["DE"])
+        }
+        func createConnection(institutionID: String, redirectURL: URL?, state: String) async throws -> (connectionID: String, authorizationURL: URL?) {
+            calls.append("connect")
+            return ("pending", nil)
+        }
+        func authorizeSession(code: String) async throws -> String { "new-session" }
+        func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
+            RemoteConnectionState(linkedAccountIDs: ["acc-1"], authorization: .ready)
+        }
+        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
+            if failsFetching { throw BankProviderError.requestFailed(endpoint: "x", status: 503, body: nil) }
+            return RemoteBankAccountData(
+                account: RemoteBankAccount(id: "acc-1", providerAccountID: "acc-1", ownerName: nil, maskedIBAN: nil, currency: .eur),
+                transactions: [],
+                balance: nil
+            )
+        }
+    }
+
+    @Test("Erneuern prüft die Anwendung vor der Freigabe wie eine erste Verbindung")
+    func renewalChecksApplicationFirst() async throws {
+        let provider = RenewalProvider()
+        let model = BankConnectModel(
+            dependencies: try AppDependencies.inMemory(),
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app", privateKeyPEM: "key"),
+            providerFactory: StaticProviderFactory(provider: provider)
+        )
+
+        await model.reauthorize(storedConnection())
+
+        #expect(provider.calls == ["application", "connect"])
+        #expect(model.renewalPurpose == .reauthorize)
+    }
+
+    @Test("Scheitert der erste Abruf nach dem Erneuern, löst der nächste Abruf die alte Verbindung ab")
+    func laterSyncRemovesSupersededConnection() async throws {
+        let provider = RenewalProvider()
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container, baseCurrency: .eur, bankProviderFactory: StaticProviderFactory(provider: provider)
+        )
+        let day: TimeInterval = 86_400
+        let old = storedConnection(createdAt: Date(timeIntervalSinceNow: -100 * day), consentExpiresAt: Date(timeIntervalSinceNow: -day))
+        // Andere Anmeldung bei einer anderen Bank, ohne Konten: bleibt.
+        let other = storedConnection(institutionID: "DE|DKB", createdAt: old.createdAt, consentExpiresAt: Date(timeIntervalSinceNow: 90 * day))
+        try await dependencies.connectionRepository.upsert([old, other])
+        let account = Account(
+            connectionID: old.id, name: "Giro", type: .checking, currency: .eur, providerAccountID: "acc-1", source: .openBanking
+        )
+        try await dependencies.accountRepository.upsert([account])
+        let model = BankConnectModel(
+            dependencies: dependencies,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app", privateKeyPEM: "key"),
+            providerFactory: StaticProviderFactory(provider: provider)
+        )
+
+        provider.failsFetching = true
+        await model.reauthorize(old)
+        await model.finishWithRedirectURL("https://enablebanking.com/redirect?state=\(model.pendingAuthorizationState ?? "")&code=abc")
+        guard case .failed = model.phase else {
+            Issue.record("Erwartet: Fehler, war \(model.phase)")
+            return
+        }
+        // Solange die Konten noch an ihr hängen, bleibt die alte Verbindung.
+        #expect(try await dependencies.connectionRepository.connection(id: old.id) != nil)
+
+        provider.failsFetching = false
+        let summary = try #require(await dependencies.bankSyncCoordinator.syncAll(trigger: .manual, dependencies: dependencies))
+
+        #expect(try await dependencies.connectionRepository.connection(id: old.id) == nil)
+        #expect(try await dependencies.connectionRepository.connection(id: other.id) != nil)
+        let moved = try #require(try await dependencies.accountRepository.account(id: account.id))
+        #expect(moved.connectionID != nil && moved.connectionID != old.id)
+        #expect(summary.reauthorizations.isEmpty)
+    }
+
+    @Test("Gelingt das Trennen im zweiten Anlauf, verschwindet der Fehler")
+    func disconnectErrorClearsAfterSuccess() async throws {
+        let base = try AppDependencies.inMemory()
+        let repository = FailableConnectionRepository(base: base.connectionRepository, failing: [.disconnect])
+        let first = storedConnection()
+        try await repository.upsert([first, storedConnection(institutionID: "DE|DKB")])
+        let model = BankConnectModel(
+            dependencies: base.replacing(connections: repository),
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app", privateKeyPEM: "key"),
+            providerFactory: StaticProviderFactory(provider: MockBankDataProvider())
+        )
+        await model.disconnect(first)
+        #expect(model.connectionsActionError != nil)
+        #expect(model.lastSyncNotice == nil)
+
+        await repository.setFailing([])
+        await model.disconnect(first)
+
+        #expect(model.connectionsActionError == nil)
+        #expect(model.lastSyncNotice != nil)
+    }
+
+    @Test("Jede Anmeldung beginnt ohne die eingefügte Adresse und den Zeitraum der vorigen")
+    func newAttemptStartsClean() async throws {
+        let (_, provider, model) = try makeMockSetup()
+        await model.requestOlderTransactions(for: storedConnection())
+        #expect(model.historyRange == .oneYear)
+        model.redirectURLInput = "https://enablebanking.com/redirect?state=fremd&code=alt"
+        await model.finishWithRedirectURL(model.redirectURLInput)
+        guard case .failed = model.phase else {
+            Issue.record("Erwartet: Fehler, war \(model.phase)")
+            return
+        }
+        #expect(model.pendingAuthorizationState == nil)
+
+        await model.startConnection(for: provider.stubbedInstitutions[0])
+
+        #expect(model.redirectURLInput.isEmpty)
+        #expect(model.historyRange == .bankDefault)
+        #expect(model.renewalPurpose == nil)
     }
 
     /// Enable Banking: Redirect-URL ohne `code` → kontrollierter Fehler,
@@ -300,13 +460,13 @@ struct BankConnectModelTests {
             enableBankingCredentialStore: credentials,
             providerFactory: StaticProviderFactory(provider: provider)
         )
-        model.applicationIDInput = ""
-        model.privateKeyInput = ""
+        model.credentialsForm.applicationID = ""
+        model.credentialsForm.privateKey = ""
 
         await model.saveCredentialsAndContinue()
 
         #expect(model.phase == .credentials)
-        #expect(model.credentialsValidationMessage != nil)
+        #expect(model.credentialsForm.validationMessage != nil)
     }
 
     // MARK: - Bankliste: Request-Identität

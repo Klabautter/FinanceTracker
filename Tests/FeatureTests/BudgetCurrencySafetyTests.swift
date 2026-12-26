@@ -165,12 +165,12 @@ struct BudgetFormPeriodSelectionTests {
             period: DateInterval(start: start, end: end)
         )
         let mid = calendar.date(from: DateComponents(year: 2026, month: 8, day: 16, hour: 12))!
-        let fraction = BudgetOverviewPresentation.expectedFraction(for: progress, now: mid, calendar: calendar)
+        let fraction = BudgetOverviewPresentation.expectedFraction(in: progress.period, now: mid, calendar: calendar)
         #expect(fraction != nil)
         #expect(abs((fraction ?? 0) - 16.0 / 31.0) < 0.001)
 
         let after = calendar.date(from: DateComponents(year: 2026, month: 9, day: 2))!
-        #expect(BudgetOverviewPresentation.expectedFraction(for: progress, now: after, calendar: calendar) == nil)
+        #expect(BudgetOverviewPresentation.expectedFraction(in: progress.period, now: after, calendar: calendar) == nil)
     }
 
     @Test("Budgetfilter kombiniert Status und Namenssuche")
@@ -236,8 +236,86 @@ struct BudgetPerDayTests {
     func daysLeft() {
         let now = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 10))!
         // 21.–30. November = 10 Tage.
-        #expect(BudgetOverviewPresentation.daysLeft(for: Self.progress(spent: 200), now: now, calendar: Self.calendar) == 10)
+        #expect(BudgetOverviewPresentation.daysLeft(in: Self.progress(spent: 200).period, now: now, calendar: Self.calendar) == 10)
         let later = Self.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3))!
-        #expect(BudgetOverviewPresentation.daysLeft(for: Self.progress(spent: 10), now: later, calendar: Self.calendar) == nil)
+        #expect(BudgetOverviewPresentation.daysLeft(in: Self.progress(spent: 10).period, now: later, calendar: Self.calendar) == nil)
+    }
+}
+
+@MainActor
+@Suite("Budgets im Vergleich")
+struct BudgetComparisonTests {
+    private let calendar = Calendar.berlin
+
+    private func date(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12))!
+    }
+
+    private func booking(_ amount: Decimal, _ day: Date, account: Account, category: UUID? = nil) -> Transaction {
+        Transaction(
+            accountID: account.id, source: .manual, status: .booked, kind: amount > 0 ? .income : .purchase,
+            amount: Money(amount: amount, currency: .eur), bookedAt: day,
+            rawDescription: amount > 0 ? "ACME" : "Einkauf", categoryID: category
+        )
+    }
+
+    @Test("Das am stärksten überzogene Budget steht vorn, auch wenn vier am Limit sind")
+    func attentionUsesRealRatio() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        for (name, spent) in [("Auto", 100), ("Essen", 105), ("Freizeit", 110), ("Reisen", 300)] as [(String, Decimal)] {
+            let category = UUID()
+            try await dependencies.budgetRepository.upsert([Budget(name: name, amount: 100, categoryIDs: [category])])
+            try await dependencies.transactionRepository.upsert([
+                booking(-spent, date(11, 5), account: account, category: category)
+            ])
+        }
+        let now = date(11, 20)
+        let model = DashboardModel(dependencies: dependencies, calendar: calendar, now: { now })
+        await model.load()
+        #expect(model.attentionBudgets.map(\.budget.name) == ["Reisen", "Freizeit", "Essen"])
+    }
+
+    @Test("Ausgaben bei einem Limit von 0 stehen vor jedem anderen Budget")
+    func zeroLimitRanksFirst() {
+        func progress(_ spent: Decimal, of limit: Decimal) -> BudgetProgress {
+            BudgetProgress(
+                budget: Budget(name: "Test", amount: limit), spent: spent, currency: .eur,
+                period: DateInterval(start: date(11, 1), end: date(12, 1))
+            )
+        }
+        #expect(progress(1, of: 0).usage > progress(900, of: 100).usage)
+        #expect(progress(1, of: 0).fraction == 1)
+        #expect(progress(0, of: 0).usage == 0)
+    }
+
+    @Test("Resttage gelten für die Summe nur, wenn alle Budgets denselben Zeitraum haben")
+    func sharedPeriodOnlyWhenEqual() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let salary = RecurringCommitment(
+            name: "Gehalt", merchantKey: "ACME", direction: .income, expectedAmount: 2000
+        )
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.recurringCommitmentRepository.upsert([salary])
+        try await dependencies.transactionRepository.upsert([booking(2000, date(11, 15), account: account)])
+        try await dependencies.budgetRepository.upsert([
+            Budget(name: "Auto", amount: 100, categoryIDs: [UUID()]),
+            Budget(name: "Haus", amount: 100, categoryIDs: [UUID()])
+        ])
+        let now = date(11, 27)
+        let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })
+        await model.load()
+        let month = try #require(model.sharedPeriod)
+        #expect(BudgetOverviewPresentation.daysLeft(in: month, now: now, calendar: calendar) == 4)
+
+        try await dependencies.budgetRepository.upsert([
+            Budget(name: "Essen", amount: 400, periodPolicy: .salaryCycle(recurringIncomeID: salary.id), categoryIDs: [UUID()])
+        ])
+        await model.load()
+        #expect(model.progresses.count == 3)
+        #expect(model.salaryCycleFallbackBudgetIDs.isEmpty)
+        #expect(model.sharedPeriod == nil)
     }
 }

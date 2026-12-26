@@ -8,14 +8,17 @@ import Testing
 struct SettingsNotificationsTests {
     actor MockNotificationService: LocalNotificationScheduling {
         let granted: Bool
+        private var accepts = true
         private(set) var scheduledBatches: [[PendingLocalNotification]] = []
         private(set) var clearedCount = 0
 
         init(granted: Bool) { self.granted = granted }
 
         func requestAuthorization() async -> Bool { granted }
-        func replaceScheduled(with notifications: [PendingLocalNotification]) async {
+        func setAccepts(_ accepts: Bool) { self.accepts = accepts }
+        func replaceScheduled(with notifications: [PendingLocalNotification]) async -> Set<PendingLocalNotification.ID> {
             scheduledBatches.append(notifications)
+            return accepts ? Set(notifications.map(\.id)) : []
         }
         func clearAll() async { clearedCount += 1 }
     }
@@ -188,6 +191,31 @@ struct SettingsNotificationsTests {
         #expect(try await areSyncIssues(status: .disconnected) == [])
     }
 
+    @Test("Vom System abgelehnte Hinweise gelten nicht als zugestellt")
+    func rejectedNoticeComesAgain() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let defaults = isolatedDefaults()
+        defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
+        let service = MockNotificationService(granted: true)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let now = Date()
+        try await dependencies.connectionRepository.upsert([Connection(
+            id: UUID(), userID: UUID(), provider: .enablebanking, providerConnectionID: "s", institutionID: "DE|Testbank",
+            status: .revoked, consentExpiresAt: nil, lastSuccessfulSyncAt: now, createdAt: now, updatedAt: now
+        )])
+
+        await service.setAccepts(false)
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.last?.count == 1)
+
+        // Wieder erlaubt: Der Hinweis kommt nach, dann nicht noch einmal.
+        await service.setAccepts(true)
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.last?.count == 1)
+        try await refresher.refresh(now: now)
+        #expect(await service.scheduledBatches.last?.isEmpty == true)
+    }
+
     @Test("Budgetstart am 31. beginnt im Februar am letzten Tag")
     func clampedPeriodStart() {
         let calendar = Calendar(identifier: .gregorian)
@@ -198,4 +226,30 @@ struct SettingsNotificationsTests {
         #expect(calendar.component(.day, from: interval.end) == 31)
     }
 
+    @Test("Bargeld-Automatik: Ein Lesefehler lässt das Ziel stehen, ein gelöschtes Konto schaltet sie aus")
+    func cashTargetSurvivesFailedRead() async throws {
+        let base = try AppDependencies.inMemory()
+        let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await base.accountRepository.upsert([cash])
+        let accounts = SwitchableAccountRepository(base: base.accountRepository, failsReads: true)
+        let dependencies = base.replacing(accounts: accounts)
+        dependencies.preferences.setCashWithdrawalTargetAccountID(cash.id)
+        let model = SettingsModel(
+            dependencies: dependencies, defaults: isolatedDefaults(),
+            notificationService: MockNotificationService(granted: false)
+        )
+
+        await model.loadCashAccounts()
+        #expect(model.cashAccountsLoadState.failureMessage != nil)
+        #expect(dependencies.preferences.cashWithdrawalTargetAccountID == cash.id)
+
+        accounts.failsReads = false
+        await model.loadCashAccounts()
+        #expect(model.cashAccounts.map(\.id) == [cash.id])
+        #expect(dependencies.preferences.cashWithdrawalTargetAccountID == cash.id)
+
+        try await dependencies.accountRepository.deleteAccountWithTransactions(id: cash.id)
+        await model.loadCashAccounts()
+        #expect(dependencies.preferences.cashWithdrawalTargetAccountID == nil)
+    }
 }

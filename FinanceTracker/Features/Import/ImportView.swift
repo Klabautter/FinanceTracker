@@ -711,13 +711,10 @@ struct ImportView: View {
                     .font(.callout)
                     .foregroundStyle(AppPalette.warning)
                 }
-                if result.reportedBalanceSaveFailed {
-                    Label(
-                        ImportResult.reportedBalanceSaveFailedWarning,
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .font(.callout)
-                    .foregroundStyle(AppPalette.warning)
+                ForEach(result.failedFollowUps, id: \.self) { step in
+                    Label(step.warning, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(AppPalette.warning)
                 }
 
                 if !model.lastCommittedIssues.isEmpty {

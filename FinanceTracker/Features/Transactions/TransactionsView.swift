@@ -188,8 +188,8 @@ private struct MacTransactionsContent: View {
             // Klick die erste DB-Seite neu laden und die Tabelle zurück-
             // setzen. Externe Stürme coalescen in 250 ms; Deep-Links
             // werden weiterhin konsumiert.
-            if !model.hasLoadedData || model.dataRevision != model.lastLocalRevision {
-                if model.hasLoadedData {
+            if model.dataRevision != model.loadedRevision {
+                if model.loadState != .idle {
                     try? await Task.sleep(for: .milliseconds(250))
                     guard !Task.isCancelled else { return }
                 }
@@ -489,64 +489,11 @@ private struct MacTransactionsContent: View {
 
     private var bulkActionBar: some View {
         Menu {
-            Menu("Kategorie ändern") {
-                Button("Ohne Kategorie") {
-                    Task { await model.bulkChangeCategory(nil, for: visibleSelection) }
-                }
-                Button("Neue Kategorie …") {
-                    model.categoryCreationTarget = .selection(visibleSelection)
-                }
-                Divider()
-                ForEach(model.assignableCategories) { cat in
-                    Button(cat.name) {
-                        Task { await model.bulkChangeCategory(cat.id, for: visibleSelection) }
-                    }
-                }
-            }
-
-            tagBulkMenu
-
-            Button("Als geprüft markieren") {
-                Task { await model.bulkToggleReviewed(true, for: visibleSelection) }
-            }
-            Button("Als ungeprüft markieren") {
-                Task { await model.bulkToggleReviewed(false, for: visibleSelection) }
-            }
-
-            Divider()
-            Button("Aus Analyse ausschließen") {
-                Task { await model.bulkExclude(true, for: visibleSelection) }
-            }
-            Button("In Analyse einschließen") {
-                Task { await model.bulkExclude(false, for: visibleSelection) }
-            }
+            SelectionActions(model: model, ids: visibleSelection)
         } label: {
             Label("\(visibleSelection.count) ausgewählt", systemImage: "checkmark.circle.fill")
         }
         .accessibilityLabel("\(visibleSelection.count) Transaktionen ausgewählt, Bulk-Aktionen")
-    }
-
-    /// Bulk-Tags (Roadmap #17): mehrere Tags hinzufügen/entfernen.
-    private var tagBulkMenu: some View {
-        Menu("Tags") {
-            Menu("Hinzufügen") {
-                ForEach(model.allTags) { tag in
-                    Button(tag.name) {
-                        Task { await model.bulkAddTag(tag.id, for: visibleSelection) }
-                    }
-                }
-            }
-            Menu("Entfernen") {
-                ForEach(model.allTags) { tag in
-                    Button(tag.name) {
-                        Task { await model.bulkRemoveTag(tag.id, for: visibleSelection) }
-                    }
-                }
-            }
-            if model.allTags.isEmpty {
-                Text("Noch keine Tags")
-            }
-        }
     }
 
     /// Datumsfelder für den frei gewählten Zeitraum, erscheinen nur, wenn
@@ -842,7 +789,7 @@ private struct MacTransactionsTable: View {
 
     private func transactionMenuItems(_ txn: Transaction) -> some View {
         Group {
-            categoryMenu(target: .transaction(txn)) { id in
+            CategoryAssignmentMenu(model: model, target: .transaction(txn)) { id in
                 Task { await model.changeCategory(txn, to: id) }
             } label: { category in
                 CategoryMenuLabel(category: category)
@@ -933,21 +880,25 @@ private struct MacTransactionsTable: View {
         content.contextMenu {
             let visibleSelection = selection.intersection(model.visibleTransactions.map(\.id))
             if visibleSelection.count > 1, visibleSelection.contains(txn.id) {
-                selectionMenuItems(visibleSelection)
+                Text("\(visibleSelection.count) Transaktionen")
+                SelectionActions(model: model, ids: visibleSelection)
             } else {
                 transactionMenuItems(txn)
             }
         }
     }
+}
 
-    /// Leaf-only: Hauptkategorien mit Unterkategorien sind nur Gruppen;
-    /// Hauptkategorien ohne Kinder sind direkt wählbar statt hinter einem
-    /// gleichnamigen Untermenü.
-    private func categoryMenu<ItemLabel: View>(
-        target: TransactionsModel.CategoryCreationTarget,
-        assign: @escaping (Category.ID?) -> Void,
-        @ViewBuilder label: @escaping (Category) -> ItemLabel
-    ) -> some View {
+/// Leaf-only: Hauptkategorien mit Unterkategorien sind nur Gruppen;
+/// Hauptkategorien ohne Kinder sind direkt wählbar statt hinter einem
+/// gleichnamigen Untermenü.
+private struct CategoryAssignmentMenu<ItemLabel: View>: View {
+    let model: TransactionsModel
+    let target: TransactionsModel.CategoryCreationTarget
+    let assign: (Category.ID?) -> Void
+    @ViewBuilder let label: (Category) -> ItemLabel
+
+    var body: some View {
         Menu("Kategorie") {
             Button("Ohne Kategorie") { assign(nil) }
             Button("Neue Kategorie …") { model.categoryCreationTarget = target }
@@ -968,11 +919,16 @@ private struct MacTransactionsTable: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func selectionMenuItems(_ ids: Set<Transaction.ID>) -> some View {
-        Text("\(ids.count) Transaktionen")
-        categoryMenu(target: .selection(ids)) { id in
+/// Aktionen für die ausgewählten Transaktionen, in der Leiste und im
+/// Kontextmenü dieselben.
+private struct SelectionActions: View {
+    let model: TransactionsModel
+    let ids: Set<Transaction.ID>
+
+    var body: some View {
+        CategoryAssignmentMenu(model: model, target: .selection(ids)) { id in
             Task { await model.bulkChangeCategory(id, for: ids) }
         } label: { category in
             Text(category.name)
@@ -1168,6 +1124,7 @@ private struct MobileTransactionsContent: View {
 
     private var mobileContent: some View {
         VStack(alignment: .leading, spacing: 0) {
+            failureNotices
             if showsSearchPrompt, model.hasNoTransactionsAtAll {
                 EmptyStateView(
                     title: String(localized: "Noch nichts zu durchsuchen"),
@@ -1179,6 +1136,29 @@ private struct MobileTransactionsContent: View {
             } else {
                 mobileListContent
             }
+        }
+    }
+
+    /// Wie der Kopf der Mac-Liste: gescheitertes Nachladen trotz vorhandener
+    /// Zeilen mit Neuladen, Aktionsfehler als eigener Hinweis.
+    @ViewBuilder
+    private var failureNotices: some View {
+        if !model.visibleTransactions.isEmpty, let error = model.loadState.failureMessage {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                InlineNotice(message: error, tone: .warning)
+                Button { Task { await model.refresh() } } label: {
+                    PlainLinkLabel(title: String(localized: "Erneut laden"))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            .padding(.bottom, AppSpacing.s)
+        }
+        if let error = model.actionError {
+            InlineNotice(message: error, tone: .warning, onDismiss: { model.dismissActionError() })
+                .padding(.horizontal, AppLayout.pageHorizontalPadding)
+                .padding(.bottom, AppSpacing.s)
+                .accessibilityIdentifier("transactions-action-error")
         }
     }
 

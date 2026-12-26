@@ -56,10 +56,6 @@ final class RecordingImportBatchRepository: ImportBatchRepository, @unchecked Se
         try await base.delete(id: id)
     }
 
-    func deleteAll() async throws {
-        try await base.deleteAll()
-    }
-
     func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws {
         try await base.commitImport(batch: batch, inserts: inserts, updates: updates)
     }
@@ -81,10 +77,6 @@ final class RecordingSplitRepository: TransactionSplitRepository, @unchecked Sen
     func allSplitLines() async throws -> [TransactionSplitLine] {
         allSplitLinesCallCount += 1
         return try await base.allSplitLines()
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
     }
 
     func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine] {

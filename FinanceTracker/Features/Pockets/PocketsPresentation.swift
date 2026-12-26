@@ -36,14 +36,14 @@ enum PocketStatus: String, CaseIterable, Identifiable, Sendable {
 
 enum PocketEditorValidationError: Error, Equatable, Sendable {
     case emptyName
-    case noActiveAccount
+    case noAccount
     case invalidDateRange
     case dateConversionFailed
 
     var message: String {
         switch self {
         case .emptyName: String(localized: "Bitte einen Namen eingeben.")
-        case .noActiveAccount: String(localized: "Bitte mindestens ein aktives Konto oder eine aktive Karte auswählen.")
+        case .noAccount: String(localized: "Bitte mindestens ein Konto oder eine Karte auswählen.")
         case .invalidDateRange: String(localized: "Das Bis-Datum darf nicht vor dem Von-Datum liegen.")
         case .dateConversionFailed: String(localized: "Der gewählte Zeitraum konnte nicht verarbeitet werden.")
         }
@@ -51,10 +51,14 @@ enum PocketEditorValidationError: Error, Equatable, Sendable {
 }
 
 struct PocketEditorInput: Equatable, Sendable {
+    /// Steht ab dem Öffnen des Editors fest: Mehrfaches Speichern trifft
+    /// immer dieselbe Sammlung.
+    let id: UUID
     var name: String
     var systemIconName: String
     var startDateInclusive: Date
     var endDateInclusive: Date
+    /// Alle Konten der Sammlung, auch getrennte.
     var selectedAccountIDs: Set<UUID>
 
     init(
@@ -65,6 +69,7 @@ struct PocketEditorInput: Equatable, Sendable {
         selectedAccountIDs: Set<UUID> = [],
         calendar: Calendar = .current
     ) {
+        id = UUID()
         self.name = name
         self.systemIconName = systemIconName
         self.startDateInclusive = calendar.startOfDay(for: startDateInclusive)
@@ -77,6 +82,7 @@ struct PocketEditorInput: Equatable, Sendable {
     }
 
     init(collection: TransactionCollection, calendar: Calendar = .current) {
+        id = collection.id
         name = collection.name
         systemIconName = collection.systemIconName
         startDateInclusive = calendar.startOfDay(for: collection.startDate)
@@ -87,15 +93,12 @@ struct PocketEditorInput: Equatable, Sendable {
         selectedAccountIDs = collection.accountIDs
     }
 
-    func validationError(
-        activeAccountIDs: Set<UUID>,
-        calendar: Calendar = .current
-    ) -> PocketEditorValidationError? {
+    func validationError(calendar: Calendar = .current) -> PocketEditorValidationError? {
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return .emptyName
         }
-        if selectedAccountIDs.intersection(activeAccountIDs).isEmpty {
-            return .noActiveAccount
+        if selectedAccountIDs.isEmpty {
+            return .noAccount
         }
         if calendar.startOfDay(for: endDateInclusive) < calendar.startOfDay(for: startDateInclusive) {
             return .invalidDateRange
@@ -105,11 +108,10 @@ struct PocketEditorInput: Equatable, Sendable {
 
     func collection(
         replacing existing: TransactionCollection?,
-        activeAccountIDs: Set<UUID>,
         now: Date = Date(),
         calendar: Calendar = .current
     ) throws -> TransactionCollection {
-        if let error = validationError(activeAccountIDs: activeAccountIDs, calendar: calendar) {
+        if let error = validationError(calendar: calendar) {
             throw error
         }
 
@@ -120,12 +122,12 @@ struct PocketEditorInput: Equatable, Sendable {
         }
 
         return try TransactionCollection(
-            id: existing?.id ?? UUID(),
+            id: id,
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             systemIconName: systemIconName.isEmpty ? "tag" : systemIconName,
             startDate: start,
             endDateExclusive: exclusiveEnd,
-            accountIDs: selectedAccountIDs.intersection(activeAccountIDs),
+            accountIDs: selectedAccountIDs,
             createdAt: existing?.createdAt ?? now,
             updatedAt: now
         )

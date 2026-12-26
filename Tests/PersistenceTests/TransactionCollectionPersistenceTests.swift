@@ -42,10 +42,6 @@ struct TransactionCollectionPersistenceTests {
         try await dependencies.transactionCollectionRepository.delete(id: collection.id)
         #expect(try await dependencies.transactionCollectionRepository.collections().map(\.id) == [secondCollection.id])
         #expect(try await dependencies.transactionCollectionOverrideRepository.allOverrides().map(\.collectionID) == [secondCollection.id])
-
-        try await dependencies.transactionCollectionRepository.deleteAll()
-        #expect(try await dependencies.transactionCollectionRepository.collections().isEmpty)
-        #expect(try await dependencies.transactionCollectionOverrideRepository.allOverrides().isEmpty)
     }
 
     @Test("Korrupte Account-JSON und unbekannte Entscheidung werfen")

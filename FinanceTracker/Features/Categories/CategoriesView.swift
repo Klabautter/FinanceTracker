@@ -127,17 +127,18 @@ struct CategoriesView: View {
                 }
                 categoryPendingDeletion = nil
             }
-            Button("Zu anderer Kategorie verschieben …") {
-                let source = categoryPendingDeletion
-                categoryPendingDeletion = nil
-                if let source { activeSheet = .reassign(source) }
+            if let source = categoryPendingDeletion, !model.reassignmentTargets(for: source).isEmpty {
+                Button("Zu anderer Kategorie verschieben …") {
+                    categoryPendingDeletion = nil
+                    activeSheet = .reassign(source)
+                }
             }
             Button("Abbrechen", role: .cancel) {
                 categoryPendingDeletion = nil
             }
         } message: {
             if let category = categoryPendingDeletion {
-                Text(categoryDeleteMessage(for: category))
+                Text(categoryUsageMessage(for: category))
             }
         }
         .overlay {
@@ -292,24 +293,32 @@ struct CategoriesView: View {
         }
     }
 
-    private func categoryDeleteMessage(for category: Category) -> String {
+    /// Nur die Anzahl: Was mit den Buchungen geschieht, sagt der gewählte Knopf.
+    private func categoryUsageMessage(for category: Category) -> String {
         let count = model.transactionCount(for: category)
         return count == 1
-            ? String(localized: "1 Transaktion verwendet diese Kategorie. Sie wird „Ohne Kategorie“ zugeordnet.")
-            : String(localized: "\(count) Transaktionen verwenden diese Kategorie. Sie werden „Ohne Kategorie“ zugeordnet.")
+            ? String(localized: "1 Transaktion verwendet diese Kategorie.")
+            : String(localized: "\(count) Transaktionen verwenden diese Kategorie.")
+    }
+
+    private func reassignMessage(for category: Category) -> String {
+        let count = model.transactionCount(for: category)
+        return count == 1
+            ? String(localized: "„\(category.name)“ wird gelöscht. 1 Transaktion wird der gewählten Kategorie zugeordnet.")
+            : String(localized: "„\(category.name)“ wird gelöscht. \(count) Transaktionen werden der gewählten Kategorie zugeordnet.")
     }
 
     private func reassignPickerSheet(source: Category) -> some View {
         AdaptiveSheet(title: String(localized: "Verschieben nach …")) {
             Form {
                 Section {
-                    Text(categoryDeleteMessage(for: source))
+                    Text(reassignMessage(for: source))
                         .font(AppTypography.metadata)
                         .foregroundStyle(.secondary)
                 }
                 .untitledSection()
                 Section("Neue Kategorie") {
-                    ForEach(allSelectableCategories(excluding: source.id)) { candidate in
+                    ForEach(model.reassignmentTargets(for: source)) { candidate in
                         Button {
                             let target = candidate
                             Task {
@@ -342,13 +351,6 @@ struct CategoriesView: View {
         #if os(macOS)
         .frame(width: 380, height: 420)
         #endif
-    }
-
-    private func allSelectableCategories(excluding id: UUID) -> [Category] {
-        model.groups
-            .flatMap { [$0.parent] + $0.children.map(\.category) }
-            .filter { $0.id != id }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private var categoryStructureSection: some View {

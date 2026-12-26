@@ -2,10 +2,26 @@ import Foundation
 
 struct Category: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
-    var name: String
+    /// Name in Datenbank, Sync und Backup. Standardkategorien tragen hier
+    /// auf jedem Gerät ihren deutschen Namen.
+    private(set) var storedName: String
     var systemIconName: String
     var colorToken: CategoryColorToken
     var parentID: Category.ID?
+
+    /// Name zum Anzeigen und Bearbeiten: Standardkategorien erscheinen in der
+    /// Systemsprache, solange der Nutzer sie nicht umbenannt hat.
+    var name: String {
+        get {
+            guard Self.defaultNamesByID[id] == storedName else { return storedName }
+            return Self.localizedDefaultName(id: id) ?? storedName
+        }
+        set { storedName = Self.canonicalName(newValue, id: id) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, storedName = "name", systemIconName, colorToken, parentID
+    }
 
     init(
         id: UUID = UUID(),
@@ -15,10 +31,21 @@ struct Category: Identifiable, Hashable, Codable, Sendable {
         parentID: Category.ID? = nil
     ) {
         self.id = id
-        self.name = name
+        self.storedName = Self.canonicalName(name, id: id)
         self.systemIconName = systemIconName
         self.colorToken = colorToken
         self.parentID = parentID
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try values.decode(UUID.self, forKey: .id),
+            name: try values.decode(String.self, forKey: .storedName),
+            systemIconName: try values.decode(String.self, forKey: .systemIconName),
+            colorToken: try values.decode(CategoryColorToken.self, forKey: .colorToken),
+            parentID: try values.decodeIfPresent(Category.ID.self, forKey: .parentID)
+        )
     }
 }
 
@@ -171,17 +198,40 @@ extension Category {
 }
 
 extension Category {
-    /// Standardkategorien liegen mit ihrem deutschen Namen in der Datenbank.
-    /// Solange der Nutzer sie nicht umbenannt hat, erscheinen sie in der
-    /// Systemsprache; eigene und umbenannte Kategorien bleiben, wie sie sind.
-    static func displayName(id: UUID, storedName: String) -> String {
-        guard defaultNamesByID[id] == storedName else { return storedName }
-        return localizedDefaultName(id: id) ?? storedName
+    private static let defaultNamesByID: [UUID: String] = Dictionary(
+        uniqueKeysWithValues: defaultCatalog().map { ($0.id, $0.storedName) }
+    )
+
+    /// Der englische Anzeigename einer Standardkategorie steht für ihren
+    /// deutschen: So kommt er aus dem Editor eines englischen Geräts und aus
+    /// Beständen, in die Versionen bis 0.9.2 ihn geschrieben haben.
+    private static func canonicalName(_ name: String, id: UUID) -> String {
+        guard let names = englishDefaultNames[id.uuidString], names.english == name else { return name }
+        return names.german
     }
 
-    private static let defaultNamesByID: [UUID: String] = Dictionary(
-        uniqueKeysWithValues: defaultCatalog().map { ($0.id, $0.name) }
-    )
+    /// Literale statt `defaultCatalog()`, dessen Kategorien selbst über
+    /// `canonicalName` entstehen. Ohne Namen, die in beiden Sprachen gleich sind.
+    private static let englishDefaultNames: [String: (english: String, german: String)] = [
+        "00000001-0000-0000-0000-000000000000": ("Food & Drink", "Essen & Trinken"),
+        "00000001-0000-0000-0000-000000000001": ("Groceries", "Lebensmittel"),
+        "00000002-0000-0000-0000-000000000000": ("Transportation", "Mobilität"),
+        "00000002-0000-0000-0000-000000000001": ("Fuel", "Tanken"),
+        "00000002-0000-0000-0000-000000000002": ("Public Transit", "ÖPNV"),
+        "00000002-0000-0000-0000-000000000004": ("Parking & Tolls", "Parken & Maut"),
+        "00000004-0000-0000-0000-000000000000": ("Subscriptions", "Abos"),
+        "00000005-0000-0000-0000-000000000000": ("Travel", "Reisen"),
+        "0000000D-0000-0000-0000-000000000000": ("Leisure", "Freizeit"),
+        "00000006-0000-0000-0000-000000000000": ("Housing", "Wohnen"),
+        "00000006-0000-0000-0000-000000000001": ("Rent", "Miete"),
+        "00000006-0000-0000-0000-000000000002": ("Utilities", "Energie & Nebenkosten"),
+        "00000007-0000-0000-0000-000000000000": ("Health", "Gesundheit"),
+        "00000008-0000-0000-0000-000000000000": ("Income", "Einkünfte"),
+        "00000009-0000-0000-0000-000000000000": ("Transfers", "Umbuchungen"),
+        "0000000A-0000-0000-0000-000000000000": ("Cash", "Bargeld"),
+        "0000000C-0000-0000-0000-000000000000": ("Investments", "Geldanlage"),
+        "0000000B-0000-0000-0000-000000000000": ("Other", "Sonstiges")
+    ]
 
     // Literale statt dynamischer Schlüssel, damit der Compiler sie für den
     // String-Katalog findet.

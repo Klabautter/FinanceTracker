@@ -109,6 +109,41 @@ struct MerchantDetailModelTests {
         #expect(detail.currency == .eur)
     }
 
+    @Test("Schreibweisen eines Händlers sind ein Posten, Liste und Detail zeigen dieselbe Summe")
+    func spellingsAreOneMerchant() async throws {
+        let dependencies = AppDependencies.make(
+            container: try SwiftDataStore(inMemory: true).container,
+            baseCurrency: .eur,
+            fxRateProvider: ECBFXRateProvider(transport: FailingTransport(), cacheURL: nil)
+        )
+        let account = Account(name: "Karte", type: .creditCard, currency: .eur, source: .demo)
+        try await dependencies.accountRepository.upsert([account])
+        func row(_ amount: Decimal, _ merchant: String?) -> Transaction {
+            Transaction(
+                accountID: account.id, source: .demo, externalID: UUID().uuidString, status: .booked, kind: .purchase,
+                amount: Money(amount: amount, currency: .eur), bookedAt: Date(),
+                rawMerchantName: merchant, merchantDisplayName: merchant, categoryID: Category.shopping.id
+            )
+        }
+        try await dependencies.transactionRepository.upsert([
+            row(-60, "REWE"), row(-40, "REWE"), row(-20, "Rewe"),
+            row(-10, "H & M"), row(-5, "H & M"), row(-3, "H&M"),
+            row(-2, nil)
+        ])
+
+        let analytics = AnalyticsModel(dependencies: dependencies)
+        await analytics.load()
+        #expect(analytics.topMerchants.map(\.name) == ["REWE", "H & M", String(localized: "Unbekannt")])
+        #expect(analytics.topMerchants.map(\.amount) == [120, 18, 2])
+
+        let scope = try #require(analytics.scope)
+        for merchant in analytics.topMerchants {
+            let detail = MerchantDetailModel(merchantName: merchant.name, scope: scope, dependencies: dependencies)
+            await detail.load()
+            #expect(detail.total == merchant.amount)
+        }
+    }
+
     @Test("Durchschnitt zählt nur Käufe, Erstattungen mindern nur die Summe")
     func averageIgnoresRefundsInCount() async throws {
         let store = try SwiftDataStore(inMemory: true)

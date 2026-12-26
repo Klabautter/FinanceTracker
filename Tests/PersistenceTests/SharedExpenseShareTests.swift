@@ -150,7 +150,7 @@ struct SharedExpenseSharePersistenceTests {
         try await dependencies.sharedExpenseShareRepository.upsert([firstShare, secondShare])
         #expect(try await dependencies.sharedExpenseShareRepository.shares(transactionID: txn.id).count == 2)
 
-        try await dependencies.transactionRepository.deleteAll()
+        try await dependencies.transactionRepository.deleteTransactions(ids: [txn.id])
         #expect(try await dependencies.sharedExpenseShareRepository.allShares().isEmpty)
     }
 }

@@ -40,7 +40,7 @@ struct BudgetDetailSheet: View {
                         progress: progress,
                         category: leadCategory,
                         height: 8,
-                        marker: BudgetOverviewPresentation.expectedFraction(for: progress)
+                        marker: BudgetOverviewPresentation.expectedFraction(in: progress.period)
                     )
                     .padding(.top, AppSpacing.s)
                     .padding(.bottom, AppSpacing.xs)
@@ -113,15 +113,17 @@ struct BudgetDetailSheet: View {
                         value: BudgetOverviewPresentation.periodRange(progress.period)
                     )
                     #endif
-                    if model.isLoading {
-                        Text("Kategorien werden geladen …")
-                            .foregroundStyle(.secondary)
-                    } else if model.categories.isEmpty {
-                        (progress.budget.categoryIDs.isEmpty && progress.budget.isSalaryCycle
+                    if progress.budget.categoryIDs.isEmpty {
+                        (progress.budget.isSalaryCycle
                              ? Text("Alle Ausgabenkategorien")
                              : Text("Keine Kategorien zugeordnet"))
                             .foregroundStyle(.secondary)
+                    } else if model.isLoading {
+                        Text("Kategorien werden geladen …")
+                            .foregroundStyle(.secondary)
                     } else {
+                        // Nach einem Ladefehler leer: Den Fehler nennt der
+                        // Abschnitt „Beiträge dieser Periode“.
                         ForEach(model.categories) { category in
                             HStack(spacing: AppSpacing.s) {
                                 #if os(iOS)
@@ -163,7 +165,7 @@ struct BudgetDetailSheet: View {
                 Section("Verlauf") {
                         ForEach(sortedHistory) { entry in
                             LabeledContent(
-                                AppDateFormatter.monthYear(entry.periodStart),
+                                AppDateFormatter.day(entry.periodStart),
                                 value: PrivacyAwareMoney.decimalString(entry.amount, currency: entry.currency, privacy: privacyState)
                             )
                         }

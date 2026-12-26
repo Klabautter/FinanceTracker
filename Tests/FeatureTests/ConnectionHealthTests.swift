@@ -55,13 +55,14 @@ struct ConnectionHealthTests {
     @Test("Banner erscheint bei T-10d, nicht bei gesundem Zugang")
     func bannerThreshold() async throws {
         let dependencies = try makeDependencies()
-        try await dependencies.connectionRepository.upsert([storedConnection(expiresInDays: 5)])
+        let expiring = storedConnection(expiresInDays: 5)
+        try await dependencies.connectionRepository.upsert([expiring])
         let model = makeModel(dependencies: dependencies)
         await model.loadConnections()
         #expect(model.connections.count == 1)
         #expect(model.consentBannerMessage != nil)
 
-        try await dependencies.connectionRepository.deleteAll()
+        try await dependencies.connectionRepository.delete(id: expiring.id)
         try await dependencies.connectionRepository.upsert([storedConnection(expiresInDays: 30)])
         await model.loadConnections()
         #expect(model.consentBannerMessage == nil)

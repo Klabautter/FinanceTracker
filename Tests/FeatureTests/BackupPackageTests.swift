@@ -45,7 +45,7 @@ struct BackupPackageTests {
         let files = directory.appendingPathComponent("attachments")
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         try Data("Alt".utf8).write(to: files.appendingPathComponent("alt.txt"))
-        try await #require(dependencies.backupRestoreService).replace(with: prepared, attachmentsDirectory: files)
+        try await dependencies.backupRestoreService.replace(with: prepared, attachmentsDirectory: files)
         let restoredAccounts = try await dependencies.accountRepository.accounts()
         #expect(restoredAccounts.count == 1)
         #expect(restoredAccounts.first?.name == "Gesichert")
@@ -172,7 +172,7 @@ struct BackupPackageTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let restoredDependencies = try AppDependencies.inMemory()
         let prepared = try BackupRestoreService.prepare(BackupService.package(backup: backup, attachmentFiles: [], appVersion: "Test"))
-        try await #require(restoredDependencies.backupRestoreService).replace(with: prepared, attachmentsDirectory: directory)
+        try await restoredDependencies.backupRestoreService.replace(with: prepared, attachmentsDirectory: directory)
         let restored = try await BackupService.makeBackup(dependencies: restoredDependencies)
         // Das versionierte JSON-Format speichert Zeitpunkte sekundengenau.
         let serialized = try BackupService.decode(BackupService.encode(backup))

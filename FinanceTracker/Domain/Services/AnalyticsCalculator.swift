@@ -340,20 +340,30 @@ struct AnalyticsCalculator: Sendable {
                 return ($0.categoryID?.uuidString ?? "") < ($1.categoryID?.uuidString ?? "")
             }
 
-        var byMerchant: [String: Decimal] = [:]
-        var merchantCategories: [String: [UUID?: Decimal]] = [:]
+        var bySpelling: [String: (amount: Decimal, count: Int, categories: [UUID?: Decimal])] = [:]
         for entry in expenses {
-            let key = merchantKey(for: entry.txn)
-            byMerchant[key, default: 0] += entry.amount
-            merchantCategories[key, default: [:]][entry.txn.categoryID, default: 0] += entry.amount
+            let name = entry.txn.effectiveMerchantName.trimmingCharacters(in: .whitespacesAndNewlines)
+            bySpelling[name, default: (0, 0, [:])].amount += entry.amount
+            bySpelling[name, default: (0, 0, [:])].count += 1
+            bySpelling[name, default: (0, 0, [:])].categories[entry.txn.categoryID, default: 0] += entry.amount
         }
-        let spendingByMerchant = byMerchant
-            .filter { $0.value > 0 }
-            .map { name, amount in
-                MerchantTotal(
-                    name: name,
+        // Schreibweisen desselben Händlers („REWE", „Rewe") sind ein Posten
+        // unter der häufigsten.
+        let spendingByMerchant = Dictionary(grouping: bySpelling) { CategoryRuleEngine.normalizedKey($0.key) }
+            .values
+            .compactMap { spellings -> MerchantTotal? in
+                let amount = spellings.reduce(Decimal(0)) { $0 + $1.value.amount }
+                let mostCommon = spellings.max {
+                    $0.value.count != $1.value.count ? $0.value.count < $1.value.count : $0.key > $1.key
+                }
+                guard amount > 0, let mostCommon else { return nil }
+                let categories = spellings.reduce(into: [UUID?: Decimal]()) {
+                    $0.merge($1.value.categories, uniquingKeysWith: +)
+                }
+                return MerchantTotal(
+                    name: mostCommon.key,
                     amount: amount,
-                    categoryID: Self.dominantCategory(merchantCategories[name] ?? [:])
+                    categoryID: Self.dominantCategory(categories)
                 )
             }
             .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.name < $1.name }
@@ -467,12 +477,6 @@ struct AnalyticsCalculator: Sendable {
             txn.status.isEffective
                 && !policy.isExcluded(txn)
         }
-    }
-
-    private func merchantKey(for txn: Transaction) -> String {
-        let raw = txn.merchantDisplayName ?? txn.rawMerchantName ?? txn.rawDescription ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? String(localized: "Unbekannt") : trimmed
     }
 
     private func monthStart(of date: Date, calendar: Calendar) -> Date? {

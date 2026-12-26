@@ -102,4 +102,72 @@ struct DailyFXRatesTests {
         ).snapshot()
         #expect(plain.daily == nil)
     }
+
+    /// EZB-Tabellen mit einem Kurs an jedem Tag; der Test stellt die Uhr.
+    private actor DailyFeed: HTTPTransport {
+        private var today: Date
+        private var files: [String] = []
+
+        init(today: Date) { self.today = today }
+
+        func setToday(_ date: Date) { today = date }
+        func takeRequestedFiles() -> [String] {
+            defer { files = [] }
+            return files
+        }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let url = request.url!
+            files.append(url.lastPathComponent)
+            let length = url == ECBFXHistory.fullHistoryURL ? 300 : 90
+            let cubes = (0..<length).map { offset in
+                let key = DailyFXRates.dayKey(today.addingTimeInterval(TimeInterval(-offset) * 86_400), calendar: .gmt)
+                let day = String(format: "%04d-%02d-%02d", key / 10_000, key / 100 % 100, key % 100)
+                return "<Cube time='\(day)'><Cube currency='USD' rate='1.1'/></Cube>"
+            }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data("<Cube>\(cubes.joined())</Cube>".utf8), response)
+        }
+    }
+
+    @Test("Nach mehr als 90 Tagen ohne Abruf füllt die komplette Historie die Lücke")
+    func longPauseLeavesNoGap() async throws {
+        let january = try #require(Calendar.gmt.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12)))
+        let feed = DailyFeed(today: january)
+        let history = ECBFXHistory(transport: feed, cacheURL: nil, now: { january })
+        #expect(await history.rates(forceRefresh: true)?.hasGap == false)
+        #expect(await feed.takeRequestedFiles() == ["eurofxref-hist.xml"])
+
+        await feed.setToday(january.addingTimeInterval(30 * 86_400))
+        #expect(await history.rates(forceRefresh: true)?.hasGap == false)
+        #expect(await feed.takeRequestedFiles() == ["eurofxref-hist-90d.xml"])
+
+        await feed.setToday(january.addingTimeInterval(200 * 86_400))
+        let rates = try #require(await history.rates(forceRefresh: true))
+        #expect(await feed.takeRequestedFiles().last == "eurofxref-hist.xml")
+        #expect(!rates.hasGap)
+        #expect(rates.rates(on: january.addingTimeInterval(70 * 86_400), calendar: .gmt) != nil)
+    }
+
+    @Test("Eine früher gespeicherte Lücke wird beim nächsten Abruf gefüllt")
+    func storedGapIsRepaired() async throws {
+        let july = try #require(Calendar.gmt.date(from: DateComponents(year: 2026, month: 7, day: 1, hour: 12)))
+        let cacheURL = FileManager.default.temporaryDirectory.appendingPathComponent("fx-gap-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: cacheURL) }
+        let cached = #"{"fetchedAt":"2026-06-29T12:00:00Z","days":{"20260102":{"USD":"0.9"},"20260629":{"USD":"0.8"}}}"#
+        try Data(cached.utf8).write(to: cacheURL)
+        let feed = DailyFeed(today: july)
+
+        let rates = try #require(await ECBFXHistory(transport: feed, cacheURL: cacheURL, now: { july }).rates(forceRefresh: true))
+
+        #expect(!rates.hasGap)
+        #expect(await feed.takeRequestedFiles() == ["eurofxref-hist.xml"])
+    }
+
+    @Test("Feiertage sind keine Lücke")
+    func holidaysAreNoGap() {
+        let rate: [CurrencyCode: Decimal] = [.usd: 1]
+        #expect(!DailyFXRates([2025_12_24: rate, 2025_12_29: rate, 2026_01_02: rate]).hasGap)
+        #expect(DailyFXRates([2025_12_24: rate, 2026_01_02: rate]).hasGap)
+    }
 }

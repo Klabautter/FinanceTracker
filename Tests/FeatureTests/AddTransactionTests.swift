@@ -83,9 +83,6 @@ struct AddTransactionTests {
             )
             #expect(page.transactions.first?.amount.amount == -1500)
         }
-        // Vorbelegung beim Bearbeiten im Format der Sprache.
-        #expect(AddTransactionModel.editText(for: Decimal(string: "1500.5")!, locale: Locale(identifier: "de_DE")) == "1500,50")
-        #expect(AddTransactionModel.editText(for: Decimal(string: "1500.5")!, locale: Locale(identifier: "en_US")) == "1500.50")
     }
 
     @Test("Einnahme wird mit positivem Betrag und kind income gespeichert")

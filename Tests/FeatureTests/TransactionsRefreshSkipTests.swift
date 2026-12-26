@@ -6,7 +6,7 @@ import Testing
 /// MacUX-Perf: Eigene Edits des Transaktions-Screens dürfen keinen
 /// Full-Refetch auslösen (Zeile ist bereits in-memory aktualisiert)
 /// nur externe Änderungen (Import, andere Screens) triggern `.refresh()`.
-/// Die View entscheidet über `dataRevision != lastLocalRevision`.
+/// Die View entscheidet über `dataRevision != loadedRevision`.
 @MainActor
 @Suite("TransactionsRefreshSkip")
 struct TransactionsRefreshSkipTests {
@@ -72,19 +72,101 @@ struct TransactionsRefreshSkipTests {
         ])
 
         await model.refresh()
-        #expect(model.hasLoadedData)
-
         // Frisch geladen: View darf nicht noch einmal refreshen.
-        #expect(model.dataRevision == model.lastLocalRevision)
+        #expect(model.dataRevision == model.loadedRevision)
 
         // Eigener Edit: Revisionen bleiben identisch → Skip.
         let txn = try #require(model.visibleTransactions.first)
         await model.toggleReviewed(txn, reviewed: true)
         #expect(model.dataRevision > 0)
-        #expect(model.dataRevision == model.lastLocalRevision, "Eigener Edit darf keinen External-Refresh triggern")
+        #expect(model.dataRevision == model.loadedRevision, "Eigener Edit darf keinen External-Refresh triggern")
 
         // Externer Bump (z. B. Import in anderem Screen): abweichend → Refresh.
         dependencies.changeTracker.markChanged()
-        #expect(model.dataRevision != model.lastLocalRevision)
+        #expect(model.dataRevision != model.loadedRevision)
+
+        // Ein eigener Edit davor verdeckt die fremde Änderung nicht.
+        await model.toggleReviewed(try #require(model.visibleTransactions.first), reviewed: false)
+        #expect(model.dataRevision != model.loadedRevision)
+
+        await model.refresh()
+        #expect(model.dataRevision == model.loadedRevision)
+    }
+
+    /// Hält gesuchte Seiten bzw. Speichervorgänge an, bis der Test öffnet.
+    private struct GatedRepository: ForwardingTransactionRepository {
+        let base: any TransactionRepository
+        var searchGate: GatedTransactionRepository.Gate?
+        var saveGate: GatedTransactionRepository.Gate?
+
+        func transactionPage(
+            matching query: TransactionQuery, sort: TransactionSortOrder, offset: Int, limit: Int
+        ) async throws -> TransactionPage {
+            let page = try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
+            if !query.searchText.isEmpty { await searchGate?.wait() }
+            return page
+        }
+
+        func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {
+            await saveGate?.wait()
+            try await base.save(transactions, annotations: annotations)
+        }
+    }
+
+    private func seedTwo(
+        searchGate: GatedTransactionRepository.Gate? = nil,
+        saveGate: GatedTransactionRepository.Gate? = nil
+    ) async throws -> (model: TransactionsModel, dependencies: AppDependencies, bakery: Transaction, cinema: Transaction) {
+        let plain = try AppDependencies.inMemory()
+        let dependencies = plain.replacing(transactions: GatedRepository(
+            base: plain.transactionRepository, searchGate: searchGate, saveGate: saveGate
+        ))
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        func purchase(_ merchant: String) -> Transaction {
+            Transaction(
+                accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+                amount: Money(amount: -5, currency: .eur), bookedAt: Date(),
+                rawDescription: merchant, rawMerchantName: merchant, merchantDisplayName: merchant
+            )
+        }
+        let bakery = purchase("Bäckerei"), cinema = purchase("Kino")
+        try await dependencies.transactionRepository.upsert([bakery, cinema])
+        let model = TransactionsModel(dependencies: dependencies)
+        await model.refresh()
+        return (model, dependencies, bakery, cinema)
+    }
+
+    @Test("Wechselt die Liste während des Speicherns, trifft die Änderung keine fremde Zeile")
+    func editDuringRefreshKeepsRows() async throws {
+        let gate = GatedTransactionRepository.Gate()
+        let (model, dependencies, bakery, cinema) = try await seedTwo(saveGate: gate)
+        let last = try #require(model.transactions.last)
+        let other = last.id == bakery.id ? cinema : bakery
+
+        let edit = Task { await model.toggleReviewed(last, reviewed: true) }
+        await gate.untilSomeoneWaits()
+        model.searchText = other.effectiveMerchantName
+        await model.refresh()
+        gate.open()
+        await edit.value
+
+        #expect(model.transactions.map(\.id) == [other.id])
+        #expect(model.transactions.first?.reviewed == false)
+        #expect(try await dependencies.transactionAnnotationRepository.annotation(transactionID: last.id)?.reviewed == true)
+    }
+
+    @Test("Ein eigener Edit während des Ladens lässt die Liste danach nachladen")
+    func editDuringLoadIsNotMarkedAsSeen() async throws {
+        let gate = GatedTransactionRepository.Gate()
+        let (model, _, bakery, _) = try await seedTwo(searchGate: gate)
+        model.searchText = bakery.effectiveMerchantName
+        let load = Task { await model.refresh() }
+        await gate.untilSomeoneWaits()
+        await model.toggleReviewed(bakery, reviewed: true)
+        gate.open()
+        await load.value
+
+        #expect(model.loadedRevision != model.dataRevision)
     }
 }

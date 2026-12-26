@@ -35,7 +35,7 @@ struct AppDependencies: Sendable {
     /// Referenzkurse als Fallback (niemals Throw bei Netzwerkfehlern).
     /// Kein Singleton; Verdrahtung ausschließlich hier.
     let fxRateProvider: any FXRateProvider
-    let backupRestoreService: BackupRestoreService?
+    let backupRestoreService: BackupRestoreService
     /// Nutzereinstellungen außerhalb der Datenbank (z. B. Bargeld-Automatik).
     let preferences: any AppPreferences
     /// Ablage für kleine UI-Zustände (ausgeblendete Vorschläge, Zuordnungen
@@ -92,12 +92,12 @@ struct AppDependencies: Sendable {
         baseCurrency: CurrencyCode,
         notificationScheduler: NotificationScheduler,
         fxRateProvider: any FXRateProvider = ECBFXRateProvider(loadsHistory: false),
-        backupRestoreService: BackupRestoreService? = nil,
+        backupRestoreService: BackupRestoreService,
         preferences: (any AppPreferences)? = nil,
         userDefaultsSuiteName: String? = nil,
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
-        enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore(),
+        enableBankingCredentialStore: any EnableBankingCredentialStoring = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
         cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator(),
         walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
     ) {
@@ -188,9 +188,9 @@ struct AppDependencies: Sendable {
             userDefaultsSuiteName = suite
         }
         #endif
-        // Läufe mit isoliertem Store lesen auch weder den echten
-        // Bankschlüssel noch den iCloud-Zustand.
-        let isIsolatedRun = launch.requiresIsolatedStore
+        // Nur die richtige App fasst Bankschlüssel und iCloud-Zustand an,
+        // weder Läufe mit isoliertem Store noch der Host der Unit-Tests.
+        let usesRealSecrets = AppDataDirectory.unitTestRoot() == nil && !launch.requiresIsolatedStore
         return make(
             container: store.container,
             baseCurrency: Self.storedBaseCurrency(in: userDefaultsSuiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard),
@@ -199,13 +199,13 @@ struct AppDependencies: Sendable {
             userDefaultsSuiteName: userDefaultsSuiteName,
             categoryAdvisor: MerchantCategoryAdvisorFactory.systemAdvisor(),
             questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter(),
-            cloudSyncCoordinator: AppDataDirectory.unitTestRoot() == nil && !isIsolatedRun
+            cloudSyncCoordinator: usesRealSecrets
                 ? CloudSyncCoordinator()
                 : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore()),
             walletCaptureStore: LocalWalletCaptureStore(fileURL: LocalWalletCaptureStore.defaultFileURL()),
-            enableBankingCredentialStore: isIsolatedRun
-                ? InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
-                : KeychainEnableBankingCredentialStore()
+            enableBankingCredentialStore: usesRealSecrets
+                ? KeychainEnableBankingCredentialStore()
+                : InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         )
     }
 
@@ -222,7 +222,7 @@ struct AppDependencies: Sendable {
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
         cloudSyncCoordinator: CloudSyncCoordinator? = nil,
         walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore(),
-        enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore()
+        enableBankingCredentialStore: any EnableBankingCredentialStoring = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
     ) -> AppDependencies {
         return AppDependencies(
             transactionRepository: LocalTransactionRepository(modelContainer: container),

@@ -304,13 +304,13 @@ struct WalletPaymentMatcher: Sendable {
     }
 
     private func merchantKey(_ txn: Transaction) -> String {
-        CategoryRuleEngine.normalizedKey(txn.rawMerchantName ?? txn.merchantDisplayName ?? txn.rawDescription ?? "")
+        CategoryRuleEngine.normalizedKey(txn.rawMerchantName ?? txn.merchantName ?? "")
     }
 
     private func merchantSimilarity(_ left: String, _ right: String) -> MerchantSimilarity {
         guard !left.isEmpty, !right.isEmpty else { return .unknown }
-        if left.contains(right) || right.contains(left) { return .similar }
-        return CategoryRuleEngine.sharesSignificantWord(left, right) ? .similar : .different
+        return CategoryRuleEngine.isSameMerchant(left, right)
+            || CategoryRuleEngine.sharesSignificantWord(left, right) ? .similar : .different
     }
 
     private func merchantsMatchForDuplicate(_ candidate: Transaction, incomingKey: String) -> Bool {

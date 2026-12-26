@@ -32,9 +32,12 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var formatVersion: Int = WidgetSnapshot.formatVersion
     var updatedAt: Date
     var currency: String
+    /// Ausgaben bis heute im Zeitraum des Plans, also demselben wie beim
+    /// freien Betrag; ohne Plandaten im Kalendermonat. Der Name stammt aus
+    /// Format 1.
     var monthSpending: Decimal
     /// Was vom Betrag im Plan noch frei ist (negativ: darüber); `nil` ohne
-    /// Betrag oder wenn Daten dafür fehlen. Der Name stammt aus Format 1.
+    /// Betrag oder mit `isPlanIncomplete`. Der Name stammt aus Format 1.
     var availableUntilMonthEnd: Decimal?
     var budgets: [BudgetLine]
     /// Privatsphäre-Modus der App: Das Widget zeigt dann keine Beträge.
@@ -44,6 +47,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var availableUntilSalary: Bool?
     /// Währungen, die im freien Betrag fehlen.
     var excludedCurrencies: [String]?
+    /// Planungsdaten ließen sich nicht vollständig laden: Ein fehlender
+    /// freier Betrag oder fehlende Budgets heißen dann nicht „nicht angelegt“.
+    var isPlanIncomplete: Bool?
 }
 
 /// Lesen und Schreiben des Snapshots im App-Group-Ordner.

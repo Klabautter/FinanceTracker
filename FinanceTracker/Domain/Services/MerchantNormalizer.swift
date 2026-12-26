@@ -1,7 +1,8 @@
 import Foundation
 
 struct MerchantResolution: Sendable, Equatable {
-    let displayName: String
+    /// `nil`, wenn der Bankumsatz keinen Händler nennt.
+    let displayName: String?
     let merchantID: UUID?
     let merchantToUpsert: Merchant?
 }
@@ -38,7 +39,7 @@ struct MerchantNormalizer: Sendable {
         Rule(keywords: ["OEBB", "ÖBB"], canonicalName: "ÖBB"),
         Rule(keywords: ["OMV"], canonicalName: "OMV"),
         Rule(keywords: ["BANKOMAT"], canonicalName: "Bankomat"),
-        Rule(keywords: ["APOTHEKE"], canonicalName: "Shop Apotheke"),
+        Rule(keywords: ["SHOP APOTHEKE"], canonicalName: "Shop Apotheke"),
         Rule(keywords: ["INSTANT GAMING"], canonicalName: "Instant Gaming"),
         Rule(keywords: ["SHOKZ"], canonicalName: "Shokz")
     ]
@@ -116,7 +117,7 @@ struct MerchantNormalizer: Sendable {
               let displayName = canonicalDisplayName(from: rawDescriptor) else {
             let fallback = rawDescriptor?.trimmingCharacters(in: .whitespacesAndNewlines)
             return MerchantResolution(
-                displayName: (fallback?.isEmpty == false) ? fallback! : "Unbekannt",
+                displayName: fallback?.isEmpty == false ? fallback : nil,
                 merchantID: nil,
                 merchantToUpsert: nil
             )

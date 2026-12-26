@@ -24,7 +24,7 @@ struct AccountsView: View {
         case addDataSource
         case account(Account)
         /// Konto manuell anlegen (nil) oder bearbeiten.
-        case editor(Account?)
+        case newAccount
         /// Bestehende Bankverbindung neu freigeben: verlängern oder ältere
         /// Umsätze nachladen.
         case renewal(Connection, BankConnectModel.RenewalPurpose)
@@ -39,7 +39,7 @@ struct AccountsView: View {
             switch self {
             case .addDataSource: "add-data-source"
             case .account(let account): "account-\(account.id.uuidString)"
-            case .editor(let account): "editor-\(account?.id.uuidString ?? "new")"
+            case .newAccount: "new-account"
             case .renewal(let connection, let purpose): "renewal-\(purpose)-\(connection.id.uuidString)"
             case .setBalance(let account): "set-balance-\(account.id.uuidString)"
             #if os(iOS)
@@ -57,7 +57,7 @@ struct AccountsView: View {
 
     private var addManualAccountButton: some View {
         Button {
-            activeSheet = .editor(nil)
+            activeSheet = .newAccount
         } label: {
             Label("Konto anlegen", systemImage: "wallet.pass")
         }
@@ -156,7 +156,7 @@ struct AccountsView: View {
                 AddDataSourceView(
                     dependencies: dependencies,
                     onDismiss: { activeSheet = nil },
-                    onManualAccount: { activeSheet = .editor(nil) }
+                    onManualAccount: { activeSheet = .newAccount }
                 )
                     #if os(macOS)
                     .frame(width: 520, height: 620)
@@ -182,11 +182,9 @@ struct AccountsView: View {
                     }
                 }
                 #endif
-            case .editor(let account):
+            case .newAccount:
                 AccountEditorSheet(
                     dependencies: dependencies,
-                    editing: account,
-                    transactionCount: account.flatMap { edited in model.accounts.first { $0.id == edited.id }?.transactionCount } ?? 0,
                     onSaved: { Task { await model.load() } }
                 )
             case .setBalance(let account):

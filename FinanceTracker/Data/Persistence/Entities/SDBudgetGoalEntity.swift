@@ -52,7 +52,7 @@ extension SDBudgetGoalEntity {
     /// Strikte Auflösung (#23): korrupte Beträge nie als 0 maskieren.
     func targetAmount() throws -> Decimal? {
         guard let raw = targetAmountValue else { return nil }
-        guard let parsed = Decimal(string: raw) else {
+        guard let parsed = Decimal.strictPersistence(raw) else {
             throw PersistenceDecodingError.invalidAmount(field: "budgetTargetAmount", raw: raw)
         }
         return parsed

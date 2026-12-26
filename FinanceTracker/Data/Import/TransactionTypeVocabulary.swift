@@ -23,10 +23,18 @@ enum TransactionTypeMeaning: String, Codable, Sendable, CaseIterable, Identifiab
         }
     }
 
+    /// Art und Betrag einer Zeile, immer zusammen: In einer Datei ohne
+    /// Vorzeichen gibt die Art die Richtung vor, sonst gilt sie nur, wenn
+    /// das Vorzeichen zu ihr passt.
+    func applied(to money: Money, fileHasSigns: Bool) -> (kind: TransactionKind, money: Money) {
+        guard fileHasSigns else { return (kind, signed(money)) }
+        return (agrees(withSignOf: money) ? kind : .unknown, money)
+    }
+
     /// Passt das Vorzeichen einer vorzeichenbehafteten Datei zur Art? Eine
     /// Gutschrift mit „Kartenzahlung" ist keine Ausgabe: dann entscheidet
     /// das Vorzeichen, nicht das Wort.
-    func agrees(withSignOf money: Money) -> Bool {
+    private func agrees(withSignOf money: Money) -> Bool {
         switch self {
         case .expense, .fee: money.amount <= 0
         case .income, .refund, .cashback: money.amount >= 0
@@ -34,7 +42,7 @@ enum TransactionTypeMeaning: String, Codable, Sendable, CaseIterable, Identifiab
         }
     }
 
-    var kind: TransactionKind {
+    private var kind: TransactionKind {
         switch self {
         case .expense: .purchase
         case .income: .income
@@ -48,7 +56,7 @@ enum TransactionTypeMeaning: String, Codable, Sendable, CaseIterable, Identifiab
     /// Für Dateien ohne Vorzeichen (alle Beträge positiv, die Richtung steht
     /// in der Art): Ausgaben und Gebühren gehen ab, Einnahmen, Erstattungen
     /// und Cashback kommen an. Bei Umbuchungen bleibt der Betrag, wie er ist.
-    func signed(_ money: Money) -> Money {
+    private func signed(_ money: Money) -> Money {
         switch self {
         case .expense, .fee:
             Money(amount: -abs(money.amount), currency: money.currency)

@@ -72,6 +72,9 @@ enum CSVDateParser {
         var monthFirst = false
         private var example: String?
         var conflict: Bool { dayFirst && monthFirst }
+        /// Die eine Reihenfolge der Datei; `nil`, solange sie mehrdeutig
+        /// oder widersprüchlich ist.
+        var isMonthFirst: Bool? { dayFirst == monthFirst ? nil : monthFirst }
         var ambiguousExample: String? { dayFirst || monthFirst ? nil : example }
 
         mutating func observe(_ sample: String) {
@@ -92,18 +95,34 @@ enum CSVDateParser {
         samples.reduce(into: Order()) { $0.observe($1) }
     }
 
+    /// Reihenfolge aus Fließtext: jedes Datum mit Schrägstrich, egal wo es
+    /// in der Zeile steht.
+    static func order(inText lines: [String]) -> Order {
+        var order = Order()
+        for line in lines where line.contains("/") {
+            for token in line.split(whereSeparator: { !$0.isNumber && $0 != "/" }) { order.observe(String(token)) }
+        }
+        return order
+    }
+
     static func prefersMonthFirst(in samples: [String]) -> Bool {
-        let order = order(in: samples)
-        return order.monthFirst && !order.conflict
+        order(in: samples).isMonthFirst == true
+    }
+
+    /// Nummer eines ausgeschriebenen oder abgekürzten Monatsnamens. Einzige
+    /// Monatstabelle für Buchungszeilen, Auszugszeitraum und Kontostand.
+    static func month(named name: String) -> Int? {
+        monthNumbers[name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()]
     }
 
     private static let monthNumbers: [String: Int] = [
-        "jan": 1, "januar": 1, "january": 1, "feb": 2, "februar": 2, "february": 2,
-        "mar": 3, "marz": 3, "maerz": 3, "march": 3, "apr": 4, "april": 4, "mai": 5, "may": 5,
+        "jan": 1, "januar": 1, "january": 1, "janner": 1, "feb": 2, "februar": 2, "february": 2, "feber": 2,
+        "mar": 3, "mrz": 3, "marz": 3, "maerz": 3, "march": 3, "apr": 4, "april": 4, "mai": 5, "may": 5,
         "jun": 6, "juni": 6, "june": 6, "jul": 7, "juli": 7, "july": 7, "aug": 8, "august": 8,
         "sep": 9, "sept": 9, "september": 9, "okt": 10, "oct": 10, "oktober": 10, "october": 10,
         "nov": 11, "november": 11, "dez": 12, "dec": 12, "dezember": 12, "december": 12,
-        "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "juin": 6, "juillet": 7,
+        "januari": 1, "februari": 2, "maart": 3, "mei": 5, "augustus": 8,
+        "janvier": 1, "janv": 1, "fevrier": 2, "mars": 3, "avril": 4, "juin": 6, "juillet": 7,
         "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12,
         "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
         "julio": 7, "agosto": 8, "septiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12,
@@ -116,8 +135,6 @@ enum CSVDateParser {
     /// englische Reihenfolge „Oct 15, 2026", „December 1, 2026".
     private static func parseWithMonthName(_ value: String) -> Date? {
         let parts = value
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
         guard parts.count == 3, parts[2].count == 4, let year = Int(parts[2]) else {
@@ -125,10 +142,10 @@ enum CSVDateParser {
         }
         let day: Int
         let month: Int
-        if let d = Int(parts[0]), (1...31).contains(d), let m = monthNumbers[parts[1]] {
+        if let d = Int(parts[0]), (1...31).contains(d), let m = Self.month(named: parts[1]) {
             day = d
             month = m
-        } else if let m = monthNumbers[parts[0]], let d = Int(parts[1]), (1...31).contains(d) {
+        } else if let m = Self.month(named: parts[0]), let d = Int(parts[1]), (1...31).contains(d) {
             day = d
             month = m
         } else {
@@ -179,7 +196,8 @@ enum CSVMoneyParser {
         guard separators.count == 1, let separator = separators.first,
               let tail = core.split(separator: separator, omittingEmptySubsequences: false).last else { return false }
         guard tail.count == 3, (5...7).contains(core.count) else { return false }
-        return parse(sample, decimalSeparator: ".") != nil && parse(sample, decimalSeparator: ",") != nil
+        guard let dot = parse(sample, decimalSeparator: "."), let comma = parse(sample, decimalSeparator: ",") else { return false }
+        return dot != comma
     }
 
     private static let negativeMarkers: Set<String> = ["S", "D", "DR", "DB", "SOLL", "DEBIT", "DBIT", "AF", "OUT"]
@@ -212,16 +230,9 @@ enum CSVMoneyParser {
 
         // Keine getrennten Zahlen oder Textstücke zu einem Betrag verkleben.
         if let first = value.firstIndex(where: \.isNumber), let last = value.lastIndex(where: \.isNumber) {
-            let digits = value[first...last]
-            if digits.contains(where: { !$0.isNumber && $0 != "," && $0 != "." }) {
-                let groups = digits.split(omittingEmptySubsequences: false) { $0.isWhitespace || $0 == "'" || $0 == "’" }
-                guard let leading = groups.first, (1...3).contains(leading.count), leading.allSatisfy(\.isNumber),
-                      let trailing = groups.last, groups.count >= 2,
-                      groups.dropFirst().dropLast().allSatisfy({ $0.count == 3 && $0.allSatisfy(\.isNumber) }),
-                      trailing.prefix(while: \.isNumber).count == 3,
-                      trailing.filter({ $0 == "," || $0 == "." }).count <= 1,
-                      trailing.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." }) else { return nil }
-            }
+            guard value[first...last].allSatisfy({
+                $0.isNumber || $0 == "," || $0 == "." || isPadding($0)
+            }) else { return nil }
         }
 
         // Buchstaben: Währungscodes ignorieren, Soll/Haben auswerten, sonst ungültig.
@@ -237,73 +248,38 @@ enum CSVMoneyParser {
         value = String(value.unicodeScalars.filter {
             !CharacterSet.letters.contains($0) && !currencySymbols.contains($0)
         }.map(Character.init))
-        // Leerzeichen und Hochkommata als Tausendertrenner („1 234,56", „1'234.56", „1’234.56").
-        value = value.filter { !$0.isWhitespace && $0 != "'" && $0 != "’" && $0 != "\u{00A0}" && $0 != "\u{202F}" }
+        // Rund um Zahl und Vorzeichen zählen Leerzeichen und Hochkommata
+        // nicht. In der Zahl sind sie Tausendertrenner („1 234,56",
+        // „1'234.56"), die `DecimalParser` prüft.
+        value = unpadded(value)
 
         if value.hasPrefix("("), value.hasSuffix(")") {
             negative = true
-            value = String(value.dropFirst().dropLast())
+            value = unpadded(value.dropFirst().dropLast())
         }
         if let first = value.first, first == "-" || first == "+" {
             if first == "-" { negative = true } else { positive = true }
-            value.removeFirst()
+            value = unpadded(value.dropFirst())
         }
         if let last = value.last, last == "-" || last == "+" {
             if last == "-" { negative = true } else { positive = true }
-            value.removeLast()
+            value = unpadded(value.dropLast())
         }
 
-        guard !(negative && positive), !value.isEmpty,
-              value.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "." || $0 == ",") }),
-              value.first?.isNumber == true || value.first == "." || value.first == ",",
-              value.last?.isNumber == true else { return nil }
-
-        guard let normalized = normalizedNumber(value, decimalSeparator: decimalSeparator),
+        guard !(negative && positive), value.last?.isNumber == true,
+              let normalized = DecimalParser.normalizedNumber(value, decimalSeparator: decimalSeparator),
               let number = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         return negative ? -number : number
     }
 
-    /// „1.234,56" → „1234.56". Prüft, dass Tausendergruppen dreistellig sind.
-    private static func normalizedNumber(_ value: String, decimalSeparator hint: Character?) -> String? {
-        let commas = value.filter { $0 == "," }.count
-        let dots = value.filter { $0 == "." }.count
+    private static func isPadding(_ character: Character) -> Bool {
+        character.isWhitespace || character == "'" || character == "’"
+    }
 
-        let decimal: Character?
-        switch (commas, dots) {
-        case (0, 0):
-            decimal = nil
-        case (_, 0) where commas > 1, (0, _) where dots > 1:
-            decimal = nil // nur Tausendertrenner
-        case (1, 0), (0, 1):
-            let separator: Character = commas == 1 ? "," : "."
-            // Nur Dreiergruppen sind sowohl Dezimal- als auch Tausenderstellen.
-            if let hint, value.dropLast(3).last == separator {
-                decimal = separator == hint ? separator : nil
-            } else {
-                decimal = separator
-            }
-        default:
-            // Beide vorhanden: das letzte ist der Dezimaltrenner, und es darf nur einmal vorkommen.
-            guard let last = value.last(where: { $0 == "," || $0 == "." }),
-                  value.filter({ $0 == last }).count == 1 else { return nil }
-            decimal = last
-        }
-
-        var integerPart = value
-        var fraction = ""
-        if let decimal, let index = value.lastIndex(of: decimal) {
-            integerPart = String(value[..<index])
-            fraction = String(value[value.index(after: index)...])
-            guard !fraction.isEmpty, fraction.allSatisfy(\.isNumber) else { return nil }
-        }
-        let groups = integerPart.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "," || $0 == "." })
-        if groups.count > 1 {
-            guard let first = groups.first, (1...3).contains(first.count),
-                  groups.dropFirst().allSatisfy({ $0.count == 3 }) else { return nil }
-        }
-        let digits = groups.joined()
-        let integerDigits = digits.isEmpty ? "0" : digits
-        return fraction.isEmpty ? integerDigits : integerDigits + "." + fraction
+    private static func unpadded(_ value: some StringProtocol) -> String {
+        guard let first = value.firstIndex(where: { !isPadding($0) }),
+              let last = value.lastIndex(where: { !isPadding($0) }) else { return "" }
+        return String(value[first...last])
     }
 
     /// Die Kontowährung gilt nur ohne Währungsangabe. Widersprüche zwischen

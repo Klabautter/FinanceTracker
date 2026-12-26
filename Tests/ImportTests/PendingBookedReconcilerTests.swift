@@ -8,7 +8,7 @@ struct PendingBookedReconcilerTests {
     private let reconciler = PendingBookedReconciler()
     private let accountID = UUID()
 
-    private func pending(date: Date, amount: Decimal = -18.3) -> Transaction {
+    private func pending(date: Date, amount: Decimal = -18.3, merchant: String = "MCDONALDS 155") -> Transaction {
         Transaction(
             accountID: accountID,
             source: .genericCSV,
@@ -16,8 +16,8 @@ struct PendingBookedReconcilerTests {
             kind: .purchase,
             amount: Money(amount: amount, currency: .eur),
             authorizedAt: date,
-            rawMerchantName: "MCDONALDS 155",
-            merchantDisplayName: "MCDONALDS 155"
+            rawMerchantName: merchant,
+            merchantDisplayName: merchant
         )
     }
 
@@ -53,6 +53,22 @@ struct PendingBookedReconcilerTests {
         var otherAccount = booked(date: date("2026-08-24 09:00:00"))
         otherAccount.accountID = UUID()
         #expect(reconciler.findTarget(for: otherAccount, among: [candidate]) == nil)
+    }
+
+    @Test("Ein Händlername im Inneren eines anderen Worts ist nicht derselbe Händler")
+    func merchantsMatchWholeWords() {
+        let rewe = pending(date: date("2026-08-23 09:10:38"), merchant: "REWE")
+        let day = date("2026-08-24 10:00:00")
+
+        #expect(reconciler.findTarget(for: booked(date: day, merchant: "BREWERY MUSTER"), among: [rewe]) == nil)
+        #expect(reconciler.findTarget(for: booked(date: day, merchant: "REWE MARKT 12"), among: [rewe]) != nil)
+
+        var wallet = rewe
+        wallet.source = .manual
+        wallet.sourceFingerprint = WalletPaymentOrigin.fingerprintPrefix + wallet.id.uuidString
+        let matcher = WalletPaymentMatcher()
+        #expect(matcher.matchWalletPending(for: booked(date: day, merchant: "BREWERY MUSTER"), among: [wallet]) == nil)
+        #expect(matcher.matchWalletPending(for: booked(date: day, merchant: "REWE MARKT 12"), among: [wallet]) != nil)
     }
 
     private func makeCategoryPipeline() async throws -> (AppDependencies, ImportPipeline) {

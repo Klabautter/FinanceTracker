@@ -30,8 +30,7 @@ enum ManualCommitmentMerchantSuggestions {
             guard date >= start, date <= now else { continue }
             guard direction == .income ? txn.amount.amount > 0 : txn.amount.amount < 0 else { continue }
             if let amount, let tolerance, abs(abs(txn.amount.amount) - amount) > tolerance { continue }
-            let name = txn.effectiveMerchantName
-            guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            guard let name = txn.merchantName else { continue }
             let normalized = CategoryRuleEngine.normalizedKey(name)
             guard !normalized.isEmpty else { continue }
             let key = RecurringMerchantIdentity(accountID: txn.accountID, merchantKey: normalized).persistedKey

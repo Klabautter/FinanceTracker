@@ -243,13 +243,15 @@ final class TransactionAttachmentModel {
                 )
             }.value
 
-            try await dependencies.transactionAttachmentRepository.add(TransactionAttachment(
-                id: stored.attachmentID,
-                transactionID: transactionID,
-                fileName: sourceURL.lastPathComponent,
-                mimeType: mimeType,
-                localRelativePath: stored.relativePath
-            ))
+            try await AttachmentCleanup.keepingFile(at: stored.relativePath, in: service) {
+                try await dependencies.transactionAttachmentRepository.add(TransactionAttachment(
+                    id: stored.attachmentID,
+                    transactionID: transactionID,
+                    fileName: sourceURL.lastPathComponent,
+                    mimeType: mimeType,
+                    localRelativePath: stored.relativePath
+                ))
+            }
             actionError = nil
             await load()
         } catch let error as AttachmentService.AttachmentServiceError {
@@ -268,8 +270,7 @@ final class TransactionAttachmentModel {
         }
     }
 
-    /// WP31 (§218): Datei zuerst löschen; schlägt das fehl, werden die
-    /// Metadaten BEHALTEN und der Fehler gemeldet (kein stiller Verlust).
+    /// Datei und Eintrag verschwinden zusammen oder gar nicht.
     func delete(_ attachment: TransactionAttachment) async {
         do {
             let service = try service()
@@ -277,17 +278,20 @@ final class TransactionAttachmentModel {
             // Inhalt vor dem Löschen merken, damit sich der Schritt
             // zurücknehmen lässt. Fehlt die Datei schon, gibt es nichts
             // zurückzuholen; der Eintrag wird trotzdem entfernt.
-            let data = try await Task.detached(priority: .userInitiated) { () -> Data? in
-                let data = try? service.data(forRelativePath: relativePath)
-                try service.delete(relativePath: relativePath)
-                return data
+            let data = await Task.detached(priority: .userInitiated) {
+                try? service.data(forRelativePath: relativePath)
             }.value
-            try await dependencies.transactionAttachmentRepository.delete(id: attachment.id)
+            try await AttachmentCleanup.removingFiles(
+                of: [attachment],
+                baseDirectory: service.attachmentsBaseDirectory
+            ) {
+                try await dependencies.transactionAttachmentRepository.delete(id: attachment.id)
+            }
             lastRemoved = data.map { RemovedAttachment(attachment: attachment, data: $0) }
             actionError = nil
             await load()
         } catch {
-            actionError = String(localized: "Beleg-Datei konnte nicht entfernt werden. Der Beleg bleibt erhalten.")
+            actionError = String(localized: "Der Beleg konnte nicht entfernt werden und bleibt erhalten.")
         }
     }
 
@@ -306,7 +310,7 @@ final class TransactionAttachmentModel {
                     transactionID: attachment.transactionID
                 )
             }.value
-            do {
+            try await AttachmentCleanup.keepingFile(at: stored.relativePath, in: service) {
                 try await dependencies.transactionAttachmentRepository.add(TransactionAttachment(
                     id: attachment.id,
                     transactionID: attachment.transactionID,
@@ -315,10 +319,6 @@ final class TransactionAttachmentModel {
                     localRelativePath: stored.relativePath,
                     createdAt: attachment.createdAt
                 ))
-            } catch {
-                // Keine Datei ohne Eintrag zurücklassen.
-                try? service.delete(relativePath: stored.relativePath)
-                throw error
             }
             lastRemoved = nil
             actionError = nil

@@ -58,7 +58,7 @@ struct Prio3DesignHygieneTests {
     @Test("Konto-Editor: Eingabefehler stehen in actionError")
     func accountEditorUsesActionError() async throws {
         let dependencies = try AppDependencies.inMemory()
-        var draft = AccountEditorDraft(editing: nil, transactionCount: 0, baseCurrency: .eur)
+        var draft = AccountEditorDraft(baseCurrency: .eur)
         draft.name = "   "
         let model = AccountEditorModel(dependencies: dependencies, draft: draft)
         #expect(await model.save() == false)

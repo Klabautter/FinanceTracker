@@ -11,10 +11,6 @@ struct CommandPaletteView: View {
 
     @State private var model: CommandPaletteModel?
     @State private var query = ""
-    @State private var transactionResults: [CommandPaletteModel.Entry] = []
-    /// Antwort, wenn die Eingabe eine Frage ist („Wie viel für Restaurants im Sommer?").
-    @State private var questionAnswer: CommandPaletteModel.QuestionAnswer?
-    @State private var completedSearchQuery: String?
     @State private var searchTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
     /// Per Tastatur markierter Treffer (↑/↓, Return öffnet ihn).
@@ -68,7 +64,7 @@ struct CommandPaletteView: View {
                     }
                 }
             } else {
-                if let questionAnswer {
+                if let questionAnswer = model?.questionAnswer {
                     Section("Antwort") {
                         Label(questionAnswer.text, systemImage: "text.bubble")
                             .textSelection(.enabled)
@@ -84,9 +80,10 @@ struct CommandPaletteView: View {
                         }
                     }
                 }
-                if !filteredNavigationEntries.isEmpty {
+                let navigationResults = model?.navigationEntries(query: query, reviewCount: reviewCount) ?? []
+                if !navigationResults.isEmpty {
                     Section("Bereiche") {
-                        ForEach(filteredNavigationEntries) { entry in
+                        ForEach(navigationResults) { entry in
                             row(entry)
                         }
                     }
@@ -115,6 +112,7 @@ struct CommandPaletteView: View {
                         }
                     }
                 }
+                let transactionResults = model?.transactionResults ?? []
                 if !transactionResults.isEmpty {
                     Section("Transaktionen") {
                         ForEach(transactionResults) { entry in
@@ -125,11 +123,24 @@ struct CommandPaletteView: View {
 
                 // Bei einer Frage kommt die Antwort einen Moment später: bis
                 // dahin nicht „Keine Treffer" aufblitzen lassen.
-                if completedSearchQuery == query, allResultCount == 0, questionAnswer == nil {
+                if model?.hasNoMatches(query: query, reviewCount: reviewCount) == true {
                     Text("Keine Treffer für „\(query)“.")
                         .foregroundStyle(.secondary)
                 }
+                if let failure = model?.loadState.failureMessage {
+                    failureRow(failure) { Task { await model?.loadStaticEntries() } }
+                }
+                if let failure = model?.searchState.failureMessage {
+                    failureRow(failure) { searchTask = Task { await model?.search(query) } }
+                }
             }
+        }
+    }
+
+    private func failureRow(_ message: String, retry: @escaping () -> Void) -> some View {
+        HStack(spacing: AppSpacing.m) {
+            InlineNotice(message: message, tone: .warning)
+            Button("Erneut versuchen", action: retry)
         }
     }
 
@@ -139,20 +150,11 @@ struct CommandPaletteView: View {
             .onChange(of: query) { _, newValue in
                 highlightedIndex = 0
                 searchTask?.cancel()
-                completedSearchQuery = nil
-                transactionResults = []
-                questionAnswer = nil
+                model?.resetSearch()
                 searchTask = Task {
                     try? await Task.sleep(for: .milliseconds(250))
                     guard !Task.isCancelled else { return }
-                    let results = await model?.transactionEntries(query: newValue) ?? []
-                    guard !Task.isCancelled else { return }
-                    let answer = await model?.answer(question: newValue)
-                    // Eine überholte Frage überschreibt die Antwort der neuen nicht.
-                    guard !Task.isCancelled else { return }
-                    transactionResults = results
-                    questionAnswer = answer
-                    completedSearchQuery = newValue
+                    await model?.search(newValue)
                 }
             }
             .onDisappear { searchTask?.cancel() }
@@ -168,32 +170,11 @@ struct CommandPaletteView: View {
         model?.navigationEntries(reviewCount: reviewCount) ?? []
     }
 
-    private var filteredNavigationEntries: [CommandPaletteModel.Entry] {
-        guard let model else { return [] }
-        return model.navigationEntries(reviewCount: reviewCount).filter {
-            $0.title.localizedCaseInsensitiveContains(query)
-        }
-    }
-
-    private var allResultCount: Int {
-        guard let model else { return 0 }
-        return filteredNavigationEntries.count
-            + model.accountEntries(query: query).count
-            + model.categoryEntries(query: query).count
-            + model.tagEntries(query: query).count
-            + transactionResults.count
-    }
-
     /// Alle Treffer in Anzeige-Reihenfolge: Grundlage der Tastaturbedienung.
     private var visibleEntries: [CommandPaletteModel.Entry] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return navigationEntries }
         guard let model else { return [] }
-        return (questionAnswer?.entries ?? [])
-            + filteredNavigationEntries
-            + model.accountEntries(query: query)
-            + model.categoryEntries(query: query)
-            + model.tagEntries(query: query)
-            + transactionResults
+        return (model.questionAnswer?.entries ?? []) + model.matchingEntries(query: query, reviewCount: reviewCount)
     }
 
     private var highlightedEntryID: String? {

@@ -105,7 +105,7 @@ struct ReviewQueueBuilder: Sendable {
                 items.append(ReviewItem(transaction: txn, reason: .uncategorized))
             }
 
-            if txn.effectiveMerchantName == "Unbekannt" || (txn.merchantID == nil && txn.rawMerchantName == nil) {
+            if txn.merchantName == nil || (txn.merchantID == nil && txn.rawMerchantName == nil) {
                 items.append(ReviewItem(transaction: txn, reason: .unknownMerchant))
             }
 
@@ -182,7 +182,7 @@ struct ReviewSummaryAccumulator: Sendable {
         if CashflowPolicy.shared.countsTowardBreakdowns(transaction), transaction.categoryID == nil {
             uncategorizedCount += 1
         }
-        if transaction.effectiveMerchantName == "Unbekannt"
+        if transaction.merchantName == nil
             || (transaction.merchantID == nil && transaction.rawMerchantName == nil) {
             unknownMerchantCount += 1
         }

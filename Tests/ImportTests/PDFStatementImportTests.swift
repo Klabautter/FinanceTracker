@@ -535,6 +535,51 @@ struct PDFStatementImportTests {
             Decimal(string: "-4.50")!, Decimal(string: "-25.00")!, Decimal(string: "-6.20")!
         ])
     }
+
+    @Test("Folgeseite ohne Kopfzeile: Kurzdaten und Monat zuerst werden wie auf Seite 1 gelesen", arguments: [
+        ("Kontoauszug Oktober 2026", ["14.10.", "15.10.", "16.10."]),
+        ("Account statement", ["10/14/2026", "10/15/2026", "10/16/2026"]),
+        ("Statement Dates 10/01/2026 thru 10/31/2026", ["10/14", "10/15", "10/16"])
+    ])
+    func continuationPageUsesSameDates(title: String, days: [String]) throws {
+        func row(_ index: Int, top: CGFloat) -> [Text] {
+            [Text(string: days[index], x: 42, top: top), Text(string: "Laden \(index + 1)", x: 120, top: top),
+             Text(string: "-12,50", x: 380, top: top), Text(string: "1.23\(index),50", x: 480, top: top)]
+        }
+        let pageOne = [Text(string: title, x: 42, top: 40),
+                       Text(string: "Datum", x: 42, top: 80), Text(string: "Beschreibung", x: 120, top: 80),
+                       Text(string: "Betrag", x: 380, top: 80), Text(string: "Saldo", x: 480, top: 80)]
+            + row(0, top: 100)
+        let pageTwo = row(1, top: 60) + row(2, top: 80)
+        let source = try StatementSource(ImportFile(data: Self.makePDF(pages: [pageOne, pageTwo], fontSize: 8)))
+        let result = try GenericCSVProvider().parse(#require(source.table))
+        #expect(source.pages.map(\.status) == [.table, .continuation])
+        #expect(result.issues.isEmpty)
+        #expect(result.transactions.map(\.bookedAt) == ["2026-10-14", "2026-10-15", "2026-10-16"].map { CSVDateParser.parse($0) })
+        #expect(result.transactions.map(\.rawDescription) == ["Laden 1", "Laden 2", "Laden 3"])
+    }
+
+    @Test("US-Auszug: Der Endstand folgt der Datumsreihenfolge der Buchungszeilen")
+    @MainActor
+    func closingBalanceUsesRowDateOrder() async throws {
+        let account = Account(name: "Example", type: .checking, currency: .usd, source: .csvImport)
+        let (_, pipeline) = try await makePipeline(account: account, baseCurrency: .usd)
+        let page = [Text(string: "Date", x: 42, top: 80), Text(string: "Description", x: 120, top: 80),
+                    Text(string: "Amount", x: 380, top: 80),
+                    Text(string: "03/13/2026", x: 42, top: 100), Text(string: "Example Shop", x: 120, top: 100),
+                    Text(string: "-12.50", x: 380, top: 100),
+                    Text(string: "03/14/2026", x: 42, top: 120), Text(string: "Example Cafe", x: 120, top: 120),
+                    Text(string: "-3.00", x: 380, top: 120),
+                    Text(string: "Closing balance on 04/03/2026 $1,234.56", x: 42, top: 160)]
+        let prepared = try await pipeline.prepare(
+            ImportFile(fileName: "us.pdf", data: Self.makePDF(pages: [page], fontSize: 8)), into: account.id
+        )
+        #expect(prepared.transactions.count == 2)
+        let balance = try #require(prepared.reportedBalance)
+        #expect(balance.amount == Money(amount: Decimal(string: "1234.56")!, currency: .usd))
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: balance.asOf)
+        #expect(day == DateComponents(year: 2026, month: 4, day: 3))
+    }
 }
 
 extension PDFStatementImportTests {

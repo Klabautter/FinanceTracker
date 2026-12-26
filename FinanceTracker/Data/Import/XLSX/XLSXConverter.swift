@@ -21,18 +21,19 @@ enum XLSXConverter {
         let archive = try ZipArchiveReader(data: xlsxData)
 
         let sharedStrings = try loadSharedStrings(in: archive)
-        let worksheetPath = try firstWorksheetPath(in: archive)
+        let workbook = try loadWorkbook(in: archive)
+        let numberFormats = try loadNumberFormats(in: archive, uses1904Dates: workbook.uses1904Dates)
 
         var expandedTotal = 0
-        for name in ["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", worksheetPath] {
+        for name in ["xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/sharedStrings.xml", "xl/styles.xml", workbook.worksheetPath] {
             expandedTotal += archive.uncompressedSize(ofEntry: name) ?? 0
         }
         guard expandedTotal <= ImportLimits.maxTotalExpandedBytes else {
             throw ZipArchiveError.totalExpandedSizeExceeded(limit: ImportLimits.maxTotalExpandedBytes)
         }
 
-        let sheetData = try archive.extractEntry(worksheetPath)
-        let rows = try WorksheetRowParser(sharedStrings: sharedStrings).parse(sheetData)
+        let sheetData = try archive.extractEntry(workbook.worksheetPath)
+        let rows = try WorksheetRowParser(sharedStrings: sharedStrings, numberFormats: numberFormats).parse(sheetData)
 
         guard let headerRowIndex = rows.firstIndex(where: { $0.nonEmptyCellCount >= 3 }) else {
             throw XLSXConverterError.missingWorksheet
@@ -60,7 +61,15 @@ enum XLSXConverter {
         return try SharedStringsParser().parse(data)
     }
 
-    private static func firstWorksheetPath(in archive: ZipArchiveReader) throws -> String {
+    /// Ohne Formate sind alle Zahlen Zahlen; eine unlesbare Datei ist wie
+    /// oben ein Fehler (sonst blieben Datumszellen still Tageszahlen).
+    private static func loadNumberFormats(in archive: ZipArchiveReader, uses1904Dates: Bool) throws -> XLSXNumberFormats {
+        guard archive.containsEntry(named: "xl/styles.xml") else { return XLSXNumberFormats() }
+        let data = try archive.extractEntry("xl/styles.xml")
+        return try XLSXNumberFormats(cellFormats: StylesParser().parse(data), uses1904Dates: uses1904Dates)
+    }
+
+    private static func loadWorkbook(in archive: ZipArchiveReader) throws -> (worksheetPath: String, uses1904Dates: Bool) {
         guard let workbookData = try? archive.extractEntry("xl/workbook.xml"),
               let relsData = try? archive.extractEntry("xl/_rels/workbook.xml.rels") else {
             throw XLSXConverterError.missingWorksheet
@@ -76,10 +85,8 @@ enum XLSXConverter {
             throw XLSXConverterError.missingWorksheet
         }
 
-        if target.hasPrefix("/") {
-            return String(target.dropFirst())
-        }
-        return "xl/" + target
+        let path = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target
+        return (path, workbook.uses1904Dates)
     }
 }
 
@@ -87,6 +94,7 @@ private final class SharedStringsParser: NSObject, XMLParserDelegate {
     private var strings: [String] = []
     private var currentItem = ""
     private var isInsideTextElement = false
+    private var isInsidePhoneticText = false
     private var textBuffer = ""
 
     func parse(_ data: Data) throws -> [String] {
@@ -106,8 +114,10 @@ private final class SharedStringsParser: NSObject, XMLParserDelegate {
         switch elementName {
         case "si":
             currentItem.removeAll(keepingCapacity: true)
+        case "rPh":
+            isInsidePhoneticText = true
         case "t":
-            isInsideTextElement = true
+            isInsideTextElement = !isInsidePhoneticText
             textBuffer.removeAll(keepingCapacity: true)
         default:
             break
@@ -130,6 +140,8 @@ private final class SharedStringsParser: NSObject, XMLParserDelegate {
         case "t":
             currentItem += textBuffer
             isInsideTextElement = false
+        case "rPh":
+            isInsidePhoneticText = false
         case "si":
             strings.append(currentItem)
         default:
@@ -139,13 +151,14 @@ private final class SharedStringsParser: NSObject, XMLParserDelegate {
 }
 
 private final class WorkbookSheetsParser: NSObject, XMLParserDelegate {
-    private(set) var firstSheetRelationshipID: String?
+    private var firstSheetRelationshipID: String?
+    private var uses1904Dates = false
 
-    func parse(_ data: Data) throws -> (firstSheetRelationshipID: String?, sheetNames: [String]) {
+    func parse(_ data: Data) throws -> (firstSheetRelationshipID: String?, uses1904Dates: Bool) {
         let parser = XMLParser(data: data)
         parser.delegate = self
         guard parser.parse() else { throw XLSXConverterError.malformedXML }
-        return (firstSheetRelationshipID, [])
+        return (firstSheetRelationshipID, uses1904Dates)
     }
 
     func parser(
@@ -157,6 +170,8 @@ private final class WorkbookSheetsParser: NSObject, XMLParserDelegate {
     ) {
         if elementName == "sheet", firstSheetRelationshipID == nil {
             firstSheetRelationshipID = attributeDict["r:id"] ?? attributeDict["id"]
+        } else if elementName == "workbookPr" {
+            uses1904Dates = ["1", "true"].contains(attributeDict["date1904"])
         }
     }
 }
@@ -186,6 +201,53 @@ private final class WorkbookRelationshipsParser: NSObject, XMLParserDelegate {
     }
 }
 
+/// Zahlenformat jeder Zellvorlage (`cellXfs`), auf die Zellen mit `s` zeigen.
+private final class StylesParser: NSObject, XMLParserDelegate {
+    private var customCodes: [Int: String] = [:]
+    private var formatIDs: [Int] = []
+    /// `numFmt` und `xf` kommen auch in anderen Abschnitten vor.
+    private var section = ""
+
+    func parse(_ data: Data) throws -> [XLSXNumberFormats.Kind] {
+        let parser = XMLParser(data: data)
+        parser.delegate = self
+        guard parser.parse() else { throw XLSXConverterError.malformedXML }
+        return formatIDs.map { id in
+            customCodes[id].map(XLSXNumberFormats.Kind.init(code:)) ?? XLSXNumberFormats.Kind(builtInID: id)
+        }
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        switch elementName {
+        case "numFmts", "cellXfs":
+            section = elementName
+        case "numFmt" where section == "numFmts":
+            if let id = attributeDict["numFmtId"].flatMap(Int.init), let code = attributeDict["formatCode"] {
+                customCodes[id] = code
+            }
+        case "xf" where section == "cellXfs":
+            formatIDs.append(attributeDict["numFmtId"].flatMap(Int.init) ?? 0)
+        default:
+            break
+        }
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didEndElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?
+    ) {
+        if elementName == section { section = "" }
+    }
+}
+
 final class WorksheetRowParser: NSObject, XMLParserDelegate {
     struct ParsedRow {
         let cells: [String]
@@ -193,16 +255,20 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
     }
 
     private let sharedStrings: [String]
+    private let numberFormats: XLSXNumberFormats
     private(set) var rows: [ParsedRow] = []
 
     private var rowCells: [Int: String] = [:]
-    private var currentColumnIndex = 0
+    private var currentColumnIndex = -1
     private var currentType = ""
+    private var currentStyle = 0
     private var valueBuffer = ""
     private var isInValueElement = false
+    private var isInsidePhoneticText = false
 
-    init(sharedStrings: [String]) {
+    init(sharedStrings: [String], numberFormats: XLSXNumberFormats = XLSXNumberFormats()) {
         self.sharedStrings = sharedStrings
+        self.numberFormats = numberFormats
     }
 
     func parse(_ data: Data) throws -> [ParsedRow] {
@@ -222,13 +288,19 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         switch elementName {
         case "row":
             rowCells.removeAll(keepingCapacity: true)
+            currentColumnIndex = -1
         case "c":
-            currentColumnIndex = Self.columnIndex(forReference: attributeDict["r"] ?? "")
-            currentType = attributeDict["t"] ?? ""
+            // Ohne Zellbezug steht die Zelle rechts neben der vorigen.
+            currentColumnIndex = attributeDict["r"].map(Self.columnIndex) ?? currentColumnIndex + 1
+            guard (0..<Self.maxColumns).contains(currentColumnIndex) else { return parser.abortParsing() }
+            currentType = attributeDict["t"] ?? "n"
+            currentStyle = attributeDict["s"].flatMap(Int.init) ?? 0
             valueBuffer.removeAll(keepingCapacity: true)
+        case "rPh":
+            isInsidePhoneticText = true
         case "v", "t":
-            isInValueElement = true
-            valueBuffer.removeAll(keepingCapacity: true)
+            // Ein Text kann aus mehreren Abschnitten bestehen: anhängen.
+            isInValueElement = !isInsidePhoneticText
         default:
             break
         }
@@ -249,6 +321,8 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         switch elementName {
         case "v", "t":
             isInValueElement = false
+        case "rPh":
+            isInsidePhoneticText = false
         case "c":
             finalizeCell()
         case "row":
@@ -264,6 +338,8 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         case "s":
             let index = Int(valueBuffer.trimmingCharacters(in: .whitespaces)) ?? -1
             resolved = index >= 0 && index < sharedStrings.count ? sharedStrings[index] : ""
+        case "n":
+            resolved = numberFormats.text(forNumber: valueBuffer, style: currentStyle)
         default:
             resolved = valueBuffer
         }
@@ -281,11 +357,15 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         rows.append(ParsedRow(cells: cells))
     }
 
-    static func columnIndex(forReference reference: String) -> Int {
+    /// Spalten eines Tabellenblatts laut Format (bis „XFD").
+    private static let maxColumns = 16_384
+
+    /// „C7" → 2; -1 ohne Spaltenbuchstaben.
+    private static func columnIndex(forReference reference: String) -> Int {
         var index = 0
-        for scalar in reference.unicodeScalars where scalar.value >= 65 && scalar.value <= 90 {
+        for scalar in reference.unicodeScalars.prefix(4) where scalar.value >= 65 && scalar.value <= 90 {
             index = index * 26 + Int(scalar.value - 64)
         }
-        return max(0, index - 1)
+        return index - 1
     }
 }

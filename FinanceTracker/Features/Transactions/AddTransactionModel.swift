@@ -55,9 +55,10 @@ final class AddTransactionModel {
 
     /// Ohne gewählte Kategorie: was die Automatik aus dem Händlernamen
     /// machen würde (wie bei importierten Buchungen). Wird beim Speichern
-    /// übernommen, solange der Nutzer nichts anderes wählt.
+    /// übernommen, solange der Nutzer nichts anderes wählt. Beim Bearbeiten
+    /// gilt die Kategorie der Buchung, auch „Ohne Kategorie“.
     var suggestedCategory: Category? {
-        guard draft.categoryID == nil, draft.kind != .transfer, let compiledRules else { return nil }
+        guard !isEditing, draft.categoryID == nil, draft.kind != .transfer, let compiledRules else { return nil }
         let merchant = draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
         guard merchant.count >= 3 else { return nil }
         var probe = Transaction(
@@ -139,8 +140,9 @@ final class AddTransactionModel {
         if let editing {
             draft = Draft(
                 kind: editing.amount.isNegative ? .expense : .income,
-                amountText: Self.editText(for: abs(editing.amount.amount), locale: locale),
-                merchant: editing.effectiveMerchantName,
+                // Ungerundet: Wer nur die Notiz ändert, ändert den Betrag nicht.
+                amountText: DecimalInputField.editText(abs(editing.amount.amount), locale: locale, maximumFractionDigits: 38),
+                merchant: editing.merchantName ?? "",
                 accountID: editing.accountID,
                 categoryID: editing.categoryID,
                 tagIDs: editing.tagIDs ?? [],
@@ -148,15 +150,6 @@ final class AddTransactionModel {
                 note: editing.note ?? ""
             )
         }
-    }
-
-    /// Betrag als reine Eingabezahl im Format der Sprache (ohne Währung
-    /// und Tausendertrenner), auf zwei Stellen gerundet.
-    static func editText(for amount: Decimal, locale: Locale = .current) -> String {
-        var value = amount
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .plain)
-        return DecimalInputField.editText(rounded, locale: locale)
     }
 
     /// Der eingegebene Betrag, wie ihn die Sprache des Nutzers liest.
@@ -190,8 +183,10 @@ final class AddTransactionModel {
 
             let allAccounts = try await accountsTask
             accountColors = AccountColors(allAccounts)
+            // Das Konto der bearbeiteten Buchung bleibt wählbar, auch wenn
+            // seine Bank inzwischen getrennt ist.
             accounts = allAccounts
-                .filter(\.isActive)
+                .filter { $0.isActive || $0.id == editing?.accountID }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             let all = try await categoriesTask
             // Leaf-only (Roadmap #43): nur zuweisbare Kategorien anbieten.
@@ -294,12 +289,12 @@ final class AddTransactionModel {
         )
 
         do {
-            try await dependencies.transactionRepository.upsert([transaction])
-            if !draft.tagIDs.isEmpty || !(transaction.note ?? "").isEmpty {
-                // Roadmap #62-Regel: User-Metadaten gehören in die Annotation.
-                let annotation = TransactionAnnotation.legacyFallback(for: transaction)
-                try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            }
+            // Roadmap #62-Regel: User-Metadaten gehören in die Annotation.
+            let hasMetadata = !draft.tagIDs.isEmpty || persistedNote != nil
+            try await dependencies.transactionRepository.save(
+                [transaction],
+                annotations: hasMetadata ? [.legacyFallback(for: transaction)] : []
+            )
             didSave = true
             dependencies.changeTracker.markChanged()
             return true
@@ -335,17 +330,17 @@ final class AddTransactionModel {
             updated.note = note
             updated.tagIDs = draft.tagIDs
             updated.updatedAt = Date()
-            try await dependencies.transactionRepository.upsert([updated])
 
-            let existing = try await dependencies.transactionAnnotationRepository.annotation(transactionID: original.id)
-            if var annotation = existing {
+            var annotations: [TransactionAnnotation] = []
+            if var annotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: original.id) {
                 annotation.note = note
                 annotation.tagIDs = draft.tagIDs
                 annotation.updatedAt = Date()
-                try await dependencies.transactionAnnotationRepository.upsert([annotation])
+                annotations = [annotation]
             } else if note != nil || !draft.tagIDs.isEmpty {
-                try await dependencies.transactionAnnotationRepository.upsert([.legacyFallback(for: updated)])
+                annotations = [.legacyFallback(for: updated)]
             }
+            try await dependencies.transactionRepository.save([updated], annotations: annotations)
             didSave = true
             dependencies.changeTracker.markChanged()
             return true
@@ -408,13 +403,11 @@ final class AddTransactionModel {
         let incoming = makeTxn(id: transferCounterpartID, accountID: toID, signed: amount, suffix: "to")
 
         do {
-            try await dependencies.transactionRepository.upsert([outgoing, incoming])
-            if !tagIDs.isEmpty || note != nil {
-                try await dependencies.transactionAnnotationRepository.upsert([
-                    .legacyFallback(for: outgoing),
-                    .legacyFallback(for: incoming)
-                ])
-            }
+            let hasMetadata = !tagIDs.isEmpty || note != nil
+            try await dependencies.transactionRepository.save(
+                [outgoing, incoming],
+                annotations: hasMetadata ? [.legacyFallback(for: outgoing), .legacyFallback(for: incoming)] : []
+            )
             didSave = true
             dependencies.changeTracker.markChanged()
             return true

@@ -27,7 +27,8 @@ struct Prio5SyncConvergenceTests {
             container: store.container,
             baseCurrency: .eur,
             preferences: InMemoryAppPreferences(),
-            cloudSyncCoordinator: coordinator
+            cloudSyncCoordinator: coordinator,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         )
         let engine = CloudSyncEngine(
             dependencies: dependencies,
@@ -99,8 +100,8 @@ struct Prio5SyncConvergenceTests {
         try await syncUntilQuiet(a, b)
         #expect(try await b.dependencies.merchantRepository.merchant(id: merchant.id) != nil)
 
-        // "Alle Daten löschen" auf A entfernt den Händler.
-        try await a.dependencies.merchantRepository.deleteAll()
+        // A entfernt den Händler.
+        #expect(try await a.dependencies.merchantRepository.deleteIfUnreferenced(id: merchant.id))
         let aPush = try await a.engine.synchronize()
         #expect(aPush.deletedRemotely >= 1)
 
@@ -145,7 +146,7 @@ struct Prio5SyncConvergenceTests {
             updatedAt: Date(timeIntervalSince1970: 1_780_000_000)
         )
         try await b.dependencies.transactionRepository.upsert([txn])
-        try await a.dependencies.merchantRepository.deleteAll()
+        #expect(try await a.dependencies.merchantRepository.deleteIfUnreferenced(id: merchant.id))
 
         _ = try await a.engine.synchronize()
         try await expectNoDanglingMerchantReference(on: a, "A nach Löschung")
@@ -207,7 +208,7 @@ struct Prio5SyncConvergenceTests {
         try await a.dependencies.recurringCommitmentRepository.delete(id: commitment.id)
         try await a.dependencies.ruleRepository.delete(id: rule.id)
         try await a.dependencies.transactionRepository.deleteTransactions(ids: [txn.id])
-        try await a.dependencies.merchantRepository.deleteAll()
+        #expect(try await a.dependencies.merchantRepository.deleteIfUnreferenced(id: merchant.id))
         _ = try await a.engine.synchronize()
 
         let bPull = try await b.engine.synchronize()

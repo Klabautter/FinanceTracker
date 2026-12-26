@@ -125,6 +125,24 @@ struct StatementBalanceExtractorTests {
         #expect(german?.asOf == endOfDay(2026, 9, 30))
     }
 
+    @Test("Datum mit Schrägstrich folgt der Reihenfolge der Datei; mehrdeutig gibt es keinen Stand")
+    func slashDatesFollowFileOrder() {
+        let line = "Closing balance on 04/03/2026 $1,234.56"
+        func day(_ lines: [String], monthFirst: Bool? = nil) -> Date? {
+            StatementBalanceExtractor.closingBalance(
+                in: lines, currency: .usd, monthFirst: monthFirst, calendar: calendar
+            )?.asOf
+        }
+        #expect(day([line], monthFirst: true) == endOfDay(2026, 4, 3))
+        #expect(day([line], monthFirst: false) == endOfDay(2026, 3, 4))
+        // Verraten die Zeilen nichts, gilt ein eindeutiges Datum im Text.
+        #expect(day(["Statement issued 04/15/2026", line]) == endOfDay(2026, 4, 3))
+        #expect(day([line]) == nil)
+        // Ein mehrdeutig datierter Stand gilt auch nicht als undatiert.
+        #expect(day(["Statement period 2026-03-01 to 2026-03-31", line]) == nil)
+        #expect(day(["Closing balance on 03/03/2026 $5.00"]) == endOfDay(2026, 3, 3))
+    }
+
     @Test("Verschiedene Beträge für denselben Tag ergeben keinen Stand")
     func ambiguous() {
         #expect(StatementBalanceExtractor.closingBalance(in: [

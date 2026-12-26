@@ -193,6 +193,34 @@ struct MerchantCategoryOfferTests {
         #expect(try await storedCategories(fixture)[fixture.drugstore[1].id] == Catalog.health.id)
     }
 
+    @Test("„merken“ ist ein Schritt: Rückgängig nimmt Buchung, Regel und mitgezogene Buchungen zurück, Wiederholen setzt alles wieder")
+    func rememberedChangeUndoesCompletely() async throws {
+        let fixture = try await makeFixture()
+        let model = fixture.model
+        let rules = fixture.dependencies.ruleRepository
+        let before = try await storedCategories(fixture)
+        let rulesBefore = Set(try await rules.rules())
+
+        await model.assignCategory(
+            try #require(model.transaction(withID: fixture.drugstore[0].id)),
+            to: Catalog.health.id, rememberMerchant: true
+        )
+        let after = try await storedCategories(fixture)
+        let rulesAfter = Set(try await rules.rules())
+        #expect(after != before)
+        #expect(rulesAfter != rulesBefore)
+
+        await model.undo()
+        #expect(try await storedCategories(fixture) == before)
+        #expect(Set(try await rules.rules()) == rulesBefore)
+        #expect(!model.canUndo)
+        #expect(model.transactions.allSatisfy { before[$0.id] == $0.categoryID })
+
+        await model.redo()
+        #expect(try await storedCategories(fixture) == after)
+        #expect(Set(try await rules.rules()) == rulesAfter)
+    }
+
     @Test("Detailansicht ohne „merken“ fragt ebenfalls nach")
     func offerAfterPlainDetailChange() async throws {
         let fixture = try await makeFixture()

@@ -44,6 +44,41 @@ struct SpendingInsightTests {
         #expect(insights.contains { $0.kind == .subscriptionPriceIncrease })
     }
 
+    private func priceHints(
+        expected: String, merchant: String = "NETFLIX", _ charges: [(String, Date)], now: Date
+    ) -> [SpendingInsight] {
+        let plan = RecurringCommitment(
+            name: "Abo", merchantKey: merchant, direction: .expense, cadence: .monthly,
+            amountPolicy: .fixed, expectedAmount: Decimal(string: expected)!, currency: .eur, status: .active
+        )
+        return SpendingInsightDetector().detect(
+            transactions: charges.map { expense(merchant, Decimal(string: $0.0)!, $0.1) },
+            commitments: [plan], now: now, calendar: calendar
+        ).filter { $0.kind == .subscriptionPriceIncrease }
+    }
+
+    @Test("Preissprung über 10 Prozent: vor und nach dem Anpassen des Plans", arguments: ["13.99", "15.99"])
+    func largePriceIncrease(expected: String) {
+        let charges = [("13.99", date(9, 14)), ("13.99", date(10, 14)), ("15.99", date(11, 14))]
+        let hints = priceHints(expected: expected, charges, now: date(11, 16))
+        #expect(hints.count == 1)
+        #expect(hints.first?.detail.contains("15") == true)
+        // Einen Monat später ist der neue Preis keine Neuigkeit mehr.
+        #expect(priceHints(expected: expected, charges + [("15.99", date(12, 14))], now: date(12, 16)).isEmpty)
+    }
+
+    @Test("Andere Einkäufe beim selben Händler sind keine Preiserhöhung")
+    func otherPurchasesAreNoPriceIncrease() {
+        // Ein Kauf am Abotermin des Folgemonats, dazwischen weitere Käufe.
+        #expect(priceHints(expected: "8.99", merchant: "AMAZON", [
+            ("8.99", date(9, 5)), ("8.99", date(10, 5)), ("23.50", date(10, 9)), ("45", date(11, 6))
+        ], now: date(11, 16)).isEmpty)
+        // Ein einzelner Kauf fern vom Termin.
+        #expect(priceHints(expected: "8.99", merchant: "AMAZON", [
+            ("8.99", date(9, 5)), ("8.99", date(10, 5)), ("45", date(10, 27))
+        ], now: date(11, 1)).isEmpty)
+    }
+
     @Test("Ungewöhnlich hoher Betrag bei bekanntem Händler, normale Einkäufe nicht")
     func unusuallyHigh() {
         var rows = (1...6).map { expense("REWE", 30, date(8, $0 * 3)) }

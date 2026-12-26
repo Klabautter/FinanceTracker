@@ -174,11 +174,8 @@ struct WalletPaymentTests {
     private func reconcile(_ dependencies: AppDependencies) async throws -> Int {
         try await ReconcileWalletPayments(
             transactionRepository: dependencies.transactionRepository,
-            annotationRepository: dependencies.transactionAnnotationRepository,
             splitRepository: dependencies.transactionSplitRepository,
-            attachmentRepository: dependencies.transactionAttachmentRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            collectionOverrideRepository: dependencies.transactionCollectionOverrideRepository
+            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository
         ).run()
     }
 
@@ -490,6 +487,12 @@ struct WalletPaymentTests {
                 manualKindOverride: .transfer
             )
         ])
+        // Der Mac hatte die Bankbuchung schon einem Abo zugeordnet.
+        let commitment = RecurringCommitment(name: "Wocheneinkauf", expectedAmount: Decimal(string: "19.90")!)
+        try await dependencies.recurringCommitmentRepository.upsert([commitment])
+        try await dependencies.recurringCommitmentRepository.addOccurrence(
+            RecurringOccurrence(commitmentID: commitment.id, transactionID: bankTxn.id)
+        )
 
         let reconciled = try await reconcile(dependencies)
         #expect(reconciled == 1)
@@ -511,6 +514,8 @@ struct WalletPaymentTests {
         #expect(annotation.note == "Team-Lunch")
         #expect(annotation.excludedFromAnalytics)
         #expect(annotation.manualKindOverride == .transfer)
+        #expect(try await dependencies.recurringCommitmentRepository
+            .occurrences(commitmentID: commitment.id).map(\.transactionID) == [walletID])
     }
 
     @Test("Nicht bestätigt erscheint über echtes Repository nur bei abgedecktem Konto und lässt sich löschen")
@@ -642,7 +647,7 @@ struct WalletPaymentTests {
         #expect(backup.transactions.count == 1)
         #expect(backup.importBatches.count == 1)
 
-        // Fall 2: Bankzeile besitzt bereits 2 Splits -> Bank-ID und beide Splits bleiben erhalten.
+        // Fall 2: Bankzeile besitzt bereits 2 Splits -> beide ziehen auf die Wallet-ID um.
         let splitBankID = UUID()
         let splitWalletID = UUID()
         let tapDate2 = tapDate.addingTimeInterval(10 * 24 * 3600)
@@ -682,9 +687,9 @@ struct WalletPaymentTests {
         let reconciled2 = try await reconcile(dependencies)
         #expect(reconciled2 == 1)
 
-        let keptSplits = try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: splitBankID)
+        let keptSplits = try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: splitWalletID)
         #expect(keptSplits.count == 2)
-        #expect(try await dependencies.transactionRepository.transaction(id: splitWalletID) == nil)
+        #expect(try await dependencies.transactionRepository.transaction(id: splitBankID) == nil)
 
         // Analysefilter „Datei-Import“ umfasst alle CSV-Quellen.
         #expect(TransactionSource.genericCSV.filterQuerySources == [.genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV])

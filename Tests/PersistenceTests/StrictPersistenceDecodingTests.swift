@@ -68,4 +68,33 @@ struct StrictPersistenceDecodingTests {
         }
     }
 
+    @Test("Beträge mit Resten hinter der Zahl werfen, statt gekürzt zu gelten", arguments: ["12abc", "12,50", "1 000", ""])
+    func trailingGarbageInAmountsThrows(raw: String) throws {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let commitment = SDRecurringCommitmentEntity(from: RecurringCommitment(name: "Abo", expectedAmount: 10))
+        commitment.expectedAmountValue = raw
+        #expect(throws: PersistenceDecodingError.invalidAmount(field: "expectedAmount", raw: raw)) {
+            try commitment.toDomain()
+        }
+        let split = SDTransactionSplitLineEntity(from: TransactionSplitLine(parentTransactionID: UUID(), amount: 5))
+        split.amountValue = raw
+        #expect(throws: PersistenceDecodingError.invalidAmount(field: "splitAmount", raw: raw)) {
+            try split.toDomain()
+        }
+        let opening = SDAccountOpeningBalanceEntity(accountID: UUID(), amountValue: raw, date: nil, updatedAt: now)
+        #expect(throws: PersistenceDecodingError.invalidAmount(field: "openingBalance", raw: raw)) {
+            try opening.decimalAmount()
+        }
+        let goal = SDBudgetGoalEntity(budgetID: UUID(), targetAmountValue: raw, targetDate: nil, createdAt: now, updatedAt: now)
+        #expect(throws: PersistenceDecodingError.invalidAmount(field: "budgetTargetAmount", raw: raw)) {
+            try goal.targetAmount()
+        }
+    }
+
+    @Test("Der Fehlertext nennt das Feld, aber nicht den gespeicherten Wert")
+    func errorTextNamesFieldOnly() {
+        let error: any Error = PersistenceDecodingError.invalidAmount(field: "expectedAmount", raw: "12abc")
+        #expect(error.localizedDescription.contains("expectedAmount"))
+        #expect(!error.localizedDescription.contains("12abc"))
+    }
 }

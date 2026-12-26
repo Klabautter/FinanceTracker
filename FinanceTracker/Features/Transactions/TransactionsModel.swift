@@ -171,7 +171,7 @@ final class TransactionsModel {
     }
 
     nonisolated static func frequentMerchantNames(in transactions: [Transaction], limit: Int = 8) -> [String] {
-        ranked(transactions.map(\.effectiveMerchantName).filter { !$0.isEmpty }, limit: limit)
+        ranked(transactions.compactMap(\.merchantName), limit: limit)
     }
 
     nonisolated static func frequentCategoryIDs(in transactions: [Transaction], limit: Int = 8) -> [UUID] {
@@ -215,19 +215,15 @@ final class TransactionsModel {
     private var loadGeneration = 0
     private let pageSize = 300
 
-    /// MacUX-Perf: Revision des letzten von DIESEM Model verursachten
-    /// Changes. Eigene Edits (Kategorie, Prüfstatus, Tags, Undo …) sind
-    /// bereits in-memory aktualisiert, der Screen darf dafür keinen
-    /// Full-Refetch mehr anstoßen (vorher: DB-Roundtrip + Tabellen-Reset
-    /// pro Checkbox-Klick).
-    private(set) var lastLocalRevision = 0
-    /// MacUX-Perf: Erste Ladung erzwingen, danach entscheidet die
-    /// Revision-Differenz (View: `.task(id: model.dataRevision)`).
-    private(set) var hasLoadedData = false
+    /// Revision, deren Stand die Liste zeigt (`nil` = noch nicht geladen oder
+    /// gerade beim Laden). Eigene Edits (Kategorie, Prüfstatus, Tags,
+    /// Undo …) sind im Speicher nachgezogen und rücken sie mit vor; nur eine
+    /// Differenz zu `dataRevision` lädt neu (vorher: DB-Roundtrip +
+    /// Tabellen-Reset pro Checkbox-Klick).
+    private(set) var loadedRevision: Int?
 
     func markLocallyChanged() {
-        dependencies.changeTracker.markChanged()
-        lastLocalRevision = dependencies.changeTracker.revision
+        dependencies.changeTracker.markChanged(shownBy: &loadedRevision)
         // Jede erfolgreiche Änderung erledigt einen älteren Fehlerhinweis.
         actionError = nil
     }
@@ -277,7 +273,8 @@ final class TransactionsModel {
 
     private func setCategories(_ fetched: [Category]) {
         categories = fetched.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        categoriesByID = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
+        categoriesByID = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) }
+        )
     }
 
     private func applyMetadata(categories: [Category], accounts: [Account], tags: [Tag]) {
@@ -476,6 +473,10 @@ final class TransactionsModel {
         loadGeneration += 1
         let generation = loadGeneration
         loadState = .loading
+        // Eine eigene Änderung während des Ladens steht evtl. nicht im
+        // Ergebnis; ohne aktuellen Stand lädt die Liste danach noch einmal.
+        let revision = dataRevision
+        loadedRevision = nil
         // Ein laufendes Nachladen ist damit überholt; sein Ende würde das
         // Flag wegen der Generation nicht mehr zurücksetzen.
         isLoadingPage = false
@@ -483,7 +484,7 @@ final class TransactionsModel {
         defer {
             if generation == loadGeneration {
                 loadState = failure.map { .failed($0) } ?? .loaded
-                hasLoadedData = true
+                if failure == nil { loadedRevision = revision }
             }
         }
 
@@ -494,9 +495,10 @@ final class TransactionsModel {
             async let tagsTask = dependencies.tagRepository.tags()
 
             let page = try await pageTask
+            let resolved = try await resolveAnnotations(for: page.transactions)
             guard generation == loadGeneration else { return }
 
-            transactions = try await resolveAnnotations(for: page.transactions)
+            transactions = resolved
             detachedTransactionIDs = []
             canLoadMore = page.hasMore
             if !transactions.isEmpty {
@@ -520,10 +522,12 @@ final class TransactionsModel {
     func load(transactionID: Transaction.ID) async {
         singleTransactionID = transactionID
         loadState = .loading
+        let revision = dataRevision
+        loadedRevision = nil
         var failure: String?
         defer {
             loadState = failure.map { .failed($0) } ?? .loaded
-            hasLoadedData = true
+            if failure == nil { loadedRevision = revision }
         }
 
         do {
@@ -741,76 +745,102 @@ final class TransactionsModel {
         await undoService.redo()
     }
 
-    /// Legt einen Schritt im gemeinsamen Verlauf ab. Der Schritt hält dieses
-    /// Model fest, damit die `[weak self]`-Closures auch nach dem Schließen
-    /// der View noch schreiben.
-    func pushUndo(
-        name: String,
-        revert: @escaping @MainActor () async -> Void,
-        apply: @escaping @MainActor () async -> Void
-    ) {
-        undoService.register(name: name, owner: self, revert: revert, apply: apply)
-    }
-
     /// Detail-Sheet: lädt die eine Buchung neu, wenn sich die Daten von
     /// außen geändert haben (z. B. ⌘Z eines Schritts aus der Liste oder ein
     /// Bankabruf). Eigene Änderungen sind schon im Speicher aktuell.
     func reloadDetailIfNeeded(transactionID: Transaction.ID) async {
-        guard !hasLoadedData
-            || singleTransactionID != transactionID
-            || dataRevision != lastLocalRevision else { return }
+        guard singleTransactionID != transactionID || dataRevision != loadedRevision else { return }
         await load(transactionID: transactionID)
     }
 
-    /// Schreibt eine GESPEICHERTE Buchungszeile und zieht die Liste nach.
-    ///
-    /// Die Liste hält annotation-aufgelöste Buchungen (Notiz, Tags,
-    /// manueller Typ …). So ein Listenobjekt darf nie zurückgeschrieben
-    /// werden, sonst wandern Nutzer-Metadaten in die Provider-Fakten und
-    /// „Typ zurücksetzen" findet den ursprünglichen Typ nicht mehr.
-    func persistAndResync(
-        stored transaction: Transaction,
-        failureMessage: String = String(localized: "Änderung konnte nicht gespeichert werden.")
-    ) async {
+    // MARK: - Buchungen ändern
+
+    /// Bricht eine Aktion mit einer eigenen Meldung ab.
+    struct EditFailure: Error {
+        let message: String
+    }
+
+    /// Gemeinsamer Weg aller Änderungen an Kategorie, Annotation und
+    /// Händler-Regel: schreiben, EIN Undo-Schritt für alles Geschriebene
+    /// (auch wenn ein späterer Teil scheitert), Liste nachziehen.
+    @discardableResult
+    func recordEdit(
+        undoName: String,
+        failureMessage: String,
+        _ edit: @MainActor (inout TransactionEditChange) async throws -> Void
+    ) async -> Bool {
+        var change = TransactionEditChange()
+        var failure: String?
         do {
-            try await dependencies.transactionRepository.upsert([transaction])
-            if let index = transactions.firstIndex(where: { $0.id == transaction.id }) {
-                let resolved = try await resolveAnnotations(for: [transaction])
-                transactions[index] = resolved.first ?? transaction
-            }
-            markLocallyChanged()
+            try await edit(&change)
         } catch {
-            actionError = failureMessage
+            failure = (error as? EditFailure)?.message ?? failureMessage
         }
-    }
-
-    /// Gespeicherte Zeilen zu Listenobjekten (siehe `persistAndResync`).
-    func storedTransactions(for ids: Set<UUID>) async throws -> [UUID: Transaction] {
-        Dictionary(
-            try await dependencies.transactionRepository.transactions(ids: ids).map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-    }
-
-    /// Stellt die Annotation wieder her (oder löscht sie). Die Buchungszeile
-    /// selbst ändert eine Annotation nie; die Liste wird aus der
-    /// gespeicherten Zeile neu aufgelöst.
-    func restore(annotation: TransactionAnnotation?, transaction: Transaction) async {
-        do {
-            if let annotation {
-                try await dependencies.transactionAnnotationRepository.upsert([annotation])
+        let writtenIDs = change.transactionIDs
+        let hasWritten = !change.isEmpty
+        undoService.register(change, name: undoName, owner: self, using: dependencies) { [weak self] failure in
+            if let failure {
+                self?.actionError = failure
             } else {
-                try await dependencies.transactionAnnotationRepository.delete(transactionID: transaction.id)
+                await self?.showWritten(writtenIDs)
             }
-            if let index = transactions.firstIndex(where: { $0.id == transaction.id }) {
-                let stored = try await dependencies.transactionRepository.transaction(id: transaction.id) ?? transaction
-                let resolved = try await resolveAnnotations(for: [stored])
-                transactions[index] = resolved.first ?? stored
+        }
+        if let failure {
+            if hasWritten { dependencies.changeTracker.markChanged() }
+            await refresh()
+            actionError = failure
+            return false
+        }
+        if hasWritten { await showWritten(writtenIDs) }
+        return true
+    }
+
+    /// Ändert Buchungen der Liste. Geschrieben wird immer die gespeicherte
+    /// Buchung, nie das annotation-aufgelöste Listenobjekt: Sonst wandern
+    /// Nutzer-Metadaten in die Provider-Fakten und „Typ zurücksetzen“ findet
+    /// den ursprünglichen Typ nicht mehr.
+    func edit(
+        _ ids: Set<Transaction.ID>,
+        undoName: String,
+        failureMessage: String,
+        category: (@Sendable (Transaction) -> Category.ID?)? = nil,
+        annotation: (@Sendable (inout TransactionAnnotation) -> Void)? = nil
+    ) async {
+        let shownIDs = ids.intersection(transactions.map(\.id))
+        guard !shownIDs.isEmpty else { return }
+        await recordEdit(
+            undoName: shownIDs.count > 1 ? "\(undoName) (\(shownIDs.count))" : undoName,
+            failureMessage: failureMessage
+        ) { change in
+            let stored = try await change.write(
+                shownIDs, category: category, annotation: annotation, using: dependencies
+            )
+            // Keine davon existiert noch (z. B. anderswo gelöscht).
+            guard !stored.isEmpty else { throw EditFailure(message: failureMessage) }
+        }
+    }
+
+    /// Zieht geschriebene Buchungen in der Liste nach und meldet die Änderung.
+    private func showWritten(_ ids: Set<Transaction.ID>) async {
+        do {
+            let shownIDs = ids.intersection(transactions.map(\.id))
+            if !shownIDs.isEmpty {
+                let stored = try await dependencies.transactionRepository.transactions(ids: shownIDs)
+                replaceRows(with: try await resolveAnnotations(for: stored))
             }
             markLocallyChanged()
         } catch {
-            actionError = String(localized: "Rückgängig konnte nicht angewendet werden.")
+            dependencies.changeTracker.markChanged()
+            await refresh()
         }
+    }
+
+    /// Einzige Stelle, die geladene Zeilen austauscht. Sie sucht jede Zeile
+    /// beim Schreiben über die ID: Während des Speicherns kann die Liste neu
+    /// geladen worden sein.
+    private func replaceRows(with rows: [Transaction]) {
+        let rowsByID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        transactions = transactions.map { rowsByID[$0.id] ?? $0 }
     }
 
     // MARK: - Lookups
@@ -841,122 +871,85 @@ final class TransactionsModel {
         to categoryID: UUID?,
         offersMerchantChange: Bool = true
     ) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
-        merchantCategoryOffer = nil
-        var updated = transaction
-        updated.categoryID = categoryID
-        updated.updatedAt = Date()
-        transactions[index] = updated
-        // Gespeichert wird die Rohzeile mit neuer Kategorie, nicht das
-        // annotation-aufgelöste Listenobjekt (siehe `persistAndResync`).
-        let previousStored: Transaction
-        var stored: Transaction
-        do {
-            guard let raw = try await dependencies.transactionRepository.transaction(id: transaction.id) else {
-                // Die Buchung existiert nicht mehr (z. B. anderswo gelöscht).
-                actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
-                await refresh()
-                return
-            }
-            previousStored = raw
-            stored = raw
-            stored.categoryID = categoryID
-            stored.updatedAt = updated.updatedAt
-            try await dependencies.transactionRepository.upsert([stored])
-            markLocallyChanged()
-        } catch {
-            actionError = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
-            await refresh()
-            return
-        }
-        let newStored = stored
-        pushUndo(
-            name: String(localized: "Kategorie"),
-            revert: { [weak self] in
-                guard let self else { return }
-                await self.persistAndResync(
-                    stored: previousStored,
-                    failureMessage: String(localized: "Rückgängig konnte nicht angewendet werden.")
-                )
-            },
-            apply: { [weak self] in
-                guard let self else { return }
-                await self.persistAndResync(stored: newStored)
-            }
+        await setCategory(
+            of: transaction.id, to: categoryID, remembersMerchant: false, offersMerchantChange: offersMerchantChange
         )
-        if offersMerchantChange {
+    }
+
+    /// Mit `rememberMerchant` gilt die Auswahl auch künftig für denselben
+    /// Händler und sofort für dessen noch offene Buchungen. Ein Schritt im
+    /// Verlauf: ⌘Z nimmt Buchung, Regel und mitgezogene Buchungen zurück.
+    func assignCategory(
+        _ transaction: Transaction,
+        to categoryID: UUID?,
+        rememberMerchant: Bool
+    ) async {
+        await setCategory(
+            of: transaction.id, to: categoryID, remembersMerchant: rememberMerchant, offersMerchantChange: true
+        )
+    }
+
+    private func setCategory(
+        of id: Transaction.ID,
+        to categoryID: Category.ID?,
+        remembersMerchant: Bool,
+        offersMerchantChange: Bool
+    ) async {
+        guard transaction(withID: id) != nil else { return }
+        merchantCategoryOffer = nil
+        let failureMessage = String(localized: "Die Kategorie konnte nicht gespeichert werden.")
+        let isSaved = await recordEdit(
+            undoName: String(localized: "Kategorie"),
+            failureMessage: failureMessage
+        ) { change in
+            guard let stored = try await change.write(
+                [id], category: { _ in categoryID }, using: dependencies
+            ).first else {
+                throw EditFailure(message: failureMessage)
+            }
+            guard remembersMerchant, let categoryID else { return }
+            do {
+                _ = try await change.learnMerchant(of: stored, categoryID: categoryID, using: dependencies)
+            } catch {
+                throw EditFailure(message: String(
+                    localized: "Die Kategorie wurde gesetzt, konnte für diesen Händler aber nicht gemerkt werden."
+                ))
+            }
+        }
+        // Erst nach dem Lernen: Dann zählt die Rückfrage nur noch die
+        // Buchungen, die eine andere Kategorie haben.
+        if isSaved, offersMerchantChange, let updated = transaction(withID: id) {
             await prepareMerchantCategoryOffer(for: updated)
         }
     }
 
     // MARK: - Annotation Actions
 
-    /// Gemeinsamer Pfad der Annotation-Aktionen einer Buchung: speichern,
-    /// ein Undo-Schritt, Liste nachziehen. `resolvesStoredRow` löst die Zeile
-    /// aus der gespeicherten Buchung statt aus dem Listenobjekt neu auf.
-    private func updateAnnotation(
-        of transaction: Transaction,
-        undoName: String,
-        failureMessage: String,
-        resolvesStoredRow: Bool = false,
-        mutate: (inout TransactionAnnotation) -> Void
-    ) async {
-        guard self.transaction(withID: transaction.id) != nil else { return }
-        do {
-            let previous = try await dependencies.transactionAnnotationRepository.annotation(transactionID: transaction.id)
-            var base = transaction
-            if resolvesStoredRow, let stored = try await dependencies.transactionRepository.transaction(id: transaction.id) {
-                base = stored
-            }
-            var annotation = previous ?? .legacyFallback(for: transaction)
-            mutate(&annotation)
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            let updated = annotation
-            pushUndo(
-                name: undoName,
-                revert: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: previous, transaction: transaction)
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: updated, transaction: transaction)
-                }
-            )
-            // Während des Speicherns kann sich die Liste geändert haben.
-            if let index = transactions.firstIndex(where: { $0.id == transaction.id }) {
-                transactions[index] = effectiveTransactionResolver.applying(annotation: updated, to: base)
-            }
-            markLocallyChanged()
-        } catch {
-            actionError = failureMessage
-            await refresh()
-        }
-    }
-
     func toggleReviewed(_ transaction: Transaction, reviewed: Bool) async {
-        await updateAnnotation(
-            of: transaction,
+        await edit(
+            [transaction.id],
             undoName: String(localized: "Prüfstatus"),
-            failureMessage: String(localized: "Der Prüfstatus konnte nicht gespeichert werden.")
-        ) { $0.reviewed = reviewed }
+            failureMessage: String(localized: "Der Prüfstatus konnte nicht gespeichert werden."),
+            annotation: { $0.reviewed = reviewed }
+        )
     }
 
     func toggleExcluded(_ transaction: Transaction, excluded: Bool) async {
-        await updateAnnotation(
-            of: transaction,
+        await edit(
+            [transaction.id],
             undoName: String(localized: "Analyse-Ausschluss"),
-            failureMessage: String(localized: "Der Analyse-Ausschluss konnte nicht gespeichert werden.")
-        ) { $0.excludedFromAnalytics = excluded }
+            failureMessage: String(localized: "Der Analyse-Ausschluss konnte nicht gespeichert werden."),
+            annotation: { $0.excludedFromAnalytics = excluded }
+        )
     }
 
     func updateNote(_ transaction: Transaction, note: String?) async {
-        await updateAnnotation(
-            of: transaction,
+        await edit(
+            [transaction.id],
             undoName: String(localized: "Notiz"),
-            failureMessage: String(localized: "Die Notiz konnte nicht gespeichert werden.")
-        ) { $0.note = note?.isEmpty == true ? nil : note }
+            failureMessage: String(localized: "Die Notiz konnte nicht gespeichert werden."),
+            annotation: { $0.note = note?.isEmpty == true ? nil : note }
+        )
     }
 
     /// Aktive Bargeldkonten für „Bargeldabhebung gutschreiben".
@@ -994,30 +987,34 @@ final class TransactionsModel {
     /// Typ aus der RAW-Transaktion wieder her (die Annotation speichert ihn
     /// bewusst nicht, der Provider-Fakt bleibt Quelle der Wahrheit).
     func setManualKind(_ kind: TransactionKind?, on transaction: Transaction) async {
-        await updateAnnotation(
-            of: transaction,
+        await edit(
+            [transaction.id],
             undoName: String(localized: "Typ"),
             failureMessage: String(localized: "Der Typ konnte nicht gespeichert werden."),
-            resolvesStoredRow: kind == nil
-        ) { $0.manualKindOverride = kind }
-    }
-
-    func setTags(_ tagIDs: [UUID], on transaction: Transaction) async {
-        await updateAnnotation(
-            of: transaction,
-            undoName: String(localized: "Tags"),
-            failureMessage: String(localized: "Die Tags konnten nicht gespeichert werden.")
-        ) { $0.tagIDs = tagIDs }
+            annotation: { $0.manualKindOverride = kind }
+        )
     }
 
     func toggleTag(_ tagID: UUID, on transaction: Transaction) async {
-        var tagIDs = transaction.tagIDs ?? []
-        if let existingIndex = tagIDs.firstIndex(of: tagID) {
-            tagIDs.remove(at: existingIndex)
-        } else {
-            tagIDs.append(tagID)
-        }
-        await setTags(tagIDs, on: transaction)
+        // Was der Nutzer sieht, entscheidet über Hinzufügen oder Entfernen;
+        // geändert wird die gespeicherte Liste.
+        let isRemoving = (transaction.tagIDs ?? []).contains(tagID)
+        await edit(
+            [transaction.id],
+            undoName: String(localized: "Tags"),
+            failureMessage: String(localized: "Die Tags konnten nicht gespeichert werden."),
+            annotation: { isRemoving ? $0.removeTag(tagID) : $0.addTag(tagID) }
+        )
+    }
+}
+
+extension TransactionAnnotation {
+    mutating func addTag(_ tagID: Tag.ID) {
+        guard tagIDs?.contains(tagID) != true else { return }
+        tagIDs = (tagIDs ?? []) + [tagID]
     }
 
+    mutating func removeTag(_ tagID: Tag.ID) {
+        tagIDs?.removeAll { $0 == tagID }
+    }
 }

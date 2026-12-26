@@ -610,7 +610,7 @@ struct BentoDashboardContent: View {
             BudgetProgressBar(
                 progress: progress,
                 category: category,
-                marker: BudgetOverviewPresentation.expectedFraction(for: progress)
+                marker: BudgetOverviewPresentation.expectedFraction(in: progress.period)
             )
             .accessibilityLabel("Vom Budget \(progress.budget.name) ausgegeben")
             HStack {

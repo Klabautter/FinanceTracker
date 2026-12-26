@@ -396,6 +396,7 @@ struct BankSyncService: Sendable {
             updatedConnection.consentExpiresAt = validUntil
         }
         try await dependencies.connectionRepository.upsert([updatedConnection])
+        if result.accountsSynced > 0 { await removeSupersededConnections(by: updatedConnection) }
         await mirrorCashWithdrawals(accountIDs: syncedAccountIDs, since: Self.overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar))
         await MainActor.run { dependencies.changeTracker.markChanged() }
         Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)) fertig: \(result.accountsSynced, privacy: .public) Konten, \(result.importedCount, privacy: .public) neu, \(result.updatedCount, privacy: .public) aktualisiert, \(result.duplicateCount, privacy: .public) Duplikate")
@@ -457,6 +458,29 @@ struct BankSyncService: Sendable {
         try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository)
             .run(around: updates.map(\.displayDate))
         Self.logger.info("Sync: \(updates.count, privacy: .public) frühere Überweisungen eingeordnet")
+    }
+
+    /// Nach einer neuen Freigabe für dieselbe Bank hängen die Konten an der
+    /// neuen Verbindung. Ältere Verbindungen dieser Bank, die kein Konto mehr
+    /// haben, sind damit abgelöst; sie stünden sonst doppelt in der Liste und
+    /// verlangten weiter eine Freigabe. Scheitert das, holt es der nächste
+    /// Abruf nach.
+    private func removeSupersededConnections(by connection: Connection) async {
+        guard let institutionID = connection.institutionID else { return }
+        do {
+            let older = try await dependencies.connectionRepository.connections().filter {
+                $0.provider == connection.provider && $0.institutionID == institutionID
+                    && $0.createdAt < connection.createdAt
+            }
+            guard !older.isEmpty else { return }
+            let usedIDs = Set(try await dependencies.accountRepository.accounts().compactMap(\.connectionID))
+            for old in older where !usedIDs.contains(old.id) {
+                try await dependencies.connectionRepository.delete(id: old.id)
+                Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): abgelöste Verbindung \(Self.short(old.id), privacy: .private(mask: .hash)) entfernt")
+            }
+        } catch {
+            Self.logger.error("Abgelöste Verbindungen nicht entfernt: \(Self.describe(error), privacy: .public)")
+        }
     }
 
     /// Bargeld-Automatik: erkannte Abhebungen im Sync-Fenster ins

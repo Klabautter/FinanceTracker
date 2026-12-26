@@ -26,10 +26,6 @@ private struct FailingAnnotationRepository: TransactionAnnotationRepository {
     func delete(transactionID: UUID) async throws {
         try await base.delete(transactionID: transactionID)
     }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
-    }
 }
 
 private struct FailingSplitRepository: TransactionSplitRepository {
@@ -37,10 +33,6 @@ private struct FailingSplitRepository: TransactionSplitRepository {
 
     func allSplitLines() async throws -> [TransactionSplitLine] {
         try await base.allSplitLines()
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
     }
 
     func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine] {

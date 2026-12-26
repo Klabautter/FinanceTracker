@@ -17,7 +17,6 @@ final class PocketsModel {
     private(set) var accountColors = AccountColors()
     private(set) var categories: [Category] = []
     private(set) var excludedTransactionsByCollectionID: [UUID: [Transaction]] = [:]
-    private(set) var overridesByCollectionID: [UUID: [TransactionCollectionOverride]] = [:]
     private(set) var candidateRows: [PocketTransactionRow] = []
     private(set) var loadState: LoadState = .idle
     /// Laden der Kandidaten für „Transaktion hinzufügen" (AGENTS #37),
@@ -52,6 +51,12 @@ final class PocketsModel {
 
     var activeAccounts: [Account] {
         accounts.filter(\.isActive)
+    }
+
+    /// Konten zur Auswahl im Editor: alle aktiven und die getrennten, die
+    /// schon zur Sammlung gehören. Deren Buchungen zählen weiter mit.
+    func selectableAccounts(for collection: TransactionCollection?) -> [Account] {
+        accounts.filter { $0.isActive || collection?.accountIDs.contains($0.id) == true }
     }
 
     var selectedItem: PocketListItem? {
@@ -113,8 +118,8 @@ final class PocketsModel {
                     )
                 )
             })
-            overridesByCollectionID = Dictionary(grouping: overrides, by: \.collectionID)
-            overrideMapsByCollectionID = overridesByCollectionID.mapValues(Self.makeOverrideMap)
+            overrideMapsByCollectionID = Dictionary(grouping: overrides, by: \.collectionID)
+                .mapValues(Self.makeOverrideMap)
             excludedTransactionsByCollectionID = try await loadExcludedTransactions(from: overrides)
 
             if selectedCollectionID == nil || !items.contains(where: { $0.id == selectedCollectionID }) {
@@ -126,6 +131,8 @@ final class PocketsModel {
         }
     }
 
+    /// `true`, sobald die Sammlung gespeichert ist. Scheitert danach das
+    /// Nachladen, steht das in `loadState`, nicht als Speicherfehler.
     func save(
         input: PocketEditorInput,
         replacing existing: TransactionCollection?
@@ -136,17 +143,10 @@ final class PocketsModel {
         defer { isSaving = false }
 
         do {
-            let collection = try input.collection(
-                replacing: existing,
-                activeAccountIDs: Set(activeAccounts.map(\.id))
-            )
+            let collection = try input.collection(replacing: existing)
             try await dependencies.transactionCollectionRepository.upsert([collection])
             dependencies.changeTracker.markChanged()
             selectedCollectionID = collection.id
-            let overrides = try await dependencies.transactionCollectionOverrideRepository
-                .overrides(collectionID: collection.id)
-            try await refresh(collection: collection, overrides: overrides)
-            return true
         } catch let error as PocketEditorValidationError {
             actionError = error.message
             return false
@@ -154,6 +154,8 @@ final class PocketsModel {
             actionError = String(localized: "Sammlung konnte nicht gespeichert werden.")
             return false
         }
+        await load()
+        return true
     }
 
     func delete(_ collection: TransactionCollection) async {
@@ -167,7 +169,6 @@ final class PocketsModel {
             dependencies.changeTracker.markChanged()
             if selectedCollectionID == collection.id { selectedCollectionID = nil }
             items.removeAll { $0.id == collection.id }
-            overridesByCollectionID[collection.id] = nil
             overrideMapsByCollectionID[collection.id] = nil
             excludedTransactionsByCollectionID[collection.id] = nil
             if selectedCollectionID == nil {
@@ -180,19 +181,18 @@ final class PocketsModel {
 
     func exclude(_ transaction: Transaction) async {
         guard let collectionID = selectedCollectionID else { return }
-        await setOverride(collectionID: collectionID, transaction: transaction, decision: .exclude)
+        _ = await setOverride(collectionID: collectionID, transaction: transaction, decision: .exclude)
     }
 
-    func include(_ transaction: Transaction) async {
-        guard let collectionID = selectedCollectionID else { return }
-        await setOverride(collectionID: collectionID, transaction: transaction, decision: .include)
+    /// `true`, wenn die Buchung jetzt zur Sammlung gehört.
+    func include(_ transaction: Transaction) async -> Bool {
+        guard let collectionID = selectedCollectionID else { return false }
+        return await setOverride(collectionID: collectionID, transaction: transaction, decision: .include)
     }
 
     func restoreAutomation(for transaction: Transaction) async {
         actionError = nil
-        guard let collectionID = selectedCollectionID,
-              let collection = selectedItem?.collection,
-              !isMutating else { return }
+        guard let collectionID = selectedCollectionID, !isMutating else { return }
         isMutating = true
         defer { isMutating = false }
 
@@ -202,13 +202,11 @@ final class PocketsModel {
                 transactionID: transaction.id
             )
             dependencies.changeTracker.markChanged()
-            let overrides = (overridesByCollectionID[collectionID] ?? []).filter {
-                $0.transactionID != transaction.id
-            }
-            try await refresh(collection: collection, overrides: overrides)
         } catch {
             actionError = String(localized: "Die automatische Zuordnung konnte nicht wiederhergestellt werden.")
+            return
         }
+        await load()
     }
 
     func loadCandidates(searchText: String = "", accountID: UUID? = nil) async {
@@ -282,7 +280,7 @@ final class PocketsModel {
         await loadCandidates(searchText: lastCandidateFilter.searchText, accountID: lastCandidateFilter.accountID)
     }
 
-    func clearError() {
+    func dismissActionError() {
         actionError = nil
     }
 
@@ -290,14 +288,13 @@ final class PocketsModel {
         collectionID: UUID,
         transaction: Transaction,
         decision: TransactionCollectionOverrideDecision
-    ) async {
-        guard !isMutating else { return }
+    ) async -> Bool {
+        guard !isMutating else { return false }
         isMutating = true
         actionError = nil
         defer { isMutating = false }
 
         do {
-            guard let collection = items.first(where: { $0.id == collectionID })?.collection else { return }
             let existing = overrideMap(for: collectionID)[transaction.id]
             let now = Date()
             let override = TransactionCollectionOverride(
@@ -309,16 +306,14 @@ final class PocketsModel {
             )
             try await dependencies.transactionCollectionOverrideRepository.upsert([override])
             dependencies.changeTracker.markChanged()
-            var overrides = (overridesByCollectionID[collectionID] ?? []).filter {
-                $0.transactionID != transaction.id
-            }
-            overrides.append(override)
-            try await refresh(collection: collection, overrides: overrides)
         } catch {
             actionError = decision == .include
                 ? String(localized: "Transaktion konnte nicht hinzugefügt werden.")
                 : String(localized: "Transaktion konnte nicht ausgeschlossen werden.")
+            return false
         }
+        await load()
+        return true
     }
 
     private func loadExcludedTransactions(
@@ -382,35 +377,6 @@ final class PocketsModel {
             queries.append(after)
         }
         return queries
-    }
-
-    private func refresh(
-        collection: TransactionCollection,
-        overrides: [TransactionCollectionOverride],
-        now: Date = Date()
-    ) async throws {
-        guard let snapshot = try await loadCollection.snapshots(
-            collections: [collection],
-            overrides: overrides
-        ).first else { return }
-
-        let item = PocketListItem(
-            snapshot: snapshot,
-            status: PocketStatus.status(
-                startDate: collection.startDate,
-                endDateExclusive: collection.endDateExclusive,
-                now: now
-            )
-        )
-        if let index = items.firstIndex(where: { $0.id == collection.id }) {
-            items[index] = item
-        } else {
-            items.append(item)
-        }
-        items = sortedItems(items)
-        overridesByCollectionID[collection.id] = overrides
-        overrideMapsByCollectionID[collection.id] = Self.makeOverrideMap(overrides)
-        excludedTransactionsByCollectionID[collection.id] = try await loadExcludedTransactions(from: overrides)[collection.id]
     }
 
     private func sortedItems(_ values: [PocketListItem]) -> [PocketListItem] {

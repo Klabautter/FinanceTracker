@@ -156,6 +156,79 @@ struct SpendingPlanFeatureTests {
         #expect(plan.free == 2550)
     }
 
+    private static func day(_ month: Int, _ day: Int) throws -> Date {
+        try #require(Calendar.current.date(from: DateComponents(year: 2026, month: month, day: day, hour: 9)))
+    }
+
+    private func booking(_ amount: Decimal, _ name: String, on date: Date, kind: TransactionKind = .purchase) -> Transaction {
+        Transaction(
+            accountID: UUID(), source: .manual, status: .booked, kind: kind,
+            amount: Money(amount: amount, currency: .eur), bookedAt: date,
+            rawDescription: name, merchantDisplayName: name
+        )
+    }
+
+    @Test("Widget: Ausgegeben und Frei gelten für denselben Zeitraum bis zum Gehalt")
+    func widgetUsesOnePeriod() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(
+            container: store.container, baseCurrency: .eur,
+            preferences: InMemoryAppPreferences(plannedSpending: Money(amount: 1500, currency: .eur))
+        )
+        try await dependencies.transactionRepository.upsert([
+            booking(2850, "ACME", on: try Self.day(11, 25), kind: .income),
+            booking(-650, "Markt", on: try Self.day(11, 28)),
+            booking(-50, "Markt", on: try Self.day(12, 1))
+        ])
+        try await dependencies.recurringCommitmentRepository.upsert([RecurringCommitment(
+            name: "Gehalt", merchantKey: "ACME", direction: .income, expectedAmount: 2850, nextExpectedDate: try Self.day(11, 25)
+        )])
+        let now = try Self.day(12, 1)
+        let widget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: dependencies, hidesAmounts: false, now: now))
+        #expect(widget.availableUntilSalary == true)
+        #expect(widget.availableUntilMonthEnd == 800)
+        #expect(widget.monthSpending == 700)
+        // „Diesen Monat“ im Kurzbefehl bleibt der Kalendermonat der Übersicht.
+        #expect(try await MonthSummary.current(dependencies: dependencies, now: now).spending == 50)
+    }
+
+    @Test("Vordatierte Ausgaben zählen in Widget und Kurzbefehl erst ab ihrem Tag, wie in der Übersicht")
+    func futureSpendingIsLeftOut() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        try await dependencies.transactionRepository.upsert([
+            booking(-100, "Markt", on: try Self.day(12, 10)),
+            booking(-50, "Möbelhaus", on: try Self.day(12, 28))
+        ])
+        for (today, expected) in [(try Self.day(12, 25), Decimal(100)), (try Self.day(12, 28), 150)] {
+            let widget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: dependencies, hidesAmounts: false, now: today))
+            #expect(widget.monthSpending == expected)
+            #expect(try await MonthSummary.current(dependencies: dependencies, now: today).spending == expected)
+        }
+    }
+
+    @Test("Unvollständige Planungsdaten heißen nirgends „kein Betrag eingetragen“")
+    func incompleteIsNotUnset() async throws {
+        let complete = try await dependencies(
+            preferences: InMemoryAppPreferences(plannedSpending: Money(amount: 1500, currency: .eur))
+        )
+        let broken = complete.replacing(commitments: FailableRecurringCommitmentRepository(
+            base: complete.recurringCommitmentRepository, failing: [.allOccurrences]
+        ))
+        let summary = try await MonthSummary.current(dependencies: broken)
+        #expect(summary.plan == nil)
+        #expect(summary.spending == 42)
+        #expect(summary.availableText == DashboardModel.incompletePlanningDataMessage)
+        let widget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: broken, hidesAmounts: false))
+        #expect(widget.isPlanIncomplete == true)
+        #expect(widget.availableUntilMonthEnd == nil)
+
+        let unset = try await dependencies()
+        let unsetText = try await MonthSummary.current(dependencies: unset).availableText
+        #expect(unsetText != DashboardModel.incompletePlanningDataMessage)
+        let unsetWidget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: unset, hidesAmounts: false))
+        #expect(unsetWidget.isPlanIncomplete == false)
+    }
+
     @Test("Verborgene Beträge stehen in keinem Text zum Plan")
     func privacy() throws {
         let privacy = PrivacyPresentationState(forcedHidesAmounts: true)
@@ -184,5 +257,6 @@ struct SpendingPlanFeatureTests {
         let snapshot = try #require(store.read())
         #expect(snapshot.availableUntilMonthEnd == 20)
         #expect(snapshot.availableUntilSalary == nil)
+        #expect(snapshot.isPlanIncomplete == nil)
     }
 }

@@ -32,8 +32,32 @@ struct FinanceQuestionTests {
             "Was habe ich letzten Monat bei REWE ausgegeben",
             categories: [], merchantNames: ["REWE", "Rewe Markt Wien", "Lidl"], now: now, calendar: calendar
         )
-        #expect(q.merchantKey == "rewe")
+        #expect(q.merchantKey == "REWE")
         #expect(q.period.start == calendar.date(from: DateComponents(year: 2026, month: 10, day: 1)))
+    }
+
+    @Test("Händler zählen als ganze Wörter: dm wird erkannt, SPAR ist nicht die Sparkasse")
+    func merchantsMatchWholeWords() {
+        func total(_ text: String) -> Decimal {
+            let transactions = [("dm", -7), ("SPAR", -20), ("SPAR Gourmet", -5), ("Sparkasse Musterstadt", -90), ("H & M", -30)]
+                .map { name, amount in
+                    Transaction(
+                        accountID: UUID(), source: .demo, externalID: UUID().uuidString, kind: .purchase,
+                        amount: Money(amount: Decimal(amount), currency: .eur), bookedAt: date(2026, 11, 3),
+                        rawMerchantName: name, merchantDisplayName: name
+                    )
+                }
+            let question = FinanceQuestionParser.parse(
+                text, categories: [], merchantNames: ["dm", "SPAR", "Sparkasse Musterstadt", "H & M"],
+                now: now, calendar: calendar
+            )
+            return FinanceQuestionParser.answer(
+                question, transactions: transactions, baseCurrency: .eur, converter: CurrencyConverter()
+            ).total
+        }
+        #expect(total("Wie viel habe ich bei dm ausgegeben?") == 7)
+        #expect(total("Wie viel habe ich bei SPAR ausgegeben?") == 25)
+        #expect(total("Wie viel habe ich bei H&M ausgegeben?") == 30)
     }
 
     @Test("Monat ohne Jahr meint den letzten vergangenen; Einnahmen werden erkannt")

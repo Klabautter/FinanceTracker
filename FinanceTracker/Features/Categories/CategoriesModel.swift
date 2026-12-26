@@ -38,6 +38,7 @@ final class CategoriesModel {
 
     private(set) var groups: [CategoryGroup] = []
     private(set) var rules: [CategoryRule] = []
+    private var categories: [Category] = []
     private(set) var categoryNamesByID: [UUID: String] = [:]
     /// Händlernamen für Regeln, die an einem erkannten Händler hängen.
     private(set) var merchantNamesByID: [UUID: String] = [:]
@@ -76,6 +77,7 @@ final class CategoriesModel {
                 uniquingKeysWith: { first, _ in first }
             )
 
+            self.categories = categories
             buildGroups(categories: categories, countsByID: countsByID)
             categoryNamesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
             rules = CategoryRuleEngine().orderedRules(fetchedRules)
@@ -139,6 +141,12 @@ final class CategoriesModel {
             return false
         }
         return true
+    }
+
+    /// Wohin die Buchungen einer zu löschenden Kategorie umziehen können:
+    /// jede Kategorie, der sich Buchungen zuordnen lassen, außer ihr selbst.
+    func reassignmentTargets(for category: Category) -> [Category] {
+        CategoryHierarchy().assignableCategories(in: categories).filter { $0.id != category.id }
     }
 
     /// Löscht eine Kategorie. Parent-Kategorien mit Kindern werden
@@ -222,6 +230,7 @@ final class CategoriesModel {
         actionError = nil
         do {
             try await dependencies.ruleRepository.upsert([rule])
+            dependencies.changeTracker.markChanged()
             if let index = rules.firstIndex(where: { $0.id == rule.id }) {
                 rules[index] = rule
             }

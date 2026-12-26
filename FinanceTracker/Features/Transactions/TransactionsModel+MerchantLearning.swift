@@ -26,19 +26,6 @@ extension TransactionsModel {
         merchantCategoryOffer = nil
     }
 
-    /// Die Lernregel für den Händler dieser Buchung, dieselbe, die auch die
-    /// Prüfliste anlegt. `nil`, wenn der Händler nicht erkennbar ist.
-    func merchantRule(for transaction: Transaction, categoryID: Category.ID) async throws
-        -> (rule: CategoryRule, existing: CategoryRule?)? {
-        let existingRules = try await dependencies.ruleRepository.rules()
-        guard let rule = CategoryRule.makeFromCorrection(
-            transaction: transaction,
-            categoryID: categoryID,
-            existingRules: existingRules
-        ) else { return nil }
-        return (rule, existingRules.first { $0.id == rule.id })
-    }
-
     /// Alle übrigen Buchungen desselben Händlers (im ganzen Bestand, nicht
     /// nur in der geladenen Seite), deren Kategorie abweicht.
     func merchantSiblings(
@@ -77,7 +64,9 @@ extension TransactionsModel {
               // ohne Sprachdaten unbestimmte Namen fragen nicht.
               PersonNameDetector.classify(transaction.effectiveMerchantName) == .notPerson else { return }
         do {
-            guard let (rule, existing) = try await merchantRule(for: transaction, categoryID: categoryID) else { return }
+            guard let (rule, existing) = try await TransactionEditChange.merchantRule(
+                for: transaction, categoryID: categoryID, using: dependencies
+            ) else { return }
             let siblings = try await merchantSiblings(of: transaction, matching: rule, categoryID: categoryID)
             // Ohne weitere Buchungen lohnt die Frage nur, wenn eine
             // bestehende Händler-Regel sonst weiter falsch zuordnen würde.
@@ -115,114 +104,17 @@ extension TransactionsModel {
             return
         }
         merchantCategoryOffer = nil
-        do {
-            guard let (rule, previousRule) = try await merchantRule(for: transaction, categoryID: offer.categoryID) else { return }
-            let originals = try await merchantSiblings(of: transaction, matching: rule, categoryID: offer.categoryID)
-            let now = Date()
-            let changed = originals.map { original -> Transaction in
-                var updated = original
-                updated.categoryID = offer.categoryID
-                updated.updatedAt = now
-                return updated
-            }
-            try await writeMerchantCategory(changed, rule: rule, deletingRuleID: nil)
-            pushUndo(
-                name: String(localized: "Kategorie für Händler"),
-                revert: { [weak self] in
-                    guard let self else { return }
-                    do {
-                        try await self.writeMerchantCategory(
-                            originals,
-                            rule: previousRule,
-                            deletingRuleID: previousRule == nil ? rule.id : nil
-                        )
-                    } catch {
-                        self.actionError = String(localized: "Rückgängig konnte nicht angewendet werden.")
-                    }
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    do {
-                        try await self.writeMerchantCategory(changed, rule: rule, deletingRuleID: nil)
-                    } catch {
-                        self.actionError = String(localized: "Änderung konnte nicht gespeichert werden.")
-                    }
-                }
-            )
-        } catch {
-            actionError = String(localized: "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden.")
+        let categoryID = offer.categoryID
+        await recordEdit(
+            undoName: String(localized: "Kategorie für Händler"),
+            failureMessage: String(localized: "Die Kategorie konnte nicht für alle Transaktionen des Händlers übernommen werden.")
+        ) { change in
+            guard let (rule, existing) = try await TransactionEditChange.merchantRule(
+                for: transaction, categoryID: categoryID, using: dependencies
+            ) else { return }
+            let siblings = try await merchantSiblings(of: transaction, matching: rule, categoryID: categoryID)
+            try await change.write(rule, replacing: existing, using: dependencies)
+            try await change.write(Set(siblings.map(\.id)), category: { _ in categoryID }, using: dependencies)
         }
-    }
-
-    /// Schreibt Buchungen und Händler-Regel und zieht die geladene Liste nach.
-    func writeMerchantCategory(
-        _ transactionsToWrite: [Transaction],
-        rule: CategoryRule?,
-        deletingRuleID: UUID?
-    ) async throws {
-        if let rule {
-            try await dependencies.ruleRepository.upsert([rule])
-        }
-        if let deletingRuleID {
-            try await dependencies.ruleRepository.delete(id: deletingRuleID)
-        }
-        if !transactionsToWrite.isEmpty {
-            try await dependencies.transactionRepository.upsert(transactionsToWrite)
-        }
-        let categoriesByTransactionID = Dictionary(
-            transactionsToWrite.map { ($0.id, $0.categoryID) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        for index in transactions.indices {
-            if let categoryID = categoriesByTransactionID[transactions[index].id] {
-                transactions[index].categoryID = categoryID
-            }
-        }
-        markLocallyChanged()
-    }
-
-    /// Produktstandard für manuelle Korrekturen: Die Auswahl gilt auf Wunsch
-    /// direkt für denselben Händler. Dadurch werden künftige Importe und
-    /// bereits unzugeordnete Treffer ohne zusätzliche Nacharbeit kategorisiert.
-    func assignCategory(
-        _ transaction: Transaction,
-        to categoryID: UUID?,
-        rememberMerchant: Bool
-    ) async {
-        // Mit „merken" entsteht die Rückfrage erst nach dem Lernen: Dann
-        // zählt sie nur noch die Buchungen, die eine andere Kategorie haben.
-        await changeCategory(transaction, to: categoryID, offersMerchantChange: !rememberMerchant)
-        guard rememberMerchant,
-              let categoryID,
-              let updated = self.transaction(withID: transaction.id),
-              updated.categoryID == categoryID else { return }
-        do {
-            try await learnMerchant(from: updated, categoryID: categoryID)
-        } catch {
-            // Die konkrete Korrektur ist bereits gespeichert. Nur das Lernen
-            // ist fehlgeschlagen, daher die Ansicht nicht durch einen
-            // Full-Screen-Fehler ersetzen.
-            actionError = String(localized: "Die Kategorie wurde gesetzt, konnte für diesen Händler aber nicht gemerkt werden.")
-        }
-        await prepareMerchantCategoryOffer(for: updated)
-    }
-
-    /// Legt die Händler-Regel an und ordnet bislang unkategorisierte
-    /// Buchungen des Händlers zu.
-    func learnMerchant(from updated: Transaction, categoryID: Category.ID) async throws {
-        guard let (rule, existing) = try await merchantRule(for: updated, categoryID: categoryID) else { return }
-
-        if existing != rule {
-            try await dependencies.ruleRepository.upsert([rule])
-        }
-        let affectedIDs = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
-            matching: [rule],
-            assignableCategoryIDs: [categoryID]
-        )
-        for index in transactions.indices where affectedIDs.contains(transactions[index].id) {
-            transactions[index].categoryID = categoryID
-            transactions[index].updatedAt = Date()
-        }
-        markLocallyChanged()
     }
 }

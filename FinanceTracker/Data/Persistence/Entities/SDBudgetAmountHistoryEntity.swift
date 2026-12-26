@@ -33,7 +33,7 @@ extension SDBudgetAmountHistoryEntity {
     }
 
     func toDomain() throws -> BudgetAmountHistory {
-        guard let amount = Decimal(string: amountValue) else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "historyAmount", raw: amountValue)
         }
         return BudgetAmountHistory(

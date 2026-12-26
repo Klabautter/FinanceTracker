@@ -5,7 +5,6 @@ struct PocketEditorSheet: View {
     let editing: TransactionCollection?
 
     @State private var input: PocketEditorInput
-    @State private var actionError: String?
     @Environment(\.dismiss) private var dismiss
 
     init(model: PocketsModel, editing: TransactionCollection?) {
@@ -14,12 +13,8 @@ struct PocketEditorSheet: View {
         _input = State(initialValue: editing.map { PocketEditorInput(collection: $0) } ?? PocketEditorInput())
     }
 
-    private var activeAccountIDs: Set<UUID> {
-        Set(model.activeAccounts.map(\.id))
-    }
-
     private var validationError: PocketEditorValidationError? {
-        input.validationError(activeAccountIDs: activeAccountIDs)
+        input.validationError()
     }
 
     var body: some View {
@@ -41,11 +36,18 @@ struct PocketEditorSheet: View {
                 }
 
                 Section("Konten und Karten") {
-                    if model.activeAccounts.isEmpty {
+                    let accounts = model.selectableAccounts(for: editing)
+                    switch ScreenState(load: model.loadState, hasContent: !accounts.isEmpty) {
+                    case .loading:
+                        EmptyView()
+                    case .failed:
+                        InlineNotice(message: String(localized: "Konten konnten nicht geladen werden."), tone: .critical)
+                        Button("Erneut versuchen") { Task { await model.load() } }
+                    case .empty:
                         Label("Es gibt kein aktives Konto und keine aktive Karte.", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.warning)
-                    } else {
-                        ForEach(model.activeAccounts) { account in
+                    case .content:
+                        ForEach(accounts) { account in
                             Toggle(isOn: Binding(
                                 get: { input.selectedAccountIDs.contains(account.id) },
                                 set: { selected in
@@ -64,13 +66,18 @@ struct PocketEditorSheet: View {
                                              : "\(account.type.displayName) · \(account.currency.rawValue)")
                                             .font(AppTypography.metadata)
                                             .foregroundStyle(.secondary)
+                                        if !account.isActive {
+                                            Text("Getrennt")
+                                                .font(AppTypography.metadata)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                 } icon: {
                                     ColorDot(token: model.accountColors[account.id])
                                 }
                             }
                             // Das Label mit Konto und Farbpunkt benennt den Schalter nicht.
-                            .accessibilityLabel(account.name)
+                            .accessibilityLabel(account.isActive ? account.name : String(localized: "\(account.name), getrennt"))
                         }
                     }
                 }
@@ -83,7 +90,7 @@ struct PocketEditorSheet: View {
                 }
                 .untitledSection()
 
-                if let message = actionError ?? validationError?.message {
+                if let message = model.actionError ?? validationError?.message {
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(AppPalette.critical)
@@ -100,12 +107,7 @@ struct PocketEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
                         Task {
-                            actionError = nil
-                            if await model.save(input: input, replacing: editing) {
-                                dismiss()
-                            } else {
-                                actionError = model.actionError
-                            }
+                            if await model.save(input: input, replacing: editing) { dismiss() }
                         }
                     }
                     .keyboardShortcut(.return, modifiers: .command)

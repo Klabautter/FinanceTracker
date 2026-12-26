@@ -45,16 +45,17 @@ struct KeychainStoreBehaviorTests {
     @Test("Zugangsdaten-Ablage merkt sich ‚kein Schlüssel‘ und liest gespeicherte Werte")
     func credentialStoreOnThrowawayService() throws {
         let keychain = throwawayStore()
+        let cloud = InMemoryKeychain()
         defer {
             keychain.delete(account: "credentials")
         }
-        let store = KeychainEnableBankingCredentialStore(keychain: keychain)
+        let store = KeychainEnableBankingCredentialStore(keychain: keychain, cloudKeychain: cloud)
         #expect(store.readApplicationID() == nil)
         try store.save(applicationID: "app-1", privateKeyPEM: "pem")
         #expect(store.readApplicationID() == "app-1")
-        let fresh = KeychainEnableBankingCredentialStore(keychain: keychain)
+        let fresh = KeychainEnableBankingCredentialStore(keychain: keychain, cloudKeychain: cloud)
         #expect(fresh.readPrivateKey() == "pem")
-        fresh.deleteAll()
-        #expect(KeychainEnableBankingCredentialStore(keychain: keychain).readApplicationID() == nil)
+        try fresh.remove(onAllDevices: false)
+        #expect(KeychainEnableBankingCredentialStore(keychain: keychain, cloudKeychain: cloud).readApplicationID() == nil)
     }
 }

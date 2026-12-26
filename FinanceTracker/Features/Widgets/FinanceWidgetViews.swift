@@ -69,7 +69,9 @@ struct AvailableWidgetContent: View {
                             .lineLimit(1)
                     }
                 } else {
-                    Text("Im Plan ist kein Betrag eingetragen.")
+                    (snapshot.isPlanIncomplete == true
+                        ? Text("Planungsdaten sind derzeit unvollständig.")
+                        : Text("Im Plan ist kein Betrag eingetragen."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -106,9 +108,11 @@ struct BudgetsWidgetContent: View {
                     WidgetBudgetRow(line: line, hidesAmounts: snapshot.hidesAmounts)
                 }
                 Spacer(minLength: 0)
-            } else if snapshot != nil {
+            } else if let snapshot {
                 Spacer(minLength: 0)
-                Text("Noch keine Budgets.")
+                (snapshot.isPlanIncomplete == true
+                    ? Text("Planungsdaten sind derzeit unvollständig.")
+                    : Text("Noch keine Budgets."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

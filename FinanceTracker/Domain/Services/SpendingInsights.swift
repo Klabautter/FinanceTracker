@@ -63,26 +63,10 @@ struct SpendingInsightDetector: Sendable {
         commitments.compactMap { commitment -> SpendingInsight? in
             guard commitment.status == .active, commitment.direction == .expense,
                   commitment.matchingMerchantKey != nil else { return nil }
-            let matches = RecurringPaymentMatcher.matchingTransactions(for: commitment, in: transactions, calendar: calendar)
+            let charges = RecurringPaymentMatcher.merchantTransactions(for: commitment, in: transactions)
                 .sorted { $0.displayDate < $1.displayDate }
-            guard matches.count >= 2, let latest = matches.last,
+            guard let (previous, latest) = lastTwoCharges(of: commitment, in: charges, calendar: calendar),
                   latest.displayDate >= recentStart else { return nil }
-
-            // Vorherigen Zyklus finden: parallele Abbuchungen beim selben Händler
-            // (z. B. zwei getrennte OpenAI-Abos am 8. in EUR und am 28. in USD)
-            // liegen zu dicht beieinander oder haben eine andere Originalwährung
-            // und dürfen nicht gegeneinander verglichen werden.
-            let minGapDays = Self.minimumCycleGapDays(for: commitment.cadence)
-            let latestOrigCurrency = latest.originalCurrency
-            guard let previous = matches.dropLast().reversed().first(where: { candidate in
-                let gap = calendar.dateComponents(
-                    [.day],
-                    from: calendar.startOfDay(for: candidate.displayDate),
-                    to: calendar.startOfDay(for: latest.displayDate)
-                ).day ?? 0
-                guard gap >= minGapDays else { return false }
-                return candidate.originalCurrency == latestOrigCurrency
-            }) else { return nil }
 
             // Bei Fremdwährungsabbuchungen in gleicher Originalwährung die
             // Originalbeträge vergleichen, damit reine Wechselkursschwankungen
@@ -112,6 +96,50 @@ struct SpendingInsightDetector: Sendable {
                 weight: 3
             )
         }
+    }
+
+    /// Die letzte Abbuchung eines Abos und die des Turnus davor. Parallele
+    /// Abbuchungen beim selben Händler (z. B. zwei getrennte OpenAI-Abos am 8.
+    /// in EUR und am 28. in USD) haben eine andere Originalwährung oder liegen
+    /// zu dicht beieinander und werden nicht gegeneinander verglichen.
+    private func lastTwoCharges(
+        of commitment: RecurringCommitment,
+        in charges: [Transaction],
+        calendar: Calendar
+    ) -> (previous: Transaction, latest: Transaction)? {
+        func isCycleApart(_ earlier: Transaction, _ later: Transaction) -> Bool {
+            let gap = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: earlier.displayDate),
+                to: calendar.startOfDay(for: later.displayDate)
+            ).day ?? 0
+            return gap >= Self.minimumCycleGapDays(for: commitment.cadence)
+        }
+        func fits(_ charge: Transaction) -> Bool {
+            RecurringPaymentMatcher.fitsExpectedAmount(charge, of: commitment)
+        }
+
+        // Bucht der Händler höchstens einmal je Turnus und wieder zum Termin,
+        // ist es das Abo, auch wenn eine der beiden Abbuchungen nicht mehr
+        // zum erwarteten Betrag passt: Genau das ist ein Preissprung. Bei
+        // Händlern mit weiteren Käufen bliebe offen, was das Abo ist.
+        let series = charges.filter { $0.originalCurrency == charges.last?.originalCurrency }
+        if let latest = series.last, let previous = series.dropLast().last,
+           fits(latest) || fits(previous),
+           zip(series, series.dropFirst()).allSatisfy(isCycleApart) {
+            var rhythm = commitment
+            rhythm.nextExpectedDate = previous.displayDate
+            if RecurringScheduleService().isNearOccurrence(latest.displayDate, of: rhythm, calendar: calendar) {
+                return (previous, latest)
+            }
+        }
+
+        // Sonst nur Abbuchungen, die zum erwarteten Betrag passen.
+        let payments = charges.filter(fits)
+        guard let latest = payments.last, let previous = payments.dropLast().last(where: {
+            $0.originalCurrency == latest.originalCurrency && isCycleApart($0, latest)
+        }) else { return nil }
+        return (previous, latest)
     }
 
     private static func minimumCycleGapDays(for cadence: RecurringCommitment.Cadence) -> Int {

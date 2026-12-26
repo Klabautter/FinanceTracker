@@ -12,6 +12,10 @@ struct FailingTransactionRepository: ForwardingTransactionRepository {
         throw Failure.injected
     }
 
+    func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {
+        throw Failure.injected
+    }
+
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<FinanceTracker.Category.ID>
@@ -277,6 +281,46 @@ struct ReviewQueueErrorHandlingTests {
         #expect(model.actionError == nil)
     }
 
+    private struct SaveFailingRepository: ForwardingTransactionRepository {
+        let base: any TransactionRepository
+        func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {
+            throw FailingTransactionRepository.Failure.injected
+        }
+    }
+
+    @Test("Umbuchung bestätigen: Scheitert das Speichern, bleiben die Transaktionen wirklich unverändert")
+    func failedTransferLeavesTransactionsUnchanged() async throws {
+        let base = try makeDependencies(failUpsert: false)
+        try await base.categoryRepository.upsert(Category.defaultCatalog())
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await base.accountRepository.upsert([account])
+        let pair = [Decimal(-50), 50].map { amount in
+            Transaction(
+                accountID: account.id, source: .manual, amount: Money(amount: amount, currency: .eur),
+                bookedAt: Date(), rawMerchantName: "Eigenübertrag", categoryID: Category.groceries.id
+            )
+        }
+        try await base.transactionRepository.upsert(pair)
+        let ids = Set(pair.map(\.id))
+        let dependencies = base.replacing(transactions: SaveFailingRepository(base: base.transactionRepository))
+        let model = ReviewQueueModel(dependencies: dependencies)
+
+        await model.markAsTransfer(pair[0], linkedTransactionID: pair[1].id)
+
+        #expect(model.actionError != nil)
+        #expect(!dependencies.undoService.canUndo)
+        #expect(try await base.transactionRepository.transactions(ids: ids).allSatisfy { $0.categoryID == Category.groceries.id })
+        #expect(try await base.transactionAnnotationRepository.annotations(transactionIDs: ids).isEmpty)
+
+        // Gelingt es, ist alles ein Schritt.
+        let working = ReviewQueueModel(dependencies: base)
+        await working.markAsTransfer(pair[0], linkedTransactionID: pair[1].id)
+        #expect(try await base.transactionRepository.transactions(ids: ids).allSatisfy { $0.categoryID == Category.transfers.id })
+        await base.undoService.undo()
+        #expect(try await base.transactionRepository.transactions(ids: ids).allSatisfy { $0.categoryID == Category.groceries.id })
+        #expect(try await base.transactionAnnotationRepository.annotations(transactionIDs: ids).isEmpty)
+    }
+
     @Test("Workspace bündelt mehrere Hinweise pro Transaktion")
     func workspaceBundlesReasonsByTransaction() async throws {
         let dependencies = try makeDependencies(failUpsert: false)
@@ -346,9 +390,10 @@ struct BrokenReadRepository: TransactionRepository {
     }
     func transaction(id: UUID) async throws -> Transaction? { nil }
     func upsert(_ t: [Transaction]) async throws {}
+    func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {}
+    func mergeTransactions(into kept: [Transaction], removing: [Transaction.ID: Transaction.ID]) async throws {}
     func deleteTransactions(ids: Set<UUID>) async throws {}
     func count() async throws -> Int { 0 }
-    func deleteAll() async throws {}
     func reviewCandidateTransactions() async throws -> [Transaction] { throw ReadFailed() }
     func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> {
         AsyncThrowingStream { $0.finish(throwing: ReadFailed()) }

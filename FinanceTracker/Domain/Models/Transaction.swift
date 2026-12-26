@@ -238,11 +238,23 @@ struct Transaction: Identifiable, Hashable, Codable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    /// Händler zum Vergleichen, Gruppieren und Lernen; `nil`, wenn die
+    /// Buchung keinen nennt.
+    var merchantName: String? {
+        Self.namedMerchant(merchantDisplayName)
+            ?? Self.namedMerchant(rawMerchantName)
+            ?? Self.namedMerchant(rawDescription)
+    }
+
+    /// Händler zum Anzeigen, ohne Angabe „Unbekannt" in der Sprache der App.
     var effectiveMerchantName: String {
-        if let merchantDisplayName { return merchantDisplayName }
-        if let rawMerchantName { return rawMerchantName }
-        if let rawDescription { return rawDescription }
-        return "Unbekannt"
+        merchantName ?? String(localized: "Unbekannt")
+    }
+
+    private static func namedMerchant(_ name: String?) -> String? {
+        // Bis 0.9.2 stand der deutsche Platzhalter als Name in der Datenbank.
+        guard let name, name != "Unbekannt", name.contains(where: { !$0.isWhitespace }) else { return nil }
+        return name
     }
 
     var displayDate: Date {

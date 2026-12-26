@@ -285,7 +285,15 @@ final class LocalTransactionRepository: TransactionRepository {
     }
 
     func upsert(_ transactions: [Transaction]) async throws {
-        try await persistence.upsertTransactions(transactions)
+        try await persistence.saveTransactions(transactions, annotations: [])
+    }
+
+    func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws {
+        try await persistence.saveTransactions(transactions, annotations: annotations)
+    }
+
+    func mergeTransactions(into kept: [Transaction], removing: [Transaction.ID: Transaction.ID]) async throws {
+        try await persistence.mergeTransactions(into: kept, removing: removing)
     }
 
     func deleteTransactions(ids: Set<UUID>) async throws {
@@ -299,10 +307,6 @@ final class LocalTransactionRepository: TransactionRepository {
 
     func count() async throws -> Int {
         try await persistence.countTransactions()
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTransactions()
     }
 }
 
@@ -322,15 +326,11 @@ final class LocalTransactionAnnotationRepository: TransactionAnnotationRepositor
     }
 
     func upsert(_ annotations: [TransactionAnnotation]) async throws {
-        try await persistence.upsertTransactionAnnotations(annotations)
+        try await persistence.saveTransactions([], annotations: annotations)
     }
 
     func delete(transactionID: UUID) async throws {
         try await persistence.deleteTransactionAnnotation(transactionID: transactionID)
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTransactionAnnotations()
     }
 }
 
@@ -360,10 +360,6 @@ final class LocalTransactionCollectionRepository: TransactionCollectionRepositor
     func delete(id: UUID) async throws {
         try await persistence.deleteTransactionCollection(id: id)
     }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTransactionCollections()
-    }
 }
 
 final class LocalTransactionCollectionOverrideRepository: TransactionCollectionOverrideRepository {
@@ -391,10 +387,6 @@ final class LocalTransactionCollectionOverrideRepository: TransactionCollectionO
             transactionID: transactionID
         )
     }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTransactionCollectionOverrides()
-    }
 }
 
 final class LocalAccountRepository: AccountRepository {
@@ -419,10 +411,6 @@ final class LocalAccountRepository: AccountRepository {
 
     func upsert(_ accounts: [Account]) async throws {
         try await persistence.upsertAccounts(accounts)
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllAccounts()
     }
 
     func deleteAccountWithTransactions(id: UUID) async throws {
@@ -459,10 +447,6 @@ final class LocalCategoryRepository: CategoryRepository {
         try await persistence.upsertCategories(categories)
     }
 
-    func deleteAll() async throws {
-        try await persistence.deleteAllCategories()
-    }
-
     func delete(id: UUID, reassignTo newCategoryID: UUID?) async throws {
         try await persistence.deleteCategory(id: id, reassignTo: newCategoryID)
     }
@@ -483,10 +467,6 @@ final class LocalMerchantRepository: MerchantRepository {
 
     func upsert(_ merchants: [Merchant]) async throws {
         try await persistence.upsertMerchants(merchants)
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllMerchants()
     }
 
     func deleteIfUnreferenced(id: UUID) async throws -> Bool {
@@ -542,10 +522,6 @@ final class LocalImportBatchRepository: ImportBatchRepository {
         try await persistence.deleteImportBatch(id: id)
     }
 
-    func deleteAll() async throws {
-        try await persistence.deleteAllImportBatches()
-    }
-
     func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws {
         try await persistence.commitImportBatch(batch: batch, inserts: inserts, updates: updates)
     }
@@ -582,10 +558,6 @@ final class LocalConnectionRepository: ConnectionRepository {
     func disconnect(id: UUID) async throws {
         try await persistence.disconnectConnection(id: id)
     }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllConnections()
-    }
 }
 
 final class LocalBudgetRepository: BudgetRepository {
@@ -601,15 +573,18 @@ final class LocalBudgetRepository: BudgetRepository {
 
     func upsert(_ budgets: [Budget]) async throws {
         try await persistence.upsertBudgets(budgets)
-        // Gültigen Betrag für den aktuellen Monat historisieren
-        // (idempotent: der Eintrag wird bei erneuter Änderung im selben
-        // Monat überschrieben; vergangene Monate bleiben unverändert).
-        let calendar = Calendar.current
-        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
+        // Betragsänderungen mit ihrem Tag festhalten (idempotent: am selben
+        // Tag gilt der letzte Betrag). Der Tag statt des Monats, weil ein
+        // Gehaltszeitraum mitten im Monat wechselt.
         for budget in budgets {
+            let changeDay = Calendar.current.startOfDay(for: budget.updatedAt)
+            let current = try await amountHistory(budgetID: budget.id)
+                .filter { $0.periodStart <= changeDay }
+                .max { $0.periodStart < $1.periodStart }
+            guard current?.amount != budget.amount || current?.currency != budget.currency else { continue }
             try await upsertAmountHistory(BudgetAmountHistory(
                 budgetID: budget.id,
-                periodStart: monthStart,
+                periodStart: changeDay,
                 amount: budget.amount,
                 currency: budget.currency
             ))
@@ -618,10 +593,6 @@ final class LocalBudgetRepository: BudgetRepository {
 
     func delete(id: UUID) async throws {
         try await persistence.deleteBudget(id: id)
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllBudgets()
     }
 
     func amountHistory(budgetID: UUID?) async throws -> [BudgetAmountHistory] {
@@ -664,10 +635,6 @@ final class LocalTransactionSplitRepository: TransactionSplitRepository {
         try await persistence.replaceSplitLines(parentTransactionID: parentTransactionID, with: lines)
     }
 
-    func deleteAll() async throws {
-        try await persistence.deleteAllSplitLines()
-    }
-
     func deleteAll(parentTransactionID: UUID) async throws {
         try await persistence.deleteSplitLines(parentTransactionID: parentTransactionID)
     }
@@ -695,10 +662,6 @@ final class LocalSharedExpenseShareRepository: SharedExpenseShareRepository {
     func delete(id: UUID) async throws {
         try await persistence.deleteSharedExpenseShare(id: id)
     }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllSharedExpenseShares()
-    }
 }
 
 final class LocalRecurringCommitmentRepository: RecurringCommitmentRepository {
@@ -719,10 +682,6 @@ final class LocalRecurringCommitmentRepository: RecurringCommitmentRepository {
 
     func delete(id: UUID) async throws {
         try await persistence.deleteRecurringCommitment(id: id)
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllRecurringCommitments()
     }
 
     func occurrences(commitmentID: UUID) async throws -> [RecurringOccurrence] {
@@ -764,10 +723,6 @@ final class LocalTransactionAttachmentRepository: TransactionAttachmentRepositor
     func delete(id: UUID) async throws {
         try await persistence.deleteTransactionAttachment(id: id)
     }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTransactionAttachments()
-    }
 }
 
 final class LocalTagRepository: TagRepository {
@@ -792,9 +747,5 @@ final class LocalTagRepository: TagRepository {
 
     func usageCounts() async throws -> [UUID: Int] {
         try await persistence.loadTagUsageCounts()
-    }
-
-    func deleteAll() async throws {
-        try await persistence.deleteAllTags()
     }
 }

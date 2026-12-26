@@ -73,7 +73,7 @@ struct PendingBookedReconciler: Sendable {
         guard distance <= Self.defaultDateTolerance else { return nil }
 
         let merchantRank: Int
-        switch merchantSimilarity(Self.merchantText(candidate), Self.merchantText(incoming)) {
+        switch merchantSimilarity(candidate.merchantName ?? "", incoming.merchantName ?? "") {
         case .similar:
             merchantRank = 0
         case .unknown:
@@ -93,12 +93,6 @@ struct PendingBookedReconciler: Sendable {
         )
     }
 
-    /// Händlertext ohne den Anzeige-Platzhalter von `effectiveMerchantName`
-    /// („Unbekannt"): Fehlt jeder Händler, ist er unbekannt, nicht gleich.
-    private static func merchantText(_ transaction: Transaction) -> String {
-        transaction.merchantDisplayName ?? transaction.rawMerchantName ?? transaction.rawDescription ?? ""
-    }
-
     private enum MerchantSimilarity {
         case similar, unknown, different
     }
@@ -107,6 +101,6 @@ struct PendingBookedReconciler: Sendable {
         let left = CategoryRuleEngine.normalizedKey(lhs)
         let right = CategoryRuleEngine.normalizedKey(rhs)
         guard !left.isEmpty, !right.isEmpty else { return .unknown }
-        return left.contains(right) || right.contains(left) ? .similar : .different
+        return CategoryRuleEngine.isSameMerchant(left, right) ? .similar : .different
     }
 }

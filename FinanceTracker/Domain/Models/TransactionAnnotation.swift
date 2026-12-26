@@ -46,4 +46,13 @@ extension TransactionAnnotation {
             updatedAt: transaction.updatedAt
         )
     }
+
+    /// Übernimmt, was hier noch fehlt; Eigenes bleibt.
+    mutating func fillGaps(from other: TransactionAnnotation) {
+        note = note ?? other.note
+        if tagIDs?.isEmpty ?? true { tagIDs = other.tagIDs ?? tagIDs }
+        manualKindOverride = manualKindOverride ?? other.manualKindOverride
+        reviewed = reviewed || other.reviewed
+        excludedFromAnalytics = excludedFromAnalytics || other.excludedFromAnalytics
+    }
 }

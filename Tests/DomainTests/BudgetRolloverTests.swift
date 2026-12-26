@@ -123,7 +123,7 @@ struct BudgetRolloverIntegrationTests {
         try await dependencies.budgetRepository.upsertAmountHistory(BudgetAmountHistory(
             budgetID: budgetID,
             periodStart: februaryStart,
-            amount: 80
+            amount: 90
         ))
         try await dependencies.budgetRepository.upsertAmountHistory(BudgetAmountHistory(
             budgetID: budgetID,
@@ -163,12 +163,13 @@ struct BudgetRolloverIntegrationTests {
         await model.load()
 
         let progress = try #require(model.progresses.first)
-        // Januar: 120 − 30 = 90; Februar: 90 + 80 − 40 = 130.
-        #expect(progress.carriedOver == 130)
+        // Januar: 120 − 30 = 90; Februar: 90 + 90 − 40 = 140.
+        // Mit dem heutigen Limit von 100 wären es 130.
+        #expect(progress.carriedOver == 140)
         #expect(progress.spent == 25)
         #expect(progress.limit == 100)
-        #expect(progress.effectiveLimit == 230) // aktuelles Limit 100 + Carry 130
-        #expect(progress.remaining == 205)
+        #expect(progress.effectiveLimit == 240) // aktuelles Limit 100 + Carry 140
+        #expect(progress.remaining == 215)
         #expect(!progress.isOverBudget)
 
         let dashboard = DashboardModel(dependencies: dependencies, calendar: calendar, now: { now })

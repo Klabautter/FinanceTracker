@@ -45,6 +45,12 @@ final class FixkostenModel {
     }
     var isLoading: Bool { loadState.isLoading }
 
+    /// Etwas zu zeigen, auch wenn es nur Vorschläge sind: Fehler beim
+    /// Nachladen erscheinen dann als Hinweis über dem Inhalt.
+    var hasContent: Bool {
+        !(commitments.isEmpty && suggestions.isEmpty && hiddenSuggestions.isEmpty)
+    }
+
     /// Aufgelöste Termine je Zahlungsplan im laufenden Monat.
     private(set) var currentPeriodResolutions: [UUID: RecurringOccurrenceResolution] = [:]
 
@@ -83,21 +89,24 @@ final class FixkostenModel {
                 transactionRepository: dependencies.transactionRepository
             ).run()
 
+            let now = currentDate()
             async let commitmentsTask = dependencies.recurringCommitmentRepository.commitments()
-            async let allTransactionsTask = dependencies.transactionRepository.transactions(
-                matching: last12MonthsQuery()
-            )
+            async let historyTask = RecurringPaymentHistory.load(from: dependencies, now: now)
             async let accountsTask = dependencies.accountRepository.accounts()
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let occurrencesTask = dependencies.recurringCommitmentRepository.allOccurrences()
 
             let accounts = try await accountsTask
-            accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
-            categoriesByID = Dictionary(uniqueKeysWithValues: try await categoriesTask.map { ($0.id, $0) })
-            commitments = try await commitmentsTask
-            let rawHistoryTransactions = try await allTransactionsTask
-            let historyTransactions = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: rawHistoryTransactions)
+            let categories = try await categoriesTask
+            let loadedCommitments = try await commitmentsTask
+            let historyTransactions = try await historyTask.transactions
             let allOccurrences = try await occurrencesTask
+
+            // Erst zuweisen, wenn alles da ist: Nach einem Fehler bleibt der
+            // alte Stand vollständig stehen.
+            accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+            categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+            commitments = loadedCommitments
 
             // Jeder Termin einzeln: explizit → heuristisch → offen.
             let resolver = RecurringOccurrenceResolver()
@@ -130,7 +139,8 @@ final class FixkostenModel {
                     nextExpectedDates[commitment.id] = RecurringScheduleService().nextDate(
                         after: latest,
                         cadence: commitment.cadence,
-                        calendar: Calendar.current
+                        calendar: Calendar.current,
+                        knownDates: commitment.nextExpectedDate.map { [$0] } ?? []
                     ) ?? commitment.nextExpectedDate
                 } else {
                     nextExpectedDates[commitment.id] = commitment.nextExpectedDate
@@ -185,14 +195,44 @@ final class FixkostenModel {
         CategoryHierarchy().assignableCategories(in: Array(categoriesByID.values))
     }
 
+    /// Diesen Monat fällige aktive Einträge und ob sie erledigt sind.
+    private var dueThisMonth: [(commitment: RecurringCommitment, isSettled: Bool)] {
+        commitments.filter { $0.status == .active }.compactMap { commitment in
+            guard let resolution = currentPeriodResolutions[commitment.id], !resolution.scheduled.isEmpty else { return nil }
+            return (commitment, resolution.scheduled.allSatisfy(\.isPaid))
+        }
+    }
+
     /// Dieser Monat: wie viele fällige aktive Einträge schon erledigt sind.
     var monthProgress: (paid: Int, due: Int) {
-        let due = commitments
-            .filter { $0.status == .active }
-            .compactMap { currentPeriodResolutions[$0.id] }
-            .filter { !$0.scheduled.isEmpty }
-        let paid = due.filter { $0.scheduled.allSatisfy(\.isPaid) && $0.openAmount == 0 }
-        return (paid.count, due.count)
+        let due = dueThisMonth
+        return (due.count(where: { $0.isSettled }), due.count)
+    }
+
+    /// Was diesen Monat noch offen ist, über alle Währungen und Richtungen
+    /// wie `monthProgress`. `openTotal` allein kennt nur Ausgaben in der
+    /// Basiswährung und kann deshalb nicht sagen, ob alles erledigt ist.
+    enum MonthStatus: Equatable {
+        case nothingDue
+        case settled
+        /// Offene Ausgaben in der Basiswährung; `excluding` nennt Währungen
+        /// weiterer offener Ausgaben, die nicht im Betrag stecken.
+        case open(Decimal, excluding: [CurrencyCode])
+        /// Offene Ausgaben nur in Fremdwährungen.
+        case openForeign([CurrencyCode])
+        /// Alle Ausgaben erledigt, es fehlen nur Eingänge.
+        case openIncome
+    }
+
+    var monthStatus: MonthStatus {
+        let due = dueThisMonth
+        guard !due.isEmpty else { return .nothingDue }
+        let open = due.filter { !$0.isSettled }.map(\.commitment)
+        guard !open.isEmpty else { return .settled }
+        let foreign = Set(open.filter { $0.direction == .expense && $0.currency != currency }.map(\.currency))
+            .sorted { $0.rawValue < $1.rawValue }
+        if openTotal > 0 { return .open(openTotal, excluding: foreign) }
+        return foreign.isEmpty ? .openIncome : .openForeign(foreign)
     }
 
     /// Kategorie eines Zahlungsplans für die Anzeige; `nil` = ohne.
@@ -204,7 +244,10 @@ final class FixkostenModel {
         series.categoryID.flatMap { categoriesByID[$0] }
     }
 
-    func confirmSuggestion(_ series: RecurringSeries, categoryID: UUID?) async {
+    /// `true`, wenn der Zahlungsplan gespeichert ist. Scheitert nur das
+    /// Nachladen danach, steht das in `loadState`.
+    @discardableResult
+    func confirmSuggestion(_ series: RecurringSeries, categoryID: UUID?) async -> Bool {
         let commitment = RecurringCommitment(
             name: series.displayName,
             merchantKey: RecurringMerchantIdentity(accountID: series.accountID, merchantKey: series.merchantKey).persistedKey,
@@ -225,8 +268,10 @@ final class FixkostenModel {
             dependencies.changeTracker.markChanged()
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()
+            return true
         } catch {
             actionError = String(localized: "Abo konnte nicht bestätigt werden.")
+            return false
         }
     }
 
@@ -325,9 +370,6 @@ final class FixkostenModel {
         upcomingWithin30Days = commitments
             .filter { $0.status == .active }
             .flatMap { commitment -> [UpcomingEntry] in
-                guard commitment.nextExpectedDate != nil || latestOccurrenceDates[commitment.id] != nil else {
-                    return []
-                }
                 // Der Planungshorizont deckt auch jährliche nächste Termine ab;
                 // die Vorschau zeigt nur offene Vorkommen der nächsten 30 Tage.
                 // Historie + explizite
@@ -385,16 +427,33 @@ final class FixkostenModel {
         Calendar.current.dateInterval(of: .month, for: currentDate())
             ?? DateInterval(start: .distantPast, end: .distantFuture)
     }
+}
 
-    private func last12MonthsQuery() -> TransactionQuery {
+/// Buchungen, an denen Liste und Detail eines Zahlungsplans seine Zahlungen
+/// erkennen: der laufende Monat und die elf davor, mit den Angaben des
+/// Nutzers (ausgeschlossen, Umbuchung) verrechnet. Eine Quelle für beide,
+/// sonst gälte dieselbe Zahlung in der Liste als offen und im Detail als
+/// bezahlt.
+struct RecurringPaymentHistory: Sendable {
+    let transactions: [Transaction]
+    let interval: DateInterval
+
+    static func load(
+        from dependencies: any HasTransactionAnnotationRepository & HasTransactionRepository,
+        now: Date,
+        calendar: Calendar = .current
+    ) async throws -> RecurringPaymentHistory {
+        let currentStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
+        let interval = DateInterval(
+            start: calendar.date(byAdding: .month, value: -11, to: currentStart) ?? currentStart,
+            end: calendar.date(byAdding: .month, value: 1, to: currentStart) ?? now
+        )
         var query = TransactionQuery()
-        let calendar = Calendar.current
-        let now = currentDate()
-        if let currentStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now)),
-           let start = calendar.date(byAdding: .month, value: -11, to: currentStart),
-           let end = calendar.date(byAdding: .month, value: 1, to: currentStart) {
-            query.dateInterval = DateInterval(start: start, end: end)
-        }
-        return query
+        query.dateInterval = interval
+        let rows = try await dependencies.transactionRepository.transactions(matching: query)
+        return RecurringPaymentHistory(
+            transactions: try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: rows),
+            interval: interval
+        )
     }
 }

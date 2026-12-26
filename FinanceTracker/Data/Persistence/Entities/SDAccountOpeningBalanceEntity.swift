@@ -40,7 +40,7 @@ extension SDAccountOpeningBalanceEntity {
 
     /// Strikt (#23): ein korrupter Betrag wird nicht als 0 maskiert.
     func decimalAmount() throws -> Decimal {
-        guard let amount = Decimal(string: amountValue), !amount.isNaN else {
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "openingBalance", raw: amountValue)
         }
         return amount

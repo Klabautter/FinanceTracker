@@ -320,6 +320,53 @@ struct RecurringOccurrenceGranularityTests {
         #expect(resolution.scheduled.filter { !$0.isPaid }.map(\.scheduledDate) == [date(2026, 12, 31)])
     }
 
+    @Test("Nach der Februarzahlung gilt wieder der 30., in Liste und Prognose")
+    func paymentClampedInFebruaryKeepsTheDay() {
+        // Auch der gespeicherte Termin ist schon auf den 28. gekürzt.
+        let c = commitment(cadence: .monthly, amount: 20, nextExpected: date(2026, 2, 28))
+        let payments = [payment(on: date(2026, 1, 30)), payment(on: date(2026, 2, 28))]
+        let now = date(2026, 3, 5)
+        #expect(RecurringOccurrenceResolver().nextDueDate(
+            commitment: c, explicitOccurrences: [], allTransactions: payments, now: now, calendar: calendar
+        ) == date(2026, 3, 30))
+
+        // Der Zeitraum endet am 31.: Nur ein Termin am 30. gehört noch dazu.
+        let forecast = ForecastService().forecast(
+            period: DateInterval(start: date(2026, 3, 1, 0), end: date(2026, 3, 31, 0)),
+            transactions: payments,
+            commitments: [c],
+            baseCurrency: .eur,
+            calendar: calendar,
+            now: now
+        )
+        #expect(forecast.openFixedCosts == 20)
+        #expect(forecast.realizedSpending == 0)
+    }
+
+    @Test("Plan ohne Termin und ohne Zahlung ist nirgends fällig", arguments: [
+        RecurringCommitment.Cadence.monthly, .quarterly, .yearly
+    ])
+    func undatedPlanIsNotDue(cadence: RecurringCommitment.Cadence) {
+        let c = commitment(cadence: cadence, amount: 30, nextExpected: nil)
+        let resolver = RecurringOccurrenceResolver()
+        let period = monthInterval(year: 2026, month: 3)
+        let resolution = resolver.resolveOccurrences(
+            commitment: c, explicitOccurrences: [], allTransactions: [], period: period, calendar: calendar
+        )
+        #expect(resolution.scheduled.isEmpty)
+        #expect(RecurringSummaryCalculator().summary(
+            commitments: [c], resolutions: [c.id: resolution], baseCurrency: .eur
+        ).openDueInPeriod == 0)
+        #expect(resolver.openOccurrences(
+            commitment: c, explicitOccurrences: [], allTransactions: [],
+            now: date(2026, 3, 5), end: date(2027, 3, 5), calendar: calendar
+        ).isEmpty)
+        #expect(ForecastService().forecast(
+            period: period, transactions: [], commitments: [c],
+            baseCurrency: .eur, calendar: calendar, now: date(2026, 3, 5)
+        ).openFixedCosts == 0)
+    }
+
     @Test("Monatlich am 28.: Die Dezemberzahlung bezahlt nicht den Januar")
     func monthlyPaymentDoesNotPayTheNextMonth() {
         let c = commitment(cadence: .monthly, amount: 20, nextExpected: date(2026, 11, 28))

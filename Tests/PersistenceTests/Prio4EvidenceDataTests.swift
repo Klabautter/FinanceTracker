@@ -107,14 +107,45 @@ struct Prio4EvidenceDataTests {
             try await base.account(providerAccountID: providerAccountID, connectionID: connectionID)
         }
         func upsert(_ accounts: [Account]) async throws { try await base.upsert(accounts) }
-        func deleteAll() async throws { try await base.deleteAll() }
         func deleteAccountWithTransactions(id: UUID) async throws { try await base.deleteAccountWithTransactions(id: id) }
         func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {
             throw InjectedFailure()
         }
     }
 
-    @Test("D9: Scheitert das Speichern des Kontostands, meldet das Ergebnis Flag und Warnung")
+    /// Speichert normal, nur das Suchen nach Buchungen scheitert.
+    private struct QueryFailingTransactionRepository: ForwardingTransactionRepository {
+        let base: any TransactionRepository
+
+        func transactions(matching query: TransactionQuery) async throws -> [Transaction] { throw InjectedFailure() }
+    }
+
+    @Test("Scheitert das Verknüpfen von Umbuchungen, gilt der Import als gespeichert und nennt eine Warnung")
+    func failedTransferLinkingIsSurfacedInResult() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
+        try await dependencies.accountRepository.upsert([account])
+        let pipeline = ImportPipeline(
+            providers: [],
+            transactionRepository: QueryFailingTransactionRepository(base: dependencies.transactionRepository),
+            accountRepository: dependencies.accountRepository
+        )
+        let balance = ReportedBalance(
+            amount: Money(amount: 958, currency: .eur), asOf: Date(timeIntervalSince1970: 1_790_000_000), source: .file
+        )
+        let result = try await pipeline.commit(PreparedImport(
+            targetAccountID: account.id, providerIdentifier: "generic", totalRows: 1,
+            transactions: [transaction(accountID: account.id, amount: -42)], updates: [],
+            duplicateCount: 0, failedCount: 0, reportedBalance: balance, reportedBalanceIsNew: true
+        ))
+
+        #expect(result.failedFollowUps == [.transferLinking])
+        // Die weiteren Schritte laufen trotzdem.
+        #expect(result.savedBalance == balance)
+        #expect(try await dependencies.transactionRepository.count() == 1)
+    }
+
+    @Test("D9: Scheitert das Speichern des Kontostands, meldet das Ergebnis eine Warnung")
     func failedReportedBalanceIsSurfacedInResult() async throws {
         let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
@@ -144,7 +175,7 @@ struct Prio4EvidenceDataTests {
 
         let result = try await pipeline.commit(prepared)
 
-        #expect(result.reportedBalanceSaveFailed)
+        #expect(result.failedFollowUps == [.reportedBalance])
         #expect(result.savedBalance == nil)
         // Nicht fatal: Die Buchung ist gespeichert.
         #expect(result.importedCount == 1)

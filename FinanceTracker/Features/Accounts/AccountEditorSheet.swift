@@ -7,34 +7,30 @@ import SwiftUI
 struct AccountEditorSheet: View {
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasChangeTracker
 
-    let editing: Account?
     let onSaved: () -> Void
 
     @State private var model: AccountEditorModel
     @Environment(\.dismiss) private var dismiss
 
+    /// Ohne `draft` legt der Editor ein neues Konto an.
     init(
         dependencies: Dependencies,
-        editing: Account? = nil,
-        transactionCount: Int = 0,
+        draft: AccountEditorDraft? = nil,
         onSaved: @escaping () -> Void
     ) {
-        self.editing = editing
         self.onSaved = onSaved
         _model = State(initialValue: AccountEditorModel(
             dependencies: dependencies,
-            draft: AccountEditorDraft(
-                editing: editing,
-                transactionCount: transactionCount,
-                baseCurrency: dependencies.baseCurrency
-            )
+            draft: draft ?? AccountEditorDraft(baseCurrency: dependencies.baseCurrency)
         ))
     }
 
+    private var isNew: Bool { model.draft.editing == nil }
+
     var body: some View {
         AdaptiveSheet(
-            title: editing == nil ? String(localized: "Neues Konto") : String(localized: "Konto bearbeiten"),
-            subtitle: editing == nil ? String(localized: "Bargeld oder ohne Bankanbindung") : nil
+            title: isNew ? String(localized: "Neues Konto") : String(localized: "Konto bearbeiten"),
+            subtitle: isNew ? String(localized: "Bargeld oder ohne Bankanbindung") : nil
         ) {
             Form {
                 Section {
@@ -107,7 +103,7 @@ struct AccountEditorSheet: View {
                     SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(editing == nil ? String(localized: "Anlegen") : String(localized: "Speichern")) {
+                    Button(isNew ? String(localized: "Anlegen") : String(localized: "Speichern")) {
                         Task { await save() }
                     }
                     .disabled(!model.draft.canSave || model.isSaving)
@@ -145,6 +141,7 @@ final class AccountEditorModel {
 
     /// `true`, wenn das Konto gespeichert wurde.
     func save() async -> Bool {
+        guard !isSaving else { return false }
         guard draft.canSave else {
             actionError = draft.validationMessage
             return false

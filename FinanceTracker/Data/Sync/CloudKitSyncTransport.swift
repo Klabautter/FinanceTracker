@@ -212,6 +212,21 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         )
     }
 
+    /// Teilt ein Paket nach der Gesamtzahl seiner Vorgänge. Ab zwei Vorgängen
+    /// sind beide Hälften kleiner als das Paket, gleich wie es gemischt ist.
+    static func halves(
+        saves: [EncryptedSyncRecord], deletions: [SyncRecordID]
+    ) -> (left: (saves: [EncryptedSyncRecord], deletions: [SyncRecordID]),
+          right: (saves: [EncryptedSyncRecord], deletions: [SyncRecordID])) {
+        let half = (saves.count + deletions.count) / 2
+        let leftSaves = saves.prefix(half)
+        let leftDeletions = deletions.prefix(half - leftSaves.count)
+        return (
+            (Array(leftSaves), Array(leftDeletions)),
+            (Array(saves.dropFirst(leftSaves.count)), Array(deletions.dropFirst(leftDeletions.count)))
+        )
+    }
+
     private func sendChunk(
         saves: [EncryptedSyncRecord],
         deletions: [SyncRecordID],
@@ -268,21 +283,16 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             )
         } catch let error as CKError where error.code == .limitExceeded && (saves.count + deletions.count) > 1 {
             // Paket war zu groß (z. B. mit Anhängen): halbieren und getrennt senden.
-            let midSaves = saves.count / 2
-            let midDeletes = deletions.count / 2
-            let leftSaves = Array(saves[..<midSaves])
-            let rightSaves = Array(saves[midSaves...])
-            let leftDeletes = Array(deletions[..<midDeletes])
-            let rightDeletes = Array(deletions[midDeletes...])
+            let halves = Self.halves(saves: saves, deletions: deletions)
             let left = try await sendChunk(
-                saves: leftSaves,
-                deletions: leftDeletes,
+                saves: halves.left.saves,
+                deletions: halves.left.deletions,
                 database: database,
                 allowUnknownItemRetry: allowUnknownItemRetry
             )
             let right = try await sendChunk(
-                saves: rightSaves,
-                deletions: rightDeletes,
+                saves: halves.right.saves,
+                deletions: halves.right.deletions,
                 database: database,
                 allowUnknownItemRetry: allowUnknownItemRetry
             )

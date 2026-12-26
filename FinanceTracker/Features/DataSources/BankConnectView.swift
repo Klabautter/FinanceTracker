@@ -97,12 +97,14 @@ struct BankConnectView: View {
             case .credentials:
                 if model.isLoadingStoredCredentials {
                     LoadingStateView(label: String(localized: "Zugangsdaten werden geladen …"), showsLabel: true)
+                        #if os(macOS)
                         .safeAreaInset(edge: .bottom) {
                             Text("Fragt macOS nach dem Schlüsselbund, wähle „Immer erlauben“.")
                                 .font(AppTypography.metadata)
                                 .foregroundStyle(.secondary)
                                 .padding(AppSpacing.l)
                         }
+                        #endif
                 } else {
                     enableBankingCredentialsForm
                 }
@@ -170,7 +172,10 @@ struct BankConnectView: View {
         let affected = banks.isEmpty
             ? String(localized: "Danach kann die App keine Transaktionen mehr abrufen")
             : String(localized: "Danach kann die App bei keiner Bank mehr Transaktionen abrufen (\(ListFormatter.localizedString(byJoining: banks)))")
-        return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
+        if model.sharesCredentialsAcrossDevices {
+            return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem und deinen anderen Geräten mit iCloud-Sync entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
+        }
+        return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Gerät entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
     }
 
     /// Überschrift je Schritt; die Erfolgsseite trägt ihre eigene.
@@ -353,7 +358,7 @@ struct BankConnectView: View {
                     "Melde dich bei Enable Banking an und lege eine neue Anwendung an. Wähle als Umgebung Production. Eine Sandbox-Anwendung liefert nur Testdaten.",
                     // Die Application ID steht im Namen der Schlüsseldatei:
                     // ist sie da, gibt es die Anwendung.
-                    done: !model.applicationIDInput.trimmingCharacters(in: .whitespaces).isEmpty
+                    done: !model.credentialsForm.applicationID.trimmingCharacters(in: .whitespaces).isEmpty
                 )
                 copyRow("Als Redirect-URL eintragen", BankConnectModel.setupRedirectURL)
                 copyRow("Optional zusätzlich eintragen (Rücksprung in die App)", EnableBankingProviderFactory.appRedirectURL)
@@ -385,23 +390,23 @@ struct BankConnectView: View {
                     } label: {
                         Label("Schlüsseldatei auswählen …", systemImage: "key")
                     }
-                    if let message = model.keyFileMessage {
-                        Label(message, systemImage: model.keyFileLoaded ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                    if let keyFile = model.credentialsForm.keyFile {
+                        Label(keyFile.message, systemImage: keyFile.isLoaded ? "checkmark.circle.fill" : "exclamationmark.triangle")
                             .font(AppTypography.metadata)
-                            .foregroundStyle(model.keyFileLoaded ? AppPalette.positive : AppPalette.warning)
+                            .foregroundStyle(keyFile.isLoaded ? AppPalette.positive : AppPalette.warning)
                     }
                 }
-                TextField("Application ID", text: $model.applicationIDInput)
+                TextField("Application ID", text: $model.credentialsForm.applicationID)
                     .textContentType(.username)
                 DisclosureGroup("Schlüssel stattdessen einfügen") {
                     VStack(alignment: .leading, spacing: AppSpacing.s) {
                         if revealsPrivateKey {
-                            TextEditor(text: $model.privateKeyInput)
+                            TextEditor(text: $model.credentialsForm.privateKey)
                                 .font(.system(.caption, design: .monospaced))
                                 .frame(minHeight: 120)
                                 .accessibilityLabel("Privater Schlüssel (PEM), sichtbar")
                         } else {
-                            SecureField("Privater Schlüssel (PEM)", text: $model.privateKeyInput)
+                            SecureField("Privater Schlüssel (PEM)", text: $model.credentialsForm.privateKey)
                                 .font(.system(.caption, design: .monospaced))
                                 .textContentType(.password)
                                 .accessibilityLabel("Privater Schlüssel (PEM), verdeckt")
@@ -434,7 +439,7 @@ struct BankConnectView: View {
                 }
                 .primaryActionStyle()
                 .disabled(!model.canSaveEnableBankingCredentials)
-                if let validation = model.credentialsValidationMessage {
+                if let validation = model.credentialsForm.validationMessage {
                     Label(validation, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AppPalette.warning)
                         .font(.callout)
@@ -885,10 +890,7 @@ struct BankConnectView: View {
                     "Adresse einfügen",
                     "Danach landest du auf einer Seite von Enable Banking, die evtl. einen Fehler zeigt. Das ist normal. Kopiere die komplette Adresse aus der Adresszeile hierher."
                 )
-                TextField("Adresse mit Code", text: Binding(
-                    get: { model.redirectURLInput == "https://enablebanking.com/redirect" ? "" : model.redirectURLInput },
-                    set: { model.redirectURLInput = $0 }
-                ), prompt: Text(verbatim: "https://enablebanking.com/redirect?code=…"))
+                TextField("Adresse mit Code", text: $model.redirectURLInput, prompt: Text(verbatim: "https://enablebanking.com/redirect?code=…"))
                 .labelsHidden()
                 .font(.system(.callout, design: .monospaced))
                 .accessibilityLabel("Adresse mit Code einfügen")
@@ -899,10 +901,7 @@ struct BankConnectView: View {
                     Label("Verbinden", systemImage: "link")
                 }
                 .primaryActionStyle()
-                .disabled(
-                    model.redirectURLInput.trimmingCharacters(in: .whitespaces).isEmpty
-                        || model.redirectURLInput == "https://enablebanking.com/redirect"
-                )
+                .disabled(model.redirectURLInput.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .untitledSection()
 

@@ -45,7 +45,7 @@ struct RecurringPaymentsDetector: Sendable {
                   case .spending(let magnitude) = policy.contribution(for: txn),
                   magnitude > 0 else { continue }
 
-            let raw = txn.merchantDisplayName ?? txn.rawMerchantName ?? ""
+            guard let raw = txn.merchantName else { continue }
             let canonical: String
             if let cached = canonicalCache[raw] {
                 canonical = cached
@@ -53,7 +53,6 @@ struct RecurringPaymentsDetector: Sendable {
                 canonical = normalizer.canonicalDisplayName(from: raw) ?? raw
                 canonicalCache[raw] = canonical
             }
-            guard !canonical.isEmpty, canonical != "Unbekannt" else { continue }
 
             let merchantKey = txn.merchantID?.uuidString ?? CategoryRuleEngine.normalizedKey(canonical)
             let groupKey = merchantKey + "|" + txn.accountID.uuidString + "|" + txn.amount.currency.rawValue

@@ -59,7 +59,7 @@ struct DataIntegrityRoadmapTests {
         #expect(try await dependencies.transactionRepository.purgeOrphanedDependents() == 0)
     }
 
-    @Test("„Alle Buchungen“ löschen nimmt alles Abhängige mit")
+    @Test("Buchungen löschen nimmt alles Abhängige mit")
     func bulkDeletesRemoveDependents() async throws {
         let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
@@ -72,7 +72,7 @@ struct DataIntegrityRoadmapTests {
         try await dependencies.transactionRepository.upsert([transaction])
         try await attachDependents(to: transaction, dependencies)
 
-        try await dependencies.transactionRepository.deleteAll()
+        try await dependencies.transactionRepository.deleteTransactions(ids: [transaction.id])
         #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).isEmpty)
         try await expectNoDependents(dependencies)
     }
@@ -186,6 +186,18 @@ struct DataIntegrityRoadmapTests {
         var corruptOriginal = snapshot
         corruptOriginal.originalAmountValue = "abc"
         #expect(throws: ImportMutationError.self) { try corruptOriginal.restoring(id: original.id) }
+        var truncatedAmount = snapshot
+        truncatedAmount.amountValue = "12abc"
+        #expect(throws: ImportMutationError.self) { try truncatedAmount.restoring(id: original.id) }
+        // Eine Art aus einer neueren Version darf nicht zu „unbekannt“ werden.
+        var newerKind = snapshot
+        newerKind.kindRaw = "kuenftigeArt"
+        #expect(throws: ImportMutationError.corruptSnapshot(field: "kind", raw: "kuenftigeArt")) {
+            try newerKind.restoring(id: original.id)
+        }
+        var withoutKind = snapshot
+        withoutKind.kindRaw = nil
+        #expect(try withoutKind.restoring(id: original.id).kind == .unknown)
     }
 
     // MARK: - Dezimaleingabe

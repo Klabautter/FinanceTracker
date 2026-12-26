@@ -4,20 +4,23 @@ import Foundation
 /// Zahlen des laufenden Monats für Kurzbefehle und Siri, berechnet wie auf
 /// der Übersicht (dieselbe Cashflow-Regel, Umrechnung und derselbe Plan).
 struct MonthSummary: Sendable {
+    /// Bis einschließlich heute, wie die große Zahl der Übersicht.
     let spending: Decimal
-    /// Dieselbe Zahl wie im Plan; `nil` ohne Betrag oder ohne vollständige Daten.
+    /// Dieselbe Zahl wie im Plan; `nil`, wenn Planungsdaten nicht vollständig
+    /// geladen sind. Ohne eingetragenen Betrag ist nur `plan.free` leer.
     let plan: SpendingPlan?
     let currency: CurrencyCode
 
     @MainActor
-    static func current(dependencies: AppDependencies) async throws -> MonthSummary {
-        let model = DashboardModel(dependencies: dependencies)
+    static func current(dependencies: AppDependencies, now: Date = Date()) async throws -> MonthSummary {
+        let model = DashboardModel(dependencies: dependencies, now: { now })
         await model.load()
-        guard let snapshot = model.snapshot else {
-            throw FinanceIntentError.noData
+        guard model.loadState == .loaded, let pace = model.spendingPace else {
+            throw FinanceIntentError.loadFailed
         }
+        guard model.hasAnyTransactions else { throw FinanceIntentError.noData }
         return MonthSummary(
-            spending: snapshot.totalSpending,
+            spending: pace.currentTotal,
             plan: model.plan,
             currency: dependencies.baseCurrency
         )
@@ -32,7 +35,8 @@ struct MonthSummary: Sendable {
     /// Antwort auf „Wie viel ist noch frei?".
     @MainActor
     var availableText: String {
-        guard let plan, let free = plan.free else {
+        guard let plan else { return DashboardModel.incompletePlanningDataMessage }
+        guard let free = plan.free else {
             return String(localized: "Im Plan ist kein Betrag eingetragen. Lege dort einen fest oder trage dein Gehalt ein.")
         }
         let amount = formatted(abs(free))
@@ -48,6 +52,7 @@ struct MonthSummary: Sendable {
 }
 
 enum FinanceIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case loadFailed
     case noData
     case accountNotFound
     case accountInactive
@@ -56,7 +61,8 @@ enum FinanceIntentError: Error, CustomLocalizedStringResourceConvertible {
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .noData: "Für diesen Monat gibt es noch keine Transaktionen."
+        case .loadFailed: "Die Auswertung konnte nicht geladen werden."
+        case .noData: "Es gibt noch keine Transaktionen."
         case .accountNotFound: "Das gewählte Konto existiert nicht mehr."
         case .accountInactive: "Das gewählte Konto ist deaktiviert."
         case .accountAmbiguous: "Die Karte konnte keinem Konto eindeutig zugeordnet werden. Wähle das Konto direkt im Kurzbefehl aus."

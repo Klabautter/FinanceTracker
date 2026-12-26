@@ -210,6 +210,12 @@ actor BackupRestoreService {
         for share in backup.sharedExpenseShares { try require(transactions.contains(share.transactionID), String(localized: "Gruppenanteil ohne Transaktion.")) }
     }
 
+    /// Leert den ganzen Bestand in einem Schreibvorgang, ganz oder gar nicht.
+    /// Belegdateien löscht der Aufrufer (`LocalDataResetService`).
+    func deleteAllData() async throws {
+        try await persistence.deleteAllData()
+    }
+
     func replace(with prepared: PreparedBackupRestore, attachmentsDirectory: URL) async throws {
         let fm = FileManager.default
         try fm.createDirectory(at: attachmentsDirectory, withIntermediateDirectories: true)

@@ -61,16 +61,10 @@ struct PocketsView: View {
             subtitle: String(localized: "Reisen, Projekte und gemeinsame Ausgaben zusammenfassen")
         )
         .workspaceCanvas()
-        .safeAreaInset(edge: .top, spacing: 0) {
-            // Nachladefehler trotz Inhalt und Aktionsfehler als Hinweis,
-            // nie als Fehlerseite über den Sammlungen.
-            if !model.items.isEmpty, let errorMessage = model.loadState.failureMessage {
-                errorBanner(errorMessage)
-            }
-            if let actionError = model.actionError {
-                errorBanner(actionError)
-            }
-        }
+        .safeAreaInset(edge: .top, spacing: 0) { PocketNotices(model: model) }
+        // Ein Aktionsfehler gehört zu der Seite, auf der er entstand: nicht
+        // ins nächste Sheet und nach dessen Schließen nicht auf die Seite.
+        .onChange(of: activeSheet?.id) { model.dismissActionError() }
         .workspaceToolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -151,30 +145,6 @@ struct PocketsView: View {
             }
         }
         .accessibilityIdentifier("screen-ready-pockets")
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: AppSpacing.s) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(AppPalette.warning)
-            Text(message)
-                .font(.callout)
-            Spacer()
-            Button("Erneut versuchen") { Task { await model.load() } }
-            Button {
-                model.clearError()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Fehlermeldung schließen")
-            .help("Fehlermeldung schließen")
-        }
-        .padding(.horizontal, AppSpacing.m)
-        .padding(.vertical, AppSpacing.s)
-        .overlay(alignment: .bottom) {
-            Divider()
-        }
     }
 
     #if os(macOS)
@@ -364,6 +334,35 @@ struct PocketsView: View {
         .syncRefreshable { await model.load() }
     }
     #endif
+}
+
+/// Hinweise über den Sammlungen, gleich auf Seite, iPhone-Detail und Picker:
+/// Nachladefehler trotz Inhalt mit neuem Versuch, Aktionsfehler zum Schließen.
+struct PocketNotices: View {
+    let model: PocketsModel
+
+    /// Ohne Inhalt zeigt die Seite selbst den Ladefehler.
+    private var loadFailure: String? {
+        model.items.isEmpty ? nil : model.loadState.failureMessage
+    }
+
+    var body: some View {
+        if loadFailure != nil || model.actionError != nil {
+            VStack(spacing: AppSpacing.s) {
+                if let loadFailure {
+                    HStack(spacing: AppSpacing.m) {
+                        InlineNotice(message: loadFailure, tone: .critical)
+                        Button("Erneut versuchen") { Task { await model.load() } }
+                    }
+                }
+                if let actionError = model.actionError {
+                    InlineNotice(message: actionError, tone: .critical, onDismiss: { model.dismissActionError() })
+                }
+            }
+            .padding(.horizontal, AppLayout.pageHorizontalPadding)
+            .padding(.bottom, AppSpacing.s)
+        }
+    }
 }
 
 /// „1 Konto" bzw. „N Konten" für Listen- und Detailzeilen.
@@ -753,6 +752,7 @@ private struct PocketMobileDetail: View {
                     .untitledSection()
                 }
                 .financeFormStyle()
+                .safeAreaInset(edge: .top, spacing: 0) { PocketNotices(model: model) }
                 .navigationTitle(item.collection.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -49,6 +49,48 @@ struct EnableBankingReauthDuplicateTests {
         #expect(try await migration.run() == .init())
     }
 
+    @Test("Notiz, Beleg, Aufteilung und die zuletzt gewählte Kategorie der entfernten Zeile bleiben erhalten")
+    func keepsUserDataOfRemovedDuplicate() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        try await dependencies.accountRepository.upsert([account])
+        let day = Date(timeIntervalSince1970: 1_790_000_000)
+        func row(category: UUID, created: TimeInterval, updated: TimeInterval) -> Transaction {
+            Transaction(
+                accountID: account.id, source: .openBanking, externalID: "eb-y.0",
+                kind: .purchase, amount: Money(amount: -10, currency: .eur), bookedAt: day,
+                rawMerchantName: "Laden", categoryID: category,
+                createdAt: Date(timeIntervalSince1970: created), updatedAt: Date(timeIntervalSince1970: updated)
+            )
+        }
+        let kept = row(category: Category.other.id, created: 1_000, updated: 1_000)
+        let removed = row(category: Category.groceries.id, created: 2_000, updated: 3_000)
+        try await dependencies.transactionRepository.upsert([kept, removed])
+        try await dependencies.transactionAnnotationRepository.upsert([
+            TransactionAnnotation(transactionID: kept.id, reviewed: true),
+            TransactionAnnotation(transactionID: removed.id, note: "Geschenk")
+        ])
+        try await dependencies.transactionSplitRepository.replaceAll(parentTransactionID: removed.id, with: [
+            TransactionSplitLine(parentTransactionID: removed.id, amount: 10)
+        ])
+        let receipt = TransactionAttachment(
+            transactionID: removed.id, fileName: "b.pdf", mimeType: "application/pdf", localRelativePath: "x/b.pdf"
+        )
+        try await dependencies.transactionAttachmentRepository.add(receipt)
+
+        let outcome = try await EnableBankingExternalIDMigration(transactionRepository: dependencies.transactionRepository).run()
+
+        #expect(outcome.merged == 1)
+        let stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
+        #expect(stored.map(\.id) == [kept.id])
+        #expect(stored.first?.categoryID == Category.groceries.id)
+        let annotation = try await dependencies.transactionAnnotationRepository.annotation(transactionID: kept.id)
+        #expect(annotation?.note == "Geschenk")
+        #expect(annotation?.reviewed == true)
+        #expect(try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: kept.id).count == 1)
+        #expect(try await dependencies.transactionAttachmentRepository.attachments(transactionID: kept.id).map(\.id) == [receipt.id])
+    }
+
     @Test("Gleiche Referenz, aber anderer Betrag: nicht verschmelzen")
     func keepsDifferentBookings() async throws {
         let dependencies = try AppDependencies.inMemory()

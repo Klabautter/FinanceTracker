@@ -14,4 +14,13 @@ final class DataChangeTracker {
     func markChanged() {
         revision += 1
     }
+
+    /// Meldet eine Änderung, die eine Ansicht selbst schon zeigt. Deren
+    /// geladener Stand rückt nur mit, wenn er vorher aktuell war; sonst
+    /// ginge eine fremde Änderung verloren, die noch nicht geladen ist.
+    func markChanged(shownBy loadedRevision: inout Int?) {
+        let wasCurrent = loadedRevision == revision
+        markChanged()
+        if wasCurrent { loadedRevision = revision }
+    }
 }

@@ -124,6 +124,14 @@ final class BudgetsModel {
             .reduce(into: Decimal(0)) { $0 += $1.effectiveLimit }
     }
 
+    /// Zeitraum, den alle Budgets der Basiswährung gemeinsam haben. Nur mit
+    /// ihm lassen sich Resttage und Betrag pro Tag auf die Summe beziehen;
+    /// `nil`, sobald sich die Zeiträume unterscheiden.
+    var sharedPeriod: DateInterval? {
+        let periods = Set(progresses.filter { $0.currency == dependencies.baseCurrency }.map(\.period))
+        return periods.count == 1 ? periods.first : nil
+    }
+
     /// Übertrag aus Vorperioden, der im Gesamtlimit steckt.
     var totalCarriedOver: Decimal {
         progresses

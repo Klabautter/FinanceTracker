@@ -195,6 +195,14 @@ struct IOSPlanView: View {
             // wozu er da ist, und bietet das Anlegen an.
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if dashboard.isPlanningDataIncomplete {
+                        InlineNotice(
+                            message: DashboardModel.incompletePlanningDataMessage,
+                            title: String(localized: "Hinweis zur Planung"),
+                            tone: .warning
+                        )
+                        .padding(.top, AppSpacing.s)
+                    }
                     if let plan = currentPlan {
                         hero(plan)
                             .padding(.top, AppSpacing.s)

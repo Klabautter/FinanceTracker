@@ -576,12 +576,14 @@ final class ImportModel {
               prepared.canCommit, prepared.hasChanges else { return }
         phase = .committing
         do {
-            let result = try await pipeline.commit(prepared)
+            var result = try await pipeline.commit(prepared)
             lastCompletedAccount = accounts.first { $0.id == prepared.targetAccountID }
             lastCommittedIssues = prepared.issues
             if let batch = prepared.batch {
                 lastCompletedBatchID = batch.id
-                await mirrorCashWithdrawals(importBatchID: batch.id)
+                await result.followUp(.cashCredit) {
+                    try await mirrorCashWithdrawals(importBatchID: batch.id, accountID: prepared.targetAccountID)
+                }
             }
             dependencies.changeTracker.markChanged()
             await loadHistory()
@@ -617,16 +619,14 @@ final class ImportModel {
     }
 
     /// Bargeld-Automatik nach dem Import: erkannte Abhebungen dieses Batches
-    /// ins eingestellte Bargeldkonto spiegeln. Fehler ändern das
-    /// Importergebnis nicht.
-    private func mirrorCashWithdrawals(importBatchID: UUID) async {
-        guard dependencies.preferences.cashWithdrawalTargetAccountID != nil,
-              let accountID = selectedAccountID else { return }
+    /// ins eingestellte Bargeldkonto spiegeln.
+    private func mirrorCashWithdrawals(importBatchID: UUID, accountID: UUID) async throws {
+        guard dependencies.preferences.cashWithdrawalTargetAccountID != nil else { return }
         var query = TransactionQuery()
         query.accountIDs = [accountID]
-        guard let rows = try? await dependencies.transactionRepository.transactions(matching: query) else { return }
-        let candidates = rows.filter { $0.importBatchID == importBatchID }
-        _ = try? await MirrorCashWithdrawal(dependencies: dependencies).mirrorDetectedWithdrawals(in: candidates)
+        let candidates = try await dependencies.transactionRepository.transactions(matching: query)
+            .filter { $0.importBatchID == importBatchID }
+        try await MirrorCashWithdrawal(dependencies: dependencies).mirrorDetectedWithdrawals(in: candidates)
     }
 
     func rollback(batchID: UUID) async {

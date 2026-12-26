@@ -146,6 +146,47 @@ struct ImportModelTests {
         #expect(try await dependencies.transactionRepository.transactions(matching: cashQuery).map(\.amount.amount) == [100])
     }
 
+    /// Der Import selbst speichert über das Import-Repository; nur die
+    /// Gegenbuchung im Bargeldkonto läuft über dieses `save`.
+    private struct SaveFailingTransactionRepository: ForwardingTransactionRepository {
+        struct Failure: Error {}
+        let base: any TransactionRepository
+
+        func save(_ transactions: [Transaction], annotations: [TransactionAnnotation]) async throws { throw Failure() }
+    }
+
+    @Test("Scheitert die Gutschrift im Bargeldkonto, bleibt der Import gültig und das Ergebnis nennt eine Warnung")
+    func failedCashCreditIsSurfacedInResult() async throws {
+        let preferences = InMemoryAppPreferences()
+        let store = try SwiftDataStore(inMemory: true)
+        let base = AppDependencies.make(container: store.container, baseCurrency: .eur, preferences: preferences)
+        let dependencies = base.replacing(
+            transactions: SaveFailingTransactionRepository(base: base.transactionRepository)
+        )
+        let card = Account(name: "Karte", type: .creditCard, currency: .eur, source: .csvImport)
+        let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([card, cash])
+        preferences.setCashWithdrawalTargetAccountID(cash.id)
+        let model = ImportModel(dependencies: dependencies)
+        await model.loadAccounts()
+        model.selectedAccountID = card.id
+        let url = try writeTempCSV("atm-failure", """
+        timestamp,type,description,status,amount,currency
+        2026-08-20 12:00:00 UTC,card_spend,GELDAUTOMAT WIEN,CLEARED,100,EUR
+        """)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        await model.prepareFile(at: url)
+        await model.confirmImport()
+
+        guard case .completed(let result) = model.phase else {
+            Issue.record("Expected completed, got \(model.phase)")
+            return
+        }
+        #expect(result.failedFollowUps == [.cashCredit])
+        #expect(try await base.transactionRepository.count() == 1)
+    }
+
     @Test("Eine laufende Vorschau lässt sich nicht durch Rücknahme eines älteren Imports entwerten")
     func rollbackRequiresClosedPreview() async throws {
         let (dependencies, model) = try await makeModelWithAccount()

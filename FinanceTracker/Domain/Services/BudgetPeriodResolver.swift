@@ -11,6 +11,15 @@ enum BudgetPeriodResolverError: Error, Equatable {
     case insufficientSalaryHistory(incomeID: UUID)
 }
 
+/// Ein Zeitraum von Gehalt zu Gehalt, Tag genau.
+struct SalaryCycle: Sendable, Equatable {
+    let interval: DateInterval
+    /// Geplanter Gehaltstag, an dem noch kein neues Gehalt da war; der Zyklus
+    /// bleibt seitdem offen. `nil`, solange er planmäßig läuft oder die
+    /// nächste Zahlung ihn schließt.
+    let overdueSince: Date?
+}
+
 struct BudgetPeriodResolver: Sendable {
     /// Intervall, das `date` enthält.
     ///
@@ -18,24 +27,28 @@ struct BudgetPeriodResolver: Sendable {
     ///   - recurringCommitments: Für Salary-Cycle-Budgets das Income-
     ///     Commitment (wird per ID gesucht).
     ///   - transactions: Historie für die Salary-Cycle-Matching-Basis.
+    ///   - explicitOccurrences: Vom Nutzer zugeordnete Zahlungen. Ohne
+    ///     Vorgabewert: Fehlen sie, entstehen je Bereich andere Zyklen.
     func interval(
         for budget: Budget,
         containing date: Date,
         calendar: Calendar,
         recurringCommitments: [RecurringCommitment] = [],
-        transactions: [Transaction] = []
+        transactions: [Transaction] = [],
+        explicitOccurrences: [RecurringOccurrence]
     ) throws -> DateInterval {
         switch budget.periodPolicy {
         case .calendarMonth(let startDay):
             return calendarMonthInterval(startDay: startDay, containing: date, calendar: calendar)
         case .salaryCycle(let incomeID):
-            return try salaryCycleInterval(
+            return try salaryCycle(
                 incomeID: incomeID,
                 containing: date,
                 calendar: calendar,
                 recurringCommitments: recurringCommitments,
-                transactions: transactions
-            )
+                transactions: transactions,
+                explicitOccurrences: explicitOccurrences
+            ).interval
         }
     }
 
@@ -116,11 +129,12 @@ struct BudgetPeriodResolver: Sendable {
         return calendar.date(from: components)!
     }
 
-    /// Salary-Cycle: der AKTIVE Gehalt-zu-Gehalt-Zeitraum.
+    /// Salary-Cycle: der AKTIVE Gehalt-zu-Gehalt-Zeitraum. Einzige Quelle
+    /// für Budgets, ihre Vorperioden und den Plan.
     ///
     /// Produktsemantik:
     ///
-    ///     cycleStart = letzte realisierte Gehaltszahlung ≤ referenceDate
+    ///     cycleStart = Tag der letzten Gehaltszahlung ≤ referenceDate
     ///     cycleEnd   = nächster Gehaltstermin
     ///
     /// - Existiert bereits eine nächste reale Zahlung nach cycleStart,
@@ -140,52 +154,56 @@ struct BudgetPeriodResolver: Sendable {
     ///   `insufficientSalaryHistory`.
     /// - Income-Commitment fehlt → `missingSalaryCommitment`.
     ///
+    /// - Eine kleine Zahlung desselben Arbeitgebers (Spesen) eröffnet keinen
+    ///   Zyklus; bei schwankendem Gehalt prüft der Abgleich keinen Betrag.
+    ///
     /// - Parameter explicitOccurrences: Vom Nutzer zugeordnete Zahlungen; sie
     ///   zählen auch bei abweichendem Händler oder Betrag als Gehalt.
-    func salaryCycleInterval(
+    func salaryCycle(
         incomeID: UUID,
         containing date: Date,
         calendar: Calendar,
         recurringCommitments: [RecurringCommitment],
         transactions: [Transaction],
-        explicitOccurrences: [RecurringOccurrence] = []
-    ) throws -> DateInterval {
-        guard let incomeCommitment = recurringCommitments.first(where: { $0.id == incomeID }) else {
+        explicitOccurrences: [RecurringOccurrence]
+    ) throws -> SalaryCycle {
+        guard let income = recurringCommitments.first(where: { $0.id == incomeID }) else {
             throw BudgetPeriodResolverError.missingSalaryCommitment(incomeID: incomeID)
         }
 
         let assignedIDs = Set(explicitOccurrences.lazy.filter { $0.commitmentID == incomeID }.map(\.transactionID))
-        let matches = (RecurringPaymentMatcher.matchingTransactions(
-            for: incomeCommitment,
-            in: transactions,
-            calendar: calendar
-        ) + transactions.filter { assignedIDs.contains($0.id) })
-        .compactMap { $0.bookedAt ?? $0.authorizedAt }
-        .sorted()
+        let recognized = RecurringPaymentMatcher.matchingTransactions(for: income, in: transactions, calendar: calendar)
+            .filter { abs($0.amount.amount) * 2 >= income.expectedAmount }
+        let paydays = Set(
+            (recognized + transactions.filter { assignedIDs.contains($0.id) })
+                .compactMap { $0.bookedAt ?? $0.authorizedAt }
+                .map(calendar.startOfDay(for:))
+        ).sorted()
 
-        guard let start = matches.last(where: { $0 <= date }) else {
+        guard let start = paydays.last(where: { $0 <= date }) else {
             throw BudgetPeriodResolverError.insufficientSalaryHistory(incomeID: incomeID)
         }
 
         // Nächste REALE Zahlung schließt den Zyklus (actual wins), sonst
         // die Prognose aus dem Turnus.
-        if let nextReal = matches.first(where: { $0 > start }) {
-            return DateInterval(start: start, end: nextReal)
+        if let nextReal = paydays.first(where: { $0 > start }) {
+            return SalaryCycle(interval: DateInterval(start: start, end: nextReal), overdueSince: nil)
         }
-        guard let projectedEnd = RecurringScheduleService().nextDate(
+        guard let nextPayday = RecurringScheduleService().nextDate(
             after: start,
-            cadence: incomeCommitment.cadence,
-            calendar: calendar
+            cadence: income.cadence,
+            calendar: calendar,
+            knownDates: (income.nextExpectedDate.map { [$0] } ?? []) + paydays.reversed()
         ) else {
             throw BudgetPeriodResolverError.insufficientSalaryHistory(incomeID: incomeID)
         }
-        guard date >= projectedEnd else {
-            return DateInterval(start: start, end: projectedEnd)
+        guard date >= nextPayday else {
+            return SalaryCycle(interval: DateInterval(start: start, end: nextPayday), overdueSince: nil)
         }
         // Gehalt überfällig: Der Zyklus läuft weiter, bis es eingeht.
         let startOfReferenceDay = calendar.startOfDay(for: date)
         let openEnd = calendar.date(byAdding: .day, value: 1, to: startOfReferenceDay)
             ?? startOfReferenceDay.addingTimeInterval(86_400)
-        return DateInterval(start: start, end: openEnd)
+        return SalaryCycle(interval: DateInterval(start: start, end: openEnd), overdueSince: nextPayday)
     }
 }

@@ -73,7 +73,6 @@ private struct GatedAnnotationRepository: TransactionAnnotationRepository {
     }
     func upsert(_ annotations: [TransactionAnnotation]) async throws { try await base.upsert(annotations) }
     func delete(transactionID: UUID) async throws { try await base.delete(transactionID: transactionID) }
-    func deleteAll() async throws { try await base.deleteAll() }
 }
 
 struct GatedAccountRepository: AccountRepository {
@@ -90,7 +89,6 @@ struct GatedAccountRepository: AccountRepository {
         try await base.account(providerAccountID: providerAccountID, connectionID: connectionID)
     }
     func upsert(_ accounts: [Account]) async throws { try await base.upsert(accounts) }
-    func deleteAll() async throws { try await base.deleteAll() }
     func deleteAccountWithTransactions(id: UUID) async throws { try await base.deleteAccountWithTransactions(id: id) }
     func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {
         try await base.saveReportedBalance(balance, accountID: accountID)
@@ -107,7 +105,6 @@ private struct GatedCategoryRepository: CategoryRepository {
         return result
     }
     func upsert(_ categories: [FinanceTracker.Category]) async throws { try await base.upsert(categories) }
-    func deleteAll() async throws { try await base.deleteAll() }
     func usageCounts() async throws -> [UUID: Int] { try await base.usageCounts() }
     func delete(id: UUID, reassignTo newCategoryID: UUID?) async throws {
         try await base.delete(id: id, reassignTo: newCategoryID)

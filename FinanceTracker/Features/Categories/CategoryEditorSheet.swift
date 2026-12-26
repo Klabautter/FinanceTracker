@@ -139,13 +139,18 @@ final class CategoryEditorModel {
     private(set) var hasLoadedContent = false
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
+    private(set) var isSaving = false
     private var allCategories: [Category] = []
+    /// Steht ab dem Öffnen des Editors fest: Mehrfaches Speichern trifft
+    /// immer dieselbe Kategorie.
+    private let categoryID: UUID
 
-    var canSave: Bool { loadState == .loaded && !name.trimmingCharacters(in: .whitespaces).isEmpty }
+    var canSave: Bool { loadState == .loaded && !isSaving && !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     init(dependencies: Dependencies, editing: Category?) {
         self.dependencies = dependencies
         self.editing = editing
+        categoryID = editing?.id ?? UUID()
     }
 
     nonisolated static func comparisonKey(_ name: String) -> String {
@@ -202,12 +207,14 @@ final class CategoryEditorModel {
             return nil
         }
         let category = Category(
-            id: editing?.id ?? UUID(),
+            id: categoryID,
             name: trimmed,
             systemIconName: iconInput.isEmpty ? "tag" : iconInput,
             colorToken: colorToken,
             parentID: parentID
         )
+        isSaving = true
+        defer { isSaving = false }
         do {
             try await dependencies.categoryRepository.upsert([category])
             dependencies.changeTracker.markChanged()

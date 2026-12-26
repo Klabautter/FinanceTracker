@@ -26,7 +26,6 @@ struct PocketsTests {
 
         let collection = try input.collection(
             replacing: nil,
-            activeAccountIDs: [accountID],
             now: date(2026, 8, 1),
             calendar: calendar
         )
@@ -36,27 +35,26 @@ struct PocketsTests {
         #expect(collection.endDateExclusive == date(2026, 8, 13))
     }
 
-    @Test("Editor blockiert leere Namen, inaktive Konten und umgekehrte Zeiträume")
+    @Test("Editor blockiert leere Namen, fehlende Konten und umgekehrte Zeiträume")
     func editorValidation() {
-        let activeID = UUID()
-        let inactiveID = UUID()
+        let accountID = UUID()
 
         var input = PocketEditorInput(
             name: " ",
             startDateInclusive: date(2026, 8, 10),
             endDateInclusive: date(2026, 8, 12),
-            selectedAccountIDs: [activeID],
+            selectedAccountIDs: [accountID],
             calendar: calendar
         )
-        #expect(input.validationError(activeAccountIDs: [activeID], calendar: calendar) == .emptyName)
+        #expect(input.validationError(calendar: calendar) == .emptyName)
 
         input.name = "Reise"
-        input.selectedAccountIDs = [inactiveID]
-        #expect(input.validationError(activeAccountIDs: [activeID], calendar: calendar) == .noActiveAccount)
+        input.selectedAccountIDs = []
+        #expect(input.validationError(calendar: calendar) == .noAccount)
 
-        input.selectedAccountIDs = [activeID]
+        input.selectedAccountIDs = [accountID]
         input.endDateInclusive = date(2026, 8, 9)
-        #expect(input.validationError(activeAccountIDs: [activeID], calendar: calendar) == .invalidDateRange)
+        #expect(input.validationError(calendar: calendar) == .invalidDateRange)
     }
 
     @Test("Status behandelt Start inklusiv und Ende exklusiv")
@@ -101,7 +99,7 @@ struct PocketsTests {
         #expect(model.selectedRows.map(\.id) == [automatic.id])
         #expect(model.selectedExcludedRows.isEmpty)
 
-        await model.include(outside)
+        #expect(await model.include(outside))
         #expect(model.selectedRows.contains { $0.id == outside.id && $0.isManuallyAdded })
 
         await model.restoreAutomation(for: outside)
@@ -187,6 +185,67 @@ struct PocketsTests {
         let candidateIDs = Set(model.candidateRows.map(\.id))
         #expect(!candidateIDs.contains(automatic.id))
         #expect(candidateIDs == [before.id, after.id, otherAccount.id])
+    }
+
+    @Test("Umbenennen behält getrennte Konten, auch wenn alle getrennt sind", arguments: [true, false])
+    func editingKeepsInactiveAccounts(hasActiveAccount: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .manual, isActive: hasActiveAccount)
+        let card = Account(name: "Karte", type: .creditCard, currency: .eur, source: .openBanking, isActive: false)
+        let unrelated = Account(name: "Alt", type: .checking, currency: .eur, source: .openBanking, isActive: false)
+        try await dependencies.accountRepository.upsert([giro, card, unrelated])
+        let paidByCard = transaction(merchant: "Hotel", accountID: card.id, day: 11)
+        try await dependencies.transactionRepository.upsert([paidByCard])
+        let collection = try TransactionCollection(
+            name: "Reise", systemIconName: "tag",
+            startDate: date(2026, 8, 10), endDateExclusive: date(2026, 8, 13),
+            accountIDs: [giro.id, card.id]
+        )
+        try await dependencies.transactionCollectionRepository.upsert([collection])
+        let model = PocketsModel(dependencies: dependencies)
+        await model.load()
+        #expect(Set(model.selectableAccounts(for: collection).map(\.id)) == [giro.id, card.id])
+
+        var input = PocketEditorInput(collection: collection)
+        input.name = "Italien"
+        #expect(await model.save(input: input, replacing: collection))
+
+        let saved = try #require(try await dependencies.transactionCollectionRepository.collection(id: collection.id))
+        #expect(saved.name == "Italien")
+        #expect(saved.accountIDs == [giro.id, card.id])
+        #expect(model.selectedRows.map(\.id) == [paidByCard.id])
+    }
+
+    @Test("Gespeichert, aber Nachladen scheitert: Erfolg plus Ladefehler, erneutes Speichern ohne Dublette")
+    func failedReloadIsNotASaveFailure() async throws {
+        let base = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await base.accountRepository.upsert([account])
+        let outside = transaction(merchant: "Museum", accountID: account.id, day: 20)
+        try await base.transactionRepository.upsert([outside])
+        let accounts = SwitchableAccountRepository(base: base.accountRepository, failsReads: false)
+        let dependencies = base.replacing(accounts: accounts)
+        let model = PocketsModel(dependencies: dependencies)
+        await model.load()
+        let input = PocketEditorInput(
+            name: "Reise", startDateInclusive: date(2026, 8, 10), endDateInclusive: date(2026, 8, 12),
+            selectedAccountIDs: [account.id]
+        )
+
+        accounts.failsReads = true
+        #expect(await model.save(input: input, replacing: nil))
+        #expect(model.actionError == nil)
+        #expect(model.loadState.failureMessage != nil)
+        #expect(await model.save(input: input, replacing: nil))
+        #expect(try await dependencies.transactionCollectionRepository.collections().count == 1)
+
+        accounts.failsReads = false
+        await model.load()
+        #expect(model.items.map(\.id) == [input.id])
+        accounts.failsReads = true
+        #expect(await model.include(outside))
+        #expect(model.actionError == nil)
+        #expect(try await dependencies.transactionCollectionOverrideRepository.allOverrides().map(\.transactionID) == [outside.id])
     }
 
     @Test("100 Sammlungen laden 10.000 Transaktionen über den Batch-Pfad")

@@ -66,13 +66,23 @@ struct TransactionSnapshot: Codable, Sendable, Hashable {
         guard let status = TransactionStatus(rawValue: statusRaw) else {
             throw ImportMutationError.corruptSnapshot(field: "status", raw: statusRaw)
         }
-        guard let amount = Decimal(string: amountValue, locale: Locale(identifier: "en_US_POSIX")) else {
+        // Leer ist eine Buchung ohne Art; ein unbekannter Wert ist unlesbar.
+        let kind: TransactionKind
+        if let kindRaw, !kindRaw.isEmpty {
+            guard let known = TransactionKind(rawValue: kindRaw) else {
+                throw ImportMutationError.corruptSnapshot(field: "kind", raw: kindRaw)
+            }
+            kind = known
+        } else {
+            kind = .unknown
+        }
+        guard let amount = Decimal.strictPersistence(amountValue) else {
             throw ImportMutationError.corruptSnapshot(field: "amount", raw: amountValue)
         }
         // Vorhandene, aber unlesbare Nebenbeträge werfen wie der Hauptbetrag.
         func optionalAmount(_ raw: String?, _ field: String) throws -> Decimal? {
             guard let raw else { return nil }
-            guard let value = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")) else {
+            guard let value = Decimal.strictPersistence(raw) else {
                 throw ImportMutationError.corruptSnapshot(field: field, raw: raw)
             }
             return value
@@ -87,7 +97,7 @@ struct TransactionSnapshot: Codable, Sendable, Hashable {
             externalID: externalID,
             sourceFingerprint: sourceFingerprint,
             status: status,
-            kind: kindRaw.flatMap(TransactionKind.init(rawValue:)) ?? .unknown,
+            kind: kind,
             amount: Money(
                 amount: amount,
                 currency: CurrencyCode(amountCurrencyRaw)

@@ -116,6 +116,32 @@ struct GenericCSVProviderTests {
         #expect(result.issues.map(\.rowIndex) == [6])
     }
 
+    @Test("Datei ohne Vorzeichen und ohne Spalte für die Art: Die Beschreibung bestimmt Art und Richtung zusammen")
+    func unsignedDescriptionsSetKindAndSign() async throws {
+        let csv = """
+        Datum;Beschreibung;Betrag
+        01.10.2026;Kartenzahlung;12,50
+        02.10.2026;Gebühr;1,90
+        03.10.2026;Erstattung;4,00
+        """
+        let result = try await provider.parse(ImportFile(fileName: "karte.csv", data: Data(csv.utf8)))
+        #expect(result.transactions.map(\.kind) == [.purchase, .fee, .refund])
+        #expect(result.transactions.map(\.amount.amount) == [Decimal(string: "-12.5")!, Decimal(string: "-1.9")!, 4])
+    }
+
+    @Test("Originalbetrag im Text und Kryptomenge folgen dem Dezimaltrenner der Datei")
+    func embeddedAmountsUseFileSeparator() async throws {
+        let csv = """
+        Date,Description,Amount,Crypto Asset,Crypto Amount
+        2026-10-01,"Hotel Original: JPY 1,234",-7.90,USDC,"1,250"
+        """
+        let result = try await provider.parse(ImportFile(fileName: "card.csv", data: Data(csv.utf8)))
+        let row = try #require(result.transactions.first)
+        #expect(row.originalAmount == 1234)
+        #expect(row.originalCurrency == CurrencyCode("JPY"))
+        #expect(row.cryptoAmount == 1250)
+    }
+
     @Test("Nebenbeträge und fremde ID-Spalten werden nicht als Betrag bzw. Buchungs-ID erkannt")
     func ignoresMisleadingColumns() throws {
         let document = CSVDocument(

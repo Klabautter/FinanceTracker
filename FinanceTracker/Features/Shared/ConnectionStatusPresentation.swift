@@ -24,17 +24,16 @@ enum ConnectionStatusPresentation {
 
     /// Aktive, schon abgerufene Verbindung ohne ein einziges Konto: Die
     /// Bank ist bei Enable Banking nicht verknüpft. „Verbunden“ wäre falsch.
-    static func hasNoAccounts(_ connection: Connection, accountCount: Int?) -> Bool {
-        guard let accountCount else { return false }
-        return connection.status == .active && connection.lastSuccessfulSyncAt != nil && accountCount == 0
+    static func hasNoAccounts(_ connection: Connection, accountCount: Int) -> Bool {
+        connection.status == .active && connection.lastSuccessfulSyncAt != nil && accountCount == 0
     }
 
-    /// `accountCount`: Konten dieser Verbindung, wenn der Aufrufer sie kennt.
+    /// `accountCount`: Konten dieser Verbindung, aktive wie getrennte.
     static func label(
         for connection: Connection,
         health: ConnectionHealth,
         now: Date = Date(),
-        accountCount: Int? = nil
+        accountCount: Int
     ) -> String {
         if isExpired(connection, health: health, now: now), health != .blocked {
             return String(localized: "Zustimmung abgelaufen")
@@ -68,7 +67,7 @@ enum ConnectionStatusPresentation {
         _ connection: Connection,
         health: ConnectionHealth,
         now: Date = Date(),
-        accountCount: Int? = nil
+        accountCount: Int
     ) -> Bool {
         if isExpired(connection, health: health, now: now) { return true }
         if hasNoAccounts(connection, accountCount: accountCount) { return true }

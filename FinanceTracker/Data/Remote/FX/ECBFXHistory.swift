@@ -4,7 +4,8 @@ import Foundation
 ///
 /// - Erstabruf: komplette Historie (`eurofxref-hist.xml`), gespeichert ab
 ///   `earliestKeptDay`; danach höchstens einmal täglich die letzten 90 Tage
-///   (`eurofxref-hist-90d.xml`) nachladen und zusammenführen.
+///   (`eurofxref-hist-90d.xml`) nachladen und zusammenführen. Fehlen danach
+///   Tage dazwischen, füllt die komplette Historie die Lücke.
 /// - Cache (#33): `FX/ecb-history.json` neben dem Tageskurs-Cache, Beträge
 ///   als Strings. Im Speicher gehalten, damit nicht jede Ansicht die Datei
 ///   liest.
@@ -52,28 +53,40 @@ actor ECBFXHistory {
             }
             return loaded.rates
         }
-        // Ohne Bestand die ganze Historie, sonst nur die letzten 90 Tage.
-        let url = loaded == nil ? Self.fullHistoryURL : Self.recentHistoryURL
         do {
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.timeoutInterval = 30
-            let (data, response) = try await transport.send(request)
-            guard (200..<300).contains(response.statusCode) else { throw ECBFXError.badStatus(response.statusCode) }
-            var days = try Self.parseHistory(data, earliestDay: Self.earliestKeptDay)
-            if let existing = loaded?.rates {
-                for key in existing.dayKeys where days[key] == nil {
-                    days[key] = existing.rates(forDayKey: key)
-                }
-            }
-            guard !days.isEmpty else { throw ECBFXError.emptyFeed }
-            let merged = (fetchedAt: now(), rates: DailyFXRates(days))
-            loaded = merged
-            saveCache(merged)
-            return merged.rates
+            let refreshed = (fetchedAt: now(), rates: try await completeHistory(from: loaded?.rates))
+            loaded = refreshed
+            saveCache(refreshed)
+            return refreshed.rates
         } catch {
             return loaded?.rates
         }
+    }
+
+    /// Die letzten 90 Tage genügen nur, wenn sie lückenlos an den Bestand
+    /// anschließen; sonst die ganze Historie.
+    private func completeHistory(from stored: DailyFXRates?) async throws -> DailyFXRates {
+        if let stored, !stored.hasGap {
+            let updated = try await fetch(Self.recentHistoryURL, mergedInto: stored)
+            if !updated.hasGap { return updated }
+        }
+        return try await fetch(Self.fullHistoryURL, mergedInto: stored)
+    }
+
+    private func fetch(_ url: URL, mergedInto stored: DailyFXRates?) async throws -> DailyFXRates {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 30
+        let (data, response) = try await transport.send(request)
+        guard (200..<300).contains(response.statusCode) else { throw ECBFXError.badStatus(response.statusCode) }
+        var days = try Self.parseHistory(data, earliestDay: Self.earliestKeptDay)
+        if let stored {
+            for key in stored.dayKeys where days[key] == nil {
+                days[key] = stored.rates(forDayKey: key)
+            }
+        }
+        guard !days.isEmpty else { throw ECBFXError.emptyFeed }
+        return DailyFXRates(days)
     }
 
     /// `<Cube time='2026-10-30'><Cube currency='USD' rate='1.0821'/>…</Cube>`

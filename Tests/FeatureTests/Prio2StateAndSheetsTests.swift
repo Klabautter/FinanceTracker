@@ -218,7 +218,7 @@ struct Prio2StateAndSheetsTests {
 }
 
 /// Liest normal, nur Seiten (Kandidaten-Suche) schlagen fehl.
-private struct PageFailingTransactionRepository: ForwardingTransactionRepository {
+struct PageFailingTransactionRepository: ForwardingTransactionRepository {
     struct PageFailed: Error {}
 
     let base: TransactionRepository

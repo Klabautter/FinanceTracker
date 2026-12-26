@@ -115,7 +115,6 @@ protocol ImportBatchRepository: Sendable {
     func batch(id: UUID) async throws -> ImportBatch?
     func upsert(_ batches: [ImportBatch]) async throws
     func delete(id: UUID) async throws
-    func deleteAll() async throws
     func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws
     func rollbackImportBatch(id: UUID) async throws
 }

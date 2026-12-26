@@ -89,12 +89,6 @@ struct RuleBuilderSheet: View {
                         .disabled(!model.canSave || model.isSaving)
                 }
             }
-            .onChange(of: model.conditionType) { _, _ in
-                model.resetPreview()
-            }
-            .onChange(of: model.conditionValue) { _, _ in
-                model.resetPreview()
-            }
             .task { await model.loadCategories() }
         }
         #if os(macOS)
@@ -113,7 +107,7 @@ struct RuleBuilderSheet: View {
 @MainActor
 @Observable
 final class RuleBuilderModel {
-    typealias Dependencies = any HasCategoryRepository & HasRuleRepository & HasTransactionRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTransactionRepository
 
     enum ConditionType: String, CaseIterable, Identifiable {
         case merchantContains
@@ -131,16 +125,18 @@ final class RuleBuilderModel {
     }
 
     struct RulePreview: Sendable {
-        let totalCount: Int
-        let samples: [Transaction]
+        let condition: RuleCondition
+        var totalCount = 0
+        /// Die neuesten Treffer.
+        var samples: [Transaction] = []
     }
 
     var conditionType: ConditionType = .merchantContains
     var conditionValue = ""
     var selectedCategoryID: UUID?
     private(set) var categories: [Category] = []
-    private(set) var preview: RulePreview?
-    private(set) var isPreviewLoading = false
+    private var loadedPreview: RulePreview?
+    private var conditionBeingChecked: RuleCondition?
     private(set) var isSaving = false
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
@@ -154,9 +150,20 @@ final class RuleBuilderModel {
 
     var canSave: Bool { !trimmedValue.isEmpty && selectedCategoryID != nil }
 
-    func resetPreview() {
-        preview = nil
+    private var condition: RuleCondition {
+        switch conditionType {
+        case .merchantContains: .merchantContains(trimmedValue)
+        case .merchantEquals: .merchantEquals(trimmedValue)
+        case .descriptionContains: .descriptionContains(trimmedValue)
+        }
     }
+
+    /// Nur die Vorschau zur gerade eingegebenen Bedingung.
+    var preview: RulePreview? {
+        loadedPreview?.condition == condition ? loadedPreview : nil
+    }
+
+    var isPreviewLoading: Bool { conditionBeingChecked == condition }
 
     func loadCategories() async {
         loadState = .loading
@@ -175,42 +182,45 @@ final class RuleBuilderModel {
     }
 
     func loadPreview() async {
-        let value = trimmedValue
-        guard !value.isEmpty else {
-            preview = nil
-            return
-        }
-        isPreviewLoading = true
-        defer { isPreviewLoading = false }
+        guard !trimmedValue.isEmpty else { return }
+        let checked = condition
+        conditionBeingChecked = checked
+        defer { if conditionBeingChecked == checked { conditionBeingChecked = nil } }
 
         do {
-            // Pushdown: Suche läuft in der DB (searchableText).
-            var query = TransactionQuery()
-            query.searchText = value.lowercased()
-            let candidates = try await dependencies.transactionRepository.transactions(matching: query)
-
-            let rule = CategoryRule(id: UUID(), priority: 0, condition: makeCondition(value: value), categoryID: UUID())
-            let engine = CategoryRuleEngine()
-            let matches = candidates.filter { engine.firstMatch(in: [rule], for: $0) != nil }
-            preview = RulePreview(totalCount: matches.count, samples: Array(matches.prefix(5)))
+            let result = try await Self.makePreview(of: checked, in: dependencies.transactionRepository)
+            // Inzwischen geänderte Eingabe: Das Ergebnis gehört nicht mehr dazu.
+            guard checked == condition else { return }
+            loadedPreview = result
             actionError = nil
         } catch {
+            guard checked == condition else { return }
             actionError = String(localized: "Vorschau konnte nicht geladen werden.")
         }
     }
 
-    func makeCondition(value: String) -> RuleCondition {
-        switch conditionType {
-        case .merchantContains: .merchantContains(value)
-        case .merchantEquals: .merchantEquals(value)
-        case .descriptionContains: .descriptionContains(value)
+    /// Prüft den Bestand mit derselben Regel-Engine, die später zuordnet.
+    /// Eine Textsuche davor vergliche anders („H&M", „H & M").
+    @concurrent
+    private nonisolated static func makePreview(
+        of condition: RuleCondition,
+        in repository: any TransactionRepository
+    ) async throws -> RulePreview {
+        let rule = CategoryRuleEngine().compile([CategoryRule(priority: 0, condition: condition, categoryID: UUID())])
+        var preview = RulePreview(condition: condition)
+        for try await slice in repository.lightTransactionSlices() {
+            let matches = slice.filter { rule.firstMatch(for: $0) != nil }
+            preview.totalCount += matches.count
+            preview.samples = Array((preview.samples + matches).sorted { $0.displayDate > $1.displayDate }.prefix(5))
         }
+        return preview
     }
 
     /// Neue Nutzerregeln kommen hinter alle bestehenden, damit sie keine
     /// bestehende Zuordnung still überstimmen. `true` nach dem Speichern.
     func save() async -> Bool {
         guard let categoryID = selectedCategoryID, !trimmedValue.isEmpty else { return false }
+        let condition = self.condition
         isSaving = true
         defer { isSaving = false }
         do {
@@ -218,11 +228,12 @@ final class RuleBuilderModel {
             let maxPriority = existing.map(\.priority).max() ?? 100
             let rule = CategoryRule(
                 priority: maxPriority + 10,
-                condition: makeCondition(value: trimmedValue),
+                condition: condition,
                 categoryID: categoryID,
                 origin: .user
             )
             try await dependencies.ruleRepository.upsert([rule])
+            dependencies.changeTracker.markChanged()
             actionError = nil
             return true
         } catch {

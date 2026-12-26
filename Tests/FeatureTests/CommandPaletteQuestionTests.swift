@@ -86,6 +86,21 @@ struct CommandPaletteQuestionTests {
         #expect(plainAnswer.transactionCount == 2)
     }
 
+    @Test("Die Antwort kennt die Kategorien auch, wenn die Liste für die Suche fehlt")
+    func answerDoesNotDependOnStaticEntries() async throws {
+        let (model, dependencies) = try await makeModel(interpreter: nil)
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.transactionRepository.upsert([
+            purchase(-40, category: .restaurants, accountID: account.id),
+            purchase(-90, category: .groceries, accountID: account.id)
+        ])
+
+        let answer = try #require(await model.answer(question: "Wie viel für Restaurants diesen Monat?", now: now))
+        #expect(answer.text.contains(Category.restaurants.name))
+        #expect(answer.transactionCount == 1)
+    }
+
     @Test("Aufgeteilte Buchung zählt in der Antwort nur mit der gefragten Position")
     func splitTransactionsCountByLine() async throws {
         let (model, dependencies) = try await makeModel(interpreter: nil)
