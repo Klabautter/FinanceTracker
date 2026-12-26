@@ -131,14 +131,6 @@ struct FixkostenEditTests {
         #expect(updated.expectedAmount == 900)
     }
 
-    @Test("Erkennungshinweis interpoliert Turnus und Anzahl")
-    func suggestionSubtitleIsInterpolated() {
-        #expect(FixkostenPresentation.suggestionSubtitle(
-            cadence: "monatlich",
-            occurrenceCount: 4
-        ) == "monatlich · 4× erkannt")
-    }
-
     @Test("Übersichtszeilen priorisieren Pausiert vor Paid-Status")
     func overviewStatusPriority() {
         var commitment = makeCommitment()

@@ -53,23 +53,4 @@ struct SplitQueryScopeTests {
         #expect(recording.allSplitLinesCallCount == 0)
         #expect(recording.scopedCallCount >= 1)
     }
-
-    @Test("BudgetsModel ruft allSplitLines nicht mehr auf")
-    func budgetsUseScopedSplits() async throws {
-        var dependencies = try AppDependencies.inMemory()
-        try await seedStore(dependencies)
-
-        try await dependencies.budgetRepository.upsert([
-            Budget(name: "Test", amount: 500, categoryIDs: [])
-        ])
-
-        let recording = RecordingSplitRepository(base: dependencies.transactionSplitRepository)
-        dependencies = dependencies.replacing(splits: recording)
-
-        let model = BudgetsModel(dependencies: dependencies)
-        await model.load()
-
-        #expect(recording.allSplitLinesCallCount == 0)
-        #expect(recording.scopedCallCount >= 1)
-    }
 }

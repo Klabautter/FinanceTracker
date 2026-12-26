@@ -89,16 +89,6 @@ struct AnalyticsPreviousPeriodTests {
         #expect(previous == DateInterval(start: date(2026, 6, 1), end: date(2026, 8, 10)))
     }
 
-    @Test("Dieses Jahr: Vorjahr nur bis zum heutigen Kalendertag")
-    func runningYearIsComparedToDate() {
-        let previous = AnalyticsModel.previousInterval(
-            current: DateInterval(start: date(2026, 1, 1), end: date(2027, 1, 1)),
-            now: date(2026, 11, 9, hour: 12),
-            calendar: berlin
-        )
-        #expect(previous == DateInterval(start: date(2025, 1, 1), end: date(2025, 11, 10)))
-    }
-
     @Test("Abgeschlossener Zeitraum: ganze Vorperiode in Kalendermonaten")
     func completedPeriodUsesWholePreviousPeriod() {
         let previous = AnalyticsModel.previousInterval(

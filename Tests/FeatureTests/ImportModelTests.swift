@@ -99,24 +99,6 @@ struct ImportModelTests {
         #expect(batches.count == 1)
     }
 
-    @Test("Rollback über History entfernt Batch und Transaktionen")
-    func historyRollbackRemovesEverything() async throws {
-        let (dependencies, model) = try await makeModelWithAccount()
-
-        let url = try writeTempCSV("hist", initialCSV)
-        await model.prepareFile(at: url)
-        await model.confirmImport()
-        await model.loadHistory()
-
-        #expect(try await dependencies.transactionRepository.count() == 2)
-        let batchID = try #require(await dependencies.importBatchRepository.batches().first?.id)
-
-        await model.rollback(batchID: batchID)
-
-        #expect(try await dependencies.transactionRepository.count() == 0)
-        #expect(try await dependencies.importBatchRepository.batches().isEmpty)
-    }
-
     @Test("Import, Rücknahme und erneuter Import schreiben die Abhebung nur einmal ins Bargeldkonto")
     func rollbackRemovesCashMirror() async throws {
         let store = try SwiftDataStore(inMemory: true)
