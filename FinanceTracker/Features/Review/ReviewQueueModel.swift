@@ -30,7 +30,6 @@ struct ReviewQueueEntry: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class ReviewQueueModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryAdvisor & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService
 
     enum CategoryAssignmentScope: Sendable {
@@ -39,7 +38,6 @@ final class ReviewQueueModel {
     }
 
     private let dependencies: Dependencies
-    private let effectiveTransactionResolver = EffectiveTransactionResolver()
     private let suggestionService = CategorySuggestionService()
     private let loader = CoalescedLoader()
 
@@ -163,7 +161,7 @@ final class ReviewQueueModel {
 
             // Leichte Projection statt voller Transaktionen und global: Auch
             // ältere offene Fälle sind erreichbar, wie beim Dashboard-Count.
-            let candidates = try await resolveAnnotations(for: try await candidatesTask)
+            let candidates = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: try await candidatesTask)
             let fetchedCategories = try await categoriesTask
             let fetchedAccounts = try await accountsTask
             let converter = await dependencies.fxRateProvider.converter()
@@ -765,13 +763,6 @@ final class ReviewQueueModel {
         } catch {
             actionError = String(localized: "Die Umbuchung konnte nicht gespeichert werden. Die Transaktionen bleiben unverändert.")
         }
-    }
-
-    private func resolveAnnotations(for transactions: [Transaction]) async throws -> [Transaction] {
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: Set(transactions.map(\.id))
-        )
-        return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
     }
 
     private func merchantGroupingKey(for transaction: Transaction) -> String {

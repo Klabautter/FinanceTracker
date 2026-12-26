@@ -8,7 +8,7 @@ import Testing
 struct TransactionCollectionPersistenceTests {
     @Test("CRUD und eindeutiger Composite-Key aktualisieren statt zu duplizieren")
     func repositoryCRUD() async throws {
-        let (store, dependencies) = try makeDependencies()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let collection = try makeCollection()
         let secondCollection = try makeCollection()
         let transactionID = UUID()
@@ -50,7 +50,7 @@ struct TransactionCollectionPersistenceTests {
 
     @Test("Korrupte Account-JSON und unbekannte Entscheidung werfen")
     func strictDecoding() async throws {
-        let (store, dependencies) = try makeDependencies()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let collection = try makeCollection()
         let override = TransactionCollectionOverride(
             collectionID: collection.id,
@@ -77,7 +77,7 @@ struct TransactionCollectionPersistenceTests {
 
     @Test("Load kombiniert Scope, Overrides, Effective Semantics und Währungssummen")
     func loadUseCase() async throws {
-        let (_, dependencies) = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         let otherAccountID = UUID()
         let start = Date(timeIntervalSince1970: 10_000)
@@ -141,7 +141,7 @@ struct TransactionCollectionPersistenceTests {
 
     @Test("Pending-zu-Booked behält ID und damit Collection-Override")
     func pendingBookedStableID() async throws {
-        let (_, dependencies) = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let collection = try makeCollection()
         let accountID = try #require(collection.accountIDs.first)
         let transactionID = UUID()
@@ -162,10 +162,7 @@ struct TransactionCollectionPersistenceTests {
             )
         ])
 
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let pipeline = ImportPipeline.transactionsOnly(dependencies, providers: [])
         let result = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(
                 status: .booked,
@@ -189,7 +186,7 @@ struct TransactionCollectionPersistenceTests {
 
     @Test("Reset löscht Overrides und Collections")
     func reset() async throws {
-        let (_, dependencies) = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let collection = try makeCollection()
         try await dependencies.transactionCollectionRepository.upsert([collection])
         try await dependencies.transactionCollectionOverrideRepository.upsert([
@@ -204,11 +201,6 @@ struct TransactionCollectionPersistenceTests {
 
         #expect(try await dependencies.transactionCollectionOverrideRepository.allOverrides().isEmpty)
         #expect(try await dependencies.transactionCollectionRepository.collections().isEmpty)
-    }
-
-    private func makeDependencies() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
     }
 
     private func makeCollection(accountIDs: Set<UUID> = [UUID()]) throws -> TransactionCollection {

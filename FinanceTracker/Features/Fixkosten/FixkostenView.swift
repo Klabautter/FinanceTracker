@@ -1002,9 +1002,6 @@ struct FixkostenCreateSheet: View {
                 }
             }
             .financeFormStyle()
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCancelButton { dismiss() }

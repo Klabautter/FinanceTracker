@@ -23,18 +23,6 @@ final class RecordingTransactionRepository: ForwardingTransactionRepository, @un
         lock.withLock { queriesStorage.append(query) }
         return try await base.transactions(matching: query)
     }
-
-    /// Die leichte Review-Projektion darf über den ganzen Bestand gehen und
-    /// wird daher bewusst nicht aufgezeichnet.
-    func reviewCandidateTransactions() async throws -> [Transaction] {
-        try await base.reviewCandidateTransactions()
-    }
-
-    /// Schlanker Pfad des Live-Repositories für Kontostände (Gesamtstand),
-    /// keine vollständige History.
-    func accountMovementRows() async throws -> [AccountMovementRow] {
-        try await base.accountMovementRows()
-    }
 }
 
 final class RecordingImportBatchRepository: ImportBatchRepository, @unchecked Sendable {
@@ -123,10 +111,8 @@ struct DashboardScopeTests {
 
     @Test("First Run basiert auf globalem Transaktionsbestand, nicht auf aktuellem Monat")
     func firstRunUsesGlobalTransactionCount() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15)))
 
         let emptyModel = DashboardModel(dependencies: dependencies, calendar: calendar, now: { now })
@@ -155,10 +141,8 @@ struct DashboardScopeTests {
 
     @Test("Kategorie-Drilldown übernimmt Zeitraum, effektive Semantik und Basisswährung")
     func categoryDrilldownMatchesDashboardSemantics() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let interval = DateInterval(
             start: try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 1))),
             end: try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
@@ -255,8 +239,7 @@ struct DashboardScopeTests {
 
     @Test("Drilldown: ohne Datenänderung kein Neuladen, sonst Austausch bis zur bisherigen Tiefe")
     func drilldownReloadsOnlyOnChange() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let start = Date(timeIntervalSince1970: 1_780_000_000)
         func purchase(_ index: Int) -> Transaction {
             Transaction(
@@ -293,8 +276,7 @@ struct DashboardScopeTests {
 
     @Test("Dashboard lädt nur interval-scoped Queries, kein Full-History-Load")
     func dashboardLoadsScopedOnly() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var dependencies = try AppDependencies.inMemory()
 
         // Ein Budget, damit der Budget-/Split-Pfad des Dashboards läuft.
         let categoryID = Category.groceries.id
@@ -339,28 +321,8 @@ struct DashboardScopeTests {
         let recordingBatches = RecordingImportBatchRepository(base: dependencies.importBatchRepository)
         let recordingSplits = RecordingSplitRepository(base: dependencies.transactionSplitRepository)
 
-        dependencies = AppDependencies(
-            transactionRepository: recordingTxn,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: recordingBatches,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: recordingSplits,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: dependencies.baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler
+        dependencies = dependencies.replacing(
+            transactions: recordingTxn, importBatches: recordingBatches, splits: recordingSplits
         )
 
         let model = DashboardModel(dependencies: dependencies)
@@ -388,8 +350,7 @@ struct DashboardScopeTests {
 
     @Test("Scoped Split-Query: nur Lines der angefragten Parents")
     func scopedSplitLines() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)

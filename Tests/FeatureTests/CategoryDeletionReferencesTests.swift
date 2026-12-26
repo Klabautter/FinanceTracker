@@ -21,8 +21,7 @@ struct CategoryDeletionReferencesTests {
     }
 
     private func makeFixture(budgetCategories: (FinanceTracker.Category, FinanceTracker.Category) -> Set<UUID>) async throws -> Fixture {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let doomed = FinanceTracker.Category(name: "Streaming", systemIconName: "tv")
         let other = FinanceTracker.Category(name: "Freizeit", systemIconName: "figure.walk")
         try await dependencies.categoryRepository.upsert([doomed, other])

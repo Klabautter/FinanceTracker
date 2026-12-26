@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("Priority 2 workflow and parity")
 struct Prio2WorkflowAndParityTests {
-    private func dependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func transaction(status: TransactionStatus, amount: Decimal, currency: CurrencyCode = .eur) -> Transaction {
         Transaction(accountID: UUID(), source: .demo, status: status,
                     amount: Money(amount: amount, currency: currency), bookedAt: Date())
@@ -33,7 +28,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Selected leaf categories remain visible in analytics filter options")
     func analyticsLeafFilter() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         let parent = Category(name: "Parent", systemIconName: "folder")
         let leaf = Category(name: "Leaf", systemIconName: "leaf", parentID: parent.id)
         try await deps.categoryRepository.upsert([parent, leaf])
@@ -49,7 +44,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Explicit category and period overrides retire the inherited summary")
     func scopeOverrides() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: deps)
         let interval = DateInterval(start: Date().addingTimeInterval(-3600), end: Date().addingTimeInterval(3600))
         var query = TransactionQuery()
@@ -70,7 +65,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Month drilldowns preserve explicit category and account filters")
     func monthPreservesExplicitFilters() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: deps)
         let accountID = UUID()
         model.filterCategoryID = Category.groceries.id
@@ -87,7 +82,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Legacy budget parents are visible and removable, never invisibly selected")
     func legacyBudgetCategories() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         let parent = Category(name: "Legacy", systemIconName: "folder")
         let leaf = Category(name: "Child", systemIconName: "leaf", parentID: parent.id)
         try await deps.categoryRepository.upsert([parent, leaf])
@@ -109,7 +104,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Committed import retains exact row issues until dismissed or a new import starts")
     func committedImportIssues() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         try await deps.accountRepository.upsert([
             Account(name: "Import", type: .checking, currency: .eur, source: .csvImport)
         ])
@@ -157,7 +152,7 @@ struct Prio2WorkflowAndParityTests {
 
     @Test("Category drilldown rows and summary use only their matching split portion")
     func splitDrilldownPortion() async throws {
-        let deps = try dependencies()
+        let deps = try AppDependencies.inMemory()
         let parent = Category(name: "Parent", systemIconName: "folder")
         let leaf = Category(name: "Child", systemIconName: "leaf", parentID: parent.id)
         let other = Category(name: "Other", systemIconName: "star")

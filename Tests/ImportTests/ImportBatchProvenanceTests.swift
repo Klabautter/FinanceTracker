@@ -5,11 +5,6 @@ import Testing
 
 @Suite("ImportBatchProvenance")
 struct ImportBatchProvenanceTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private var sampleCSV: Data {
         Data("""
         Date,Memo,Merchant,Amount,Currency
@@ -20,13 +15,8 @@ struct ImportBatchProvenanceTests {
 
     @Test("Import persistiert Batch, Transaktionen tragen die Batch-ID")
     func batchIsPersistedAndLinked() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.withRulesAndBatches(dependencies)
 
         let accountID = UUID()
         _ = try await pipeline.run(ImportFile(fileName: "export.csv", data: sampleCSV), into: accountID)

@@ -5,11 +5,6 @@ import Testing
 
 @Suite("ImportPipeline")
 struct ImportPipelineTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private var sampleCSV: Data {
         Data("""
         Date,Memo,Merchant,Amount,Currency
@@ -21,11 +16,8 @@ struct ImportPipelineTests {
 
     @Test("Erstimport importiert alles, Re-Import erkennt alle als Duplikate")
     func deduplicatesOnSecondRun() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
         let accountID = UUID()
         let file = ImportFile(fileName: "export.csv", data: sampleCSV)
 
@@ -51,11 +43,8 @@ struct ImportPipelineTests {
 
     @Test("Kaputte Zeilen werden gezählt statt still verworfen")
     func countsUnparseableRowsAsIssues() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         let messyCSV = Data("""
         Date,Memo,Amount
@@ -72,11 +61,8 @@ struct ImportPipelineTests {
 
     @Test("Nicht parsebares Datum erzeugt Issue statt Heute-Transaktion")
     func invalidDateBecomesIssue() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         let csvWithBadDate = Data("""
         Date,Memo,Amount
@@ -97,7 +83,7 @@ struct ImportPipelineTests {
 
     @Test("prepare liefert Vorschau ohne Persistenz, commit schreibt erst dann")
     func prepareDoesNotPersistUntilCommit() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
@@ -118,7 +104,7 @@ struct ImportPipelineTests {
 
     @Test("Import wendet Kategorie-Regeln automatisch an")
     func appliesRulesDuringImport() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let restaurantCategory = Category(name: "Restaurants", systemIconName: "fork.knife")
         try await dependencies.categoryRepository.upsert([restaurantCategory])
@@ -145,7 +131,7 @@ struct ImportPipelineTests {
 
     @Test("Import leitet den Typ aus dem Betragssignal ab statt Unbekannt zu persistieren")
     func infersKindForUnknownImports() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = ImportPipeline(
             providers: [],
             transactionRepository: dependencies.transactionRepository,
@@ -187,7 +173,7 @@ struct ImportPipelineTests {
 
     @Test("CSV und Parsed-Sync nutzen dieselbe Händler- und Regelauflösung")
     func csvAndParsedTransactionsShareCategorizationPath() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         try await dependencies.ruleRepository.upsert([
             CategoryRule(priority: 1, condition: .merchantContains("SPAR"), categoryID: Category.groceries.id)
@@ -232,7 +218,7 @@ struct ImportPipelineTests {
 
     @Test("Import ignoriert Regeln auf Aggregationskategorien")
     func importRejectsParentCategoryTarget() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         try await dependencies.ruleRepository.upsert([
             CategoryRule(priority: 1, condition: .merchantContains("SPAR"), categoryID: Category.food.id)
@@ -257,11 +243,8 @@ struct ImportPipelineTests {
 
     @Test("Gleiche External-ID auf verschiedenen Konten bleibt erhalten")
     func sameExternalIDAcrossAccountsSurvives() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         let csvWithReference = Data("""
         Date,Memo,Merchant,Amount,Currency,Reference
@@ -277,11 +260,8 @@ struct ImportPipelineTests {
 
     @Test("Externe Provider-ID dedupliziert nur innerhalb derselben Währung")
     func externalIDIsScopedToCurrencyInCSVAndParsedImports() async throws {
-        let csvDependencies = try makeDependencies()
-        let csvPipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: csvDependencies.transactionRepository
-        )
+        let csvDependencies = try AppDependencies.inMemory()
+        let csvPipeline = ImportPipeline.transactionsOnly(csvDependencies)
         let csvAccountID = UUID()
         func csv(_ currency: String) -> ImportFile {
             ImportFile(data: Data("""
@@ -302,11 +282,8 @@ struct ImportPipelineTests {
         #expect(replayCSV.duplicateCount == 1)
         #expect(try await csvDependencies.transactionRepository.count() == 2)
 
-        let parsedDependencies = try makeDependencies()
-        let parsedPipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: parsedDependencies.transactionRepository
-        )
+        let parsedDependencies = try AppDependencies.inMemory()
+        let parsedPipeline = ImportPipeline.transactionsOnly(parsedDependencies, providers: [])
         let parsedAccountID = UUID()
         func parsed(_ currency: CurrencyCode) -> ImportedTransaction {
             ImportedTransaction(
@@ -341,11 +318,8 @@ struct ImportPipelineTests {
 
     @Test("Erkennbare Fremdformat-Datei ohne Provider liefert unsupportedFormat")
     func unsupportedFormatThrows() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies, providers: [])
 
         do {
             _ = try await pipeline.run(

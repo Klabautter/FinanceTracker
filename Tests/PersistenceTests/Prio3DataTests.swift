@@ -6,16 +6,11 @@ import Testing
 
 @Suite("Prio3 Daten-Konsistenz")
 struct Prio3DataTests {
-    private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
-    }
-
     // MARK: - 1. Budget-Tags
 
     @Test("Tag löschen entfernt ihn aus Budget-Scopes, Budgets bleiben wiederherstellbar")
     func deletingTagCleansBudgetScope() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let keep = Tag(name: "Urlaub")
         let gone = Tag(name: "Alt")
         try await dependencies.tagRepository.upsert([keep, gone])
@@ -35,7 +30,7 @@ struct Prio3DataTests {
 
     @Test("Kontobewegung nutzt dieselbe Datumsregel wie die Liste (inkl. Valuta)")
     func movementRowDateMatchesDisplayDate() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let valueDate = Date(timeIntervalSince1970: 1_780_000_000)
         let created = Date(timeIntervalSince1970: 1_790_000_000)
         let onlyValueDate = Transaction(
@@ -63,13 +58,17 @@ struct Prio3DataTests {
         #expect(byAccount[onlyValueDate.accountID] == onlyValueDate.displayDate)
         #expect(byAccount[onlyValueDate.accountID] == valueDate)
         #expect(byAccount[booked.accountID] == booked.displayDate)
+
+        let lightRows = try await dependencies.transactionRepository.reviewCandidateTransactions()
+        let lightDates = Dictionary(uniqueKeysWithValues: lightRows.map { ($0.accountID, $0.displayDate) })
+        #expect(lightDates == byAccount)
     }
 
     // MARK: - 7. Sync
 
     @Test("Entfernte Löschung eines Budget-Historieneintrags wird übernommen")
     func remoteDeletionOfAmountHistoryApplies() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let budget = Budget(name: "Lebensmittel", amount: 400)
         try await dependencies.budgetRepository.upsert([budget])
         let start = Date(timeIntervalSince1970: 1_780_000_000)

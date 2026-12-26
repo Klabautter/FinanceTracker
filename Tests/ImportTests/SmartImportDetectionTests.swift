@@ -65,8 +65,7 @@ struct SmartImportDetectionTests {
     @Test("Nicht erkannte Dateien zeigen in ImportModel eine klare Ablehnung statt Spalten-Dialog")
     @MainActor
     func rejectsUnsupportedFileWithClearMessage() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
 

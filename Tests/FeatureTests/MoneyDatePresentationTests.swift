@@ -85,8 +85,7 @@ struct DatePresentationTests {
         components.month = month
         components.day = day
         components.hour = hour
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let calendar = Calendar.berlin
         return calendar.date(from: components)!
     }
 

@@ -9,16 +9,7 @@ import Testing
 @MainActor
 @Suite("Prio 2: Ladezustände und Sheets")
 struct Prio2StateAndSheetsTests {
-    private static func calendar() -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
-
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
+    private static func calendar() -> Calendar { .gmt }
 
     /// Eine Ausgabe je Tag über die letzten vier Monate, Konto mit Startsaldo.
     private static func seed(_ dependencies: AppDependencies, now: Date, calendar: Calendar) async throws {
@@ -40,7 +31,7 @@ struct Prio2StateAndSheetsTests {
 
     @Test("Übersicht: Ein Monatswechsel während des Ladens wird nicht vom alten Lauf überschrieben")
     func staleLoadDoesNotOverwriteNewMonth() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Self.calendar()
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         try await Self.seed(dependencies, now: now, calendar: calendar)
@@ -68,7 +59,7 @@ struct Prio2StateAndSheetsTests {
 
     @Test("Übersicht: Jeder Ladevorgang bekommt eine neue Nummer und endet geladen")
     func loadGenerationIncreasesAndStateSettles() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = DashboardModel(dependencies: dependencies)
         #expect(model.loadState == .idle)
 
@@ -84,7 +75,7 @@ struct Prio2StateAndSheetsTests {
 
     @Test("Übersicht: Erststart ist geladener Inhalt, Daten bleiben bei Fehlern sichtbar")
     func dashboardScreenResolution() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = DashboardModel(dependencies: dependencies)
         await model.load()
         let snapshot = try #require(model.snapshot)
@@ -108,8 +99,7 @@ struct Prio2StateAndSheetsTests {
 
     @Test("Sammlungen: Kandidaten-Ladefehler steht im eigenen Zustand, nicht in actionError")
     func candidateLoadFailureIsSeparateFromActionError() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let base = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let base = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await base.accountRepository.upsert([account])
         let collection = try TransactionCollection(
@@ -119,9 +109,8 @@ struct Prio2StateAndSheetsTests {
             accountIDs: [account.id]
         )
         try await base.transactionCollectionRepository.upsert([collection])
-        let dependencies = Self.replacingTransactionRepository(
-            of: base,
-            with: PageFailingTransactionRepository(base: base.transactionRepository)
+        let dependencies = base.replacing(
+            transactions: PageFailingTransactionRepository(base: base.transactionRepository)
         )
 
         let model = PocketsModel(dependencies: dependencies)
@@ -146,7 +135,7 @@ struct Prio2StateAndSheetsTests {
 
     @Test("Sammlungen: Kandidaten laden erfolgreich, Zustand geladen")
     func candidateLoadSucceeds() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let collection = try TransactionCollection(
@@ -226,35 +215,6 @@ struct Prio2StateAndSheetsTests {
     }
 
     // MARK: - Hilfen
-
-    private static func replacingTransactionRepository(
-        of dependencies: AppDependencies,
-        with repository: TransactionRepository
-    ) -> AppDependencies {
-        AppDependencies(
-            transactionRepository: repository,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: dependencies.transactionSplitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: .eur,
-            notificationScheduler: dependencies.notificationScheduler
-        )
-    }
 }
 
 /// Liest normal, nur Seiten (Kandidaten-Suche) schlagen fehl.

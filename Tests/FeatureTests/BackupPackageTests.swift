@@ -8,11 +8,6 @@ import Testing
 @Suite("BackupPackage")
 struct BackupPackageTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Restore erkennt beschädigte Belegdaten durch die ZIP-Prüfsumme")
     func damagedAttachmentRejected() throws {
         let payload = Data("Ein unveränderter Beleg".utf8)
@@ -69,7 +64,7 @@ struct BackupPackageTests {
 
     @Test("Export schreibt kein Backup, das sich nicht wiederherstellen ließe")
     func exportRejectsUnrestorableBackup() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let transaction = Transaction(accountID: UUID(), source: .manual, externalID: "orphan", status: .booked,
             kind: .purchase, amount: Money(amount: -1, currency: .eur), bookedAt: Date(),
             rawDescription: "Ungültig", rawMerchantName: "Ungültig", merchantDisplayName: "Ungültig")
@@ -81,7 +76,7 @@ struct BackupPackageTests {
 
     @Test("Restore lehnt fehlende Referenzen und unvollständige Belege vor Änderungen ab")
     func restoreRejectsIncompletePackages() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let transaction = Transaction(accountID: UUID(), source: .manual, externalID: "orphan", status: .booked,
             kind: .purchase, amount: Money(amount: -1, currency: .eur), bookedAt: Date(),
             rawDescription: "Ungültig", rawMerchantName: "Ungültig", merchantDisplayName: "Ungültig")
@@ -102,7 +97,7 @@ struct BackupPackageTests {
 
     @Test("Backup enthält Occurrences, Splits, Budget-History und Attachment-Metadaten")
     func backupContainsAllEntities() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -175,7 +170,7 @@ struct BackupPackageTests {
 
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("restore-all-\(UUID())")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let restoredDependencies = try makeDependencies()
+        let restoredDependencies = try AppDependencies.inMemory()
         let prepared = try BackupRestoreService.prepare(BackupService.package(backup: backup, attachmentFiles: [], appVersion: "Test"))
         try await #require(restoredDependencies.backupRestoreService).replace(with: prepared, attachmentsDirectory: directory)
         let restored = try await BackupService.makeBackup(dependencies: restoredDependencies)
@@ -202,7 +197,7 @@ struct BackupPackageTests {
 
     @Test("Package enthält Manifest, data.json und Attachment-Bytes")
     func packageContainsManifestAndFiles() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -276,7 +271,7 @@ struct BackupPackageTests {
 
     @Test("Fehlende Attachment-Datei schlägt kontrolliert fehl")
     func missingAttachmentFileFails() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -314,7 +309,7 @@ struct BackupPackageTests {
 
     @Test("Attachment-Gesamtgröße über Limit → kontrollierter Fehler; ohne Belege erfolgreich")
     func attachmentBudgetBehavior() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -406,7 +401,7 @@ struct BackupPackageTests {
 
     @Test("V2-Backup migriert explizit mit leeren Collections auf V4")
     func legacyBackupMigration() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let current = try await BackupService.makeBackup(dependencies: dependencies)
         var object = try #require(
             JSONSerialization.jsonObject(with: BackupService.encode(current)) as? [String: Any]
@@ -423,7 +418,7 @@ struct BackupPackageTests {
 
     @Test("V3 maskiert fehlende oder korrupte Collection-Daten nicht")
     func corruptCurrentCollectionDataFails() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let current = try await BackupService.makeBackup(dependencies: dependencies, validate: false)
         var missing = try #require(
             JSONSerialization.jsonObject(with: BackupService.encode(current)) as? [String: Any]
@@ -463,7 +458,7 @@ struct BackupPackageTests {
 
     @Test("Backup-Roundtrip erhält SharedExpenseShares; V4 ohne Key liest als leer")
     func backupRoundtripWithShares() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])

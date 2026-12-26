@@ -6,18 +6,11 @@ import Testing
 @MainActor
 @Suite("TransactionSplit")
 struct TransactionSplitTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func parentTxn(amount: Decimal) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: "split-parent",
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: amount, currency: .eur),
             bookedAt: Date(),
@@ -59,7 +52,7 @@ struct TransactionSplitTests {
 
     @Test("Persistenz-Roundtrip: Speichern, laden, ersetzen")
     func persistenceRoundtrip() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let parent = parentTxn(amount: -Decimal(string: "85.00")!)
         try await dependencies.transactionRepository.upsert([parent])
 
@@ -100,11 +93,9 @@ struct TransactionSplitTests {
         let budgetDrogerie = Budget(name: "Drogerie", amount: 50, categoryIDs: [catDrogerie])
 
         let parent = Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: "split-b",
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -Decimal(string: "85.00")!, currency: .eur),
             bookedAt: Date(),

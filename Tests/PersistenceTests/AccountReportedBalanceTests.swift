@@ -12,8 +12,7 @@ struct AccountReportedBalanceTests {
 
     @Test("Stand überlebt den Roundtrip, ein älterer ersetzt keinen neueren")
     func roundTripAndOrdering() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([account])
 
@@ -68,8 +67,7 @@ struct AccountReportedBalanceTests {
     @Test("Datei-Import mit Saldo-Spalte speichert den Stand; Kontenliste rechnet spätere Buchungen dazu")
     @MainActor
     func importStoresBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
         let csv = """
@@ -101,8 +99,7 @@ struct AccountReportedBalanceTests {
     @Test("Erneuter Import einer schon importierten Datei holt den Stand nach, ohne leeren Verlaufseintrag")
     @MainActor
     func reimportBackfillsBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
         let file = ImportFile(fileName: "giro.csv", data: Data("""

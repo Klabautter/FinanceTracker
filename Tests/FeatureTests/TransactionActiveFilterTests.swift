@@ -9,8 +9,7 @@ import Testing
 @Suite("Transaktionen: gesetzte Filter")
 struct TransactionActiveFilterTests {
     private func makeModel(transactionCount: Int = 3, tagged: Int = 0) async throws -> (TransactionsModel, FinanceTracker.Tag) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let tag = FinanceTracker.Tag(name: "Urlaub")

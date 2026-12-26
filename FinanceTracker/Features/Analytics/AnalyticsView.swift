@@ -274,9 +274,6 @@ struct AnalyticsView: View {
                 AnalyticsFilterControls(model: model)
             }
             .financeFormStyle()
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { activeSheet = nil }

@@ -14,7 +14,6 @@ struct BankSyncResult: Sendable {
 /// laufen im Hintergrund (nonisolated + Task.detached); nur UI-relevante
 /// State-Updates (DataChangeTracker) hüpfen auf den MainActor.
 struct BankSyncService: Sendable {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     /// Console.app-Filter für einen echten Banklauf: subsystem

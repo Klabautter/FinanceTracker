@@ -47,8 +47,7 @@ struct QAPolishTests {
 struct RuleListMerchantNameTests {
     @Test("Händler-Regel nennt den Händler statt „identifiziert“")
     func ruleNames() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let merchant = Merchant(displayName: "Techniker Krankenkasse", aliases: [])
         try await dependencies.merchantRepository.upsert([merchant])
@@ -68,8 +67,7 @@ struct RuleListMerchantNameTests {
 struct AnalyticsTrendCoverageTests {
     @Test("Buchungen erst am Ende der Vorperiode: kein Prozentvergleich")
     func noTrendWithoutCoverage() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let calendar = Calendar(identifier: .gregorian)
@@ -99,8 +97,7 @@ struct AnalyticsTrendCoverageTests {
 struct SameDayDuplicateRowsTests {
     @Test("Zweimal derselbe Einkauf am selben Tag bleibt zweimal, erneuter Import erkennt beide")
     func identicalRowsAreKept() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Testbank", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
         let pipeline = ImportPipeline(
@@ -130,8 +127,7 @@ struct SameDayDuplicateRowsTests {
 struct ManualEntryPolishTests {
     @Test("Ohne Konto: Bargeld-Konto direkt anlegen; Kategorie aus dem Händlernamen")
     func cashAccountAndSuggestion() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let model = AddTransactionModel(dependencies: dependencies)
         await model.load()

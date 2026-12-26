@@ -6,13 +6,8 @@ import Testing
 @MainActor
 @Suite("ImportModel")
 struct ImportModelTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeModelWithAccount() async throws -> (AppDependencies, ImportModel) {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Kartenkonto", type: .creditCard, currency: .eur, source: .csvImport)
         ])
@@ -76,7 +71,7 @@ struct ImportModelTests {
 
     @Test("Ohne Konto wird Konto-Erstellung angeboten und fortgesetzt")
     func needsAccountFlow() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = ImportModel(dependencies: dependencies)
         await model.loadAccounts()
         #expect(model.accounts.isEmpty)
@@ -371,7 +366,7 @@ struct ImportModelTests {
 
     @Test("Fehler des Datei-Pickers wird als sichtbarer Fehlerzustand übernommen")
     func filePickerFailureIsVisible() throws {
-        let model = ImportModel(dependencies: try makeDependencies())
+        let model = ImportModel(dependencies: try AppDependencies.inMemory())
 
         model.fileSelectionFailed()
 

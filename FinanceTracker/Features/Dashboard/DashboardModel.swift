@@ -724,7 +724,6 @@ final class DashboardModel {
                     uniquingKeysWith: { first, _ in first }
                 )
                 var movements = AccountMovementAccumulator(accounts: accounts)
-                var movementsFailed = false
                 var review = ReviewSummaryAccumulator(
                     baseCurrency: baseCurrency,
                     accountCurrencies: Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.currency) }),
@@ -732,12 +731,8 @@ final class DashboardModel {
                 )
                 for try await slice in repository.lightTransactionSlices() {
                     for transaction in slice {
-                        if needsBalances, !movementsFailed {
-                            do {
-                                try movements.add(AccountMovementRow(transaction: transaction))
-                            } catch {
-                                movementsFailed = true
-                            }
+                        if needsBalances {
+                            movements.add(AccountMovementRow(transaction: transaction))
                         }
                         if needsSummary {
                             review.add(annotationsByID[transaction.id].map {
@@ -746,7 +741,7 @@ final class DashboardModel {
                         }
                     }
                 }
-                let balances = needsBalances && !movementsFailed
+                let balances = needsBalances
                     ? LoadAccountBalances.balances(accounts: accounts, movements: movements, converter: balanceConverter, calendar: calendar)
                     : nil
                 return (balances: balances, summary: needsSummary ? review.summary(calendar: calendar) : nil)

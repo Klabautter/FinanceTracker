@@ -12,8 +12,11 @@ struct FailingTransactionRepository: ForwardingTransactionRepository {
         throw Failure.injected
     }
 
-    func deleteAllDemoTransactions() async throws {
-        throw BankProviderError.missingCredentials
+    func assignCategoriesToUncategorized(
+        matching rules: [CategoryRule],
+        assignableCategoryIDs: Set<FinanceTracker.Category.ID>
+    ) async throws -> Set<UUID> {
+        throw Failure.injected
     }
 }
 
@@ -28,36 +31,11 @@ struct ReviewQueueErrorHandlingTests {
     }
 
     private func makeDependencies(failUpsert: Bool, failRules: Bool = false) throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-
-        if failUpsert || failRules {
-            let failing = FailingTransactionRepository(base: dependencies.transactionRepository)
-            dependencies = AppDependencies(
-                transactionRepository: failUpsert ? failing : dependencies.transactionRepository,
-                transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-                transactionCollectionRepository: dependencies.transactionCollectionRepository,
-                transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-                accountRepository: dependencies.accountRepository,
-                categoryRepository: dependencies.categoryRepository,
-                merchantRepository: dependencies.merchantRepository,
-                ruleRepository: failRules ? FailingRuleRepository() : dependencies.ruleRepository,
-                importBatchRepository: dependencies.importBatchRepository,
-                connectionRepository: dependencies.connectionRepository,
-                budgetRepository: dependencies.budgetRepository,
-                tagRepository: dependencies.tagRepository,
-                transactionSplitRepository: dependencies.transactionSplitRepository,
-                sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-                recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-                    transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-                bankProviderFactory: dependencies.bankProviderFactory,
-                importProviders: dependencies.importProviders,
-                changeTracker: dependencies.changeTracker,
-                baseCurrency: dependencies.baseCurrency,
-                notificationScheduler: dependencies.notificationScheduler
-            )
-        }
-        return dependencies
+        let dependencies = try AppDependencies.inMemory()
+        return dependencies.replacing(
+            transactions: failUpsert ? FailingTransactionRepository(base: dependencies.transactionRepository) : nil,
+            rules: failRules ? FailingRuleRepository() : nil
+        )
     }
 
     private func uncategorizedItem() -> Transaction {
@@ -73,36 +51,13 @@ struct ReviewQueueErrorHandlingTests {
 
     @Test("assignCategory Fehler: Item bleibt, Fehlermeldung gesetzt")
     func assignFailureKeepsItemAndSetsError() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var dependencies = try AppDependencies.inMemory()
         let txn = uncategorizedItem()
         try await dependencies.transactionRepository.upsert([txn])
 
         // Jetzt Repo gegen Failing austauschen, Container bleibt gleich.
         let failingRepo = FailingTransactionRepository(base: dependencies.transactionRepository)
-        dependencies = AppDependencies(
-            transactionRepository: failingRepo,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-                transactionSplitRepository: dependencies.transactionSplitRepository,
-                sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-                recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-                    transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: .eur,
-            notificationScheduler: dependencies.notificationScheduler
-        )
+        dependencies = dependencies.replacing(transactions: failingRepo)
 
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
@@ -177,33 +132,7 @@ struct ReviewQueueErrorHandlingTests {
 
     @Test("Load-Fehler zeigt Fehler statt 'Alles geprüft'")
     func loadFailureShowsError() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-
-        let brokenRepo = BrokenReadRepository()
-        dependencies = AppDependencies(
-            transactionRepository: brokenRepo,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-                transactionSplitRepository: dependencies.transactionSplitRepository,
-                sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-                recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-                    transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: .eur,
-            notificationScheduler: dependencies.notificationScheduler
-        )
+        let dependencies = try AppDependencies.inMemory().replacing(transactions: BrokenReadRepository())
 
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
@@ -419,7 +348,32 @@ struct BrokenReadRepository: TransactionRepository {
     func upsert(_ t: [Transaction]) async throws {}
     func deleteTransactions(ids: Set<UUID>) async throws {}
     func count() async throws -> Int { 0 }
-    func deleteAllDemoTransactions() async throws {}
-
     func deleteAll() async throws {}
+    func reviewCandidateTransactions() async throws -> [Transaction] { throw ReadFailed() }
+    func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> {
+        AsyncThrowingStream { $0.finish(throwing: ReadFailed()) }
+    }
+    func transactions(ids: Set<UUID>) async throws -> [Transaction] { throw ReadFailed() }
+    func assignCategoriesToUncategorized(
+        matching rules: [CategoryRule],
+        assignableCategoryIDs: Set<FinanceTracker.Category.ID>
+    ) async throws -> Set<UUID> {
+        throw ReadFailed()
+    }
+    func accountMovementRows() async throws -> [AccountMovementRow] { throw ReadFailed() }
+    func purgeOrphanedDependents() async throws -> Int { 0 }
+    func reconciliationCandidates(
+        accountID: UUID,
+        window: DateInterval?,
+        externalIDs: Set<String>,
+        statuses: Set<TransactionStatus>
+    ) async throws -> [Transaction] {
+        throw ReadFailed()
+    }
+    func transactions(
+        accountID: UUID,
+        source: TransactionSource,
+        uncategorizedOrIn categoryIDs: Set<FinanceTracker.Category.ID>
+    ) async throws -> [Transaction] { [] }
+    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] { [] }
 }

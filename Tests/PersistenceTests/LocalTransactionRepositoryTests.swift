@@ -6,12 +6,6 @@ import Testing
 
 @Suite("LocalTransactionRepository")
 struct LocalTransactionRepositoryTests {
-    private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        return (store, dependencies)
-    }
-
     private func page(_ query: TransactionQuery, in dependencies: AppDependencies) async throws -> TransactionPage {
         try await dependencies.transactionRepository.transactionPage(matching: query, sort: .dateDescending, offset: 0, limit: 20)
     }
@@ -35,7 +29,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Update über Upsert ändert Betrag")
     func upsertUpdatesFields() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         var txn = makeTransaction(amount: -10)
         try await dependencies.transactionRepository.upsert([txn])
 
@@ -49,7 +43,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Bulk-Upsert hält vorgewärmten Such- und Tag-Index sofort konsistent")
     func bulkUpsertWritesThroughSearchAndTags() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         let initialTagID = UUID()
         let replacementTagID = UUID()
@@ -108,7 +102,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Import ist nach bereits verwendeter Suche und Tag-Abfrage sofort indexiert")
     func importCommitWritesThroughPrewarmedIndexes() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let tagID = UUID()
 
         // Regression: Diese Abfragen schließen die Einmal-Backfills. Der
@@ -158,7 +152,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Annotation-Tags steuern ANY und ALL und Entfernung stellt Transaktions-Tags wieder her")
     func annotationTagsDriveDerivedIndex() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let providerTagID = UUID()
         let userTagA = UUID()
         let userTagB = UUID()
@@ -224,7 +218,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Import respektiert bereits vorhandene Annotation in Such- und Tag-Index")
     func importPreservesExistingAnnotationIndexes() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let transactionID = UUID()
         let providerTagID = UUID()
         let userTagID = UUID()
@@ -282,7 +276,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Import-Rollback entfernt und restauriert abgeleitete Indizes")
     func importRollbackRepairsDerivedIndexes() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let originalTagID = UUID()
         let changedTagID = UUID()
         var original = Transaction(
@@ -358,7 +352,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Mapper-Roundtrip erhält alle Felder inklusive Krypto-Metadaten")
     func roundtripPreservesFields() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let categoryID = UUID()
         let txn = Transaction(
             accountID: UUID(),
@@ -389,7 +383,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Query sortiert absteigend nach Datum")
     func querySortsNewestFirst() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
 
         func txn(daysAgo: Int, amount: Decimal) -> Transaction {
             Transaction(
@@ -414,7 +408,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Datumsintervall schließt das Ende auch im Store-Paging aus")
     func dateIntervalIsHalfOpenInStoreQueries() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let end = Date(timeIntervalSince1970: 1_800_086_400)
         let atStart = makeTransaction(bookedAt: start)
@@ -437,38 +431,9 @@ struct LocalTransactionRepositoryTests {
         #expect(!page.hasMore)
     }
 
-    @Test("Demo-Löschung erhält Suchindex echter Transaktionen")
-    func deleteDemoTransactionsKeepsRealSearchIndex() async throws {
-        let (_, dependencies) = try makeStore()
-        let real = Transaction(
-            accountID: UUID(),
-            source: .manual,
-            amount: Money(amount: -9, currency: .eur),
-            bookedAt: Date(timeIntervalSince1970: 1_750_000_000),
-            rawMerchantName: "Echter Suchtreffer"
-        )
-        let demo = Transaction(
-            accountID: UUID(),
-            source: .demo,
-            amount: Money(amount: -5, currency: .eur),
-            bookedAt: Date(timeIntervalSince1970: 1_750_000_100),
-            rawMerchantName: "Demo Suchtreffer"
-        )
-        try await dependencies.transactionRepository.upsert([real, demo])
-
-        // Such-Backfill vor der selektiven Löschung schließen.
-        _ = try await page(TransactionQuery(searchText: "echter suchtreffer"), in: dependencies)
-        try await dependencies.transactionRepository.deleteAllDemoTransactions()
-
-        let realPage = try await page(TransactionQuery(searchText: "echter suchtreffer"), in: dependencies)
-        let demoPage = try await page(TransactionQuery(searchText: "demo suchtreffer"), in: dependencies)
-        #expect(realPage.transactions.map(\.id) == [real.id])
-        #expect(demoPage.transactions.isEmpty)
-    }
-
     @Test("Paging pusht Konto- und Quellenfilter auch im Suchpfad in den Store")
     func pageFiltersAccountsAndSources() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let accountA = UUID()
         let accountB = UUID()
         let date = Date(timeIntervalSince1970: 1_750_000_000)
@@ -506,7 +471,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Konten und Kategorien werden persistiert und gemappt")
     func accountsAndCategoriesRoundtrip() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
 
         let account = Account(
             name: "Girokonto",
@@ -532,7 +497,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Transaction Annotation wird persistiert und gemappt")
     func transactionAnnotationRoundtrip() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let transactionID = UUID()
         let tagID = UUID()
         let annotation = TransactionAnnotation(
@@ -558,7 +523,7 @@ struct LocalTransactionRepositoryTests {
 
     @Test("Filterbare Quellen enthalten keinen doppelten Datei-Import und Review-Projektion behält sourceFingerprint")
     func filterableSourcesAndReviewProjectionPreserveFingerprint() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let fileImportCases = TransactionSource.filterableCases.filter {
             $0.displayName == TransactionSource.genericCSV.displayName
         }

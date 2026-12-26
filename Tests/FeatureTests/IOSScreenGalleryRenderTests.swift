@@ -150,8 +150,7 @@ struct IOSScreenGalleryRenderTests {
     func rendersRareScreens() async throws {
         guard let outputDirectory else { return }
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
-        let store = try SwiftDataStore(inMemory: true)
-        let empty = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let empty = try AppDependencies.inMemory()
         let privacy = PrivacyPresentationState(defaults: try #require(UserDefaults(suiteName: "ios-rare-\(UUID().uuidString)")), forcedHidesAmounts: false)
         let screens: [(String, AnyView)] = [
             ("30-first-start", AnyView(NavigationStack { DashboardView(dependencies: empty) })),

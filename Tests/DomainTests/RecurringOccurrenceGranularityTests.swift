@@ -51,7 +51,6 @@ struct RecurringOccurrenceGranularityTests {
         Transaction(
             accountID: UUID(),
             source: .manual,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -amount, currency: currency),
             bookedAt: date,

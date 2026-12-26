@@ -19,7 +19,6 @@ import os
 ///   als nonisolated async auf dem globalen Executor, nur die
 ///   Änderungsmeldung springt auf den MainActor (Regel 24).
 struct SystemCatalogSeeder: Sendable {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
 
     private static let logger = Logger(

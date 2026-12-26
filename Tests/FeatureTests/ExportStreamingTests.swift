@@ -5,11 +5,6 @@ import Testing
 
 @Suite("ExportStreaming")
 struct ExportStreamingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func seed(_ dependencies: AppDependencies, count: Int) async throws -> [Transaction] {
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -44,7 +39,7 @@ struct ExportStreamingTests {
 
     @Test("Streaming-CSV entspricht Voll-Export (Zeilen + Sortierung)")
     func streamingCSVMatchesFullExport() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         _ = try await seed(dependencies, count: 120)
 
         let csv = try await CSVExportService.makeDocument(dependencies: dependencies)
@@ -76,7 +71,7 @@ struct ExportStreamingTests {
 
     @Test("Backup mit Sparziel überlebt Encode/Decode (V4)")
     func backupPreservesSavingsGoal() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let targetDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 31))!
         try await dependencies.budgetRepository.upsert([
             Budget(name: "Urlaub", amount: 300, rolloverPolicy: .accumulate, targetAmount: 1200, targetDate: targetDate)

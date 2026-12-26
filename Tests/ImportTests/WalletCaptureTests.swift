@@ -8,8 +8,7 @@ struct WalletCaptureTests {
     private let paidAt = Date(timeIntervalSince1970: 1_790_000_000)
 
     private func makeFixture(accountName: String = "Reisekonto") async throws -> (AppDependencies, Account) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: accountName, type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         return (dependencies, account)

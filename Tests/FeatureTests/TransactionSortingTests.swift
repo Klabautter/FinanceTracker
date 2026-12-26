@@ -6,18 +6,13 @@ import Testing
 @MainActor
 @Suite("TransactionSorting")
 struct TransactionSortingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeModel(_ dependencies: AppDependencies) -> TransactionsModel {
         TransactionsModel(dependencies: dependencies)
     }
 
     @Test("Betragssortierung ist currency-first, deterministisch, ohne FX")
     func amountSortCrossCurrency() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = makeModel(dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -71,7 +66,7 @@ struct TransactionSortingTests {
 
     @Test("Datumssortierung lädt in der gewählten Reihenfolge neu")
     func dateSort() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = makeModel(dependencies)
 
         try await dependencies.accountRepository.upsert([

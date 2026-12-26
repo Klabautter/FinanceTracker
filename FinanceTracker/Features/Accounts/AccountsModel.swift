@@ -20,7 +20,6 @@ struct AccountListRow: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class AccountsModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService
 
     let dependencies: Dependencies
@@ -382,7 +381,6 @@ extension Account {
 @MainActor
 @Observable
 final class AccountDetailModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository
 
     /// Wird beim Laden aus dem Repository aufgefrischt (nach „Bearbeiten").
@@ -436,10 +434,7 @@ final class AccountDetailModel {
             let latest = Array(active.sorted {
                 ($0.bookedAt ?? $0.createdAt) > ($1.bookedAt ?? $1.createdAt)
             }.prefix(50))
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-                transactionIDs: Set(latest.map(\.id))
-            )
-            transactions = EffectiveTransactionResolver().applying(annotations: annotations, to: latest)
+            transactions = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: latest)
         } catch {
             failure = String(localized: "Konto-Daten konnten nicht geladen werden.")
         }

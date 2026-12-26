@@ -6,11 +6,7 @@ import Testing
 /// Eine Hochrechnung für Übersicht, Plan und Budgets.
 @Suite("Budget-Tempo")
 struct BudgetPaceTests {
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     private func date(_ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0, year: Int = 2026) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!

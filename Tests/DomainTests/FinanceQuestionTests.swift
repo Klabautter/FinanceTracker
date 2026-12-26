@@ -5,11 +5,7 @@ import Testing
 
 @Suite("FinanceQuestion")
 struct FinanceQuestionTests {
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
     private var now: Date { calendar.date(from: DateComponents(year: 2026, month: 11, day: 17, hour: 10))! }
     private let restaurants = FinanceTracker.Category(name: "Restaurants", systemIconName: "fork.knife")
     private let groceries = FinanceTracker.Category(name: "Lebensmittel", systemIconName: "cart")

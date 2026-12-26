@@ -11,11 +11,6 @@ import Testing
 @Suite("SearchPaginationOrdering")
 struct SearchPaginationOrderingTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func txn(
         accountID: UUID,
         merchant: String,
@@ -40,7 +35,7 @@ struct SearchPaginationOrderingTests {
 
     @Test("Globale Sortierung: global neuester Treffer steht auf Seite 1 ganz oben")
     func globalNewestOnPageOne() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 
@@ -88,7 +83,7 @@ struct SearchPaginationOrderingTests {
 
     @Test("Search + Tag-Kombi bleibt global sortiert und vollständig")
     func searchPlusTag() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let tag = Tag(name: "Urlaub")
@@ -126,7 +121,7 @@ struct SearchPaginationOrderingTests {
 
     @Test("Annotation-Note wird im Suchindex aktualisiert")
     func annotationNoteIndexed() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 

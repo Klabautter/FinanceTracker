@@ -3,16 +3,12 @@ import Foundation
 @MainActor
 @Observable
 final class SettingsModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService & HasWalletCaptureStore
 
     private let dependencies: Dependencies
     private let defaults: UserDefaults
     private let notificationService: any LocalNotificationScheduling
     private let notificationRefresher: LocalNotificationRefresher
-
-    private(set) var isResetting = false
-    private(set) var message: String?
 
     private(set) var isPreparingExport = false
     private(set) var isRestoring = false
@@ -315,22 +311,6 @@ final class SettingsModel {
             defaults.set(false, forKey: LocalNotificationRefresher.enabledKey)
             notificationsEnabled = false
             await notificationRefresher.clear()
-        }
-    }
-
-    /// WP-UX: Entfernt NUR die Demo-Transaktionen und -Konten (Source = demo);
-    /// echte Daten (openBanking/manual/Import) bleiben unangetastet.
-    func removeDemoData() async {
-        guard !isResetting else { return }
-        isResetting = true
-        message = nil
-        defer { isResetting = false }
-
-        do {
-            try await LocalDataResetService(dependencies: dependencies).removeDemoData()
-            message = String(localized: "Demo-Daten wurden entfernt.")
-        } catch {
-            message = String(localized: "Demo-Daten konnten nicht entfernt werden.")
         }
     }
 }

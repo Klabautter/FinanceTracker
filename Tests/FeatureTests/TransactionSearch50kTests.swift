@@ -10,22 +10,15 @@ import Testing
 @Suite("TransactionSearch50k")
 struct TransactionSearch50kTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func txn(
         merchant: String,
         description: String? = nil,
         note: String? = nil
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -Decimal(string: "9.99")!, currency: .eur),
             bookedAt: Date(),
@@ -54,7 +47,7 @@ struct TransactionSearch50kTests {
 
     @Test("Merchant, Beschreibung und Notiz matchen")
     func fieldMatching() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.transactionRepository.upsert([
             txn(merchant: "SPOTIFY AB"),
             txn(merchant: "REWE", description: "Monats-Einkauf Spotify-Familie"),
@@ -67,7 +60,7 @@ struct TransactionSearch50kTests {
 
     @Test("Case- und Diakritika-Folding: BÄCKEREI findet bäckerei")
     func folding() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.transactionRepository.upsert([
             txn(merchant: "Bäckerei Müller")
         ])
@@ -80,7 +73,7 @@ struct TransactionSearch50kTests {
 
     @Test("Pagination läuft über die gefilterte Menge korrekt")
     func pagination() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         var rows: [Transaction] = []
         for index in 0..<25 {
             rows.append(txn(merchant: "Paginierter Händler \(index)"))

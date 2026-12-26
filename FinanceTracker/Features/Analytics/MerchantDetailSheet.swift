@@ -10,7 +10,6 @@ final class MerchantDetailModel {
     let currency: CurrencyCode
 
     private let dependencies: Dependencies
-    private let effectiveTransactionResolver = EffectiveTransactionResolver()
     private let cashflowPolicy = CashflowPolicy.shared
 
     private(set) var total: Decimal?
@@ -60,13 +59,7 @@ final class MerchantDetailModel {
             var query = scope.query(searchText: merchantName)
             query.categoryIDs = []
             let candidates = try await dependencies.transactionRepository.transactions(matching: query)
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-                transactionIDs: Set(candidates.map(\.id))
-            )
-            let effective = effectiveTransactionResolver.applying(
-                annotations: annotations,
-                to: candidates
-            )
+            let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: candidates)
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
             )
@@ -173,9 +166,6 @@ struct MerchantDetailSheet: View {
                     content
                 }
             }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }

@@ -22,8 +22,7 @@ struct FinanceIntentsTests {
 
     @Test("Ohne Buchungen meldet der Kurzbefehl das statt 0 €")
     func emptyStoreSaysSo() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let summary = try? await MonthSummary.current(dependencies: dependencies)
         #expect(summary == nil || summary?.spending == 0)
     }

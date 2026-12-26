@@ -7,33 +7,7 @@ import Testing
 /// vorzeichenlosen Beträgen: Die Richtung steht nur in der Art.
 @Suite("CardFiatCryptoExport")
 struct CardFiatCryptoExportTests {
-    private final class BundleMarker {}
-
-    private func fixtureData(_ name: String, ext: String = "csv") throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: name, withExtension: ext) else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).\(ext) nicht gefunden.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     private var provider: GenericCSVProvider { GenericCSVProvider(fallbackCurrency: .eur) }
-
-    private func makeDependenciesForE2E() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(
-            container: store.container,
-            baseCurrency: .eur,
-            importProviders: [provider]
-        )
-    }
-
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository
-        )
-    }
 
     @Test("Spalten werden an ihren Überschriften erkannt")
     func detectsColumns() throws {
@@ -79,8 +53,7 @@ struct CardFiatCryptoExportTests {
         #expect(mcdonalds.cryptoAsset == "USDC")
         #expect(mcdonalds.cryptoAmount == Decimal(string: "18.31")!)
         #expect(mcdonalds.status == .booked)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
+        let utc = Calendar.gmt
         let parts = utc.dateComponents([.hour, .minute], from: try #require(mcdonalds.bookedAt))
         #expect(parts.hour == 9 && parts.minute == 10)
 
@@ -99,8 +72,8 @@ struct CardFiatCryptoExportTests {
 
     @Test("Import-Pipeline E2E: Import, Dedup bei Re-Import, Analytics wirksam")
     func pipelineE2E() async throws {
-        let dependencies = try makeDependenciesForE2E()
-        let pipeline = makePipeline(dependencies)
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
         let file = try ImportFile(fileName: nil, data: fixtureData("fixture_card_fiat_crypto"))
 
         try await dependencies.accountRepository.upsert([

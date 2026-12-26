@@ -56,8 +56,7 @@ struct PendingBookedReconcilerTests {
     }
 
     private func makeCategoryPipeline() async throws -> (AppDependencies, ImportPipeline) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let pipeline = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],

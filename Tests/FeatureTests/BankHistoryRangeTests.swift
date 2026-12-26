@@ -5,11 +5,7 @@ import Testing
 
 @Suite("BankHistoryRange")
 struct BankHistoryRangeTests {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return calendar
-    }
+    private var calendar: Calendar { .berlin }
 
     private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day))!

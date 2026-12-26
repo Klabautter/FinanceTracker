@@ -168,8 +168,7 @@ final class CommandPaletteModel {
             var query = TransactionQuery()
             query.dateInterval = question.period
             let raw = try await dependencies.transactionRepository.transactions(matching: query)
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(transactionIDs: Set(raw.map(\.id)))
-            let effective = EffectiveTransactionResolver().applying(annotations: annotations, to: raw)
+            let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: raw)
             // Positionen nur, wenn nach einer Kategorie gefragt ist; ohne
             // Kategorie zählt jede Buchung als Ganzes.
             let splitLines = question.categoryIDs.isEmpty

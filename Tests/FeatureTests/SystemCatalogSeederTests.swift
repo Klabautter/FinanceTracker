@@ -9,11 +9,6 @@ import Testing
 @MainActor
 @Suite("SystemCatalogSeeder")
 struct SystemCatalogSeederTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeDefaults() -> UserDefaults {
         UserDefaults(suiteName: "SystemCatalogSeederTests-\(UUID().uuidString)")!
     }
@@ -51,7 +46,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Katalog wird geseedet, Rückfill kategorisiert nur offene positive Treffer")
     func seedBackfillsUncategorizedOnly() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         let account = try await makeAccount(dependencies)
 
@@ -79,7 +74,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Rückfill normalisiert sichere Eigenüberträge, User-Kategorie gewinnt")
     func backfillStrongTransfersWithoutOverridingUserCategory() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         let account = try await makeAccount(dependencies)
 
@@ -127,7 +122,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Katalog-Update lässt umbenannte und verschobene Standardkategorien unangetastet")
     func catalogUpdateKeepsUserEditsToBuiltInCategories() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
 
@@ -157,7 +152,7 @@ struct SystemCatalogSeederTests {
 
     @Test("User-Regel schlägt System-Katalog")
     func userRuleWinsOverSystemCatalog() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         let account = try await makeAccount(dependencies)
 
@@ -180,7 +175,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Deaktivierte System-Regel bleibt deaktiviert")
     func disabledSystemRuleStaysDisabled() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         let account = try await makeAccount(dependencies)
 
@@ -215,7 +210,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Nach Reset (leere Regeln) wird der Katalog neu geseedet")
     func reseedAfterWipe() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
 
         await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
@@ -229,7 +224,7 @@ struct SystemCatalogSeederTests {
 
     @Test("Aktuelle Version repariert fehlende stabile Regeln und signalisiert die Änderung")
     func repairsMissingStableRuleAtCurrentVersion() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaults = makeDefaults()
         let seeder = SystemCatalogSeeder(dependencies: dependencies, defaults: defaults)
         await seeder.seedIfNeeded()

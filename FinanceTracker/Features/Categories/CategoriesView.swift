@@ -332,7 +332,6 @@ struct CategoriesView: View {
             }
             #if os(iOS)
             .financeFormStyle()
-            .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

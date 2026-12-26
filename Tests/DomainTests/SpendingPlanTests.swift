@@ -6,11 +6,7 @@ import Testing
 /// „Wie viel von meinem Betrag ist noch frei?" mit festem `now`.
 @Suite("SpendingPlan")
 struct SpendingPlanTests {
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return calendar
-    }()
+    private let calendar = Calendar.berlin
 
     private func date(_ month: Int, _ day: Int, hour: Int = 9, year: Int = 2026) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!

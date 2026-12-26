@@ -147,9 +147,6 @@ struct AddBudgetSheet: View {
                     suggestedName: model.name.trimmingCharacters(in: .whitespaces).isEmpty ? nil : model.name
                 )
             }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCancelButton { dismiss() }

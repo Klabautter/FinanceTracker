@@ -16,11 +16,6 @@ struct PlanRecurringPresentationTests {
         calendar.startOfDay(for: self.day(day, month: month, year: year))
     }
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func plan(
         _ name: String,
         amount: Decimal,
@@ -55,7 +50,6 @@ struct PlanRecurringPresentationTests {
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: kind,
             amount: Money(amount: amount, currency: currency),
             bookedAt: date,
@@ -86,7 +80,7 @@ struct PlanRecurringPresentationTests {
     @Test("Offener Termin blendet den Folgemonat aus, nach der Buchung erscheint er")
     func openToSettled() async throws {
         let now = Self.day(21)
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = try await loadedModel(
             dependencies,
             plans: [
@@ -124,7 +118,7 @@ struct PlanRecurringPresentationTests {
     func settledUsesActualTransactions() async throws {
         let now = Self.day(21)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [
                 plan("Gehalt", amount: 2850, due: Self.day(1), direction: .income, policy: .fluctuating),
                 plan("Software", amount: 20, due: Self.day(1), policy: .fluctuating, currency: .usd),
@@ -155,7 +149,7 @@ struct PlanRecurringPresentationTests {
     func severalDueDates() async throws {
         let now = Self.day(21)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [plan("Putzhilfe", amount: 40, due: Self.day(14), cadence: .weekly)],
             now: now
         )
@@ -176,7 +170,7 @@ struct PlanRecurringPresentationTests {
     func severalOverdueDates() async throws {
         let now = Self.day(23)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [plan("Putzhilfe", amount: 40, due: Self.day(14), cadence: .weekly)],
             now: now
         )
@@ -192,7 +186,7 @@ struct PlanRecurringPresentationTests {
     func nothingPlannedThisMonth() async throws {
         let now = Self.day(21)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [
                 plan("Versicherung", amount: 120, due: Self.day(5, month: 1, year: 2027), cadence: .yearly),
                 plan("Beitrag", amount: 60, due: Self.day(5, month: 1, year: 2027), cadence: .quarterly)
@@ -212,7 +206,7 @@ struct PlanRecurringPresentationTests {
     func overdueFromPreviousMonth() async throws {
         let now = Self.day(3)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [
                 plan("Strom", amount: 80, due: Self.day(28, month: 11), cadence: .quarterly),
                 plan("Fitness", amount: 30, due: Self.day(1))
@@ -232,7 +226,7 @@ struct PlanRecurringPresentationTests {
     func openWithoutDate() async throws {
         let now = Self.day(21)
         let model = try await loadedModel(
-            try makeDependencies(),
+            try AppDependencies.inMemory(),
             plans: [plan("Verein", amount: 77, due: nil)],
             now: now
         )

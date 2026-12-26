@@ -204,11 +204,7 @@ struct FXRateProviderTests {
 
     // MARK: - Wiring: Provider → Pipeline → Analytics/Budget
 
-    private static var wiringCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return calendar
-    }
+    private static var wiringCalendar: Calendar { .berlin }
 
     private func wiringExpense(
         amount: Decimal,

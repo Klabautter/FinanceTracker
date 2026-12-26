@@ -7,11 +7,6 @@ import Testing
 @MainActor
 @Suite("LoadState")
 struct LoadStateTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("ScreenState: Inhalt gewinnt immer, sonst Fehler vor Laden vor leer")
     func screenStateResolution() {
         #expect(ScreenState(load: .idle, hasContent: false) == .loading)
@@ -28,7 +23,7 @@ struct LoadStateTests {
 
     @Test("Sammlungen: ein abgebrochenes Laden der Kandidaten lässt keinen Spinner stehen")
     func cancelledCandidateLoadResetsFlag() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let collection = try TransactionCollection(
@@ -51,7 +46,7 @@ struct LoadStateTests {
 
     @Test("Analyse: ein abgebrochenes Laden lässt keinen Spinner stehen")
     func cancelledAnalyticsLoadResetsFlag() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = AnalyticsModel(dependencies: dependencies)
 
         let task = Task { await model.load() }
@@ -97,7 +92,6 @@ struct GatedAccountRepository: AccountRepository {
     func upsert(_ accounts: [Account]) async throws { try await base.upsert(accounts) }
     func deleteAll() async throws { try await base.deleteAll() }
     func deleteAccountWithTransactions(id: UUID) async throws { try await base.deleteAccountWithTransactions(id: id) }
-    func deleteAllDemoAccounts() async throws { try await base.deleteAllDemoAccounts() }
     func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {
         try await base.saveReportedBalance(balance, accountID: accountID)
     }
@@ -143,36 +137,17 @@ struct FollowUpReloadTests {
         accountGate: GatedTransactionRepository.Gate? = nil,
         categoryGate: GatedTransactionRepository.Gate? = nil
     ) throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        let base = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        return AppDependencies(
-            transactionRepository: base.transactionRepository,
-            transactionAnnotationRepository: annotationGate.map {
+        let base = try AppDependencies.inMemory()
+        return base.replacing(
+            annotations: annotationGate.map {
                 GatedAnnotationRepository(base: base.transactionAnnotationRepository, gate: $0)
-            } ?? base.transactionAnnotationRepository,
-            transactionCollectionRepository: base.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: base.transactionCollectionOverrideRepository,
-            accountRepository: accountGate.map { gate in
+            },
+            accounts: accountGate.map { gate in
                 GatedAccountRepository(base: base.accountRepository, wait: { await gate.wait() })
-            } ?? base.accountRepository,
-            categoryRepository: categoryGate.map {
+            },
+            categories: categoryGate.map {
                 GatedCategoryRepository(base: base.categoryRepository, gate: $0)
-            } ?? base.categoryRepository,
-            merchantRepository: base.merchantRepository,
-            ruleRepository: base.ruleRepository,
-            importBatchRepository: base.importBatchRepository,
-            connectionRepository: base.connectionRepository,
-            budgetRepository: base.budgetRepository,
-            tagRepository: base.tagRepository,
-            transactionSplitRepository: base.transactionSplitRepository,
-            sharedExpenseShareRepository: base.sharedExpenseShareRepository,
-            recurringCommitmentRepository: base.recurringCommitmentRepository,
-            transactionAttachmentRepository: base.transactionAttachmentRepository,
-            bankProviderFactory: base.bankProviderFactory,
-            importProviders: base.importProviders,
-            changeTracker: base.changeTracker,
-            baseCurrency: .eur,
-            notificationScheduler: base.notificationScheduler
+            }
         )
     }
 
@@ -281,6 +256,8 @@ struct FollowUpReloadTests {
     func recurring(cancelFirst: Bool) async throws {
         let gate = GatedTransactionRepository.Gate()
         let dependencies = try makeDependencies(annotationGate: gate)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.transactionRepository.upsert([purchase(5)])
         let model = FixkostenModel(dependencies: dependencies)
 
         try await reloadDuringLoad(gate: gate, cancelFirst: cancelFirst, load: model.load) {
@@ -355,8 +332,7 @@ struct FollowUpReloadTests {
     @Test("Plan: ein neuer Kalendertag im selben Monat aktualisiert die Resttage genau einmal")
     func planRefreshesOnNewDay() async throws {
         let dependencies = try makeDependencies()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let calendar = Calendar.berlin
         let clock = Clock(try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: 9))))
         let model = DashboardModel(dependencies: dependencies, calendar: calendar, now: { clock.now })
         await model.load()

@@ -5,11 +5,7 @@ import Testing
 
 @Suite("Wiederkehrend: Abo zwischen Einzelkäufen")
 struct RecurringSubscriptionNoiseTests {
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return calendar
-    }()
+    private let calendar = Calendar.berlin
     private let account = UUID()
 
     private func purchase(_ merchant: String, _ amount: String, _ month: Int, _ day: Int) -> Transaction {

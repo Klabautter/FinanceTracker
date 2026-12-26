@@ -31,8 +31,7 @@ extension BankDataProviderStub {
 }
 
 /// Reicht die Pflichtmethoden an `base` weiter; ein Test-Double legt nur fest,
-/// was es zählt, anhält oder scheitern lässt. Methoden mit Domain-Default
-/// fehlen hier bewusst: Sie laufen so weiter über das Double.
+/// was es zählt, anhält oder scheitern lässt.
 protocol ForwardingTransactionRepository: TransactionRepository {
     var base: any TransactionRepository { get }
 }
@@ -51,5 +50,27 @@ extension ForwardingTransactionRepository {
     func deleteTransactions(ids: Set<UUID>) async throws { try await base.deleteTransactions(ids: ids) }
     func count() async throws -> Int { try await base.count() }
     func deleteAll() async throws { try await base.deleteAll() }
-    func deleteAllDemoTransactions() async throws { try await base.deleteAllDemoTransactions() }
+    func reviewCandidateTransactions() async throws -> [Transaction] { try await base.reviewCandidateTransactions() }
+    func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> { base.lightTransactionSlices() }
+    func transactions(ids: Set<UUID>) async throws -> [Transaction] { try await base.transactions(ids: ids) }
+    func assignCategoriesToUncategorized(
+        matching rules: [CategoryRule], assignableCategoryIDs: Set<FinanceTracker.Category.ID>
+    ) async throws -> Set<UUID> {
+        try await base.assignCategoriesToUncategorized(matching: rules, assignableCategoryIDs: assignableCategoryIDs)
+    }
+    func accountMovementRows() async throws -> [AccountMovementRow] { try await base.accountMovementRows() }
+    func purgeOrphanedDependents() async throws -> Int { try await base.purgeOrphanedDependents() }
+    func reconciliationCandidates(
+        accountID: UUID, window: DateInterval?, externalIDs: Set<String>, statuses: Set<TransactionStatus>
+    ) async throws -> [Transaction] {
+        try await base.reconciliationCandidates(accountID: accountID, window: window, externalIDs: externalIDs, statuses: statuses)
+    }
+    func transactions(
+        accountID: UUID, source: TransactionSource, uncategorizedOrIn categoryIDs: Set<FinanceTracker.Category.ID>
+    ) async throws -> [Transaction] {
+        try await base.transactions(accountID: accountID, source: source, uncategorizedOrIn: categoryIDs)
+    }
+    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] {
+        try await base.userAnnotations(transactionIDs: transactionIDs)
+    }
 }

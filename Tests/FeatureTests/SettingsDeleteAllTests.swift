@@ -8,8 +8,7 @@ import Testing
 struct SettingsDeleteAllTests {
     @Test("Alle Daten löschen speichert vorher eine Sicherheitskopie, die sich wiederherstellen lässt")
     func deleteAllKeepsSafetyCopy() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         try await dependencies.transactionRepository.upsert([Transaction(

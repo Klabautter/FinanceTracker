@@ -19,8 +19,7 @@ private actor FailingCategorySafetyRepository: CategoryRepository {
 @MainActor
 struct Prio1DataSafetyTests {
     @Test func editorProtectsParentsWithChildren() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let deps = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let deps = try AppDependencies.inMemory()
         let parent = Category(name: "Parent", systemIconName: "tag")
         let child = Category(name: "Child", systemIconName: "tag", parentID: parent.id)
         let other = Category(name: "Other", systemIconName: "tag")

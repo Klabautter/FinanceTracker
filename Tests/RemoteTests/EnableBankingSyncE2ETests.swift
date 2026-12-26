@@ -10,11 +10,6 @@ import Testing
 @Suite("EnableBankingSyncE2E")
 struct EnableBankingSyncE2ETests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     /// Fixierter Stub-Transport: liefert je (Methode, Pfad) die Payloads.
     private struct StubTransport: HTTPTransport {
         var responses: [String: (Data, Int)]
@@ -127,7 +122,7 @@ struct EnableBankingSyncE2ETests {
 
     @Test("E2E: Code-Exchange → Sync → Import; zweiter Sync = alle Duplikate")
     func fullSyncPipelineWithDedup() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let defaultsSuite = "EnableBankingSyncE2E-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: defaultsSuite)!
         defer { defaults.removePersistentDomain(forName: defaultsSuite) }

@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("Fixkosten")
 struct FixkostenTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeCommitment(
         name: String = "Spotify",
         direction: RecurringCommitment.Direction = .expense,
@@ -35,11 +30,9 @@ struct FixkostenTests {
     ) -> Transaction {
         let calendar = Calendar(identifier: .gregorian)
         return Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: amount, currency: .eur),
             bookedAt: calendar.date(byAdding: .day, value: dayOffset, to: Date()),
@@ -96,11 +89,9 @@ struct FixkostenTests {
         commitment.merchantKey = "MIETE MUSTERSTRASSE"
         let calendar = Calendar(identifier: .gregorian)
         let rent = Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -Decimal(string: "985.00")!, currency: .eur),
             bookedAt: calendar.date(byAdding: .day, value: -3, to: Date()),
@@ -183,8 +174,7 @@ struct FixkostenTests {
 
     @Test("Ohne Händler zählt nur derselbe Betrag, höchstens fünf Tage neben dem Termin")
     func manualWithoutKeyNeedsExactAmountAndDate() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let calendar = Calendar.berlin
         func day(_ month: Int, _ day: Int) throws -> Date {
             try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
         }
@@ -237,7 +227,7 @@ struct FixkostenTests {
 
     @Test("Persistenz: Commitment + Occurrences, Delete entfernt Occurrences")
     func persistenceRoundtrip() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let commitment = makeCommitment()
         try await dependencies.recurringCommitmentRepository.upsert([commitment])
 
@@ -261,7 +251,7 @@ struct FixkostenTests {
 
     @Test("Historie berücksichtigt Ausschluss, Refund und manuelle Transfer-Korrektur")
     func historyUsesEffectiveTransactionSemantics() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let commitment = makeCommitment()
         try await dependencies.recurringCommitmentRepository.upsert([commitment])
 
@@ -357,7 +347,7 @@ struct FixkostenTests {
 
     @Test("Nächster Termin wird fortgeschrieben und stimmt mit der Vorschau überein")
     func nextDateAdvancesPastStoredAnchor() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let now = Date()
         var monthly = makeCommitment()
@@ -387,7 +377,7 @@ struct FixkostenTests {
 
     @Test("Termine hängen an der letzten Zahlung aus dem Vormonat, wie in der Übersicht")
     func scheduleFollowsLastPaymentFromPreviousMonth() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let now = Date()
         let monthStart = try #require(calendar.date(from: calendar.dateComponents([.year, .month], from: now)))

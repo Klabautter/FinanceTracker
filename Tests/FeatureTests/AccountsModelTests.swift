@@ -7,8 +7,7 @@ import Testing
 @Suite("AccountsModel")
 struct AccountsModelTests {
     private func makeModel() throws -> AccountsModel {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         return AccountsModel(dependencies: dependencies)
     }
 
@@ -60,8 +59,7 @@ struct AccountsModelTests {
 
     @Test("Kontodetails trennen Währungen, laden Kategorien und übernehmen Nutzernotizen")
     func accountDetailSemantics() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let category = Category(name: "Lebensmittel", systemIconName: "basket")
         try await dependencies.accountRepository.upsert([account])
@@ -95,8 +93,7 @@ struct AccountsModelTests {
 
     @Test("Kontodetail zeigt denselben Stand wie die Kontenliste: gemeldeter Stand vor Anfangsbestand")
     func accountDetailUsesReportedBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let reportedAt = Date(timeIntervalSince1970: 1_780_000_000)
         // Bankkonto mit gemeldetem Stand und zusätzlich einem (älteren)
         // Anfangsbestand; ein zweites nur mit gemeldetem Stand.
@@ -138,8 +135,7 @@ struct AccountsModelTests {
 
     @Test("Stand festlegen: der genannte Stand erscheint in der Liste, Buchungen des Tages eingerechnet")
     func setBalanceShowsEnteredBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let today = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 15))!
         let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual)
@@ -276,8 +272,7 @@ struct AccountsModelTests {
 
     @Test("Mobile Zeilen wenn alle Konten keinen Stand haben")
     func mobileRowsWhenAllAccountsWithoutBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let visible = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
         let hidden = Account(name: "Alt", type: .checking, currency: .eur, source: .manual, isHiddenInList: true)
         try await dependencies.accountRepository.upsert([visible, hidden])
@@ -300,15 +295,13 @@ struct AccountsModelTests {
 
     @Test("Mobile Zeilen erkennen Namensgleichheit und formatieren Herkunft ohne Beträge")
     func mobileRowsDuplicateNamesAndSourceTexts() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let giroA = Account(name: "Giro", type: .checking, currency: .eur, ibanLast4: "1111", source: .openBanking)
         let giroB = Account(name: " giro ", type: .checking, currency: .eur, ibanLast4: "2222", source: .csvImport, isHiddenInList: true)
         let savings = Account(name: "Tagesgeld", type: .savings, currency: .eur, source: .manual, openingBalance: 500)
         try await dependencies.accountRepository.upsert([giroA, giroB, savings])
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let calendar = Calendar.berlin
         let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 22, minute: 0))!
         let todayReport = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 21, minute: 56))!
         let earlierReport = calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10, minute: 0))!

@@ -10,11 +10,7 @@ import Testing
 @MainActor
 @Suite("Hinweise der Übersicht")
 struct HomeHighlightTests {
-    private static func calendar() -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
+    private static func calendar() -> Calendar { .gmt }
 
     /// Ein Budget über 100 €, in dessen Kategorie diesen Monat 150 € (oder `spent`) anfielen.
     private static func seedOverBudget(_ dependencies: AppDependencies, now: Date, spent: Decimal = 150) async throws {

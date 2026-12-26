@@ -20,16 +20,6 @@ extension CSVDocument {
 
 @Suite("CSVReader")
 struct CSVReaderTests {
-    private final class BundleMarker {}
-
-    private func fixtureData(_ name: String) throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: name, withExtension: "csv") else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).csv nicht im Test-Bundle gefunden.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     @Test("Komma-Datei mit Komma im quoted Feld und escaped Quotes")
     func commaDelimited() throws {
         let document = try CSVDocument(parsing: fixtureData("fixture_comma_bank"))

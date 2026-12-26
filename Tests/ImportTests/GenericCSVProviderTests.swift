@@ -5,16 +5,6 @@ import Testing
 
 @Suite("GenericCSVProvider")
 struct GenericCSVProviderTests {
-    private final class BundleMarker {}
-
-    private func fixtureData(_ name: String) throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: name, withExtension: "csv") else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).csv nicht gefunden.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     private var provider: GenericCSVProvider { GenericCSVProvider(fallbackCurrency: .eur) }
 
     @Test("Erkennt deutsches Semikolon-Format und mappt alle Spalten")

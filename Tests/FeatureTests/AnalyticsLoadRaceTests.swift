@@ -79,8 +79,7 @@ struct AnalyticsLoadRaceTests {
 
     @Test("Kategorienfilter verwendet Split-Anteile und erhält Originalbuchungen im Drill-down")
     func splitCategoryScope() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         let selected = Category(name: "Essen", systemIconName: "cart")
         let other = Category(name: "Wohnen", systemIconName: "house")
@@ -135,8 +134,7 @@ struct AnalyticsLoadRaceTests {
 
     @Test("Rapid-Filterwechsel: letzter Filter gewinnt, stale Load committet nicht")
     func rapidFilterChanges() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var dependencies = try AppDependencies.inMemory()
 
         // Zwei Filter-Sets mit unterscheidbaren Beträgen.
         let slowCategory = UUID()
@@ -175,29 +173,7 @@ struct AnalyticsLoadRaceTests {
             base: dependencies.transactionRepository,
             gates: [[slowCategory]: gate]
         )
-        dependencies = AppDependencies(
-            transactionRepository: gated,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: dependencies.transactionSplitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: dependencies.baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler
-        )
+        dependencies = dependencies.replacing(transactions: gated)
 
         let model = AnalyticsModel(dependencies: dependencies)
 

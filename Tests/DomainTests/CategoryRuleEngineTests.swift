@@ -312,8 +312,7 @@ struct CategoryRuleEngineTests {
 struct CategoryRulePersistenceTests {
     @Test("Regeln werden persistiert, gemappt und gelöscht")
     func roundtrip() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         let categoryID = UUID()
         let rules = [

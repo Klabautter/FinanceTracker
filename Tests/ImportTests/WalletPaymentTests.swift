@@ -155,8 +155,7 @@ struct WalletAccountMatcherTests {
 @Suite("WalletPaymentE2E")
 struct WalletPaymentTests {
     private func makeFixture() async throws -> (AppDependencies, Account, FinanceTracker.Category, FinanceTracker.Category) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Trade Republic", type: .checking, currency: .eur, source: .openBanking)
         let groceries = FinanceTracker.Category(name: "Lebensmittel", systemIconName: "cart")
         let dining = FinanceTracker.Category(name: "Restaurants", systemIconName: "fork.knife")
@@ -170,18 +169,6 @@ struct WalletPaymentTests {
 
     private func makeUseCase(_ dependencies: AppDependencies) -> RecordWalletPayment {
         CaptureWalletPayment(dependencies: dependencies).recorder
-    }
-
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
     }
 
     private func reconcile(_ dependencies: AppDependencies) async throws -> Int {
@@ -259,7 +246,7 @@ struct WalletPaymentTests {
 
         // Tag 1: Tap + Bankbuchung (am Tag 2 gebucht, bereits abgeglichen).
         _ = try await useCase.execute(.init(accountID: account.id, amountText: "4,50 €", merchant: "Bäckerei", occurredAt: day1))
-        let pipeline = makePipeline(dependencies)
+        let pipeline = ImportPipeline.complete(dependencies)
         _ = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(
                 externalID: "eb-bakery-1",
@@ -419,7 +406,7 @@ struct WalletPaymentTests {
         walletTxn.categoryID = groceries.id
         try await dependencies.transactionRepository.upsert([walletTxn])
 
-        let pipeline = makePipeline(dependencies)
+        let pipeline = ImportPipeline.complete(dependencies)
 
         let bankImported = ImportedTransaction(
             externalID: "eb-tx-991",
@@ -598,8 +585,7 @@ struct WalletPaymentTests {
             if attempts.next() == 1 {
                 throw AppBootstrapError.storageUnavailable
             }
-            let store = try SwiftDataStore(inMemory: true)
-            return AppDependencies.make(container: store.container, baseCurrency: .eur)
+            return try AppDependencies.inMemory()
         }
 
         let resolved = try await bootstrapper.readyDependencies()
@@ -612,7 +598,7 @@ struct WalletPaymentTests {
         let tapDate = Date(timeIntervalSince1970: 1_790_200_000)
 
         // Bankbuchung als einzige Zeile ihres ImportBatch einspielen.
-        let pipeline = makePipeline(dependencies)
+        let pipeline = ImportPipeline.complete(dependencies)
         _ = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(
                 externalID: "eb-only-in-batch",

@@ -106,8 +106,7 @@ struct BankConnectDisconnectTests {
 
     @Test("Trennt nur die gewählte Bank; Konten bleiben, Schlüssel und andere Banken unberührt")
     func disconnectsOnlyOneBank() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let credentials = InMemoryEnableBankingCredentialStore(applicationID: "app", privateKeyPEM: "pem")
         let dkb = connection("DKB")
         let vr = connection("VR Bank")

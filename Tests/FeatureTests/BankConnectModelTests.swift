@@ -6,17 +6,12 @@ import Testing
 @MainActor
 @Suite("BankConnectModel")
 struct BankConnectModelTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     /// Enable Banking mit hinterlegten Zugangsdaten und Mock-Anbieter; die
     /// Antworten setzt der Test danach am Provider.
     private func makeMockSetup() throws -> (
         dependencies: AppDependencies, provider: MockBankDataProvider, model: BankConnectModel
     ) {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         let model = BankConnectModel(
             dependencies: dependencies,
@@ -75,7 +70,7 @@ struct BankConnectModelTests {
 
     @Test("App-Rücksprung wird nur genutzt, wenn er in der Anwendung eingetragen ist")
     func appRedirectOnlyWhenRegistered() throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = BankConnectModel(
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key")
@@ -145,8 +140,7 @@ struct BankConnectModelTests {
 
     @Test("Nach einer Erneuerung beginnt der Abruf eine Woche vor dem letzten Abruf")
     func resumeStartAfterRenewal() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let calendar = Calendar.berlin
         let last = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 9)))
         let expected = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 3, hour: 9)))
         #expect(BankSyncService.overlapStart(afterLastSync: last, calendar: calendar) == expected)
@@ -229,7 +223,7 @@ struct BankConnectModelTests {
 
     @Test("Credential-Löschung leert Enable-Banking-Schlüssel und setzt zurück auf Zugangsdaten")
     func credentialDeletionClearsCredentials() throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let enableBanking = InMemoryEnableBankingCredentialStore(
             applicationID: "existing-app",
             privateKeyPEM: "existing-pem"
@@ -250,7 +244,7 @@ struct BankConnectModelTests {
 
     @Test("Ältere Umsätze anfragen: neue Freigabe mit einem Jahr, alte leere Verbindung wird entfernt")
     func requestOlderTransactions() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [sampleTxn("S1", "-20.00")]
         let old = Connection(
@@ -298,7 +292,7 @@ struct BankConnectModelTests {
 
     @Test("Leere Zugangsdaten bleiben im Formular statt im Fehlerschritt")
     func validationStaysInCredentials() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         let credentials = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
         let model = BankConnectModel(
@@ -364,7 +358,7 @@ struct BankConnectModelTests {
         dependencies: AppDependencies? = nil
     ) throws -> BankConnectModel {
         let model = BankConnectModel(
-            dependencies: try dependencies ?? makeDependencies(),
+            dependencies: try dependencies ?? AppDependencies.inMemory(),
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
             providerFactory: StaticProviderFactory(provider: provider)
         )
@@ -441,7 +435,7 @@ struct BankConnectModelTests {
 
     @Test("Bankliste: Cache-Treffer des neuen Landes bleibt gegen die verspätete alte Antwort bestehen")
     func cachedNewCountryWinsOverLateOldResponse() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         await dependencies.bankInstitutionCache.store(
             [institution("AT Cache")],
             provider: ConnectionProvider.enablebanking.rawValue,
@@ -467,7 +461,7 @@ struct BankConnectModelTests {
 
     @Test("Die ältere Antwort darf auch im Cache keine neuere Bankliste ersetzen")
     func newestInstitutionResponseStaysCached() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = GatedInstitutionsProvider()
         let model = try makeInstitutionsModel(provider, dependencies: dependencies)
         let first = Task { await model.loadInstitutions() }

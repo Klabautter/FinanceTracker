@@ -5,16 +5,6 @@ import Testing
 
 @Suite("ZipArchiveReader")
 struct ZipArchiveReaderTests {
-    private final class BundleMarker {}
-
-    private func fixtureData(_ name: String, ext: String) throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: name, withExtension: ext) else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).\(ext) nicht gefunden.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     @Test("Kein ZIP wirft Fehler, fehlender Eintrag ebenfalls")
     func errorCases() throws {
         #expect(throws: ZipArchiveError.notAZipArchive) {
@@ -30,15 +20,9 @@ struct ZipArchiveReaderTests {
 
 @Suite("XLSXConverter")
 struct XLSXConverterTests {
-    private final class BundleMarker {}
-
     @Test("Konvertiert Kartenexport-xlsx zu CSV mit Header in erster Zeile")
     func convertsCardExportFixture() throws {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: "fixture_card_cashback", withExtension: "xlsx") else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "xlsx-Fixture nicht gefunden.")
-        }
-        let data = try Data(contentsOf: url)
+        let data = try fixtureData("fixture_card_cashback", ext: "xlsx")
 
         #expect(XLSXConverter.isZipArchive(data))
 

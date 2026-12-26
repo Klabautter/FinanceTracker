@@ -64,9 +64,6 @@ struct CategoryDrilldownSheet: View {
                         .loadingLine(while: model.isLoadingPage)
                 }
             }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
@@ -208,7 +205,6 @@ final class CategoryDrilldownModel {
     private let dateInterval: DateInterval
     private let currency: CurrencyCode
     private let dependencies: Dependencies
-    private let effectiveTransactionResolver = EffectiveTransactionResolver()
     private var calculator: AnalyticsCalculator?
     private let pageSize: Int
     enum Kind { case categories, cashflow }
@@ -406,13 +402,7 @@ final class CategoryDrilldownModel {
                 offset: loaded.rawOffset,
                 limit: pageSize
             )
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-                transactionIDs: Set(page.transactions.map(\.id))
-            )
-            let effective = effectiveTransactionResolver.applying(
-                annotations: annotations,
-                to: page.transactions
-            )
+            let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: page.transactions)
             let splits = try await dependencies.transactionSplitRepository.splitLines(
                 parentTransactionIDs: Set(effective.map(\.id))
             )

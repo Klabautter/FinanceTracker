@@ -68,24 +68,9 @@ struct MerchantNormalizerTests {
 
 @Suite("MerchantPipelineIntegration")
 struct MerchantPipelineIntegrationTests {
-    private final class BundleMarker {}
-
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
-    private func cardExportFixture() throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: "fixture_card_cashback", withExtension: "csv") else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture fehlt.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     @Test("Import setzt merchantID und kanonische Namen; Re-Import dupliziert Merchant nicht")
     func pipelineAssignsMerchants() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = ImportPipeline(
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
@@ -94,7 +79,7 @@ struct MerchantPipelineIntegrationTests {
             merchantRepository: dependencies.merchantRepository
         )
         let accountID = UUID()
-        let fileData = try cardExportFixture()
+        let fileData = try fixtureData("fixture_card_cashback")
 
         _ = try await pipeline.run(ImportFile(fileName: nil, data: fileData), into: accountID)
         _ = try await pipeline.run(ImportFile(fileName: nil, data: fileData), into: accountID)

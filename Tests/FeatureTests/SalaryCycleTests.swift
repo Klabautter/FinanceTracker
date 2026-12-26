@@ -8,10 +8,8 @@ import Testing
 struct SalaryCycleTests {
     @Test("Gehalt-zu-Gehalt-Budget rechnet über das Income-Intervall (#97/#118)")
     func salaryCycleInterval() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 20, hour: 12)))
         let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })
         let salaryIncomeID = UUID()
@@ -125,10 +123,8 @@ struct SalaryCycleTests {
 
     @Test("Nicht auflösbarer Gehaltszyklus fällt sichtbar auf den Kalendermonat zurück")
     func unavailableSalaryCycleShowsCalendarFallback() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 20, hour: 12)))
         let categoryID = UUID()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -174,10 +170,8 @@ struct SalaryCycleTests {
 
     @Test("Gehalt überfällig: Ausgaben nach dem prognostizierten Termin zählen im offenen Zyklus")
     func overdueSalaryKeepsSpendingInOpenCycle() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         // Gehalt am 15.05. und 15.06.; das Juli-Gehalt ist am 17.07. noch offen.
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 7, day: 17, hour: 12)))
         let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })

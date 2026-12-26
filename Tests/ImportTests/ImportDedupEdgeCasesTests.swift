@@ -5,18 +5,8 @@ import Testing
 
 @Suite("ImportDedupEdgeCases")
 struct ImportDedupEdgeCasesTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func pipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
-        )
+        ImportPipeline.withRulesAndBatches(dependencies)
     }
 
     private var janCSV: Data {
@@ -41,7 +31,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("a) Gleiche CSV 2x → 2. Mal 100% Duplikate, 0 Inserts, FileHash-Warnung")
     func sameFileTwiceIsFullyDuplicateWithReplayWarning() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
         let file = ImportFile(fileName: "jan.csv", data: janCSV)
@@ -73,7 +63,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("b) Jan drin, dann Dez+Jan+Feb → nur Dez+Feb neu, Jan Duplicates")
     func overlappingMonthsOnlyImportNewRows() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
 
@@ -98,7 +88,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("c) Gleiche Zeilen in anderem Account sind KEINE Duplikate")
     func sameRowsInDifferentAccountAreNotDuplicates() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountA = UUID()
         let accountB = UUID()
@@ -125,11 +115,8 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("e) booked-Datum >7 Tage verschoben → neuer Insert (Reconciler-Limit)")
     func bookedBeyondSevenDaysIsNewInsert() async throws {
-        let dependencies = try makeDependencies()
-        let pipe = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipe = ImportPipeline.transactionsOnly(dependencies, providers: [])
         let accountID = UUID()
         let pendingAt = bookedDate("2026-08-10T09:00:00Z")
         let bookedLate = bookedDate("2026-08-20T09:00:00Z") // +10 Tage > 7-Tage-Limit
@@ -175,7 +162,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("Bankabruf übernimmt die schon per Datei importierte Buchung, Nutzerdaten bleiben")
     func bankSyncAdoptsFileTransaction() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let csvPipe = ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
@@ -234,7 +221,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("Dieselbe Buchung aus anderer Quelle wird übersprungen und gezählt")
     func crossSourceHintAppearsInPreview() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
 
         // Bestand aus anderer Quelle direkt anlegen (openBanking).
@@ -294,7 +281,7 @@ struct ImportDedupEdgeCasesTests {
 
     @Test("PDF und CSV derselben Karte: abweichendes Datum und Händlertext werden erkannt")
     func crossSourceToleratesDateAndTextVariants() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         let paidAt = bookedDate("2026-08-05T12:00:00Z")
         // Bestand aus einem PDF-Auszug (gleiche Quelle „Datei-Import“,
@@ -350,7 +337,7 @@ struct ImportDedupEdgeCasesTests {
 extension ImportDedupEdgeCasesTests {
     @Test("Gleiche Datei mit geänderter Textaufteilung wird pro Vorkommen erkannt, eine gelöschte Zeile bleibt importierbar")
     func replayAfterTextReflow() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
         let file = ImportFile(fileName: "rows.csv", data: Data("""
@@ -381,7 +368,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Alter Import mit Valuta als Buchungstag wird erst nach Bestätigung korrigiert und lässt sich zurücknehmen")
     func replayAfterDateFix() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
         let file = ImportFile(fileName: "value.csv", data: Data("""
@@ -429,7 +416,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Die identische alte Kartendatei erkennt auch stornierte Zeilen beim Wechsel zum allgemeinen Reader")
     func legacyCancelledReplay() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
         let file = ImportFile(fileName: "card.csv", data: Data("""
@@ -500,7 +487,7 @@ extension ImportDedupEdgeCasesTests {
         "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,,booked"
     ])
     func cardOriginalAmountMatches(line: String) async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         try await seedStatement(dependencies, accountID: accountID,
                                 rows: [("Example Cinema", -12.37, .usd, 9.40, .eur)])
@@ -525,7 +512,7 @@ extension ImportDedupEdgeCasesTests {
         "2026-11-03,Card purchase,Other Example Cinema Store,-9.40,EUR,9.40,EUR,0000,booked"
     ])
     func cardOriginalAmountConflictsStaySeparate(line: String) async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         try await seedStatement(dependencies, accountID: accountID,
                                 rows: [("Example Cinema", -12.37, .usd, 9.40, .eur)])
@@ -539,7 +526,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Zwei gleich passende Abrechnungszeilen werden nicht geraten")
     func ambiguousCardOriginalStaysSeparate() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         try await seedStatement(dependencies, accountID: accountID, rows: [
             ("Example Cinema", -12.37, .usd, 9.40, .eur),
@@ -564,7 +551,7 @@ extension ImportDedupEdgeCasesTests {
         ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.20,GBP,0000,booked", true)
     ])
     func directCardPayment(line: String, matches: Bool) async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         try await seedStatement(dependencies, accountID: accountID,
                                 rows: [("Example Bakery", -5.00, .eur, nil, nil)])
@@ -581,7 +568,7 @@ extension ImportDedupEdgeCasesTests {
         ("2026-11-03,Card purchase,Example Bakery,-5.00,EUR,4.20,CHF,0000,booked", false)
     ])
     func directCardPaymentOriginalConflict(line: String, matches: Bool) async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         try await seedStatement(dependencies, accountID: accountID,
                                 rows: [("Example Bakery", -5.00, .eur, 4.20, CurrencyCode("GBP"))])
@@ -593,7 +580,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Gemeinsame Orts- oder Kartenzusätze machen verschiedene Händler nicht gleich, Teilwörter auch nicht")
     func metadataAndPartialWordsDoNotMatch() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         let batch = ImportBatch(providerIdentifier: "generic", sourceRaw: TransactionSource.genericCSV.rawValue,
                                 fileName: "statement.pdf", fileHashSHA256: UUID().uuidString,
@@ -626,7 +613,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Dieselbe Transaktions-ID auf einer anderen Karte wird nicht still zusammengeführt")
     func collidingIDOnOtherCard() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipe = pipeline(dependencies)
         let accountID = UUID()
         let id = "6F1C2B4A-0000-4000-8000-000000000001"
@@ -648,7 +635,7 @@ extension ImportDedupEdgeCasesTests {
 
     @Test("Gespeichert werden nur die ausdrücklich gekürzten Endziffern, nie eine ganze Kartennummer")
     func onlyCardEndingIsStored() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let accountID = UUID()
         let file = cardCSV(
             "2026-11-03,Card purchase,Example Cinema,-9.40,EUR,9.40,EUR,XXXX XXXX XXXX 0000,booked",

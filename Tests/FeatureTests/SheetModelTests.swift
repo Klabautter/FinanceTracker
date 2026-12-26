@@ -8,14 +8,9 @@ import Testing
 @MainActor
 @Suite("SheetModels")
 struct SheetModelTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     /// Store mit einer Ausgabenkategorie (der In-Memory-Store startet leer).
     private func makeDependenciesWithCategory() async throws -> (AppDependencies, FinanceTracker.Category) {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let category = FinanceTracker.Category(name: "Haushalt", systemIconName: "house")
         try await dependencies.categoryRepository.upsert([category])
         return (dependencies, category)
@@ -60,7 +55,7 @@ struct SheetModelTests {
 
     @Test("Regel-Editor: ohne Wert kein Speichern")
     func ruleBuilderRejectsEmptyValue() async throws {
-        let model = RuleBuilderModel(dependencies: try makeDependencies())
+        let model = RuleBuilderModel(dependencies: try AppDependencies.inMemory())
         await model.loadCategories()
         model.conditionValue = "   "
         #expect(model.canSave == false)
@@ -104,7 +99,7 @@ struct SheetModelTests {
 
     @Test("Zahlungsplan: Detail zeigt denselben nächsten Termin wie die Liste")
     func fixkostenDetailUsesListNextDueDate() throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let planned = Date(timeIntervalSince1970: 1_790_000_000)
         let listed = Date(timeIntervalSince1970: 1_792_600_000)
         var commitment = RecurringCommitment(
@@ -122,7 +117,7 @@ struct SheetModelTests {
 
     @Test("Zahlungsplan: Zuordnen lädt Zahlungen neu, ohne ungespeicherte Eingaben zu überschreiben")
     func fixkostenAssignKeepsEdits() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let commitment = RecurringCommitment(
             name: "Strom", merchantKey: "STROMANBIETER", direction: .expense, cadence: .monthly,
             amountPolicy: .fixed, expectedAmount: 60, currency: .eur
@@ -150,7 +145,7 @@ struct SheetModelTests {
 
     @Test("Belege: ablegen, auflisten, löschen; Datei liegt im Belegordner")
     func attachmentsRoundTrip() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let txn = transaction()
         try await dependencies.transactionRepository.upsert([txn])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("AttachmentModel-\(UUID().uuidString)")

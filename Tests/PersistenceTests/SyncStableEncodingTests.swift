@@ -10,14 +10,9 @@ import Testing
 @MainActor
 @Suite("Sync: stabile Kodierung")
 struct SyncStableEncodingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Unveränderte Daten ergeben bei jedem Lesen denselben Sync-Prüfwert")
     func snapshotHashesAreStable() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         let other = Account(name: "Karte", type: .creditCard, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([account, other])

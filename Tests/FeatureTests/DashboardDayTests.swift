@@ -7,11 +7,7 @@ import Testing
 @MainActor
 @Suite("Tagesauswahl der Übersicht")
 struct DashboardDayTests {
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Vienna")!
-        return calendar
-    }()
+    private let calendar = Calendar.vienna
 
     private func date(_ month: Int, _ day: Int, hour: Int = 0) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!

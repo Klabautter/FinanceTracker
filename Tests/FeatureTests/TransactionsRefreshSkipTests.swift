@@ -10,14 +10,9 @@ import Testing
 @MainActor
 @Suite("TransactionsRefreshSkip")
 struct TransactionsRefreshSkipTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Monats-Drilldown bewahrt Konten-, Kategorien- und Quellenfilter und lässt sich entfernen")
     func inheritedAnalyticsScope() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Scope", type: .checking, currency: .eur, source: .demo)
         try await dependencies.accountRepository.upsert([account])
         let date = Date()
@@ -53,7 +48,7 @@ struct TransactionsRefreshSkipTests {
 
     @Test("Nach Refresh und eigenem Edit sind Revisionen identisch (Skip), externer Bump weicht ab (Refresh)")
     func localEditsSkipExternalChangesRefresh() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([

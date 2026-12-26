@@ -7,12 +7,8 @@ import Testing
 /// Cashback und Gebühren in eigener Spalte, vorzeichenbehaftete Beträge.
 @Suite("CardUSDLocalExport")
 struct CardUSDLocalExportTests {
-    private final class BundleMarker {}
-
     private func fixture() throws -> ImportFile {
-        let bundle = Bundle(for: BundleMarker.self)
-        let url = try #require(bundle.url(forResource: "fixture_card_usd_local", withExtension: "csv"))
-        return ImportFile(fileName: "card.csv", data: try Data(contentsOf: url))
+        ImportFile(fileName: "card.csv", data: try fixtureData("fixture_card_usd_local"))
     }
 
     @Test("Aufladung ist Umbuchung, Cashback ist Cashback, Gebühr eigene Buchung, Euro-Betrag als Original")
@@ -69,10 +65,7 @@ struct CardUSDLocalExportTests {
     func pipelineToAnalytics() async throws {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .usd)
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository
-        )
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
         let result = try await pipeline.run(fixture(), into: UUID())
         #expect(result.importedCount == 6)
 

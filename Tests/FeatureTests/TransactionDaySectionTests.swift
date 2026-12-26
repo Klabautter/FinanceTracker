@@ -5,11 +5,7 @@ import Testing
 
 @Suite("TransactionDaySection")
 struct TransactionDaySectionTests {
-    private static var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Vienna") ?? .gmt
-        return calendar
-    }
+    private static var calendar: Calendar { .vienna }
 
     private static func date(_ day: Int, hour: Int = 12, month: Int = 11, year: Int = 2026) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour)) ?? .distantPast

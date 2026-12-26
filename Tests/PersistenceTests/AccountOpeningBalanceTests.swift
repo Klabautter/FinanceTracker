@@ -99,8 +99,7 @@ struct AccountOpeningBalanceTests {
     @Test("Kontenliste rechnet den Stand ab Stichtag, ohne Anfangsbestand bleibt er leer")
     @MainActor
     func accountsModelBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let stichtag = calendar.startOfDay(for: Date())
         let cash = Account(name: "Geldbeutel", type: .cash, currency: .eur, source: .manual, openingBalance: 100, openingBalanceDate: stichtag)

@@ -56,11 +56,6 @@ struct DecimalEditingTests {
     @Suite("BudgetEditSemantics")
     struct BudgetEditSemantics {
 
-        private func makeDependencies() throws -> AppDependencies {
-            let store = try SwiftDataStore(inMemory: true)
-            return AppDependencies.make(container: store.container, baseCurrency: .eur)
-        }
-
         /// Frische Stores starten ohne Kategorien: Tests legen ihre eigene an.
         private func insertCategory(_ dependencies: AppDependencies, name: String) async throws -> FinanceTracker.Category {
             let category = FinanceTracker.Category(name: name, systemIconName: "cart", colorToken: .blue)
@@ -70,7 +65,7 @@ struct DecimalEditingTests {
 
         @Test("Edit behält bestehende Currency bei (kein stilles Überschreiben, §32)")
         func currencyNotSilentlyOverwritten() async throws {
-            let dependencies = try makeDependencies()
+            let dependencies = try AppDependencies.inMemory()
             let category = try await insertCategory(dependencies, name: "USD-Kategorie")
             let usdBudget = Budget(
                 name: "US-Abo-Budget",

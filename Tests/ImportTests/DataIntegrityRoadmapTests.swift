@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -9,20 +10,6 @@ import Testing
 /// und manuelle Zahlungspläne werden nicht doppelt gezählt.
 @Suite("DataIntegrityRoadmap")
 struct DataIntegrityRoadmapTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
-        )
-    }
-
     private let csv = """
     timestamp,type,description,status,amount,currency
     2026-08-20 12:00:00 UTC,card_spend,SPAR DANKT,CLEARED,33.08,EUR
@@ -32,10 +19,10 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Rückgängig entfernt Anmerkung, Split und Beleg-Metadaten; das Backup bleibt gültig")
     func undoRemovesDependentsAndKeepsBackupRestorable() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
-        _ = try await makePipeline(dependencies).run(ImportFile(fileName: nil, data: Data(csv.utf8)), into: account.id)
+        _ = try await ImportPipeline.withRulesAndBatches(dependencies).run(ImportFile(fileName: nil, data: Data(csv.utf8)), into: account.id)
 
         let imported = try #require(await dependencies.transactionRepository.transactions(matching: TransactionQuery()).first)
         try await attachDependents(to: imported, dependencies)
@@ -72,32 +59,18 @@ struct DataIntegrityRoadmapTests {
         #expect(try await dependencies.transactionRepository.purgeOrphanedDependents() == 0)
     }
 
-    @Test("Demo-Buchungen und „alle Buchungen“ löschen nehmen alles Abhängige mit")
+    @Test("„Alle Buchungen“ löschen nimmt alles Abhängige mit")
     func bulkDeletesRemoveDependents() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
-        func transaction(_ source: TransactionSource, _ id: String) -> Transaction {
-            Transaction(
-                accountID: account.id, source: source, externalID: id, status: .booked, kind: .purchase,
-                amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_790_000_000),
-                rawDescription: id, rawMerchantName: id, merchantDisplayName: id
-            )
-        }
-        let demo = transaction(.demo, "demo-1")
-        let real = transaction(.manual, "real-1")
-        try await dependencies.transactionRepository.upsert([demo, real])
-        try await attachDependents(to: demo, dependencies)
-        try await attachDependents(to: real, dependencies)
-
-        // Nur die Demo-Buchung verschwindet, samt ihrer Zeilen; die echte bleibt vollständig.
-        try await dependencies.transactionRepository.deleteAllDemoTransactions()
-        let remaining = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        #expect(remaining.map(\.id) == [real.id])
-        #expect(try await dependencies.transactionAnnotationRepository.annotations().map(\.transactionID) == [real.id])
-        #expect(try await dependencies.transactionSplitRepository.allSplitLines().map(\.parentTransactionID) == [real.id])
-        #expect(try await dependencies.transactionAttachmentRepository.allAttachments().map(\.transactionID) == [real.id])
-        #expect(try await dependencies.transactionRepository.purgeOrphanedDependents() == 0)
+        let transaction = Transaction(
+            accountID: account.id, source: .manual, externalID: "real-1", status: .booked, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            rawDescription: "real-1", rawMerchantName: "real-1", merchantDisplayName: "real-1"
+        )
+        try await dependencies.transactionRepository.upsert([transaction])
+        try await attachDependents(to: transaction, dependencies)
 
         try await dependencies.transactionRepository.deleteAll()
         #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).isEmpty)
@@ -122,7 +95,7 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Reparatur entfernt verwaiste Zeilen früherer Rückgängig-Läufe")
     func purgeRemovesOrphans() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let missingTransaction = UUID()
         try await dependencies.transactionAnnotationRepository.upsert([
             TransactionAnnotation(transactionID: missingTransaction, note: "Rest")
@@ -141,7 +114,7 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Backup gelingt, nachdem Budget, Tag und Konto gelöscht wurden")
     func backupSurvivesDeletingReferencedItems() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let kept = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let deleted = Account(name: "Alt", type: .cash, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([kept, deleted])
@@ -176,7 +149,7 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Start-Reparatur räumt Betragshistorie ohne Budget und gelöschte Tags weg")
     func repairRemovesDanglingReferences() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         var tagged = Transaction(
@@ -340,8 +313,7 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Manuelles Gehalt ohne Händler wird in der Prognose nicht doppelt gezählt")
     func keylessSalaryCountsOnce() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let calendar = Calendar.berlin
         let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!
         let period = DateInterval(start: start, end: calendar.date(byAdding: .month, value: 1, to: start)!)
         let now = calendar.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: 12))!
@@ -401,21 +373,20 @@ struct DataIntegrityRoadmapTests {
 
     @Test("Kontostand: unlesbarer Betrag wirft statt die Zeile zu überspringen")
     func balanceRejectsCorruptRow() async throws {
-        let dependencies = try makeDependencies()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
-        let broken = BrokenMovementRepository(
-            base: dependencies.transactionRepository,
-            rows: [AccountMovementRow(accountID: account.id, amountValue: "kaputt", currencyRaw: "EUR", statusRaw: "booked", date: Date())]
-        )
-        let loader = LoadAccountBalances(accountRepository: dependencies.accountRepository, transactionRepository: broken)
-        await #expect(throws: AccountBalanceLoadError.self) { _ = try await loader.execute() }
-    }
-}
+        try await dependencies.transactionRepository.upsert([Transaction(
+            accountID: account.id, source: .manual, amount: Money(amount: -5, currency: .eur), bookedAt: Date()
+        )])
+        let context = ModelContext(store.container)
+        try #require(try context.fetch(FetchDescriptor<SDTransactionEntity>()).first).amountValue = "kaputt"
+        try context.save()
 
-/// Liefert feste Bewegungszeilen, alles andere vom echten Repository.
-private struct BrokenMovementRepository: ForwardingTransactionRepository {
-    let base: any TransactionRepository
-    let rows: [AccountMovementRow]
-    func accountMovementRows() async throws -> [AccountMovementRow] { rows }
+        let loader = LoadAccountBalances(
+            accountRepository: dependencies.accountRepository,
+            transactionRepository: dependencies.transactionRepository
+        )
+        await #expect(throws: PersistenceDecodingError.self) { _ = try await loader.execute() }
+    }
 }

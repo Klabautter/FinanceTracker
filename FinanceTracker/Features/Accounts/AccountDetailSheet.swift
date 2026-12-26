@@ -3,7 +3,6 @@ import SwiftUI
 /// Account-Detail (Roadmap #136–138): Quelle, Sync-Status, Währung,
 /// Netto-Bewegung und die letzten Transaktionen.
 struct AccountDetailSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository
 
     let connectionName: String?

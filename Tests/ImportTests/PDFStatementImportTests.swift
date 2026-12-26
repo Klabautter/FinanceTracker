@@ -217,15 +217,7 @@ struct PDFStatementImportTests {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: baseCurrency)
         try await dependencies.accountRepository.upsert([account])
-        return (dependencies, ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        ))
+        return (dependencies, ImportPipeline.complete(dependencies))
     }
 
     @Test("Kontostand aus dem Kopf eines PDF-Auszugs wird beim Import übernommen")

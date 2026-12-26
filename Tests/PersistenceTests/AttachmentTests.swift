@@ -6,14 +6,9 @@ import Testing
 @MainActor
 @Suite("Attachments")
 struct AttachmentsTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Persistenz: Attachments je Transaktion laden/löschen")
     func persistencePerTransaction() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)

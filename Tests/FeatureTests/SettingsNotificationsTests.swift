@@ -25,8 +25,7 @@ struct SettingsNotificationsTests {
     }
 
     private func makeModel(granted: Bool, defaults: UserDefaults? = nil) throws -> (SettingsModel, MockNotificationService, UserDefaults) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let service = MockNotificationService(granted: granted)
         let suite = defaults ?? isolatedDefaults()
         let model = SettingsModel(dependencies: dependencies, defaults: suite, notificationService: service)
@@ -69,8 +68,7 @@ struct SettingsNotificationsTests {
 
     @Test("Mitteilungen berücksichtigen abweichenden Budgetstart statt nur Kalendermonate")
     func customPeriodUsesSharedPipeline() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 9, day: 10))!
         let account = Account(name: "Test", type: .checking, currency: .eur, source: .manual)
@@ -117,8 +115,7 @@ struct SettingsNotificationsTests {
 
     @Test("Fixkosten-Hinweis folgt dem nächsten Termin aus der letzten Zahlung, nicht der veralteten Planung")
     func commitmentNoticeUsesNextDueDateFromPayments() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 13, hour: 9))!
         let lastPayment = calendar.date(from: DateComponents(year: 2026, month: 10, day: 15, hour: 12))!
@@ -169,8 +166,7 @@ struct SettingsNotificationsTests {
 
     @Test("Eine Bankstörung meldet sich einmal und nach der Behebung erneut; selbst getrennt bleibt still")
     func syncIssueOncePerOccurrence() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let defaults = isolatedDefaults()
         defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)

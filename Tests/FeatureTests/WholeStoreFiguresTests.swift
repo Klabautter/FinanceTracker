@@ -12,10 +12,8 @@ import Testing
 struct WholeStoreFiguresTests {
     @Test("Gestreamte Stände und Prüfzahl gleichen dem Gesamtpfad")
     func streamedFiguresMatchWholeStore() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         let openingDate = try #require(calendar.date(byAdding: .day, value: -400, to: now))
         let giro = Account(
@@ -98,7 +96,7 @@ struct WholeStoreFiguresTests {
         let expectedBalances = try await LoadAccountBalances(
             accountRepository: dependencies.accountRepository,
             transactionRepository: dependencies.transactionRepository
-        ).execute(converter: converter, calendar: calendar, knownMovements: all.map(AccountMovementRow.init(transaction:)))
+        ).execute(converter: converter, calendar: calendar)
         let expectedLiquidity = LiquidityCalculator(baseCurrency: .eur, converter: converter)
             .overview(of: expectedBalances.active)
 

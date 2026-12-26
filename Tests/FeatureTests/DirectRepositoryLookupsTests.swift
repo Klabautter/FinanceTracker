@@ -8,14 +8,9 @@ import Testing
 @Suite("DirectRepositoryLookups")
 struct DirectRepositoryLookupsTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("account(id:) liefert gezielt und nil bei Unbekannt")
     func directLookups() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -30,7 +25,7 @@ struct DirectRepositoryLookupsTests {
 
     @Test("Category-Usage-Counts zählen Zuordnungen ohne Full-Domain-Load")
     func categoryUsageCounts() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])

@@ -6,14 +6,9 @@ import Testing
 @MainActor
 @Suite("Tags")
 struct TagsTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Tag CRUD: erstellen, laden, umbenennen, Farbe ändern")
     func tagCRUD() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let tag = Tag(name: "Urlaub 2026", colorToken: .teal)
         try await dependencies.tagRepository.upsert([tag])
@@ -39,8 +34,7 @@ struct TagsTests {
 struct TagFilterModeTests {
     @Test("ALL-Modus verlangt alle gewählten Tags, ANY nur eines")
     func anyVsAll() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([

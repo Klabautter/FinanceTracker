@@ -7,11 +7,7 @@ import Testing
 /// Kauf/Gebühr, deterministische Pending→Booked-Reconciliation.
 @Suite("Prio3 Domain-Konsistenz")
 struct Prio3DomainTests {
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     private var period: DateInterval {
         let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!

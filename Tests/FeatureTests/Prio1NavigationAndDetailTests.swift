@@ -10,11 +10,6 @@ import Testing
 @Suite("Prio1NavigationAndDetail")
 struct Prio1NavigationAndDetailTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func expense(
         account: Account,
         categoryID: UUID? = nil,
@@ -23,11 +18,9 @@ struct Prio1NavigationAndDetailTests {
         merchant: String = "Händler"
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: account.id,
             source: source,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -Decimal(10), currency: .eur),
             bookedAt: bookedAt,
@@ -79,7 +72,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Drilldown mehrerer Kategorien zeigt deren Buchungen, keine unkategorisierten")
     func multiCategoryDrilldownExcludesUncategorized() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         try await dependencies.accountRepository.upsert([account])
         let books = Category(name: "Bücher", systemIconName: "book")
@@ -141,7 +134,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Deep-Link auf eine Buchung hinter der ersten Seite lädt sie einzeln nach")
     func focusLoadsTransactionBeyondFirstPage() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
         let model = TransactionsModel(dependencies: dependencies)
         await model.refresh()
@@ -165,7 +158,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Deep-Link auf eine von der Suche verdeckte Buchung setzt die Suche zurück")
     func focusClearsHidingSearch() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         try await dependencies.accountRepository.upsert([account])
         let bakery = expense(account: account, merchant: "Bäckerei")
@@ -185,7 +178,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Deep-Link auf eine unbekannte Buchung meldet einen Fehler statt still nichts")
     func focusUnknownTransaction() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: dependencies)
         await model.refresh()
         let result = await model.focus(transactionID: UUID())
@@ -198,7 +191,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Einzel-Detail bleibt nach refresh() bei seiner Buchung statt Seite 1")
     func singleTransactionSurvivesRefresh() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let model = TransactionsModel(dependencies: dependencies)
@@ -216,7 +209,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Löschen im Einzel-Detail markiert die Buchung als gelöscht (kein endloser Spinner)")
     func deletionInSingleContext() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
         let model = TransactionsModel(dependencies: dependencies)
         await model.load(transactionID: oldest.id)
@@ -237,7 +230,7 @@ struct Prio1NavigationAndDetailTests {
 
     @Test("Gebundenes iOS-Detail bleibt nach einem Neuladen auflösbar")
     func pinnedListTransactionSurvivesRefresh() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
         let model = TransactionsModel(dependencies: dependencies)
         await model.refresh()

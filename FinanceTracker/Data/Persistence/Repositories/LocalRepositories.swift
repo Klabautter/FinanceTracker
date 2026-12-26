@@ -304,10 +304,6 @@ final class LocalTransactionRepository: TransactionRepository {
     func deleteAll() async throws {
         try await persistence.deleteAllTransactions()
     }
-
-    func deleteAllDemoTransactions() async throws {
-        try await persistence.deleteAllDemoTransactions()
-    }
 }
 
 final class LocalTransactionAnnotationRepository: TransactionAnnotationRepository {
@@ -431,10 +427,6 @@ final class LocalAccountRepository: AccountRepository {
 
     func deleteAccountWithTransactions(id: UUID) async throws {
         try await persistence.deleteAccountWithTransactions(accountID: id)
-    }
-
-    func deleteAllDemoAccounts() async throws {
-        try await persistence.deleteAllDemoAccounts()
     }
 
     func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {

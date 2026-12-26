@@ -329,10 +329,7 @@ final class PocketsModel {
         guard !transactionIDs.isEmpty else { return [:] }
 
         let raw = try await dependencies.transactionRepository.transactions(ids: transactionIDs)
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: transactionIDs
-        )
-        let effective = effectiveResolver.applying(annotations: annotations, to: raw)
+        let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: raw)
         let transactionsByID = Dictionary(uniqueKeysWithValues: effective.map { ($0.id, $0) })
         var grouped: [UUID: [Transaction]] = [:]
         for override in excluded {

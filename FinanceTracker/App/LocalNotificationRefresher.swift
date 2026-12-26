@@ -10,7 +10,6 @@ import Foundation
 /// Zukunft, ist der Hinweis erst eingeplant und lässt sich noch ändern.
 @MainActor
 struct LocalNotificationRefresher {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasConnectionRepository & HasFxRateProvider & HasNotificationScheduler & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     static let enabledKey = "localNotificationsEnabled"
@@ -106,10 +105,7 @@ struct LocalNotificationRefresher {
         var query = TransactionQuery()
         query.dateInterval = DateInterval(start: historyStart, end: historyEnd)
         let rows = try await dependencies.transactionRepository.transactions(matching: query)
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: Set(rows.map(\.id))
-        )
-        let history = EffectiveTransactionResolver().applying(annotations: annotations, to: rows)
+        let history = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: rows)
         let occurrencesByCommitment = Dictionary(
             grouping: try await dependencies.recurringCommitmentRepository.allOccurrences(),
             by: \.commitmentID

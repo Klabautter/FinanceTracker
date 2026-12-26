@@ -10,8 +10,7 @@ import Testing
 struct EnableBankingReauthDuplicateTests {
     @Test("Doppelte werden zusammengeführt: Nutzerdaten bleiben, Absender kommt neu")
     func mergesDuplicates() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([account])
         let day = try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 8, day: 31)))
@@ -52,8 +51,7 @@ struct EnableBankingReauthDuplicateTests {
 
     @Test("Gleiche Referenz, aber anderer Betrag: nicht verschmelzen")
     func keepsDifferentBookings() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([account])
         let day = Date()

@@ -62,7 +62,6 @@ struct AnalyticsScope: Hashable, Sendable {
 @MainActor
 @Observable
 final class AnalyticsModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     enum DateRange: String, CaseIterable, Identifiable {
@@ -109,7 +108,6 @@ final class AnalyticsModel {
 
     let dependencies: Dependencies
     private let calendar: Calendar
-    private let effectiveTransactionResolver = EffectiveTransactionResolver()
 
     private(set) var snapshot: AnalyticsSnapshot?
     private(set) var previousSnapshot: AnalyticsSnapshot?
@@ -611,10 +609,7 @@ final class AnalyticsModel {
 
     private func fetchTransactions(query: TransactionQuery) async throws -> [Transaction] {
         let transactions = try await dependencies.transactionRepository.transactions(matching: query)
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: Set(transactions.map(\.id))
-        )
-        return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
+        return try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: transactions)
     }
 
     /// Roadmap #92: Vergleichszeitraum vor `current`.

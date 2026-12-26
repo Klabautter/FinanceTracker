@@ -125,7 +125,6 @@ enum BackupError: Error, Equatable, LocalizedError {
 /// gekapselt, Encoding/Package-Bau detached). MainActor sieht nur den
 /// UI-Progress.
 enum BackupService {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     /// - Parameter validate: Nur Tests schalten die Prüfung ab, um gezielt

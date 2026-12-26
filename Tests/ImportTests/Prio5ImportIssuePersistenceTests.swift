@@ -8,25 +8,8 @@ import Testing
 /// (#18), im Blob `mutationsJSON` (Altform: Array, neue Form: Objekt mit Version).
 @Suite("Prio5 Import Issue Persistence")
 struct Prio5ImportIssuePersistenceTests {
-    private final class BundleMarker {}
-
-    private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
-    }
-
     private func fixture(_ name: String) throws -> ImportFile {
-        let url = try #require(Bundle(for: BundleMarker.self).url(forResource: name, withExtension: "csv"))
-        return ImportFile(fileName: "\(name).csv", data: try Data(contentsOf: url))
-    }
-
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
-        )
+        ImportFile(fileName: "\(name).csv", data: try fixtureData(name))
     }
 
     private func transaction(accountID: UUID) -> Transaction {
@@ -62,7 +45,7 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("Altform (reines Array) liest sich ohne Gründe, Rückgängig funktioniert weiter")
     func legacyArrayBlobDecodesAndRollsBack() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let txn = transaction(accountID: UUID())
         try await dependencies.transactionRepository.upsert([txn])
         let mutation = ImportMutation(transactionID: txn.id, kind: .inserted, previousSnapshot: nil)
@@ -88,7 +71,7 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("Neue Form trägt Mutationen und Gründe hin und zurück; ohne Gründe bleibt die Altform")
     func newFormRoundTrips() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let mutation = ImportMutation(transactionID: UUID(), kind: .inserted, previousSnapshot: nil)
         let issues = [
             ImportBatchRowIssue(rowIndex: 2, reason: "Datum konnte nicht erkannt werden"),
@@ -126,7 +109,7 @@ struct Prio5ImportIssuePersistenceTests {
             #expect(throws: field) { _ = try ImportBatchPayload.decode(data) }
         }
 
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let txn = transaction(accountID: UUID())
         try await dependencies.transactionRepository.upsert([txn])
         let context = ModelContext(store.container)
@@ -146,11 +129,11 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("CSV mit fehlerhaften Zeilen: Gründe werden gespeichert und frisch gelesen; Rückgängig entfernt sie")
     func committedCSVPersistsIssues() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 
-        let result = try await makePipeline(dependencies).run(try fixture("fixture_failing_rows"), into: account.id)
+        let result = try await ImportPipeline.withRulesAndBatches(dependencies).run(try fixture("fixture_failing_rows"), into: account.id)
         #expect(result.totalRows == 5)
         #expect(result.importedCount == 3)
         #expect(result.failedCount == 2)
@@ -172,7 +155,7 @@ struct Prio5ImportIssuePersistenceTests {
     @Test("Das Import-Model lädt die Gründe eines gespeicherten Imports; ein fehlender Import ist leer")
     @MainActor
     func modelLoadsIssueDetail() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let issues = [ImportBatchRowIssue(rowIndex: 3, reason: "Gebühr konnte nicht erkannt werden")]
         let stored = batch(failedCount: 1, rowIssues: issues)
         try await dependencies.importBatchRepository.upsert([stored])
@@ -192,7 +175,7 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("Gekürzt werden nur die gespeicherten Gründe; failedCount bleibt die wahre Zahl")
     func truncationKeepsTotal() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let total = ImportBatch.maxStoredRowIssues + 50
         let issues = (1...total).map { ImportBatchRowIssue(rowIndex: $0, reason: "Grund \($0)") }
         let original = batch(failedCount: total, rowIssues: issues)
@@ -243,7 +226,7 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("Ein Datensatz ohne Gründe (älteres Gerät) löscht gespeicherte Gründe nicht")
     func olderSyncRecordKeepsStoredIssues() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let issues = [ImportBatchRowIssue(rowIndex: 5, reason: "Status „X“ ist unbekannt")]
         let withIssues = batch(failedCount: 1, rowIssues: issues)
         try await dependencies.importBatchRepository.upsert([withIssues])
@@ -258,7 +241,7 @@ struct Prio5ImportIssuePersistenceTests {
 
     @Test("Backup enthält die Gründe und bleibt gültig")
     func backupCarriesIssues() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let issues = [ImportBatchRowIssue(rowIndex: 2, reason: "Datum konnte nicht erkannt werden")]
         try await dependencies.importBatchRepository.upsert([batch(failedCount: 1, rowIssues: issues)])
 

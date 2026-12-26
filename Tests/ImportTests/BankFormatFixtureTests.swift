@@ -7,13 +7,10 @@ import Testing
 /// Vorzeichen, Zahl- und Datumsformate dürfen nie still falsch gelesen werden.
 @Suite("Bankformate")
 struct BankFormatFixtureTests {
-    private final class BundleMarker {}
     private let provider = GenericCSVProvider(fallbackCurrency: .eur)
 
     private func parse(_ name: String) async throws -> ProviderParseResult {
-        let bundle = Bundle(for: BundleMarker.self)
-        let url = try #require(bundle.url(forResource: name, withExtension: "csv"))
-        return try await provider.parse(ImportFile(fileName: "\(name).csv", data: Data(contentsOf: url)))
+        try await provider.parse(ImportFile(fileName: "\(name).csv", data: fixtureData(name)))
     }
 
     private func amounts(_ result: ProviderParseResult) -> [Decimal] {

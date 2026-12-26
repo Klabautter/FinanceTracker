@@ -6,11 +6,7 @@ import Testing
 /// Regel 28: Übersicht (Hero/Tempo), Kennzahlen, Analyse-Aufschlüsselungen
 /// und Budgets zeigen dieselben Nettoausgaben nach Erstattungen.
 struct NetSpendingConsistencyTests {
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
     private let calculator = AnalyticsCalculator(baseCurrency: .eur)
     private let accountID = UUID()
 

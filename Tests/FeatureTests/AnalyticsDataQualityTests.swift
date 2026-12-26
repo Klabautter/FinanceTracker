@@ -66,9 +66,8 @@ struct AnalyticsDataQualityTests {
     @Test("Analytics meldet Split-Read-Fehler statt einer unvollständigen Summe")
     func analyticsSplitReadFailureDoesNotProduceSnapshot() async throws {
         let baseDependencies = try await populatedDependencies()
-        let dependencies = replacing(
-            baseDependencies,
-            splitRepository: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
+        let dependencies = baseDependencies.replacing(
+            splits: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
         )
         let model = AnalyticsModel(dependencies: dependencies)
 
@@ -83,9 +82,8 @@ struct AnalyticsDataQualityTests {
     @Test("Analytics meldet Annotation-Read-Fehler statt Rohdaten als gültig auszugeben")
     func analyticsAnnotationReadFailureDoesNotProduceSnapshot() async throws {
         let baseDependencies = try await populatedDependencies()
-        let dependencies = replacing(
-            baseDependencies,
-            annotationRepository: FailingAnnotationRepository(base: baseDependencies.transactionAnnotationRepository)
+        let dependencies = baseDependencies.replacing(
+            annotations: FailingAnnotationRepository(base: baseDependencies.transactionAnnotationRepository)
         )
         let model = AnalyticsModel(dependencies: dependencies)
 
@@ -99,9 +97,8 @@ struct AnalyticsDataQualityTests {
     @Test("Dashboard meldet Split-Read-Fehler statt einer falschen Nullsumme")
     func dashboardSplitReadFailureDoesNotProduceSnapshot() async throws {
         let baseDependencies = try await populatedDependencies()
-        let dependencies = replacing(
-            baseDependencies,
-            splitRepository: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
+        let dependencies = baseDependencies.replacing(
+            splits: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
         )
         let model = DashboardModel(dependencies: dependencies)
 
@@ -113,8 +110,7 @@ struct AnalyticsDataQualityTests {
     }
 
     private func populatedDependencies() async throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let transaction = Transaction(
@@ -128,35 +124,5 @@ struct AnalyticsDataQualityTests {
         )
         try await dependencies.transactionRepository.upsert([transaction])
         return dependencies
-    }
-
-    private func replacing(
-        _ dependencies: AppDependencies,
-        annotationRepository: (any TransactionAnnotationRepository)? = nil,
-        splitRepository: (any TransactionSplitRepository)? = nil
-    ) -> AppDependencies {
-        AppDependencies(
-            transactionRepository: dependencies.transactionRepository,
-            transactionAnnotationRepository: annotationRepository ?? dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: splitRepository ?? dependencies.transactionSplitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: dependencies.baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler
-        )
     }
 }

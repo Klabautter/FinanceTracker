@@ -35,16 +35,11 @@ struct UITestStoreIsolationTests {
         #expect(count == 0)
     }
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     // MARK: - Vollständiger Reset
 
     @Test("Reset entfernt Budgets, History, Commitments, Occurrences, Tags, Splits, Connections, Batches")
     func resetRemovesAllFinanceData() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let fixture = DemoDataFactory.make()
         try await dependencies.accountRepository.upsert(fixture.accounts)
         try await dependencies.categoryRepository.upsert(fixture.categories)

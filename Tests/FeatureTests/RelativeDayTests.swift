@@ -5,11 +5,7 @@ import Testing
 
 @Suite("AppDateFormatter.relativeShortDay")
 struct RelativeDayTests {
-    private static var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Vienna") ?? .gmt
-        return calendar
-    }
+    private static var calendar: Calendar { .vienna }
     private static let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 12))!
     private static func day(_ d: Int, month: Int = 11, year: Int = 2026) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: d, hour: 9))!

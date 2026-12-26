@@ -10,14 +10,9 @@ import Testing
 @Suite("BudgetCurrencySafety")
 struct BudgetCurrencySafetyTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Übersichtssummen: EUR-Budget zählt, USD-Budget bleibt separat")
     func mixedOverviewSums() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let now = Date()
         // Captured before the budgets are created below. Existing spending in
         // the active period must still count toward a newly configured budget.
@@ -68,7 +63,7 @@ struct BudgetCurrencySafetyTests {
 
     @Test("Gesamtlimit im Kopf enthält den Übertrag wie die einzelnen Budgets")
     func headerTotalIncludesRolloverCarry() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let twoMonthsAgo = try #require(calendar.date(byAdding: .month, value: -2, to: Date()))
         // Ansparendes Budget, seit zwei Monaten ohne Ausgaben: Rest wandert weiter.

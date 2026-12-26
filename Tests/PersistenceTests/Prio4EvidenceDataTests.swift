@@ -9,11 +9,6 @@ import Testing
 struct Prio4EvidenceDataTests {
     private struct InjectedFailure: Error, Equatable {}
 
-    private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
-    }
-
     private func transaction(accountID: UUID, amount: Decimal, bookedAt: Date = Date(timeIntervalSince1970: 1_790_000_000)) -> Transaction {
         Transaction(
             accountID: accountID,
@@ -30,7 +25,7 @@ struct Prio4EvidenceDataTests {
 
     @Test("S3b: Ein bearbeitetes Budget trägt im Sync-Schnappschuss updatedAt, nicht createdAt")
     func editedBudgetSnapshotUsesUpdatedAt() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let created = Date(timeIntervalSince1970: 1_700_000_000)
         let edited = created.addingTimeInterval(86_400)
         let budget = Budget(name: "Lebensmittel", amount: 300, createdAt: created, updatedAt: edited)
@@ -67,7 +62,7 @@ struct Prio4EvidenceDataTests {
 
     @Test("D8: Ein Import mit unkodierbaren Rückgängig-Daten scheitert sichtbar und speichert nichts")
     func commitWithUnencodableMutationsThrows() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let txn = transaction(accountID: UUID(), amount: -12)
         let batch = unencodableBatch(for: txn)
 
@@ -83,7 +78,7 @@ struct Prio4EvidenceDataTests {
 
     @Test("D8: Upsert eines Batches mit unkodierbaren Rückgängig-Daten wirft, ohne Teil-Upsert")
     func upsertWithUnencodableMutationsThrows() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let good = ImportBatch(
             providerIdentifier: "generic", sourceRaw: "genericCSV", fileName: "ok.csv", fileHashSHA256: "ok",
             startedAt: Date(timeIntervalSince1970: 1_790_000_000), completedAt: Date(timeIntervalSince1970: 1_790_000_001),
@@ -114,7 +109,6 @@ struct Prio4EvidenceDataTests {
         func upsert(_ accounts: [Account]) async throws { try await base.upsert(accounts) }
         func deleteAll() async throws { try await base.deleteAll() }
         func deleteAccountWithTransactions(id: UUID) async throws { try await base.deleteAccountWithTransactions(id: id) }
-        func deleteAllDemoAccounts() async throws { try await base.deleteAllDemoAccounts() }
         func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {
             throw InjectedFailure()
         }
@@ -122,7 +116,7 @@ struct Prio4EvidenceDataTests {
 
     @Test("D9: Scheitert das Speichern des Kontostands, meldet das Ergebnis Flag und Warnung")
     func failedReportedBalanceIsSurfacedInResult() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
         let pipeline = ImportPipeline(

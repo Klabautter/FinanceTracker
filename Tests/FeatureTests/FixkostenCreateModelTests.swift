@@ -8,8 +8,7 @@ import Testing
 struct FixkostenCreateModelTests {
     @Test("Speichert den Plan mit gewähltem Händler; ohne Betrag nicht")
     func savesWithMerchant() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = FixkostenCreateModel(dependencies: dependencies)
         model.name = "Miete"
         #expect(!model.canSave)

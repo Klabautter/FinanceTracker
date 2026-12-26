@@ -41,25 +41,17 @@ struct LoadAccountBalances: Sendable {
 
     /// `converter` rechnet gemeldete Stände in fremder Währung um (sichtbar
     /// markiert); ohne ihn zählen sie nicht.
-    /// `knownMovements`: schon geladene Bewegungen (z. B. aus den leichten
-    /// Zeilen der Prüfzahl), damit der Bestand nicht zweimal gelesen wird.
     func execute(
         converter: CurrencyConverter? = nil,
-        calendar: Calendar = .current,
-        knownMovements: [AccountMovementRow]? = nil
+        calendar: Calendar = .current
     ) async throws -> AccountBalances {
         async let accountsTask = accountRepository.accounts()
-        let movements: [AccountMovementRow]
-        if let knownMovements {
-            movements = knownMovements
-        } else {
-            // Pushdown (Roadmap #179): Nur die für Bewegungen nötigen Felder
-            // laden statt aller vollständigen Transaktionen.
-            movements = try await transactionRepository.accountMovementRows()
-        }
+        // Pushdown (Roadmap #179): Nur die für Bewegungen nötigen Felder
+        // laden statt aller vollständigen Transaktionen.
+        let movements = try await transactionRepository.accountMovementRows()
         let accounts = try await accountsTask
         var accumulator = AccountMovementAccumulator(accounts: accounts)
-        for row in movements { try accumulator.add(row) }
+        for row in movements { accumulator.add(row) }
         return Self.balances(accounts: accounts, movements: accumulator, converter: converter, calendar: calendar)
     }
 
@@ -128,18 +120,11 @@ struct AccountMovementAccumulator: Sendable {
         accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
     }
 
-    mutating func add(_ row: AccountMovementRow) throws {
-        // Unlesbare Werte verfälschten den Stand still; sie werfen (§23).
-        guard let status = TransactionStatus(rawValue: row.statusRaw) else {
-            throw AccountBalanceLoadError.corruptRow(field: "status", raw: row.statusRaw)
-        }
-        guard status.isEffective else { return }
-        guard let amount = Decimal.strictPersistence(row.amountValue) else {
-            throw AccountBalanceLoadError.corruptRow(field: "amount", raw: row.amountValue)
-        }
-        guard let account = accountsByID[row.accountID] else { return }
+    mutating func add(_ row: AccountMovementRow) {
+        guard row.status.isEffective, let account = accountsByID[row.accountID] else { return }
 
-        let currency = CurrencyCode(row.currencyRaw)
+        let amount = row.amount.amount
+        let currency = row.amount.currency
         var entry = totalsByAccount[row.accountID] ?? (Decimal(0), [], 0)
         if currency == account.currency {
             entry.sum += amount
@@ -154,20 +139,14 @@ struct AccountMovementAccumulator: Sendable {
     }
 }
 
-/// Eine Buchungszeile lässt sich für den Kontostand nicht lesen.
-enum AccountBalanceLoadError: Error, Equatable, Sendable {
-    case corruptRow(field: String, raw: String)
-}
-
 extension AccountMovementRow {
     /// Bewegung aus einer (unannotierten) Buchung, gleiche Felder wie
     /// `TransactionRepository.accountMovementRows()`.
     init(transaction: Transaction) {
         self.init(
             accountID: transaction.accountID,
-            amountValue: "\(transaction.amount.amount)",
-            currencyRaw: transaction.amount.currency.rawValue,
-            statusRaw: transaction.status.rawValue,
+            amount: transaction.amount,
+            status: transaction.status,
             date: transaction.displayDate
         )
     }

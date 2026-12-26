@@ -52,8 +52,7 @@ struct WidgetSnapshotTests {
 
     @Test("Stand wird wie die Übersicht berechnet")
     func snapshotFromDashboard() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let category = FinanceTracker.Category(name: "Lebensmittel", systemIconName: "cart")
         try await dependencies.categoryRepository.upsert([category])
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)

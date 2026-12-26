@@ -8,11 +8,7 @@ struct RecurringSummaryCalculatorTests {
 
     private let calculator = RecurringSummaryCalculator()
 
-    private func calendar() -> Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }
+    private func calendar() -> Calendar { .berlin }
 
     private func monthInterval(year: Int, month: Int) -> DateInterval {
         let c = calendar()
@@ -209,14 +205,9 @@ struct RecurringSummaryCalculatorTests {
 @Suite("FixkostenModelSummary")
 struct FixkostenModelSummaryTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Model-Summary nutzt Cadence-Normalisierung und Currency-Separation")
     func modelSummary() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Calendar(identifier: .gregorian)
         let now = Date()
         // Deterministisch innerhalb des aktuellen Monats: "now + 3 Tage"

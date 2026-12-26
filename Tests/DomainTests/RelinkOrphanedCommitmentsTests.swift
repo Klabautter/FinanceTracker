@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("Fixkosten eines gelöschten Kontos")
 struct RelinkOrphanedCommitmentsTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func useCase(_ dependencies: AppDependencies) -> RelinkOrphanedCommitments {
         RelinkOrphanedCommitments(
             commitmentRepository: dependencies.recurringCommitmentRepository,
@@ -30,7 +25,7 @@ struct RelinkOrphanedCommitmentsTests {
 
     @Test("Fixkost wird auf das einzige Konto mit den Händler-Buchungen umgehängt")
     func relinksToRemainingAccount() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let remaining = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([remaining])
         let merchantID = UUID()
@@ -56,7 +51,7 @@ struct RelinkOrphanedCommitmentsTests {
 
     @Test("Mehrdeutig oder ohne Buchungen: bleibt unverändert und gilt als verwaist")
     func ambiguousStaysOrphaned() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let first = Account(name: "A", type: .checking, currency: .eur, source: .openBanking)
         let second = Account(name: "B", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([first, second])

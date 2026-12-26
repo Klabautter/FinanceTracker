@@ -140,8 +140,7 @@ struct ScreenGalleryRenderTests {
 
             // Leerzustände: frischer Store ohne Transaktionen, aber mit
             // Systemkategorien (wie nach „alles löschen").
-            let emptyStore = try SwiftDataStore(inMemory: true)
-            let emptyDependencies = AppDependencies.make(container: emptyStore.container, baseCurrency: .eur)
+            let emptyDependencies = try AppDependencies.inMemory()
             await SystemCatalogSeeder(dependencies: emptyDependencies).seedIfNeeded()
             for section in AppSection.allCases {
                 try await render(

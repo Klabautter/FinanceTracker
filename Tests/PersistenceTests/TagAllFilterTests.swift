@@ -9,11 +9,6 @@ import Testing
 @Suite("TagAllFilter")
 struct TagAllFilterTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func txn(
         accountID: UUID,
         merchant: String,
@@ -40,7 +35,7 @@ struct TagAllFilterTests {
 
     @Test("ALL über 600 Txns: Treffer auch jenseits der Seitengröße auf Seite 1, global vollständig")
     func tagAllBeyondPaginationBoundary() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "Urlaub")
         let t2 = Tag(name: "Dienstlich")
@@ -84,7 +79,7 @@ struct TagAllFilterTests {
 
     @Test("ANY vs ALL: ANY liefert Obermenge, ALL schneidet auf ID-Ebene")
     func anyVsAll() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "A")
         let t2 = Tag(name: "B")
@@ -117,7 +112,7 @@ struct TagAllFilterTests {
 
     @Test("Drei Tags: nur Txns mit allen dreien")
     func threeTagsAll() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "A")
         let t2 = Tag(name: "B")
@@ -143,7 +138,7 @@ struct TagAllFilterTests {
 
     @Test("Search + ALL und Category + ALL kombinieren korrekt")
     func combinationsWithAll() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "A")
         let t2 = Tag(name: "B")
@@ -184,7 +179,7 @@ struct TagAllFilterTests {
 
     @Test("Sort + ALL: Merchant-Sortierung global korrekt über die Treffermenge")
     func sortPlusAll() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "A")
         let t2 = Tag(name: "B")
@@ -218,7 +213,7 @@ struct TagAllFilterTests {
 
     @Test("Model-Level: ALL-Filter liefert vollständige Treffer ohne Client-Cap")
     func modelLevelAllFilterComplete() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let t1 = Tag(name: "Urlaub")
         let t2 = Tag(name: "Dienstlich")

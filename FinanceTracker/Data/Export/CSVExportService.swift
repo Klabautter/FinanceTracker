@@ -16,7 +16,6 @@ import Foundation
 /// `makeDocument` innerhalb von `BankSyncCoordinator.runExclusively` auf,
 /// damit das Paging keinen halb geschriebenen Abruf liest.
 enum CSVExportService {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasTagRepository & HasTransactionRepository
 
     /// Batch-Größe für den Streaming-Export (DB-Paging).

@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("BankSyncService")
 struct BankSyncServiceTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private let calendar = Calendar(identifier: .gregorian)
 
     private func remoteTxn(_ id: String, _ amount: String, day: Int, pending: Bool = false, merchant: String = "REWE MARKT") -> RemoteBankTransaction {
@@ -28,7 +23,7 @@ struct BankSyncServiceTests {
 
     @Test("Connect legt Bank-Accounts an, Sync importiert über die Pipeline")
     func connectAndSync() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [
             remoteTxn("T1", "-43.27", day: 20),
@@ -67,7 +62,7 @@ struct BankSyncServiceTests {
 
     @Test("BankSync persistiert kanonische Merchant-Identität, Alias und Kategorie")
     func syncUsesSharedMerchantAndRulePath() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         try await dependencies.ruleRepository.upsert(CategoryRule.defaultCatalog())
         let provider = MockBankDataProvider()
@@ -88,7 +83,7 @@ struct BankSyncServiceTests {
 
     @Test("BankSync kategorisiert Gehalt nur als positiven Beschreibungs-Treffer")
     func syncUsesSignedDescriptionRule() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         try await dependencies.ruleRepository.upsert(CategoryRule.defaultCatalog())
         let provider = MockBankDataProvider()
@@ -108,7 +103,7 @@ struct BankSyncServiceTests {
 
     @Test("Gebuchter Umsatz ohne jedes Datum wird bei keinem Provider mit dem Abrufzeitpunkt gespeichert")
     func bookedWithoutAnyDateFailsTheFetch() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await connect(service, provider: provider)
@@ -138,7 +133,7 @@ struct BankSyncServiceTests {
 
     @Test("Re-Sync erkennt alles als Duplikat, neue Zeile wird importiert")
     func reSyncDeduplicates() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -160,7 +155,7 @@ struct BankSyncServiceTests {
 
     @Test("Ein Sync pro Konto: Details nur einmal abgefragt (keine Doppel-Requests)")
     func accountDetailsFetchedOncePerSync() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -175,7 +170,7 @@ struct BankSyncServiceTests {
 
     @Test("Pending→Booked zwischen zwei Syncs wird reconciled statt dupliziert")
     func pendingToBookedAcrossSyncs() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("P1", "-18.30", day: 23, pending: true)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -208,7 +203,7 @@ struct BankSyncServiceTests {
 
     @Test("Re-Connect hängt das bestehende Konto an die neue Verbindung statt zu duplizieren")
     func reconnectRelinksSameProviderAccountID() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -230,7 +225,7 @@ struct BankSyncServiceTests {
 
     @Test("Session-übergreifende Provider-Account-IDs werden über den IBAN-Fingerprint dedupliziert")
     func reconnectRelinksViaIBANFingerprint() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -258,7 +253,7 @@ struct BankSyncServiceTests {
 
     @Test("Zwei Konten einer Verbindung mit denselben letzten vier Stellen bleiben getrennt")
     func sameLastFourDigitsAreNotMerged() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedRemoteAccounts = ["hash-1", "hash-2"].map {
             RemoteBankAccount(id: "uid-" + $0, providerAccountID: $0, ownerName: "Test User", maskedIBAN: "•••• 4821", currency: .eur)
@@ -275,7 +270,7 @@ struct BankSyncServiceTests {
 
     @Test("Verschiedene Konten (unterschiedliche masked IBAN) bleiben getrennt")
     func distinctAccountsAreNotMerged() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -300,7 +295,7 @@ struct BankSyncServiceTests {
 
     @Test("Ein angefragter Zeitraum geht als Startdatum an die Bank; das Ergebnis nennt die älteste gelieferte Buchung")
     func historyStartIsRequested() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-10.00", day: 20), remoteTxn("T2", "-5.00", day: 3)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -315,7 +310,7 @@ struct BankSyncServiceTests {
 
     @Test("Ohne angefragten Zeitraum entscheidet beim ersten Abruf die Bank")
     func firstSyncWithoutHistoryStart() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-10.00", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
@@ -326,7 +321,7 @@ struct BankSyncServiceTests {
 
     @Test("Neuanmeldung: Das Konto wird über die stabile Kennung wiedererkannt, nicht doppelt angelegt")
     func reauthReusesAccount() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let service = BankSyncService(dependencies: dependencies, provider: MockBankDataProvider())
         let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel")
 
@@ -351,7 +346,7 @@ struct BankSyncServiceTests {
 
     @Test("Konten mit alter Sitzungs-ID bekommen beim nächsten Abruf die stabile Kennung")
     func migratesSessionIDToStableID() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let service = BankSyncService(dependencies: dependencies, provider: MockBankDataProvider())
         let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel")
         let connection = try await service.connect(institution: institution, providerConnectionID: "s1")

@@ -6,14 +6,9 @@ import Testing
 @MainActor
 @Suite("AddTransaction")
 struct AddTransactionTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Kategorieauswahl passt zur Art: keine Einkünfte/Umbuchungen bei Ausgaben")
     func categoryOptionsFollowKind() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let model = AddTransactionModel(dependencies: dependencies)
         await model.load()
@@ -38,7 +33,7 @@ struct AddTransactionTests {
 
     @Test("Ausgabe wird mit negativem Betrag und source manual gespeichert")
     func saveExpense() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -70,7 +65,7 @@ struct AddTransactionTests {
     @Test("Betrag folgt der Sprache: „1.500“ ist auf Deutsch 1500, „1,500“ auf Englisch ebenso")
     func amountFollowsLocale() async throws {
         for (identifier, text) in [("de_DE", "1.500"), ("en_US", "1,500")] {
-            let dependencies = try makeDependencies()
+            let dependencies = try AppDependencies.inMemory()
             try await dependencies.accountRepository.upsert([
                 Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
             ])
@@ -95,7 +90,7 @@ struct AddTransactionTests {
 
     @Test("Einnahme wird mit positivem Betrag und kind income gespeichert")
     func saveIncome() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -121,7 +116,7 @@ struct AddTransactionTests {
 
     @Test("Validierung: ungültiger Betrag und fehlender Händler werden abgelehnt")
     func validation() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -147,7 +142,7 @@ struct AddTransactionTests {
 
     @Test("Tags und Notiz landen in der Annotation")
     func tagsGoToAnnotation() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -175,8 +170,7 @@ struct AddTransactionTests {
 struct ManualTransferTests {
     @Test("Transfer persistiert Formular-Konten, Datum, Notiz und Tags genau einmal")
     func transferPair() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
@@ -239,8 +233,7 @@ struct ManualTransferTests {
 
     @Test("Transfer zwischen unterschiedlichen Kontowährungen wird ohne Umrechnung abgelehnt")
     func crossCurrencyTransferRejected() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
         let eur = Account(name: "EUR", type: .checking, currency: .eur, source: .demo)
         let usd = Account(name: "USD", type: .checking, currency: .usd, source: .demo)
@@ -258,8 +251,7 @@ struct ManualTransferTests {
 
     @Test("Transfer-Validierung: gleiche Konten werden abgelehnt")
     func sameAccountRejected() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([

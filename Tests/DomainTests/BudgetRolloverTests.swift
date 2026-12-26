@@ -8,11 +8,7 @@ struct BudgetRolloverCalculatorTests {
 
     private let calculator = BudgetRolloverCalculator()
 
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     private var previousInterval: DateInterval {
         let start = calendar.date(from: DateComponents(year: 2026, month: 2, day: 1))!
@@ -100,10 +96,8 @@ struct BudgetRolloverIntegrationTests {
 
     @Test("Mehrmonatiger Carry verwendet Periodenlimits und stimmt mit dem Dashboard überein")
     func modelAppliesMultiMonthCarryConsistently() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         let januaryStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1)))
         let februaryStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 2, day: 1)))
         let marchStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 1)))
@@ -188,10 +182,8 @@ struct BudgetRolloverIntegrationTests {
 
     @Test("Ansparbudget im Gehaltszyklus ohne ältere Zahlung: Übertrag folgt den Kalendermonaten")
     func salaryCycleCarryFallsBackToCalendarMonths() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
         func day(_ month: Int, _ day: Int) -> Date {
             calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12))!
         }

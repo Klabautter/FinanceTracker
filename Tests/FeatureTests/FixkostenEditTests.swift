@@ -9,11 +9,6 @@ import Testing
 @Suite("FixkostenEdit")
 struct FixkostenEditTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeCommitment() -> RecurringCommitment {
         RecurringCommitment(
             name: "Miete",
@@ -29,7 +24,7 @@ struct FixkostenEditTests {
 
     @Test("Kategorie eines Zahlungsplans bleibt erhalten, bis die Liste geladen ist")
     func categorySurvivesLoadingAndMissingOptions() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let catalog = FinanceTracker.Category.defaultCatalog()
         let parents = Set(catalog.compactMap(\.parentID))
         let leaf = try #require(catalog.first { !parents.contains($0.id) })
@@ -48,7 +43,7 @@ struct FixkostenEditTests {
 
     @Test("Detail speichert nur gültige Beträge; Pausieren lässt offene Eingaben ungespeichert")
     func detailPersistsValidInputAndStatus() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let commitment = makeCommitment()
         try await dependencies.recurringCommitmentRepository.upsert([commitment])
         let model = FixkostenDetailModel(commitment: commitment, dependencies: dependencies)

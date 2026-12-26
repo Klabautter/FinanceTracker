@@ -341,7 +341,7 @@ extension PersistenceModelActor {
         descriptor.propertiesToFetch = [
             \.id, \.accountID, \.sourceRaw, \.externalID, \.sourceFingerprint, \.statusRaw, \.kindRaw,
             \.amountValue, \.amountCurrencyRaw,
-            \.bookedAt, \.authorizedAt, \.effectiveDateValue,
+            \.bookedAt, \.authorizedAt, \.valueDate, \.effectiveDateValue,
             \.rawDescription, \.rawMerchantName, \.merchantID, \.merchantDisplayName,
             \.categoryID, \.reviewed, \.excludedFromAnalytics, \.createdAt, \.updatedAt
         ]
@@ -373,6 +373,7 @@ extension PersistenceModelActor {
                 amount: Money(amount: amountValue, currency: currency),
                 bookedAt: row.bookedAt,
                 authorizedAt: row.authorizedAt,
+                valueDate: row.valueDate,
                 rawDescription: row.rawDescription,
                 rawMerchantName: row.rawMerchantName,
                 merchantID: row.merchantID,

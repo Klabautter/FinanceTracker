@@ -5,7 +5,6 @@ struct LoadTransactionCollection: Sendable {
     let annotationRepository: any TransactionAnnotationRepository
 
     private let membershipResolver = TransactionCollectionResolver()
-    private let effectiveResolver = EffectiveTransactionResolver()
     private let summaryCalculator = TransactionCollectionSummaryCalculator()
 
     /// Lädt mehrere Töpfe über einen gemeinsamen Transaktions- und
@@ -33,9 +32,7 @@ struct LoadTransactionCollection: Sendable {
         async let includedTask = transactionRepository.transactions(ids: includeIDs)
         let candidates = try await automaticTask + includedTask
         let unique = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let transactionIDs = Set(unique.keys)
-        let annotations = try await annotationRepository.annotations(transactionIDs: transactionIDs)
-        let effective = effectiveResolver.applying(annotations: annotations, to: Array(unique.values))
+        let effective = try await annotationRepository.applyingAnnotations(to: Array(unique.values))
         let transactionsByID = Dictionary(uniqueKeysWithValues: effective.map { ($0.id, $0) })
         let transactionsByAccountID = Dictionary(grouping: effective, by: \.accountID)
         let overridesByCollectionID = Dictionary(grouping: overrides, by: \.collectionID)

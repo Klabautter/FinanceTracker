@@ -12,11 +12,7 @@ struct BudgetForeignCurrencyTests {
 
     private let calculator = BudgetContributionCalculator()
 
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     private var period: DateInterval {
         let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!
@@ -40,11 +36,9 @@ struct BudgetForeignCurrencyTests {
         categoryID: UUID?
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .manual,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: kind,
             amount: Money(amount: amount, currency: currency),
             bookedAt: calendar.date(from: DateComponents(year: 2026, month: 3, day: day))!,

@@ -40,24 +40,6 @@ struct BankSyncTargetedReconciliationTests {
             record("accountMovementRows")
             return try await base.accountMovementRows()
         }
-        // Gezielte Abfragen: unverändert an das echte Repository.
-        func reconciliationCandidates(
-            accountID: UUID, window: DateInterval?, externalIDs: Set<String>, statuses: Set<TransactionStatus>
-        ) async throws -> [Transaction] {
-            try await base.reconciliationCandidates(accountID: accountID, window: window, externalIDs: externalIDs, statuses: statuses)
-        }
-        func transactions(
-            accountID: UUID, source: TransactionSource, uncategorizedOrIn categoryIDs: Set<FinanceTracker.Category.ID>
-        ) async throws -> [Transaction] {
-            try await base.transactions(accountID: accountID, source: source, uncategorizedOrIn: categoryIDs)
-        }
-        func transactions(ids: Set<UUID>) async throws -> [Transaction] { try await base.transactions(ids: ids) }
-        func assignCategoriesToUncategorized(
-            matching rules: [CategoryRule], assignableCategoryIDs: Set<FinanceTracker.Category.ID>
-        ) async throws -> Set<UUID> {
-            try await base.assignCategoriesToUncategorized(matching: rules, assignableCategoryIDs: assignableCategoryIDs)
-        }
-        func purgeOrphanedDependents() async throws -> Int { try await base.purgeOrphanedDependents() }
     }
 
     /// Die Abhängigkeiten des Abrufs, mit dem zählenden Repository.
@@ -99,8 +81,7 @@ struct BankSyncTargetedReconciliationTests {
         service: BankSyncService, provider: MockBankDataProvider, recorder: UnboundedLoadRecorder,
         dependencies: AppDependencies, connection: Connection
     ) {
-        let store = try SwiftDataStore(inMemory: true)
-        let base = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let base = try AppDependencies.inMemory()
         let recorder = UnboundedLoadRecorder(base: base.transactionRepository)
         let provider = MockBankDataProvider()
         let service = BankSyncService(
@@ -177,8 +158,7 @@ struct BankSyncTargetedReconciliationTests {
 
     @Test("Gezielter Bestand: Fenster, Bank-ID und Zustand, jede Buchung einmal")
     func repositoryReturnsTargetedCandidates() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let other = Account(name: "Zweit", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account, other])

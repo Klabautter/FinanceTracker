@@ -15,47 +15,11 @@ import AppKit
 struct Prio4EvidenceFeatureTests {
     private struct InjectedFailure: Error {}
 
-    private func makeDependencies() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
-    }
-
-    private func replacing(
-        _ dependencies: AppDependencies,
-        accountRepository: (any AccountRepository)? = nil
-    ) -> AppDependencies {
-        AppDependencies(
-            transactionRepository: dependencies.transactionRepository,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: accountRepository ?? dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: dependencies.transactionSplitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: dependencies.baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler,
-            fxRateProvider: dependencies.fxRateProvider
-        )
-    }
-
     // MARK: - R1: „Weitere Kategorien“ öffnet die kleineren Kategorien
 
     @Test("R1: Der Sammelposten der geladenen Analyse öffnet genau die kleineren Kategorien")
     func remainderItemDrillsIntoSmallerCategories() async throws {
-        let (store, dependencies) = try makeDependencies()
-        _ = store
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         // Zehn Kategorien mit klar abgestufter Ausgabe: Rang 1 … 10.
@@ -167,8 +131,7 @@ struct Prio4EvidenceFeatureTests {
 
     @Test("T1: Ein Monatswechsel während der Bestandsabfrage gewinnt gegen den älteren Lauf")
     func staleDashboardLoadDoesNotOverwriteNewerMonth() async throws {
-        let (store, base) = try makeDependencies()
-        _ = store
+        let base = try AppDependencies.inMemory()
         let calendar = Calendar.current
         let account = Account(
             name: "Giro", type: .checking, currency: .eur, source: .manual,
@@ -183,7 +146,7 @@ struct Prio4EvidenceFeatureTests {
             )
         ])
         let gate = FirstCallGate()
-        let dependencies = replacing(base, accountRepository: GatedAccountRepository(base: base.accountRepository, wait: { await gate.enter() }))
+        let dependencies = base.replacing(accounts: GatedAccountRepository(base: base.accountRepository, wait: { await gate.enter() }))
         let model = DashboardModel(dependencies: dependencies)
 
         // Lauf 1 (laufender Monat) zeigt die Monatsansicht und hängt dann in

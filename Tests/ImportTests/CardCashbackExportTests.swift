@@ -7,33 +7,7 @@ import Testing
 /// Händlerbranche.
 @Suite("CardCashbackExport")
 struct CardCashbackExportTests {
-    private final class BundleMarker {}
-
-    private func fixtureData(_ name: String, ext: String = "csv") throws -> Data {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: name, withExtension: ext) else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).\(ext) nicht gefunden.")
-        }
-        return try Data(contentsOf: url)
-    }
-
     private var provider: GenericCSVProvider { GenericCSVProvider(fallbackCurrency: .eur) }
-
-    private func makeDependenciesForE2E() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(
-            container: store.container,
-            baseCurrency: .eur,
-            importProviders: [provider]
-        )
-    }
-
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
-        ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository
-        )
-    }
 
     @Test("Spalten des Kartenexports werden erkannt, inklusive Cashback und Branche")
     func detectsColumns() throws {
@@ -90,8 +64,7 @@ struct CardCashbackExportTests {
 
     @Test("Zeitpunkt mit UTC-Suffix wird korrekt geparst")
     func timestampParsing() async throws {
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(identifier: "UTC")!
+        let utcCalendar = Calendar.gmt
         let parseResult = try await provider.parse(try ImportFile(fileName: nil, data: fixtureData("fixture_card_cashback")))
         let transactions = parseResult.transactions
 
@@ -101,8 +74,8 @@ struct CardCashbackExportTests {
 
     @Test("Analytics-E2E: Spends zählen als Ausgaben, nicht Einnahmen")
     func analyticsEndToEnd() async throws {
-        let dependencies = try makeDependenciesForE2E()
-        let pipeline = makePipeline(dependencies)
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         _ = try await pipeline.run(
             try ImportFile(fileName: nil, data: fixtureData("fixture_card_cashback")),
@@ -124,8 +97,8 @@ struct CardCashbackExportTests {
 
     @Test("Original Amount und Currency werden aus dem Export erhalten")
     func originalValuesRoundtrip() async throws {
-        let dependencies = try await MainActor.run { try makeDependenciesForE2E() }
-        let pipeline = makePipeline(dependencies)
+        let dependencies = try await MainActor.run { try AppDependencies.inMemory() }
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         let file = try ImportFile(fileName: nil, data: fixtureData("fixture_card_cashback"))
         _ = try await pipeline.run(file, into: UUID())
@@ -142,8 +115,8 @@ struct CardCashbackExportTests {
 
     @Test("Pipeline-E2E mit xlsx: Cashback, Status, Re-Import-Dedup")
     func pipelineEndToEndWithXlsx() async throws {
-        let dependencies = try makeDependenciesForE2E()
-        let pipeline = makePipeline(dependencies)
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies)
 
         let accountID = UUID()
         let xlsxFile = try ImportFile(fileName: "transaction-history.xlsx", data: fixtureData("fixture_card_cashback", ext: "xlsx"))

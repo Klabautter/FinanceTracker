@@ -10,8 +10,7 @@ struct CategoryCreationWhileAssigningTests {
     private typealias Catalog = FinanceTracker.Category
 
     private func setup(merchants: [String]) async throws -> (AppDependencies, [Transaction]) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Catalog.defaultCatalog())
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])

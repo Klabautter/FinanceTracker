@@ -22,7 +22,6 @@ struct LoadBudgetProgresses: Sendable {
     private let splitRepository: any TransactionSplitRepository
     private let commitmentRepository: any RecurringCommitmentRepository
     private let fxRateProvider: any FXRateProvider
-    private let transactionResolver = EffectiveTransactionResolver()
     private let periodResolver = BudgetPeriodResolver()
 
     init(
@@ -86,10 +85,7 @@ struct LoadBudgetProgresses: Sendable {
 
         let initialQueryEnd = max(calendarIntervals.values.map(\.end).max() ?? now, now)
         var rawTransactions = try await readTransactions(from: queryStart, through: initialQueryEnd)
-        var effectiveTransactions = transactionResolver.applying(
-            annotations: try await annotations(for: Set(rawTransactions.map(\.id))),
-            to: rawTransactions
-        )
+        var effectiveTransactions = try await annotationRepository.applyingAnnotations(to: rawTransactions)
 
         var currentIntervals: [UUID: DateInterval] = [:]
         var fallbackBudgetIDs = Set<UUID>()
@@ -119,10 +115,7 @@ struct LoadBudgetProgresses: Sendable {
         let requiredEnd = currentIntervals.values.map(\.end).max() ?? initialQueryEnd
         if requiredEnd > initialQueryEnd {
             rawTransactions = try await readTransactions(from: queryStart, through: requiredEnd)
-            effectiveTransactions = transactionResolver.applying(
-                annotations: try await annotations(for: Set(rawTransactions.map(\.id))),
-                to: rawTransactions
-            )
+            effectiveTransactions = try await annotationRepository.applyingAnnotations(to: rawTransactions)
             // An actual salary date inside the projected interval may have
             // replaced the schedule boundary after the expanded read.
             for budget in budgets where budget.isSalaryCycle && !fallbackBudgetIDs.contains(budget.id) {
@@ -252,11 +245,6 @@ struct LoadBudgetProgresses: Sendable {
         var query = TransactionQuery()
         query.dateInterval = DateInterval(start: start, end: queryEnd)
         return try await transactionRepository.transactions(matching: query)
-    }
-
-    private func annotations(for transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] {
-        guard !transactionIDs.isEmpty else { return [] }
-        return try await annotationRepository.annotations(transactionIDs: transactionIDs)
     }
 
     private func splitLines(for transactionIDs: Set<UUID>) async throws -> [TransactionSplitLine] {

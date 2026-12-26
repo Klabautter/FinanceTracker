@@ -11,11 +11,6 @@ import Testing
 @MainActor
 @Suite("Befehle bei Sheets und Rückfragen")
 struct SheetAndDialogCommandTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Offenes Sheet mit gemeinsamem Verlauf liefert ⌘Z samt Schrittnamen, ohne Fokuswert")
     func sheetRoutingProvidesSharedUndo() throws {
         let undoService = UndoService(changeTracker: DataChangeTracker())
@@ -94,7 +89,7 @@ struct SheetAndDialogCommandTests {
 
     @Test("Prüfzahl zählt nach einer Änderung neu, auch ohne sichtbare Übersicht")
     func reviewSummaryRefreshesAfterChange() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let rows = (0..<2).map { index in

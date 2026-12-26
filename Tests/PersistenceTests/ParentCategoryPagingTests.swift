@@ -9,11 +9,6 @@ import Testing
 @Suite("ParentCategoryPaging")
 struct ParentCategoryPagingTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func txn(
         accountID: UUID,
         categoryID: UUID?,
@@ -40,7 +35,7 @@ struct ParentCategoryPagingTests {
 
     @Test("Parent A über 600 Txns und 2 Seiten: nur A-Descendants, keine B1, kein Overlap")
     func parentFilterAcrossPages() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let parentA = FinanceTracker.Category(name: "A", systemIconName: "folder")
         let childA1 = FinanceTracker.Category(name: "A1", systemIconName: "tag", parentID: parentA.id)
@@ -108,7 +103,7 @@ struct ParentCategoryPagingTests {
 
     @Test("Search + Parent-Filter kombinieren sich korrekt")
     func searchPlusParent() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let parentA = FinanceTracker.Category(name: "A", systemIconName: "folder")
         let childA1 = FinanceTracker.Category(name: "A1", systemIconName: "tag", parentID: parentA.id)
@@ -142,7 +137,7 @@ struct ParentCategoryPagingTests {
 
     @Test("Sort + Parent-Filter: globale Merchant-Sortierung bleibt korrekt")
     func sortPlusParent() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let parentA = FinanceTracker.Category(name: "A", systemIconName: "folder")
         let childA1 = FinanceTracker.Category(name: "A1", systemIconName: "tag", parentID: parentA.id)

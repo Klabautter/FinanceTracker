@@ -10,35 +10,6 @@ import Testing
 @Suite("SplitQueryScope")
 struct SplitQueryScopeTests {
 
-    private func rewire(
-        _ dependencies: AppDependencies,
-        splitRepository: any TransactionSplitRepository
-    ) -> AppDependencies {
-        AppDependencies(
-            transactionRepository: dependencies.transactionRepository,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: splitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: dependencies.baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler
-        )
-    }
-
     private func seedStore(_ dependencies: AppDependencies) async throws {
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -70,12 +41,11 @@ struct SplitQueryScopeTests {
 
     @Test("AnalyticsModel ruft allSplitLines nicht mehr auf")
     func analyticsUsesScopedSplits() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var dependencies = try AppDependencies.inMemory()
         try await seedStore(dependencies)
 
         let recording = RecordingSplitRepository(base: dependencies.transactionSplitRepository)
-        dependencies = rewire(dependencies, splitRepository: recording)
+        dependencies = dependencies.replacing(splits: recording)
 
         let model = AnalyticsModel(dependencies: dependencies)
         await model.load()
@@ -86,8 +56,7 @@ struct SplitQueryScopeTests {
 
     @Test("BudgetsModel ruft allSplitLines nicht mehr auf")
     func budgetsUseScopedSplits() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        var dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var dependencies = try AppDependencies.inMemory()
         try await seedStore(dependencies)
 
         try await dependencies.budgetRepository.upsert([
@@ -95,7 +64,7 @@ struct SplitQueryScopeTests {
         ])
 
         let recording = RecordingSplitRepository(base: dependencies.transactionSplitRepository)
-        dependencies = rewire(dependencies, splitRepository: recording)
+        dependencies = dependencies.replacing(splits: recording)
 
         let model = BudgetsModel(dependencies: dependencies)
         await model.load()

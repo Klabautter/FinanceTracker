@@ -4,7 +4,6 @@ import SwiftUI
 /// Buchungen. Kontextmenü und Detailbereich setzen nur den Zustand am
 /// Model; dieser Modifier hängt einmal am jeweiligen Screen-Root.
 struct ManualTransactionPresenter: ViewModifier {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
 
     let model: TransactionsModel

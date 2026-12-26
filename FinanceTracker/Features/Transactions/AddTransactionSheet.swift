@@ -3,7 +3,6 @@ import SwiftUI
 /// Manual Transaction Quick-Add (Roadmap #73/#74):
 /// Ausgabe/Einnahme auf ein Konto, Transfer als From/To-Paar.
 struct AddTransactionSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     let dependencies: Dependencies
@@ -175,7 +174,6 @@ struct AddTransactionSheet: View {
             }
             .financeFormStyle()
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
             .sensoryFeedback(.success, trigger: saveCount)
             #endif
             .toolbar {

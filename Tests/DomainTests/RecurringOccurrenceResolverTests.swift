@@ -22,11 +22,9 @@ struct RecurringOccurrenceResolverTests {
         currency: CurrencyCode = .eur
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: amount, currency: currency),
             bookedAt: date,
@@ -175,8 +173,7 @@ struct RecurringOccurrenceResolverTests {
 
     @Test("FixkostenModel: manuelle Zuordnung bestimmt den Paid-Status im Haupt-Screen")
     func modelHonorsExplicitOccurrence() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         // Commitment OHNE merchantKey und mit abweichendem Betrag:
         // nur die manuelle Zuordnung macht es bezahlt.

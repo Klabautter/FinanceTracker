@@ -1,0 +1,107 @@
+import Foundation
+
+@testable import FinanceTracker
+
+extension AppDependencies {
+    /// Leere Datenbank im Arbeitsspeicher, Basiswährung Euro.
+    static func inMemory() throws -> AppDependencies {
+        try inMemoryWithStore().1
+    }
+
+    static func inMemoryWithStore() throws -> (SwiftDataStore, AppDependencies) {
+        let store = try SwiftDataStore(inMemory: true)
+        return (store, .make(container: store.container, baseCurrency: .eur))
+    }
+
+    /// Dieselben Abhängigkeiten, nur mit den genannten Repositories ausgetauscht.
+    func replacing(
+        transactions: (any TransactionRepository)? = nil,
+        annotations: (any TransactionAnnotationRepository)? = nil,
+        accounts: (any AccountRepository)? = nil,
+        categories: (any CategoryRepository)? = nil,
+        rules: (any CategoryRuleRepository)? = nil,
+        importBatches: (any ImportBatchRepository)? = nil,
+        splits: (any TransactionSplitRepository)? = nil
+    ) -> AppDependencies {
+        AppDependencies(
+            transactionRepository: transactions ?? transactionRepository,
+            transactionAnnotationRepository: annotations ?? transactionAnnotationRepository,
+            transactionCollectionRepository: transactionCollectionRepository,
+            transactionCollectionOverrideRepository: transactionCollectionOverrideRepository,
+            accountRepository: accounts ?? accountRepository,
+            categoryRepository: categories ?? categoryRepository,
+            merchantRepository: merchantRepository,
+            ruleRepository: rules ?? ruleRepository,
+            importBatchRepository: importBatches ?? importBatchRepository,
+            connectionRepository: connectionRepository,
+            budgetRepository: budgetRepository,
+            tagRepository: tagRepository,
+            transactionSplitRepository: splits ?? transactionSplitRepository,
+            sharedExpenseShareRepository: sharedExpenseShareRepository,
+            recurringCommitmentRepository: recurringCommitmentRepository,
+            transactionAttachmentRepository: transactionAttachmentRepository,
+            bankProviderFactory: bankProviderFactory,
+            importProviders: importProviders,
+            changeTracker: changeTracker,
+            baseCurrency: baseCurrency,
+            notificationScheduler: notificationScheduler,
+            fxRateProvider: fxRateProvider,
+            preferences: preferences
+        )
+    }
+}
+
+/// Drei Ausbaustufen, weil fehlende Repositories das Verhalten ändern.
+extension ImportPipeline {
+    static func transactionsOnly(
+        _ dependencies: AppDependencies, providers: [any ImportProvider]? = nil
+    ) -> ImportPipeline {
+        ImportPipeline(
+            providers: providers ?? dependencies.importProviders,
+            transactionRepository: dependencies.transactionRepository
+        )
+    }
+
+    static func withRulesAndBatches(_ dependencies: AppDependencies) -> ImportPipeline {
+        ImportPipeline(
+            providers: dependencies.importProviders,
+            transactionRepository: dependencies.transactionRepository,
+            ruleRepository: dependencies.ruleRepository,
+            importBatchRepository: dependencies.importBatchRepository
+        )
+    }
+
+    static func complete(_ dependencies: AppDependencies) -> ImportPipeline {
+        ImportPipeline(
+            providers: dependencies.importProviders,
+            transactionRepository: dependencies.transactionRepository,
+            ruleRepository: dependencies.ruleRepository,
+            importBatchRepository: dependencies.importBatchRepository,
+            merchantRepository: dependencies.merchantRepository,
+            categoryRepository: dependencies.categoryRepository,
+            accountRepository: dependencies.accountRepository
+        )
+    }
+}
+
+extension Calendar {
+    static let berlin = gregorian(TimeZone(identifier: "Europe/Berlin")!)
+    static let vienna = gregorian(TimeZone(identifier: "Europe/Vienna")!)
+    static let gmt = gregorian(.gmt)
+
+    private static func gregorian(_ timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+private final class BundleMarker {}
+
+/// Datei aus `Tests/Fixtures`.
+func fixtureData(_ name: String, ext: String = "csv") throws -> Data {
+    guard let url = Bundle(for: BundleMarker.self).url(forResource: name, withExtension: ext) else {
+        throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).\(ext) nicht gefunden.")
+    }
+    return try Data(contentsOf: url)
+}

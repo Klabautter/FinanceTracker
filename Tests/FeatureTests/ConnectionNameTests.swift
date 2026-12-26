@@ -39,8 +39,7 @@ struct ConnectionNameTests {
 
     @Test("Der Bankname wird gespeichert und wieder gelesen")
     func persistsInstitutionName() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let stored = connection(name: "VR Bank Beispiel")
         try await dependencies.connectionRepository.upsert([stored])
 

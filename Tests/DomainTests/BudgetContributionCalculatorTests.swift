@@ -14,11 +14,7 @@ struct BudgetContributionCalculatorTests {
     private let dec90 = Decimal(string: "90.00")!
     private let dec100 = Decimal(string: "100.00")!
 
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     private var period: DateInterval {
         let start = calendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!
@@ -41,7 +37,6 @@ struct BudgetContributionCalculatorTests {
         categoryID: UUID? = nil
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,

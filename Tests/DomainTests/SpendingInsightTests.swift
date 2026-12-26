@@ -5,11 +5,7 @@ import Testing
 
 @Suite("SpendingInsights")
 struct SpendingInsightTests {
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
     private let account = UUID()
 
     private func date(_ month: Int, _ day: Int) -> Date {

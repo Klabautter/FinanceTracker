@@ -11,8 +11,7 @@ import Testing
 struct AnalyticsPreviousPeriodTests {
     /// Jeden Tag genau 10 € Ausgaben, 800 Tage zurück bis einschließlich heute.
     private func makeModelWithConstantSpending() async throws -> AnalyticsModel {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let calendar = Calendar.current
@@ -74,11 +73,7 @@ struct AnalyticsPreviousPeriodTests {
         #expect(AnalyticsModel.previousPeriodCovered(current: current, previous: bothEarly, previousInterval: previous))
     }
 
-    private var berlin: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return calendar
-    }
+    private var berlin: Calendar { .berlin }
 
     private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) -> Date {
         berlin.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!

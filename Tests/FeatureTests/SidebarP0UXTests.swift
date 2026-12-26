@@ -47,8 +47,7 @@ struct SidebarP0UXTests {
 
     @Test("Command Palette führt Sektionen und Prüfliste mit aktuellem Status")
     func paletteListsSectionsAndReviewQueue() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: PrivacyPresentationState())
         let entries = model.navigationEntries(reviewCount: 4)
         let titles = Set(entries.map(\.title))

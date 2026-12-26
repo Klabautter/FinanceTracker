@@ -8,8 +8,7 @@ import Testing
 struct BudgetRepositoryTests {
     @Test("Roundtrip: Budget speichern, laden, ändern, löschen")
     func roundtrip() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         let categoryID = UUID()
         var budget = Budget(name: "Testbudget", amount: 200, categoryIDs: [categoryID])

@@ -6,17 +6,11 @@ import Testing
 @MainActor
 @Suite("TransactionSplitEditing")
 struct TransactionSplitEditingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func parent(amount: Decimal = -85) -> Transaction {
         Transaction(
             accountID: UUID(),
             source: .demo,
             externalID: "split-edit-parent",
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: amount, currency: .eur),
             bookedAt: Date(),
@@ -28,7 +22,7 @@ struct TransactionSplitEditingTests {
 
     @Test("replaceAll ersetzt bestehende, entfernte und neue Split-Positionen atomar")
     func atomicReplaceAllUpdatesDeletesAndInserts() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let transaction = parent(amount: -100)
         let kept = TransactionSplitLine(parentTransactionID: transaction.id, amount: 60, note: "Alt")
         let removed = TransactionSplitLine(parentTransactionID: transaction.id, amount: 40, note: "Weg")

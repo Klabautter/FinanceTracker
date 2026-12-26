@@ -8,11 +8,7 @@ struct BudgetPeriodResolverTests {
 
     private let resolver = BudgetPeriodResolver()
 
-    private func calendar() -> Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }
+    private func calendar() -> Calendar { .berlin }
 
     private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 12) -> Date {
         calendar().date(from: DateComponents(year: year, month: month, day: day, hour: hour))!

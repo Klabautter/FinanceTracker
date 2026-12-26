@@ -5,12 +5,8 @@ import Testing
 
 @Suite("Kartenexport: Branchenangabe → Kategorie")
 struct MerchantCategoryMappingTests {
-    private final class BundleMarker {}
-
     private func fixtureFile() throws -> ImportFile {
-        let bundle = Bundle(for: BundleMarker.self)
-        let url = try #require(bundle.url(forResource: "fixture_card_cashback", withExtension: "csv"))
-        return ImportFile(fileName: "fixture_card_cashback.csv", data: try Data(contentsOf: url))
+        ImportFile(fileName: "fixture_card_cashback.csv", data: try fixtureData("fixture_card_cashback"))
     }
 
     @Test("Bekannte Branchen werden zugeordnet, auch mit MCC-Präfix")

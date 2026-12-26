@@ -17,7 +17,6 @@ import Foundation
 /// „Alle App-Daten und Verbindungen löschen"-Flow mit Keychain-Wipe wäre
 /// eine separate, explizite Nutzeraktion.
 struct LocalDataResetService: Sendable {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasWalletCaptureStore
 
     let dependencies: Dependencies
@@ -59,16 +58,5 @@ struct LocalDataResetService: Sendable {
         for rule in try await dependencies.ruleRepository.rules() {
             try await dependencies.ruleRepository.delete(id: rule.id)
         }
-    }
-
-    /// WP-UX: Entfernt die Demo-Datensätze (Source = demo) aus bestehenden
-    /// Installationen, nach dem Deaktivieren des Auto-Seeds. Kategorien,
-    /// Merchants und Rules bleiben (Standard-Katalog, von echten Daten
-    /// referenziert); nur Demo-Transaktionen und -Konten werden entfernt.
-    /// Läuft über dieselbe Pipeline wie der Voll-Reset (Atomar je Scope).
-    func removeDemoData() async throws {
-        try await dependencies.transactionRepository.deleteAllDemoTransactions()
-        try await dependencies.accountRepository.deleteAllDemoAccounts()
-        await dependencies.changeTracker.markChanged()
     }
 }

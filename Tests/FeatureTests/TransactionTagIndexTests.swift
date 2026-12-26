@@ -20,11 +20,9 @@ struct TransactionTagIndexTests {
         index: Int = 0
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: accountID,
             source: .demo,
             externalID: "tag-\(index)-\(UUID().uuidString)",
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -Decimal(index + 1), currency: .eur),
             bookedAt: Date().addingTimeInterval(TimeInterval(-3600 * index)),

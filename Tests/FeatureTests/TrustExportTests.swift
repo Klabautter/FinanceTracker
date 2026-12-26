@@ -52,8 +52,7 @@ struct TrustExportTests {
     @Test("Backup: Roundtrip encode/decode erhält alle Daten, Version erzwungen")
     func backupRoundtrip() async throws {
         let dependencies = try {
-            let store = try SwiftDataStore(inMemory: true)
-            return AppDependencies.make(container: store.container, baseCurrency: .eur)
+            return try AppDependencies.inMemory()
         }()
 
         try await dependencies.accountRepository.upsert([

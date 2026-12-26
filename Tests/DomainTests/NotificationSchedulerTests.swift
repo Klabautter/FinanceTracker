@@ -5,21 +5,9 @@ import Testing
 
 @Suite("NotificationScheduler")
 struct NotificationSchedulerTests {
-    private var utcCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }
+    private var utcCalendar: Calendar { .gmt }
 
-    private var fixedNow: Date {
-        var components = DateComponents()
-        components.year = 2026
-        components.month = 6
-        components.day = 15
-        components.hour = 12
-        components.timeZone = TimeZone(identifier: "UTC")
-        return utcCalendar.date(from: components)!
-    }
+    private let fixedNow = Calendar.gmt.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12))!
 
     private var monthInterval: DateInterval {
         let start = utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 1))!
@@ -180,8 +168,7 @@ struct NotificationSchedulerTests {
 extension NotificationSchedulerTests {
     @Test("Ablauf-Erinnerung sieben Tage vorher und am Ablauftag, nur künftige Termine")
     func consentReminders() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let calendar = Calendar.berlin
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 12)))
         let expiry = try #require(calendar.date(from: DateComponents(year: 2027, month: 2, day: 8, hour: 18)))
         func connection(expiresAt: Date?, status: ConnectionStatus = .active) -> Connection {

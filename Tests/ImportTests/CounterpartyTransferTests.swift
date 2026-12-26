@@ -93,8 +93,7 @@ struct CounterpartySyncTests {
     private let calendar = Calendar(identifier: .gregorian)
 
     private func makeDependencies() async throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         try await dependencies.ruleRepository.upsert(CategoryRule.defaultCatalog())
         return dependencies

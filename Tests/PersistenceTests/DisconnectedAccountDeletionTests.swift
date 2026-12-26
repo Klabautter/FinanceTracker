@@ -47,8 +47,7 @@ struct DisconnectedAccountDeletionTests {
 
     @Test("Kontenliste führt getrennte Konten separat und löscht nur diese")
     func modelListsAndDeletesDisconnectedAccounts() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let orphan = Account(name: "Bankkonto", type: .checking, currency: .eur, source: .openBanking, isActive: false)
         let active = Account(name: "Girokonto", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([orphan, active])
@@ -74,8 +73,7 @@ struct DisconnectedAccountDeletionTests {
 
     @Test("Belege der gelöschten Buchungen verschwinden als Datei und als Eintrag")
     func deletesAttachmentsOfRemovedTransactions() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
@@ -108,8 +106,7 @@ struct DisconnectedAccountDeletionTests {
 
     @Test("Manuelle Konten sind löschbar, Bank-Konten nicht")
     func manualAccountsCanBeDeleted() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let connectionID = UUID()
         let manual = Account(name: "Kartenkonto", type: .cash, currency: .eur, source: .manual)
         let bank = Account(connectionID: connectionID, name: "Giro", type: .checking, currency: .eur, source: .openBanking)
@@ -134,8 +131,6 @@ struct DisconnectedAccountDeletionTests {
         #expect(await model.accounts.map(\.id) == [bank.id])
     }
 
-    private final class BundleMarker {}
-
     @Test("Mit dem Konto verschwindet auch sein Import aus der Import-Liste, fremde Importe bleiben")
     func deletingAccountRemovesItsEmptiedImportBatch() async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -145,8 +140,7 @@ struct DisconnectedAccountDeletionTests {
         let other = Account(name: "Anderes Konto", type: .cash, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([wrong, other])
 
-        let url = try #require(Bundle(for: BundleMarker.self).url(forResource: "fixture_card_cashback", withExtension: "csv"))
-        let file = ImportFile(fileName: "fixture_card_cashback.csv", data: try Data(contentsOf: url))
+        let file = ImportFile(fileName: "fixture_card_cashback.csv", data: try fixtureData("fixture_card_cashback"))
         let pipeline = ImportPipeline(
             providers: [provider],
             transactionRepository: dependencies.transactionRepository,

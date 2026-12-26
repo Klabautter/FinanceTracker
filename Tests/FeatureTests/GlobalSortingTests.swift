@@ -9,11 +9,6 @@ import Testing
 @Suite("GlobalSorting")
 struct GlobalSortingTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeTxn(
         accountID: UUID,
         merchant: String,
@@ -21,11 +16,9 @@ struct GlobalSortingTests {
         daysAgo: Int
     ) -> Transaction {
         Transaction(
-            id: UUID(),
             accountID: accountID,
             source: .demo,
             externalID: "sort-\(UUID().uuidString)",
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -amount, currency: .eur),
             bookedAt: Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()),
@@ -51,7 +44,7 @@ struct GlobalSortingTests {
 
     @Test("600 Rows: Merchant-Sortierung über zwei Seiten global korrekt (asc)")
     func merchantGlobalAscending() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -92,7 +85,7 @@ struct GlobalSortingTests {
 
     @Test("Merchant-Sortierung global korrekt (desc)")
     func merchantGlobalDescending() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])
@@ -122,7 +115,7 @@ struct GlobalSortingTests {
 
     @Test("Date-Sortierung bleibt global korrekt (asc/desc)")
     func dateSorting() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         ])

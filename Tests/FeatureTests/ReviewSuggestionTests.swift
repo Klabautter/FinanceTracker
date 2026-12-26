@@ -9,13 +9,8 @@ import Testing
 @MainActor
 @Suite("ReviewSuggestions")
 struct ReviewSuggestionTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func seed() async throws -> (AppDependencies, FinanceTracker.Category) {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let food = Category(name: "Lebensmittel", systemIconName: "cart")
@@ -132,7 +127,7 @@ struct ReviewSuggestionTests {
 
     @Test("Ohne Verlauf kein Vorschlag, Menü bleibt")
     func noHistoryNoSuggestion() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         try await dependencies.categoryRepository.upsert([

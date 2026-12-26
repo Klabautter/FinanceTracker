@@ -24,8 +24,7 @@ struct TransactionListFilterTests {
     }
 
     private func makeModel() async throws -> (TransactionsModel, Account, Account) {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         let card = Account(name: "Karte", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([giro, card])
@@ -81,8 +80,7 @@ struct TransactionListFilterTests {
 
     @Test("Zeitraum-Intervalle sind halboffen und lückenlos")
     func periodIntervals() throws {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
+        let utc = Calendar.gmt
         let now = utc.date(from: DateComponents(year: 2026, month: 10, day: 12, hour: 15))!
 
         let thisMonth = try #require(TransactionPeriodFilter.thisMonth.interval(now: now, calendar: utc))
@@ -103,8 +101,7 @@ struct TransactionListFilterTests {
 
     @Test("Filter und Suche ändern die Reihenfolge innerhalb eines Tages nicht")
     func filteredOrderMatchesUnfilteredOrder() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
         try await dependencies.accountRepository.upsert([giro])
         let day = calendar.startOfDay(for: Date())
@@ -168,8 +165,7 @@ struct TransactionListFilterTests {
 
     @Test("Eigenes Intervall ist halboffen und ordnet vertauschte Grenzen")
     func customIntervalBounds() throws {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
+        let utc = Calendar.gmt
         let first = utc.date(from: DateComponents(year: 2026, month: 8, day: 3, hour: 17))!
         let last = utc.date(from: DateComponents(year: 2026, month: 8, day: 28, hour: 9))!
         let interval = try #require(TransactionPeriodFilter.customInterval(from: first, through: last, calendar: utc))

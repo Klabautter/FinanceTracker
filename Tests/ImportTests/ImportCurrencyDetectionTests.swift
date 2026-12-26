@@ -38,8 +38,7 @@ struct ImportCurrencyDetectionTests {
     @Test("Datei in fremder Währung: Vorschau warnt; leeres Konto lässt sich umstellen")
     @MainActor
     func foreignFileCurrency() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Karte", type: .prepaidCard, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([account])
         let csv = """

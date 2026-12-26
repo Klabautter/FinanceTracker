@@ -352,7 +352,6 @@ final class BudgetDetailModel {
     private(set) var fxIsLoading = false
     private(set) var loadState: LoadState = .idle
     private let dependencies: Dependencies
-    private let effectiveTransactionResolver = EffectiveTransactionResolver()
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -393,10 +392,7 @@ final class BudgetDetailModel {
             // WP9: Dieselbe effektive Semantik wie der Budget-Header:
             // Annotationen auflösen, Split-Lines laden, dann die gemeinsame
             // Contribution-Pipeline.
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-                transactionIDs: Set(periodRaw.map(\.id))
-            )
-            let effective = effectiveTransactionResolver.applying(annotations: annotations, to: periodRaw)
+            let effective = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: periodRaw)
 
             // WP11 (§83-84): Split-Lines SCOPED auf die Parent-Transactions
             // der Periode, kein Full-Split-Load. Kein try?: Split-Fehler

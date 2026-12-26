@@ -5,11 +5,6 @@ import Testing
 
 @Suite("ImportRollbackAndAtomicity")
 struct ImportRollbackAndAtomicityTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private struct FailingImportBatchRepository: ImportBatchRepository {
         struct InjectedError: Error {}
         let base: any ImportBatchRepository
@@ -47,7 +42,7 @@ struct ImportRollbackAndAtomicityTests {
 
     @Test("Rollback stellt aktualisierte Pending-Transaktion wieder her")
     func rollbackRestoresPendingUpdate() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = makePipeline(dependencies)
         let accountID = UUID()
 
@@ -82,7 +77,7 @@ struct ImportRollbackAndAtomicityTests {
 
     @Test("Gemischter Import: Rollback löscht Inserts und stellt Updates her")
     func mixedRollback() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = makePipeline(dependencies)
         let accountID = UUID()
 
@@ -115,7 +110,7 @@ struct ImportRollbackAndAtomicityTests {
 
     @Test("Fehlgeschlagener Commit hinterlässt keinen Teilzustand")
     func failedCommitIsAtomic() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let pipeline = makePipeline(
             dependencies,
             importBatchRepository: FailingImportBatchRepository(base: dependencies.importBatchRepository)

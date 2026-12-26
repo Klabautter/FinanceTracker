@@ -9,8 +9,7 @@ struct PerformanceSmokeTests {
 
     @Test("10.000 Transaktionen: Dashboard-Pfad und Analytics bleiben schnell")
     func scaleTenThousand() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Perf Giro", type: .checking, currency: .eur, source: .csvImport),

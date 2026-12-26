@@ -17,8 +17,7 @@ struct Prio3UndoTests {
     }
 
     private func makeFixture() async throws -> Fixture {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let food = Category(name: "Lebensmittel", systemIconName: "cart")

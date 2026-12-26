@@ -5,7 +5,6 @@ import SwiftUI
 /// echten Kontostand; Buchungen trägt der Nutzer manuell ein oder
 /// importiert sie per Datei.
 struct AccountEditorSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasChangeTracker
 
     let editing: Account?
@@ -132,7 +131,6 @@ struct AccountEditorSheet: View {
 @MainActor
 @Observable
 final class AccountEditorModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasChangeTracker
 
     var draft: AccountEditorDraft

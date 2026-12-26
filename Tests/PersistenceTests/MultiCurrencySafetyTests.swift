@@ -18,8 +18,7 @@ struct MultiCurrencySafetyTests {
 
     @Test("AccountsModel summiert niemals Fremdwährungen in Kontowährung")
     func accountSummaryExcludesForeignCurrencies() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         let eurAccount = Account(name: "EUR Card", type: .cryptoCard, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([eurAccount])
@@ -44,8 +43,7 @@ struct MultiCurrencySafetyTests {
 
     @Test("Fremdwährungshinweis nur für Buchungen, die der gemeldete Stand nicht enthält")
     func foreignNoticeOnlyForRowsAfterReportedBalance() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
 
         let card = Account(name: "Card", type: .cryptoCard, currency: .eur, source: .csvImport)
         let later = Account(name: "Later", type: .cryptoCard, currency: .eur, source: .csvImport)

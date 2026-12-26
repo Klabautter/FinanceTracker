@@ -96,13 +96,7 @@ final class FixkostenModel {
             categoriesByID = Dictionary(uniqueKeysWithValues: try await categoriesTask.map { ($0.id, $0) })
             commitments = try await commitmentsTask
             let rawHistoryTransactions = try await allTransactionsTask
-            let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-                transactionIDs: Set(rawHistoryTransactions.map(\.id))
-            )
-            let historyTransactions = EffectiveTransactionResolver().applying(
-                annotations: annotations,
-                to: rawHistoryTransactions
-            )
+            let historyTransactions = try await dependencies.transactionAnnotationRepository.applyingAnnotations(to: rawHistoryTransactions)
             let allOccurrences = try await occurrencesTask
 
             // Jeder Termin einzeln: explizit → heuristisch → offen.

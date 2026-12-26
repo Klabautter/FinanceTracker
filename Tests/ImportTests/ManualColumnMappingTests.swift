@@ -5,14 +5,9 @@ import Testing
 
 @Suite("ManualColumnMapping")
 struct ManualColumnMappingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Forced Mapping parst Dateien ohne erkennbare Standard-Header")
     func forcedMappingParses() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
 
         let csv = """
         Wann;Was;Wieviel;Waehrung

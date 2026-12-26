@@ -80,9 +80,6 @@ struct RuleBuilderSheet: View {
             }
             .financeFormStyle()
             .loadingLine(while: model.isPreviewLoading)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCancelButton { dismiss() }

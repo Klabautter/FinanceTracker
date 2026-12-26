@@ -35,8 +35,7 @@ struct MerchantCategoryOfferTests {
     /// Drei „Müller"-Buchungen, zwei falsch als Lebensmittel, eine offen,
     /// dazu die falsche Händler-Regel und eine fremde Buchung.
     private func makeFixture() async throws -> Fixture {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Catalog.defaultCatalog())
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
@@ -140,8 +139,7 @@ struct MerchantCategoryOfferTests {
 
     @Test("Wiederkehrender Händler ohne Regel: einmal fragen, danach wird er von selbst zugeordnet")
     func offerForRepeatMerchantWithoutRule() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.categoryRepository.upsert(Catalog.defaultCatalog())
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])

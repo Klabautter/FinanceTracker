@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("BulkEditing")
 struct BulkEditingTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func makeModel(_ dependencies: AppDependencies) -> TransactionsModel {
         TransactionsModel(dependencies: dependencies)
     }
@@ -43,7 +38,7 @@ struct BulkEditingTests {
 
     @Test("Bulk-Reviewed setzt Annotationen für alle Ziele")
     func bulkToggleReviewed() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = makeModel(dependencies)
         let seeded = try await seedTransactions(dependencies, count: 3)
 
@@ -60,7 +55,7 @@ struct BulkEditingTests {
 
     @Test("Bulk-Tag hinzufügen/entfernen über Annotationen")
     func bulkTags() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = makeModel(dependencies)
         let seeded = try await seedTransactions(dependencies, count: 2)
 
@@ -86,7 +81,7 @@ struct BulkEditingTests {
 
     @Test("Bulk mit leerer Auswahl ändert nichts")
     func bulkEmptySelection() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = makeModel(dependencies)
         _ = try await seedTransactions(dependencies, count: 2)
 

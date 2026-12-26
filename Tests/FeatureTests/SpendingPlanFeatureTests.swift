@@ -125,13 +125,11 @@ struct SpendingPlanFeatureTests {
 
     @Test("Gehaltszeitraum ab dem Vormonat lädt dessen Buchungen mit")
     func loadsPreviousMonth() async throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let calendar = Calendar.berlin
         func date(_ month: Int, _ day: Int) throws -> Date {
             try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 9)))
         }
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         func txn(_ amount: Decimal, _ name: String, _ kind: TransactionKind, _ date: Date) -> Transaction {

@@ -8,11 +8,6 @@ import Testing
 struct Prio2DataIntegrityTests {
     private struct InjectedFailure: Error {}
 
-    private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
-        let store = try SwiftDataStore(inMemory: true)
-        return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
-    }
-
     private func transaction(
         accountID: UUID = UUID(),
         amount: Decimal,
@@ -35,7 +30,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Betrag „12abc“ wird nicht still zu 12")
     func partiallyNumericAmountThrows() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         try await dependencies.transactionRepository.upsert([transaction(amount: -12)])
         let context = ModelContext(store.container)
         let rows = try context.fetch(FetchDescriptor<SDTransactionEntity>())
@@ -76,7 +71,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Unbekannte Regel-Herkunft stuft Nutzerregeln nicht zu System herab")
     func unknownRuleOriginThrows() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let rule = CategoryRule(priority: 1, condition: .merchantContains("REWE"), categoryID: UUID(), origin: .user)
         try await dependencies.ruleRepository.upsert([rule])
         #expect(try await dependencies.ruleRepository.rules().first?.origin == .user)
@@ -118,7 +113,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Tag löschen entfernt die ID aus Annotationen und Join-Rows")
     func deletingTagCleansAnnotations() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let kept = Tag(name: "Urlaub")
         let removed = Tag(name: "Alt")
         try await dependencies.tagRepository.upsert([kept, removed])
@@ -139,7 +134,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Tag löschen mit unlesbarer Annotation wirft und lässt den Tag bestehen")
     func deletingTagWithCorruptAnnotationThrows() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let tag = Tag(name: "Urlaub")
         try await dependencies.tagRepository.upsert([tag])
         let txn = transaction(amount: -20)
@@ -163,7 +158,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Umbuchungs-Automatik verknüpft ohne Nutzerentscheidung")
     func linksOwnTransferPair() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let debit = transaction(amount: -100, categoryID: Category.transfers.id)
         let credit = transaction(amount: 100, kind: .income)
         try await dependencies.transactionRepository.upsert([debit, credit])
@@ -177,7 +172,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Umbuchungs-Automatik respektiert eine manuelle Art-Korrektur")
     func respectsManualKindOverride() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let debit = transaction(amount: -100, categoryID: Category.transfers.id)
         let credit = transaction(amount: 100, kind: .income)
         try await dependencies.transactionRepository.upsert([debit, credit])
@@ -194,7 +189,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Umbuchungs-Automatik respektiert einen Ausschluss aus Auswertungen")
     func respectsExcludedFromAnalytics() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let debit = transaction(amount: -100, categoryID: Category.transfers.id)
         let credit = transaction(amount: 100, kind: .income)
         try await dependencies.transactionRepository.upsert([debit, credit])
@@ -224,7 +219,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Trennen löst alle Konten und löscht die Verbindung in einem Schritt")
     func disconnectIsAtomic() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let target = connection()
         let other = connection()
         try await dependencies.connectionRepository.upsert([target, other])
@@ -255,7 +250,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Scheitert das Trennen nach dem Lösen der Konten, bleibt alles unverändert")
     func disconnectFailureInSecondStepRollsBack() async throws {
-        let (store, dependencies) = try makeStore()
+        let (store, dependencies) = try AppDependencies.inMemoryWithStore()
         let target = connection()
         try await dependencies.connectionRepository.upsert([target])
         let first = Account(connectionID: target.id, name: "Giro", type: .checking, currency: .eur, source: .openBanking)
@@ -291,7 +286,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("Trennen einer unbekannten Verbindung ändert nichts")
     func disconnectUnknownIsNoOp() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         let existing = connection()
         try await dependencies.connectionRepository.upsert([existing])
         let account = Account(connectionID: existing.id, name: "Giro", type: .checking, currency: .eur, source: .openBanking)
@@ -307,7 +302,7 @@ struct Prio2DataIntegrityTests {
 
     @Test("CSV-Export trägt die Formatversion in jeder Zeile")
     func csvExportIsVersioned() async throws {
-        let (_, dependencies) = try makeStore()
+        let dependencies = try AppDependencies.inMemory()
         try await dependencies.transactionRepository.upsert([transaction(amount: -12), transaction(amount: 30, kind: .income)])
 
         let csv = try await CSVExportService.makeDocument(dependencies: dependencies)

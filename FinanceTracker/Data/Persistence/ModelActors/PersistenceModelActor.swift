@@ -320,17 +320,16 @@ actor PersistenceModelActor {
             \.createdAt
         ]
         return try modelContext.fetch(descriptor).map { row in
-            guard TransactionStatus(rawValue: row.statusRaw) != nil else {
+            guard let status = TransactionStatus(rawValue: row.statusRaw) else {
                 throw PersistenceDecodingError.unknownStatus(raw: row.statusRaw)
             }
-            guard Decimal.strictPersistence(row.amountValue) != nil else {
+            guard let amount = Decimal.strictPersistence(row.amountValue) else {
                 throw PersistenceDecodingError.invalidAmount(field: "amount", raw: row.amountValue)
             }
             return AccountMovementRow(
                 accountID: row.accountID,
-                amountValue: row.amountValue,
-                currencyRaw: row.amountCurrencyRaw,
-                statusRaw: row.statusRaw,
+                amount: Money(amount: amount, currency: CurrencyCode(row.amountCurrencyRaw)),
+                status: status,
                 // Eine Regel für Listen und Kontostand: dieselbe Kette wie
                 // `Transaction.displayDate` (gebucht → autorisiert → Valuta →
                 // angelegt). Was die Liste vor dem Eröffnungssaldo zeigt,
@@ -969,25 +968,6 @@ actor PersistenceModelActor {
         try modelContext.saveIfNeeded()
     }
 
-    /// Nur Demo-Seed-Rows (Source = demo) entfernen, echte
-    /// openBanking/manual-Daten bleiben.
-    func deleteAllDemoTransactions() throws {
-        do {
-            let source = "demo"
-            let descriptor = FetchDescriptor<SDTransactionEntity>(
-                predicate: #Predicate { $0.sourceRaw == source }
-            )
-            let rows = try modelContext.fetch(descriptor)
-            // Derselbe Weg wie jedes andere Löschen von Buchungen, damit
-            // Anmerkungen, Splits, Zuordnungen und Belege nicht verwaisen.
-            try deleteTransactionRowsWithDependents(rows)
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
-    }
-
     /// Entfernt ein Konto samt aller seiner Buchungen und der daran
     /// hängenden Zeilen (Suchindex, Tags, Anteile, Annotationen, Splits,
     /// Anfangsbestand) in einem Schritt, entweder alles oder nichts.
@@ -1118,22 +1098,6 @@ actor PersistenceModelActor {
         for row in rows {
             modelContext.delete(row)
         }
-    }
-
-    func deleteAllDemoAccounts() throws {
-        let source = "demo"
-        let descriptor = FetchDescriptor<SDAccountEntity>(
-            predicate: #Predicate { $0.sourceRaw == source }
-        )
-        var deletedIDs: [UUID] = []
-        for row in try modelContext.fetch(descriptor) {
-            deletedIDs.append(row.id)
-            modelContext.delete(row)
-        }
-        if !deletedIDs.isEmpty {
-            try deleteAccountSidecars(accountIDs: deletedIDs)
-        }
-        try modelContext.saveIfNeeded()
     }
 
     func loadCategories() throws -> [Category] {

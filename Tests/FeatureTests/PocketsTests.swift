@@ -7,11 +7,7 @@ import Testing
 @MainActor
 @Suite("Pockets V1")
 struct PocketsTests {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
+    private var calendar: Calendar { .gmt }
 
     private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 0) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
@@ -75,8 +71,7 @@ struct PocketsTests {
 
     @Test("Overrides schließen ein, fügen außerhalb des Scopes hinzu und stellen Automatik wieder her")
     func overrideLifecycle() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let otherAccount = Account(name: "Visa", type: .creditCard, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account, otherAccount])
@@ -116,8 +111,7 @@ struct PocketsTests {
 
     @Test("Mehrere Sammlungen werden gemeinsam geladen und Overrides bleiben isoliert")
     func batchSnapshotsKeepCollectionSemantics() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let card = Account(name: "Visa", type: .creditCard, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([giro, card])
@@ -166,8 +160,7 @@ struct PocketsTests {
 
     @Test("Kandidaten nutzen paginierte Außenbereiche statt automatischen Collection-Scope")
     func candidatePagingSplitsOutsideScope() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let card = Account(name: "Visa", type: .creditCard, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([giro, card])
@@ -198,8 +191,7 @@ struct PocketsTests {
 
     @Test("100 Sammlungen laden 10.000 Transaktionen über den Batch-Pfad")
     func scaleOneHundredCollections() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Perf", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 

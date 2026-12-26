@@ -15,7 +15,6 @@ struct CategorySuggestionTests {
             id: id,
             accountID: UUID(),
             source: .manual,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -10, currency: .eur),
             bookedAt: Date(),

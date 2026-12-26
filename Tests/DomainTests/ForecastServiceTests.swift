@@ -8,18 +8,10 @@ import Testing
 struct ForecastServiceTests {
     private let service = ForecastService()
 
-    private let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c
-    }()
+    private let calendar = Calendar.berlin
 
     /// Fester Bezugszeitpunkt: 15.03.2026, 12:00.
-    private let now: Date = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        return c.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: 12))!
-    }()
+    private let now = Calendar.berlin.date(from: DateComponents(year: 2026, month: 3, day: 15, hour: 12))!
 
     /// März 2026.
     private var period: DateInterval {
@@ -39,7 +31,6 @@ struct ForecastServiceTests {
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .purchase,
             amount: Money(amount: -amount, currency: currency),
             bookedAt: bookedAt ?? now,
@@ -56,7 +47,6 @@ struct ForecastServiceTests {
             accountID: UUID(),
             source: .demo,
             externalID: UUID().uuidString,
-            status: .booked,
             kind: .income,
             amount: Money(amount: amount, currency: .eur),
             bookedAt: bookedAt ?? now,

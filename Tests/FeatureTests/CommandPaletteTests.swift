@@ -6,14 +6,9 @@ import Testing
 @MainActor
 @Suite("CommandPalette")
 struct CommandPaletteTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("Konten/Kategorien/Tags filtern nach Query")
     func staticFiltering() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: PrivacyPresentationState())
 
         try await dependencies.accountRepository.upsert([
@@ -35,8 +30,7 @@ struct CommandPaletteTests {
 
     @Test("Transaktions-Suche läuft über DB-Pushdown")
     func transactionSearch() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: PrivacyPresentationState())
 
         try await dependencies.accountRepository.upsert([
@@ -65,8 +59,7 @@ struct CommandPaletteTests {
 
     @Test("Transaktions-Subtitle maskiert Betrag bei Privacy ON")
     func transactionSubtitlePrivacy() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let privacy = PrivacyPresentationState()
         privacy.hidesAmounts = true
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: privacy)

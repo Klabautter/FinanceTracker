@@ -42,8 +42,7 @@ struct BankAccountNamingTests {
 
     @Test("Abruf benennt ein nach dem Inhaber benanntes Konto nach der Bank um")
     func syncRenames() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(

@@ -14,29 +14,7 @@ struct AnalyticsCacheTests {
         let store = try SwiftDataStore(inMemory: true)
         var dependencies = AppDependencies.make(container: store.container, baseCurrency: baseCurrency)
         let counting = RecordingTransactionRepository(base: dependencies.transactionRepository)
-        dependencies = AppDependencies(
-            transactionRepository: counting,
-            transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
-            transactionCollectionRepository: dependencies.transactionCollectionRepository,
-            transactionCollectionOverrideRepository: dependencies.transactionCollectionOverrideRepository,
-            accountRepository: dependencies.accountRepository,
-            categoryRepository: dependencies.categoryRepository,
-            merchantRepository: dependencies.merchantRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            connectionRepository: dependencies.connectionRepository,
-            budgetRepository: dependencies.budgetRepository,
-            tagRepository: dependencies.tagRepository,
-            transactionSplitRepository: dependencies.transactionSplitRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            recurringCommitmentRepository: dependencies.recurringCommitmentRepository,
-            transactionAttachmentRepository: dependencies.transactionAttachmentRepository,
-            bankProviderFactory: dependencies.bankProviderFactory,
-            importProviders: dependencies.importProviders,
-            changeTracker: dependencies.changeTracker,
-            baseCurrency: baseCurrency,
-            notificationScheduler: dependencies.notificationScheduler
-        )
+        dependencies = dependencies.replacing(transactions: counting)
         return (dependencies, counting)
     }
 

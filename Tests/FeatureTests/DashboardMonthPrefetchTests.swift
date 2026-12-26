@@ -11,11 +11,7 @@ import Testing
 @MainActor
 @Suite("Dashboard-Monatswechsel")
 struct DashboardMonthPrefetchTests {
-    private static func calendar() -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
+    private static func calendar() -> Calendar { .gmt }
 
     /// Eine Ausgabe je Tag über die letzten acht Monate.
     private static func seed(_ dependencies: AppDependencies, now: Date, calendar: Calendar) async throws -> Account {
@@ -36,8 +32,7 @@ struct DashboardMonthPrefetchTests {
 
     @Test("Der vorbereitete Vormonat gleicht einem frisch geladenen")
     func prefetchedMonthMatchesFreshLoad() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Self.calendar()
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         _ = try await Self.seed(dependencies, now: now, calendar: calendar)
@@ -58,8 +53,7 @@ struct DashboardMonthPrefetchTests {
 
     @Test("Nach einer Änderung zeigt der Monatswechsel den neuen Stand")
     func changeInvalidatesPrefetchedMonth() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Self.calendar()
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         let account = try await Self.seed(dependencies, now: now, calendar: calendar)
@@ -84,8 +78,7 @@ struct DashboardMonthPrefetchTests {
 
     @Test("Große Zeiträume werden parallel ohne Verlust gelesen")
     func largeIntervalReadsEveryRowOnce() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let calendar = Self.calendar()
         let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 6, day: 1)))
         let end = try #require(calendar.date(from: DateComponents(year: 2026, month: 7, day: 1)))

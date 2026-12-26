@@ -6,11 +6,6 @@ import Testing
 @MainActor
 @Suite("ManualKindOverride")
 struct ManualKindOverrideTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     @Test("setManualKind persistiert Override, Resolver übernimmt ihn, Reset entfernt ihn")
     func overrideLifecycle() async throws {
         let (model, dependencies, transactionID, _) = try await makeLoadedModel()
@@ -39,7 +34,7 @@ struct ManualKindOverrideTests {
     private func makeLoadedModel() async throws -> (
         model: TransactionsModel, dependencies: AppDependencies, transactionID: UUID, categoryID: UUID
     ) {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let model = TransactionsModel(dependencies: dependencies)
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
         let category = Category(name: "Umbuchung privat", systemIconName: "arrow.left.arrow.right")

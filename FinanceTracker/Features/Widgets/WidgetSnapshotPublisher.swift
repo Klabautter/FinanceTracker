@@ -7,7 +7,6 @@ import WidgetKit
 /// Kurzbefehle und Dashboard) und legt ihn im App-Group-Ordner ab.
 @MainActor
 enum WidgetSnapshotPublisher {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasPreferences & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     static func makeSnapshot(

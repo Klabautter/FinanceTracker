@@ -5,8 +5,7 @@ import Testing
 @MainActor
 struct Prio1SyncAndCategoryPersistenceTests {
     @Test func categoryDeletionGuardsApplyAtBothLayers() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let deps = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let deps = try AppDependencies.inMemory()
         let parent = Category(name: "Parent", systemIconName: "tag")
         let child = Category(name: "Child", systemIconName: "tag", parentID: parent.id)
         let leaf = Category(name: "Leaf", systemIconName: "tag")
@@ -44,8 +43,7 @@ struct Prio1SyncAndCategoryPersistenceTests {
     }
 
     @Test func localCategoryEditUsesFreshConflictTimestamp() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let deps = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let deps = try AppDependencies.inMemory()
         var category = Category(name: "Before", systemIconName: "tag")
         try await deps.categoryRepository.upsert([category])
         let mapper = SyncRecordMapper(dependencies: deps)

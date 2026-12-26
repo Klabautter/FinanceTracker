@@ -220,11 +220,7 @@ struct SpendingIntelligenceTests {
 
 @Suite("TransferDetectorIndex")
 struct TransferDetectorIndexTests {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return calendar
-    }
+    private var calendar: Calendar { .gmt }
 
     private func transaction(
         id: UUID = UUID(),

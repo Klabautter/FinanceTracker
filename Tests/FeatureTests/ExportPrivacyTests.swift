@@ -33,8 +33,7 @@ struct ExportPrivacyTests {
 
     @Test("Backup enthält keine Sitzungs-ID der Bank")
     func backupOmitsSessionID() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let connection = Connection(
             id: UUID(), userID: UUID(), provider: .enablebanking, providerConnectionID: "session-secret",
             institutionID: "DE_BANK", status: .active, consentExpiresAt: nil,

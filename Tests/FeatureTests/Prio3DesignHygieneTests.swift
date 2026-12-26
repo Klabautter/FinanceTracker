@@ -8,16 +8,11 @@ import Testing
 @MainActor
 @Suite("Prio3DesignHygiene")
 struct Prio3DesignHygieneTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     // MARK: - Oberkategorie mit Unterkategorien
 
     @Test("Oberkategorie mit Unterkategorien: keine Lösch-Rückfrage, sondern ein Hinweis")
     func parentWithChildrenIsBlockedBeforeTheDialog() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let parent = FinanceTracker.Category(name: "Essen", systemIconName: "fork.knife")
         let child = FinanceTracker.Category(name: "Restaurant", systemIconName: "cup.and.saucer", parentID: parent.id)
         let lonelyParent = FinanceTracker.Category(name: "Reisen", systemIconName: "airplane")
@@ -41,7 +36,7 @@ struct Prio3DesignHygieneTests {
 
     @Test("Auch der Verschiebe-Weg löscht keine Oberkategorie mit Unterkategorien")
     func reassignPathKeepsParentWithChildren() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let parent = FinanceTracker.Category(name: "Essen", systemIconName: "fork.knife")
         let childA = FinanceTracker.Category(name: "Restaurant", systemIconName: "cup.and.saucer", parentID: parent.id)
         let childB = FinanceTracker.Category(name: "Lebensmittel", systemIconName: "cart", parentID: parent.id)
@@ -62,7 +57,7 @@ struct Prio3DesignHygieneTests {
 
     @Test("Konto-Editor: Eingabefehler stehen in actionError")
     func accountEditorUsesActionError() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         var draft = AccountEditorDraft(editing: nil, transactionCount: 0, baseCurrency: .eur)
         draft.name = "   "
         let model = AccountEditorModel(dependencies: dependencies, draft: draft)

@@ -22,23 +22,18 @@ protocol TransactionRepository: Sendable {
     func count() async throws -> Int
     func deleteAll() async throws
 
-    func deleteAllDemoTransactions() async throws
-
     /// Leichte Review-Projection (globale Kandidaten
-    /// ohne Full-Domain-Hydration). Persistente Implementierungen
-    /// überschreiben mit einem propertiesToFetch-basierten Pfad; der
-    /// Default fällt auf den vollen Load zurück.
+    /// ohne Full-Domain-Hydration).
     func reviewCandidateTransactions() async throws -> [Transaction]
 
     /// Dieselbe leichte Projection in Scheiben, jede Buchung genau einmal.
     /// Für Auswertungen über den ganzen Bestand (Kontostände, Prüfzahl),
     /// die Scheibe für Scheibe zusammenzählen, statt alle Buchungen
-    /// gleichzeitig im Speicher zu halten. Der Default liefert eine Scheibe.
+    /// gleichzeitig im Speicher zu halten.
     func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error>
 
     /// MacUX-Automatisierung (System-Katalog-Rückfill): Batch-Ladung nach
-    /// IDs. Persistente Implementierungen überschreiben mit ID-Pushdown;
-    /// der Default filtert einen vollen Load (korrekt, aber unperformant).
+    /// IDs.
     func transactions(ids: Set<UUID>) async throws -> [Transaction]
 
     /// Wendet eine bestätigte Lernregel ausschließlich auf bislang
@@ -48,9 +43,8 @@ protocol TransactionRepository: Sendable {
         assignableCategoryIDs: Set<Category.ID>
     ) async throws -> Set<UUID>
 
-    /// Schlanke Bewegungszeilen für Kontostände. Anforderung (nicht nur
-    /// Extension), damit Aufrufe über `any TransactionRepository` den
-    /// schnellen Pfad des Live-Repositories erreichen.
+    /// Schlanke Bewegungszeilen für Kontostände. Unlesbarer Betrag oder
+    /// Status wirft; andere Felder liest der Kontostand nicht.
     func accountMovementRows() async throws -> [AccountMovementRow]
 
     /// Entfernt Zeilen, deren Buchung nicht mehr existiert (Annotationen,
@@ -62,7 +56,6 @@ protocol TransactionRepository: Sendable {
     /// Datumsfenster, dazu unabhängig vom Datum jene mit einer der
     /// gemeldeten Bank-IDs und jene in einem der genannten Zustände
     /// (offene Vormerkungen). Jede Buchung höchstens einmal, älteste zuerst.
-    /// Der Default filtert den Kontobestand (korrekt, aber ungezielt).
     func reconciliationCandidates(
         accountID: UUID,
         window: DateInterval?,
@@ -83,106 +76,7 @@ protocol TransactionRepository: Sendable {
     /// Buchungen. Automatiken, die Buchungen umschreiben (z. B.
     /// `LinkOwnTransfers`), lesen darüber die Nutzerentscheidungen, damit
     /// diese Vorrang vor System-Heuristiken haben (Regeln 22/27).
-    /// Anforderung (nicht nur Extension), damit Aufrufe über
-    /// `any TransactionRepository` die persistenten Annotationen erreichen;
-    /// der Default (reine In-Memory-Test-Repositories ohne Annotationen)
-    /// liefert keine.
     func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation]
-}
-
-extension TransactionRepository {
-    func userAnnotations(transactionIDs: Set<UUID>) async throws -> [TransactionAnnotation] {
-        []
-    }
-
-    func reconciliationCandidates(
-        accountID: UUID,
-        window: DateInterval?,
-        externalIDs: Set<String>,
-        statuses: Set<TransactionStatus>
-    ) async throws -> [Transaction] {
-        var query = TransactionQuery()
-        query.accountIDs = [accountID]
-        return try await transactions(matching: query)
-            .filter { transaction in
-                (window?.containsHalfOpen(transaction.displayDate) ?? false)
-                    || (transaction.externalID.map(externalIDs.contains) ?? false)
-                    || statuses.contains(transaction.status)
-            }
-            .sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
-    }
-
-    func transactions(
-        accountID: UUID,
-        source: TransactionSource,
-        uncategorizedOrIn categoryIDs: Set<Category.ID>
-    ) async throws -> [Transaction] {
-        try await transactions(accountID: accountID, source: source)
-            .filter { $0.categoryID.map(categoryIDs.contains) ?? true }
-    }
-
-    func lightTransactionSlices() -> AsyncThrowingStream<[Transaction], Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    continuation.yield(try await reviewCandidateTransactions())
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    /// Nur persistente Repositories können verwaiste Zeilen haben.
-    func purgeOrphanedDependents() async throws -> Int { 0 }
-
-    func reviewCandidateTransactions() async throws -> [Transaction] {
-        try await transactions(matching: TransactionQuery())
-    }
-
-    func transactions(ids: Set<UUID>) async throws -> [Transaction] {
-        guard !ids.isEmpty else { return [] }
-        let all = try await transactions(matching: TransactionQuery())
-        return all.filter { ids.contains($0.id) }
-    }
-
-    func assignCategoriesToUncategorized(
-        matching rules: [CategoryRule],
-        assignableCategoryIDs: Set<Category.ID>
-    ) async throws -> Set<UUID> {
-        let compiledRules = CategoryRuleEngine().compile(
-            rules,
-            assignableCategoryIDs: assignableCategoryIDs
-        )
-        var updates: [Transaction] = []
-        for var transaction in try await transactions(matching: TransactionQuery()) where transaction.categoryID == nil {
-            if compiledRules.apply(to: &transaction) {
-                transaction.updatedAt = Date()
-                updates.append(transaction)
-            }
-        }
-        try await upsert(updates)
-        return Set(updates.map(\.id))
-    }
-
-    /// Optionale Optimierung (Roadmap #179): Schlanke Bewegungszeilen für
-    /// Konto-Aggregationen. Standard-Fallback: vollständige Hydratation.
-    /// Persistente Implementierungen überschreiben dies mit einem
-    /// propertiesToFetch-basierten schnellen Pfad.
-    func accountMovementRows() async throws -> [AccountMovementRow] {
-        let all = try await transactions(matching: TransactionQuery())
-        return all.map { txn in
-            AccountMovementRow(
-                accountID: txn.accountID,
-                amountValue: NSDecimalNumber(decimal: txn.amount.amount).stringValue,
-                currencyRaw: txn.amount.currency.rawValue,
-                statusRaw: txn.status.rawValue,
-                date: txn.displayDate
-            )
-        }
-    }
 }
 
 protocol TransactionAnnotationRepository: Sendable {
@@ -214,6 +108,15 @@ extension TransactionAnnotationRepository {
     /// Alle Annotationen (z. B. für Tag-Usage-Zählungen).
     func annotations() async throws -> [TransactionAnnotation] {
         try await annotations(transactionIDs: [])
+    }
+
+    /// Die Buchungen mit ihren Nutzer-Annotationen verrechnet.
+    func applyingAnnotations(to transactions: [Transaction]) async throws -> [Transaction] {
+        guard !transactions.isEmpty else { return [] }
+        return EffectiveTransactionResolver().applying(
+            annotations: try await annotations(transactionIDs: Set(transactions.map(\.id))),
+            to: transactions
+        )
     }
 }
 
@@ -267,8 +170,6 @@ protocol AccountRepository: Sendable {
 
     /// Entfernt ein Konto zusammen mit allen seinen Buchungen (atomar).
     func deleteAccountWithTransactions(id: UUID) async throws
-
-    func deleteAllDemoAccounts() async throws
 
     /// Von Bank oder Datei gemeldeten Stand speichern; ein älterer ersetzt
     /// keinen neueren.
@@ -342,13 +243,12 @@ protocol TagRepository: Sendable {
     func deleteAll() async throws
 }
 
-/// Schlanke Bewegungszeile für Kontostände (Rohwerte, wie gespeichert).
+/// Schlanke Bewegungszeile für Kontostände.
 /// Liegt in Domain, weil `TransactionRepository` sie liefert (Rule 14).
 struct AccountMovementRow: Sendable {
     let accountID: UUID
-    let amountValue: String
-    let currencyRaw: String
-    let statusRaw: String
+    let amount: Money
+    let status: TransactionStatus
     /// Anzeigedatum wie `Transaction.displayDate` (gebucht, sonst autorisiert,
     /// sonst Valuta, sonst angelegt), für den
     /// Kontostand ab Anfangsbestand-Stichtag.

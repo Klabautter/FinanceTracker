@@ -10,11 +10,6 @@ import Testing
 @Suite("ReviewSummary")
 struct ReviewSummaryTests {
 
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
     private func txn(
         accountID: UUID,
         merchant: String,
@@ -42,7 +37,7 @@ struct ReviewSummaryTests {
 
     @Test("Globale Summary zählt auch Reviews außerhalb des 6-Monats-Fensters (§96/§99)")
     func globalCountIncludesOlderReviews() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 
@@ -72,7 +67,7 @@ struct ReviewSummaryTests {
 
     @Test("Fremdwährung ist nur ein Prüffall, wenn sie nicht zum Konto passt oder kein Kurs vorliegt")
     func foreignCurrencyOnlyWhenUnusual() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         let usdCard = Account(name: "US Card", type: .creditCard, currency: .usd, source: .manual)
         try await dependencies.accountRepository.upsert([giro, usdCard])
@@ -107,7 +102,7 @@ struct ReviewSummaryTests {
 
     @Test("Dashboard-Summary und Queue-Items sind konsistent (§99/§104)")
     func summaryMatchesQueueItems() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
 
@@ -145,7 +140,7 @@ struct ReviewSummaryTests {
 
     @Test("Leichte Projection trägt die Review-relevanten Felder korrekt")
     func lightProjectionFields() async throws {
-        let dependencies = try makeDependencies()
+        let dependencies = try AppDependencies.inMemory()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
         try await dependencies.accountRepository.upsert([account])
         let category = FinanceTracker.Category(name: "Kat", systemIconName: "tag")

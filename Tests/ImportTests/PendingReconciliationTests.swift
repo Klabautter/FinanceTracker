@@ -18,8 +18,7 @@ struct PendingReconciliationTests {
     }
 
     private func makeSetup() async throws -> Setup {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        let dependencies = try AppDependencies.inMemory()
         let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(
@@ -208,12 +207,7 @@ struct PendingReconciliationTests {
         let account = try #require(try await setup.dependencies.accountRepository.accounts().first)
         let day = daysAgo(2).formatted(.iso8601.year().month().day())
         let csv = "date,type,description,amount,currency\n\(day),card_spend,TANKSTELLE NORD,-20.00,EUR\n"
-        let pipeline = ImportPipeline(
-            providers: setup.dependencies.importProviders,
-            transactionRepository: setup.dependencies.transactionRepository,
-            ruleRepository: setup.dependencies.ruleRepository,
-            importBatchRepository: setup.dependencies.importBatchRepository
-        )
+        let pipeline = ImportPipeline.withRulesAndBatches(setup.dependencies)
         _ = try await pipeline.run(ImportFile(fileName: nil, data: Data(csv.utf8)), into: account.id)
         #expect(try await setup.dependencies.transactionRepository.transactions(matching: TransactionQuery()).map(\.status) == [.booked])
 
@@ -227,12 +221,8 @@ struct PendingReconciliationTests {
 
     @Test("Ohne Angabe zum Zeitraum (kein Bankabruf) wird keine Vormerkung storniert")
     func pipelineWithoutWindowNeverCancels() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try AppDependencies.inMemory()
+        let pipeline = ImportPipeline.transactionsOnly(dependencies, providers: [])
         let accountID = UUID()
         func imported(_ amount: Decimal, pending: Bool, merchant: String) -> ImportedTransaction {
             ImportedTransaction(
