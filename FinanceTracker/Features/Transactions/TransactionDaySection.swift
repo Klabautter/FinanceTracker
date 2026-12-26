@@ -70,12 +70,13 @@ struct TransactionDaySection: Identifiable {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
             return String(localized: "Gestern", comment: "Abschnittstitel der Transaktionsliste: Buchungen von gestern")
         }
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         if calendar.isDate(day, equalTo: now, toGranularity: .year) {
             // Kompakt (iPhone): „Fr., 27. Nov.“ statt „Freitag, 27. November“.
             return compact
-                ? day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
-                : day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
+                ? day.formatted(style.weekday(.abbreviated).day().month(.abbreviated))
+                : day.formatted(style.weekday(.wide).day().month(.wide))
         }
-        return day.formatted(.dateTime.weekday(.abbreviated).day().month().year().locale(locale))
+        return day.formatted(style.weekday(.abbreviated).day().month().year())
     }
 }

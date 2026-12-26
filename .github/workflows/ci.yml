@@ -8,12 +8,15 @@ on:
 
 env:
   XCODEGEN_VERSION: 2.49.1
-  REQUIRED_XCODE_MAJOR: 27
 
 jobs:
+  # One job on purpose: every further macOS job waits for its own runner, and
+  # GitHub sometimes assigns none within 15 minutes.
   macos:
     name: macOS build and unit tests
-    runs-on: macos-latest
+    # macos-latest has no Xcode 27, which the app needs (macOS 26 SDK APIs).
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -22,37 +25,24 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      # The app needs Xcode 27 (macOS 26 SDK APIs). Hosted runners may lag
-      # behind; then the job says so instead of failing on an old SDK.
-      # Scripts/release.sh runs the same tests locally before every release.
-      - name: Check Xcode version
-        id: xcode
+      # XcodeGen reads its setting presets from share/ next to bin/. Without
+      # them the test target has no product name and does not build.
+      - name: Generate project (pinned XcodeGen)
         run: |
-          major="$(xcodebuild -version | awk 'NR==1 {split($2, v, "."); print v[1]}')"
-          echo "Runner Xcode major version: $major"
-          if [ "$major" -lt "$REQUIRED_XCODE_MAJOR" ]; then
-            echo "::warning::Xcode $REQUIRED_XCODE_MAJOR is not available on this runner yet; build and tests skipped."
-            echo "supported=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "supported=true" >> "$GITHUB_OUTPUT"
-          fi
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
-      - name: Install XcodeGen (pinned)
-        if: steps.xcode.outputs.supported == 'true'
+      - name: Build (macOS)
         run: |
-          curl -sL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o xcodegen.zip
-          unzip -q xcodegen.zip
-          sudo mv xcodegen/bin/xcodegen /usr/local/bin/xcodegen
-          xcodegen version
+          xcodebuild build-for-testing -project FinanceTracker.xcodeproj -scheme FinanceTracker \
+            -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 
-      - name: Generate project
-        if: steps.xcode.outputs.supported == 'true'
-        run: xcodegen generate
-
+      # The performance suites measure time limits set for a real Mac. They run
+      # locally with Scripts/test.py --perf and before every release.
       - name: Unit tests (macOS)
-        if: steps.xcode.outputs.supported == 'true'
         run: |
-          set -o pipefail
-          xcodebuild test -project FinanceTracker.xcodeproj -scheme FinanceTracker \
-            -destination 'platform=macOS' -skip-testing:FinanceTrackerUITests_macOS \
-            CODE_SIGNING_ALLOWED=NO
+          xcodebuild test-without-building -project FinanceTracker.xcodeproj -scheme FinanceTracker \
+            -destination 'platform=macOS' -only-testing:FinanceTrackerTests_macOS \
+            -skip-testing:FinanceTrackerTests_macOS/PerformanceBudgetTests \
+            -skip-testing:FinanceTrackerTests_macOS/PerformanceSmokeTests
