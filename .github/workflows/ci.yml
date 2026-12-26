@@ -10,6 +10,11 @@ on:
     paths-ignore: [appcast.xml]
   workflow_dispatch:
 
+# A newer push contains the older one, so only the newest needs a macOS runner.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   XCODEGEN_VERSION: 2.49.1
 
