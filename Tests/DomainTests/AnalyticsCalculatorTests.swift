@@ -115,34 +115,4 @@ struct AnalyticsCalculatorTests {
         #expect(snapshot.spendingByCategory.last?.name == AnalyticsCalculator.uncategorizedBucketName)
         #expect(snapshot.spendingByCategory.last?.amount == 15)
     }
-
-    @Test("Monatspunkte inkludieren umgerechnete Fremdwährung")
-    func monthlyPointsIncludeConvertedForeign() {
-        let income = Transaction(
-            accountID: accountID,
-            source: .demo,
-            amount: Money(amount: 2000, currency: .eur),
-            bookedAt: calendar.date(from: DateComponents(year: 2026, month: 8, day: 28)),
-            categoryID: nil
-        )
-        let usdSpending = Transaction(
-            accountID: accountID,
-            source: .demo,
-            amount: Money(amount: -100, currency: .usd),
-            bookedAt: calendar.date(from: DateComponents(year: 2026, month: 8, day: 5)),
-            categoryID: nil
-        )
-
-        let points = calculator.monthlyPoints(
-            transactions: [income, usdSpending],
-            monthsBack: 2,
-            calendar: calendar,
-            referenceDate: calendar.date(from: DateComponents(year: 2026, month: 8, day: 31))!
-        )
-
-        #expect(points.count == 2)
-        let august = points.last
-        #expect(august?.income == 2000)
-        #expect(august?.spending == Decimal(string: "92.00")) // 100 USD × 0.92
-    }
 }

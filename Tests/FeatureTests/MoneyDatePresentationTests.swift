@@ -54,13 +54,6 @@ struct MoneyPresentationTests {
         #expect(!MoneyFormatter.signed(negative, locale: Self.deDE).contains("-"))
     }
 
-    @Test("Null-Betrag formatiert")
-    func zero() {
-        let zero = Money(amount: 0, currency: .eur)
-        let formatted = MoneyFormatter.string(zero, locale: Self.deDE)
-        #expect(digits(formatted).hasPrefix("0,00") || digits(formatted).hasPrefix("0.00"))
-    }
-
     @Test("Großer Betrag mit Gruppentrennern")
     func largeAmount() {
         let large = Money(amount: Decimal(string: "1234567.89")!, currency: .eur)

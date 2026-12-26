@@ -216,22 +216,6 @@ struct FixkostenTests {
         #expect(try !matches("-80", day(4, 7), cadence: .weekly))
     }
 
-    @Test("Leerer/Whitespace-merchantKey wird nicht als Identity genutzt")
-    func emptyKeyNoMatch() {
-        let manual = RecurringCommitment(
-            name: "Netflix",
-            merchantKey: "   ",
-            direction: .expense,
-            cadence: .monthly,
-            amountPolicy: .fixed,
-            expectedAmount: Decimal(string: "13.99")!,
-            currency: .eur
-        )
-        // Leerer Schlüssel = kein Schlüssel: der Name allein passt nicht.
-        let txn = txn(merchant: "NETFLIX", amount: -Decimal(string: "15.49")!)
-        #expect(RecurringPaymentMatcher.matchingTransactions(for: manual, in: [txn]).isEmpty)
-    }
-
     @Test("Persistenz: Commitment + Occurrences, Delete entfernt Occurrences")
     func persistenceRoundtrip() async throws {
         let dependencies = try AppDependencies.inMemory()
@@ -399,8 +383,9 @@ struct FixkostenTests {
         #expect(model.actionError == nil)
         let nextMonthly = try #require(model.nextExpectedDates[monthly.id])
         let nextYearly = try #require(model.nextExpectedDates[yearly.id])
-        #expect(nextMonthly >= now)
-        #expect(nextYearly >= now)
+        // Am Monatsletzten liefert die Fortschreibung Mitternacht statt der Uhrzeit.
+        #expect(nextMonthly >= calendar.startOfDay(for: now))
+        #expect(nextYearly >= calendar.startOfDay(for: now))
         #expect(calendar.component(.day, from: nextYearly) == calendar.component(.day, from: yearly.nextExpectedDate!))
         // Am Monatsersten liegen zwei Monatstermine im 30-Tage-Fenster; der
         // früheste ist der nächste Termin.

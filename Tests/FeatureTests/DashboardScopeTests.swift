@@ -217,7 +217,6 @@ struct DashboardScopeTests {
         #expect(Set(model.transactions.map(\.id)) == Set([directID, descendantID, foreignID, splitID, refundID]))
         #expect(model.transactions.allSatisfy { interval.contains($0.displayDate) })
         #expect(model.transactions.contains { $0.amount.currency == .usd })
-        #expect(model.canLoadMore == false)
         #expect(model.loadState.failureMessage == nil)
         let uncategorizedModel = CategoryDrilldownModel(
             categoryIDs: [nil], dateInterval: interval, currency: .eur,

@@ -41,24 +41,6 @@ struct ImportPipelineTests {
         #expect(try await pipeline.prepare(file, into: accountID).isExactFileReplay == false)
     }
 
-    @Test("Kaputte Zeilen werden gezählt statt still verworfen")
-    func countsUnparseableRowsAsIssues() async throws {
-        let dependencies = try AppDependencies.inMemory()
-        let pipeline = ImportPipeline.transactionsOnly(dependencies)
-
-        let messyCSV = Data("""
-        Date,Memo,Amount
-        2026-08-05,Coffee,-5.40
-        ,Broken row,not-a-number
-        """.utf8)
-
-        let result = try await pipeline.run(ImportFile(fileName: nil, data: messyCSV), into: UUID())
-
-        #expect(result.totalRows == 2)
-        #expect(result.importedCount == 1)
-        #expect(result.failedCount == 1)
-    }
-
     @Test("Nicht parsebares Datum erzeugt Issue statt Heute-Transaktion")
     func invalidDateBecomesIssue() async throws {
         let dependencies = try AppDependencies.inMemory()

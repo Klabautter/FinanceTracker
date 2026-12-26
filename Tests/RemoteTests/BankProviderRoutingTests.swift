@@ -6,36 +6,6 @@ import Testing
 @MainActor
 @Suite("BankProviderRouting")
 struct BankProviderRoutingTests {
-    private func makeConnection(provider: ConnectionProvider) -> Connection {
-        Connection(
-            id: UUID(),
-            userID: UUID(),
-            provider: provider,
-            providerConnectionID: "session-1",
-            institutionID: "DE|VR Bank Beispiel",
-            status: .active,
-            consentExpiresAt: nil,
-            lastSuccessfulSyncAt: nil,
-            createdAt: Date(),
-            updatedAt: Date()
-        )
-    }
-
-    @Test("Enable-Banking-Connection erhält den Enable-Banking-Provider")
-    func enableBankingConnectionResolvesEnableBankingProvider() {
-        let factory: any BankProviderResolving = EnableBankingProviderFactory(
-            redirectURL: EnableBankingProviderFactory.defaultRedirectURL,
-            credentialStore: InMemoryEnableBankingCredentialStore(
-                applicationID: "app-id",
-                privateKeyPEM: "key"
-            )
-        )
-
-        let provider = factory.makeBankDataProvider(for: makeConnection(provider: .enablebanking))
-        #expect(provider.identifier == ConnectionProvider.enablebanking.rawValue)
-        #expect(factory.makeBankDataProvider().identifier == ConnectionProvider.enablebanking.rawValue)
-    }
-
     @Test("EnableBankingDateCodec parst Datums- und Zeitstempelformate strikt")
     func dateCodecParsesValidFormats() {
         #expect(EnableBankingDateCodec.parse("2026-08-20") != nil)

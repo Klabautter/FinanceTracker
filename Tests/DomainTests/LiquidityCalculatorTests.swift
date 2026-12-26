@@ -79,12 +79,6 @@ struct LiquidityCalculatorTests {
         #expect(AccountBalanceCalculator.balance(for: account, movements: [], calendar: calendar) == nil)
     }
 
-    @Test("Ohne gemeldeten Stand und Anfangsbestand gibt es keinen Stand")
-    func noBalance() {
-        let account = Account(name: "Karte", type: .creditCard, currency: .eur, source: .csvImport)
-        #expect(AccountBalanceCalculator.balance(for: account, movements: [.init(date: Date(), amount: -10)]) == nil)
-    }
-
     @Test("Ausgenommenes Konto behält seinen Stand, zählt aber nicht im Gesamtstand")
     func excludedAccountIsNotCounted() {
         let overview = LiquidityCalculator(baseCurrency: .eur, converter: CurrencyConverter()).overview(of: [

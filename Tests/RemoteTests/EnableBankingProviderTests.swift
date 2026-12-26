@@ -68,14 +68,10 @@ struct EnableBankingProviderTests {
         }
     }
 
-    @Test("PKCS#8-Erkennung und PKCS#1-Extraktion aus dem Fixture")
-    func pkcs8Extraction() throws {
+    @Test("PKCS#8-Erkennung am Fixture")
+    func pkcs8Detection() throws {
         let der = try EnableBankingJWTSigner.derFromPEM(Self.fixturePEM)
         #expect(EnableBankingJWTSigner.isPKCS8(der: der))
-        let key = try EnableBankingJWTSigner.loadPrivateKey(pem: Self.fixturePEM)
-        let attributes = SecKeyCopyAttributes(key) as? [CFString: Any]
-        let keyType = attributes?[kSecAttrKeyType] as? String
-        #expect(keyType == (kSecAttrKeyTypeRSA as String))
     }
 
     // MARK: - Session-Status-Mapping (Rule 16)

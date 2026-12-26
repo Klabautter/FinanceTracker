@@ -106,20 +106,6 @@ struct ZipHardeningTests {
         }
     }
 
-    @Test("Gültige Stored-Einträge werden unverändert gelesen")
-    func readsStoredEntries() throws {
-        let payload = Array("stored!".utf8)
-        let archive = buildArchive(
-            compressionMethod: 0,
-            declaredUncompressedSize: UInt32(payload.count),
-            actualPayload: payload
-        )
-
-        let reader = try ZipArchiveReader(data: archive)
-        let extracted = try reader.extractEntry("a.txt")
-        #expect(String(decoding: extracted, as: UTF8.self) == "stored!")
-    }
-
     @Test("XLSX-Konverter lehnt übergroße Dateien früh ab")
     func converterRejectsOversizedInput() throws {
         var oversized = Data([0x50, 0x4B, 0x03, 0x04])

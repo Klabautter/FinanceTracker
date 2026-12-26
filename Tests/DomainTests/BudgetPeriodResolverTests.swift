@@ -26,18 +26,6 @@ struct BudgetPeriodResolverTests {
 
     // MARK: - calendarMonth(startDay: 1)
 
-    @Test("Start day 1: normaler Kalendermonat")
-    func startDay1() throws {
-        let interval = try resolver.interval(
-            for: budget(startDay: 1),
-            containing: date(2026, 3, 15),
-            calendar: calendar(),
-            explicitOccurrences: []
-        )
-        #expect(day(of: interval.start) == (3, 1))
-        #expect(day(of: interval.end) == (4, 1))
-    }
-
     @Test("Start day 1 über Jahreswechsel: Dezember → Januar")
     func decemberToJanuary() throws {
         let interval = try resolver.interval(

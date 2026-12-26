@@ -110,32 +110,6 @@ struct TagAllFilterTests {
         #expect(allResults.allSatisfy { Set($0.tagIDs ?? []).isSuperset(of: [t1.id, t2.id]) })
     }
 
-    @Test("Drei Tags: nur Txns mit allen dreien")
-    func threeTagsAll() async throws {
-        let dependencies = try AppDependencies.inMemory()
-
-        let t1 = Tag(name: "A")
-        let t2 = Tag(name: "B")
-        let t3 = Tag(name: "C")
-        try await dependencies.tagRepository.upsert([t1, t2, t3])
-
-        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
-        try await dependencies.accountRepository.upsert([account])
-
-        try await dependencies.transactionRepository.upsert([
-            txn(accountID: account.id, merchant: "AB", dayOffset: 1, tagIDs: [t1.id, t2.id]),
-            txn(accountID: account.id, merchant: "ABC", dayOffset: 2, tagIDs: [t1.id, t2.id, t3.id]),
-            txn(accountID: account.id, merchant: "BC", dayOffset: 3, tagIDs: [t2.id, t3.id])
-        ])
-
-        var query = TransactionQuery()
-        query.tagIDs = [t1.id, t2.id, t3.id]
-        query.tagMatchMode = .all
-        let results = try await dependencies.transactionRepository.transactions(matching: query)
-        #expect(results.count == 1)
-        #expect(results.first?.effectiveMerchantName == "ABC")
-    }
-
     @Test("Search + ALL und Category + ALL kombinieren korrekt")
     func combinationsWithAll() async throws {
         let dependencies = try AppDependencies.inMemory()

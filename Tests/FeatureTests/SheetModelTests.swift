@@ -93,8 +93,10 @@ struct SheetModelTests {
 
     @Test("Regel-Editor: ohne Wert kein Speichern")
     func ruleBuilderRejectsEmptyValue() async throws {
-        let model = RuleBuilderModel(dependencies: try AppDependencies.inMemory())
+        let (dependencies, _) = try await makeDependenciesWithCategory()
+        let model = RuleBuilderModel(dependencies: dependencies)
         await model.loadCategories()
+        #expect(model.selectedCategoryID != nil)
         model.conditionValue = "   "
         #expect(model.canSave == false)
         #expect(await model.save() == false)

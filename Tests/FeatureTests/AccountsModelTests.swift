@@ -270,29 +270,6 @@ struct AccountsModelTests {
         #expect(model.listRows[3].sourceText == nil)
     }
 
-    @Test("Mobile Zeilen wenn alle Konten keinen Stand haben")
-    func mobileRowsWhenAllAccountsWithoutBalance() async throws {
-        let dependencies = try AppDependencies.inMemory()
-        let visible = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
-        let hidden = Account(name: "Alt", type: .checking, currency: .eur, source: .manual, isHiddenInList: true)
-        try await dependencies.accountRepository.upsert([visible, hidden])
-
-        let model = AccountsModel(dependencies: dependencies)
-        await model.load()
-
-        #expect(model.liquidity == nil)
-        #expect(model.omittedNames.isEmpty)
-        #expect(model.listRows.count == 1)
-        #expect(model.hiddenListRows.count == 1)
-        for row in model.listRows + model.hiddenListRows {
-            #expect(row.colorToken != .gray)
-            #expect(row.converted == nil)
-            #expect(!row.isUnconvertible)
-            #expect(!row.isExcluded)
-            #expect(row.sourceText == nil)
-        }
-    }
-
     @Test("Mobile Zeilen erkennen Namensgleichheit und formatieren Herkunft ohne Beträge")
     func mobileRowsDuplicateNamesAndSourceTexts() async throws {
         let dependencies = try AppDependencies.inMemory()

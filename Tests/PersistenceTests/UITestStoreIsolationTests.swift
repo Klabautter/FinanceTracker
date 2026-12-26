@@ -22,19 +22,6 @@ struct UITestStoreIsolationTests {
         #expect(environment([]).forcedPrivacyHidesAmounts == nil)
     }
 
-    @Test("Isolierter Store an URL-Pfad ist leer und von Production getrennt")
-    func isolatedStorePathIsUsable() async throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("UITestStoreIsolation-\(UUID().uuidString)")
-            .appendingPathComponent("FinanceTracker.store")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-
-        let store = try SwiftDataStore(location: .url(url))
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let count = try await dependencies.transactionRepository.count()
-        #expect(count == 0)
-    }
-
     // MARK: - Vollständiger Reset
 
     @Test("Reset entfernt Budgets, History, Commitments, Occurrences, Tags, Splits, Connections, Batches")

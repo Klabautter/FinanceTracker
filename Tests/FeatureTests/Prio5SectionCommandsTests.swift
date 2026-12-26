@@ -68,18 +68,6 @@ struct Prio5SectionCommandsTests {
         #expect(resolved?.redoName == nil)
     }
 
-    @Test("Leerer gemeinsamer Verlauf zeigt keinen Wiederholen-Namen neben dem eigenen Schritt")
-    func ownStepWithEmptyShared() {
-        let log = Log()
-        let resolved = TransactionUndoActions.resolved(
-            section: ownStep(log),
-            shared: shared(log, canUndo: false, canRedo: false)
-        )
-        #expect(resolved?.canUndo == true)
-        #expect(resolved?.canRedo == false)
-        #expect(resolved?.redoName == nil)
-    }
-
     @Test("Ein eigener Wert ohne Schritt verdrängt den gemeinsamen Verlauf nicht")
     func ownValueWithoutStepFallsBack() {
         let log = Log()

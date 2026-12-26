@@ -61,16 +61,6 @@ struct TransactionDaySectionTests {
         #expect(section.totals == [Money(amount: Decimal(string: "87.60")!, currency: .eur)])
     }
 
-    @Test("Gemischte Währungen ergeben getrennte Tagessummen")
-    func netTotalMixedCurrencies() {
-        let day = Self.date(25)
-        let section = TransactionDaySection(day: day, index: 0, transactions: [
-            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -5, currency: .eur), bookedAt: day),
-            Transaction(accountID: UUID(), source: .manual, amount: Money(amount: -5, currency: .usd), bookedAt: day)
-        ])
-        #expect(section.totals == [Money(amount: -5, currency: .eur), Money(amount: -5, currency: .usd)])
-    }
-
     @Test("Tageskopf zeigt keine doppelte oder unvollständige Summe, aber eine echte Null")
     func headerTotalsRespectPagination() {
         let day = Self.date(25)

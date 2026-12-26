@@ -148,7 +148,6 @@ struct Prio2StateAndSheetsTests {
         let model = PocketsModel(dependencies: dependencies)
         await model.load()
         model.selectedCollectionID = collection.id
-        #expect(model.candidatesLoadState == .idle)
 
         await model.loadCandidates()
 

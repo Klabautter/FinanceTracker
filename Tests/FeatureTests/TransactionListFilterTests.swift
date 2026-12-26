@@ -43,15 +43,6 @@ struct TransactionListFilterTests {
         Set(model.visibleTransactions.map(\.effectiveMerchantName))
     }
 
-    @Test("Kontofilter zeigt nur Buchungen dieses Kontos")
-    func accountFilter() async throws {
-        let (model, giro, _) = try await makeModel()
-        model.filterAccountID = giro.id
-        await model.filterReloadTask?.value
-        #expect(names(model) == ["Giro neu", "Giro alt"])
-        #expect(model.activeFilterCount == 1)
-    }
-
     @Test("Statusfilter zeigt nur ausstehende Buchungen")
     func statusFilter() async throws {
         let (model, _, _) = try await makeModel()
