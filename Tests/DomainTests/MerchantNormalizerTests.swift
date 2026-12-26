@@ -63,6 +63,19 @@ struct MerchantNormalizerTests {
         #expect(name("LINDEN APOTHEKE") != "Apotheke")
     }
 
+    @Test("Ein geänderter Händler trifft nur noch mit seinen aktuellen Namen")
+    func upsertReplacesKeys() {
+        var merchant = Merchant(displayName: "Muster", aliases: ["Linden Laden"])
+        var index = MerchantKeyIndex([Merchant(displayName: "Anders"), merchant])
+        #expect(index.bestMatch(descriptorKey: "LINDEN LADEN WIEN", displayKey: "")?.merchant.id == merchant.id)
+
+        merchant.aliases = ["Ahorn Laden"]
+        index.upsert(merchant)
+        #expect(index.bestMatch(descriptorKey: "LINDEN LADEN WIEN", displayKey: "") == nil)
+        #expect(index.bestMatch(descriptorKey: "WIEN AHORN LADEN", displayKey: "")?.merchant == merchant)
+        #expect(index.bestMatch(descriptorKey: "MUSTER WIEN", displayKey: "")?.merchant == merchant)
+    }
+
     @Test("Ohne Banktext gibt es keinen Händlernamen, auch keinen Platzhalter")
     func missingDescriptorHasNoName() {
         for descriptor in [nil, "", "  "] as [String?] {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -98,5 +99,14 @@ struct TransactionFingerprinterTests {
         #expect(fp(-43.270) == fp(Decimal(string: "-43.27")!))
         #expect(TransactionFingerprinter.canonicalAmount(Money(amount: Decimal(string: "-5.00")!, currency: .eur)) == "-5")
         #expect(TransactionFingerprinter.canonicalAmount(Money(amount: Decimal(string: "0.00")!, currency: .eur)) == "0")
+    }
+
+    /// Fingerprints sind gespeichert: Die Schreibweise darf sich nie ändern.
+    @Test("Hex-Text der Prüfsumme bleibt wie mit String(format:)")
+    func hexStringMatchesFormat() {
+        let inputs = (0..<64).map { Data("Zeile \($0)".utf8) }
+        for data in inputs {
+            #expect(SHA256.hexString(of: data) == SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        }
     }
 }

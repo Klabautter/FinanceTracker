@@ -42,10 +42,6 @@ struct SyncRecordMapper: Sendable {
         return decoder
     }
 
-    private static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
-
     private func resolvedAttachmentService() throws -> AttachmentService {
         let base = try attachmentsDirectoryURL ?? AttachmentService.defaultBaseDirectory()
         return AttachmentService(attachmentsBaseDirectory: base)
@@ -86,7 +82,7 @@ struct SyncRecordMapper: Sendable {
         ) throws {
             let id = SyncRecordID(entityKind: kind, entityKey: key)
             let json = try encoder.encode(value)
-            let hash = Self.sha256Hex(json)
+            let hash = SHA256.hexString(of: json)
             let lacksMutableTimestamp: Bool
             switch kind {
             case .account, .category, .merchant, .tag, .rule, .budgetAmountHistory, .splitLine:
@@ -257,7 +253,7 @@ struct SyncRecordMapper: Sendable {
         }
         return DecryptedRecord(
             envelope: envelope,
-            contentHash: Self.sha256Hex(envelope.payload),
+            contentHash: SHA256.hexString(of: envelope.payload),
             decryptedAttachmentData: attachmentBytes
         )
     }

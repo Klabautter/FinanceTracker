@@ -35,8 +35,7 @@ enum TransactionFingerprinter {
             parts.append("nr:\(occurrence)")
         }
         let canonical = parts.joined(separator: "|")
-        let digest = SHA256.hash(data: Data(canonical.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        return SHA256.hexString(of: Data(canonical.utf8))
     }
 
     /// Kanonische Betragsdarstellung für den Fingerprint.

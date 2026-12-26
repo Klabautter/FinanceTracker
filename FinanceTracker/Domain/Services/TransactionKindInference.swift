@@ -32,10 +32,8 @@ enum TransactionKindInference: Sendable {
     /// zählen. Nur ganze Wörter: „Steuererstattung" ist keine Händler-
     /// Rückzahlung und bleibt Einnahme.
     static func hasStrongRefundSignal(rawDescription: String?) -> Bool {
-        let description = CategoryRuleEngine.normalizedKey(rawDescription ?? "")
-        return ["REFUND", "ERSTATTUNG", "RUCKERSTATTUNG", "RUECKERSTATTUNG", "RETOURE"].contains {
-            CategoryRuleEngine.containsTokenSequence(description, $0)
-        }
+        let description = CategoryRuleEngine.normalizedKey(rawDescription ?? "").split(separator: " ")
+        return refundPhrases.contains { CategoryRuleEngine.containsTokenSequence(description, $0) }
     }
 
     /// Nur explizite Eigenübertrags-Begriffe gelten als stark genug für eine
@@ -47,29 +45,29 @@ enum TransactionKindInference: Sendable {
         rawDescription: String?,
         merchantName: String?
     ) -> Bool {
-        let description = CategoryRuleEngine.normalizedKey(rawDescription ?? "")
-        let merchant = CategoryRuleEngine.normalizedKey(merchantName ?? "")
-        let explicitTransfer = [
-            "UMBUCHUNG", "EIGENUBERTRAG", "EIGENUEBERTRAG",
-            "PAYOUT TO TRANSIT", "EINZAHLUNG AKZEPTIERT", "ADD TO BALANCE"
-        ].contains {
+        let description = CategoryRuleEngine.normalizedKey(rawDescription ?? "").split(separator: " ")
+        let merchant = CategoryRuleEngine.normalizedKey(merchantName ?? "").split(separator: " ")
+        if transferPhrases.contains(where: {
             CategoryRuleEngine.containsTokenSequence(description, $0)
                 || CategoryRuleEngine.containsTokenSequence(merchant, $0)
-        }
-        if explicitTransfer { return true }
+        }) { return true }
 
+        return CategoryRuleEngine.containsTokenSequence(description, ["SPARRATE"])
+            && ownAccountPhrases.contains { CategoryRuleEngine.containsTokenSequence(merchant, $0) }
+    }
+
+    /// Einmal zerlegt statt für jede Buchung neu.
+    private static let refundPhrases = [
+        "REFUND", "ERSTATTUNG", "RUCKERSTATTUNG", "RUECKERSTATTUNG", "RETOURE"
+    ].map(CategoryRuleEngine.tokens)
+    private static let transferPhrases = [
+        "UMBUCHUNG", "EIGENUBERTRAG", "EIGENUEBERTRAG",
+        "PAYOUT TO TRANSIT", "EINZAHLUNG AKZEPTIERT", "ADD TO BALANCE",
         // Währungswechsel zwischen eigenen Töpfen derselben Bank (Revolut:
         // „Exchanged to SEK" auf beiden Seiten). Keine Ausgabe, keine Einnahme.
-        let currencyExchange = ["EXCHANGED TO", "EXCHANGED FROM"].contains {
-            CategoryRuleEngine.containsTokenSequence(description, $0)
-                || CategoryRuleEngine.containsTokenSequence(merchant, $0)
-        }
-        if currencyExchange { return true }
-
-        let isSavingsRate = CategoryRuleEngine.containsTokenSequence(description, "SPARRATE")
-        let isOwnAccount = ["EIGENES KONTO", "EIGENES GIROKONTO", "EIGENES TAGESGELD"].contains {
-            CategoryRuleEngine.containsTokenSequence(merchant, $0)
-        }
-        return isSavingsRate && isOwnAccount
-    }
+        "EXCHANGED TO", "EXCHANGED FROM"
+    ].map(CategoryRuleEngine.tokens)
+    private static let ownAccountPhrases = [
+        "EIGENES KONTO", "EIGENES GIROKONTO", "EIGENES TAGESGELD"
+    ].map(CategoryRuleEngine.tokens)
 }

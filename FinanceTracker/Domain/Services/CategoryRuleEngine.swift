@@ -138,10 +138,13 @@ struct CategoryRuleEngine: Sendable {
             .joined(separator: " ")
     }
 
+    /// Wörter eines normalisierten Schlüssels.
+    static func tokens(_ normalizedKey: String) -> [String] {
+        normalizedKey.split(separator: " ").map(String.init)
+    }
+
     static func containsTokenSequence(_ normalizedInput: String, _ normalizedNeedle: String) -> Bool {
-        let inputTokens = normalizedInput.split(separator: " ")
-        let needleTokens = normalizedNeedle.split(separator: " ").map(String.init)
-        return containsTokenSequence(inputTokens, needleTokens)
+        containsTokenSequence(normalizedInput.split(separator: " "), tokens(normalizedNeedle))
     }
 
     /// Ob zwei normalisierte Händlertexte denselben Händler nennen: Einer
@@ -168,6 +171,7 @@ struct CategoryRuleEngine: Sendable {
         }
     }
 
+    /// Für Schleifen über viele Suchbegriffe: Der Text wird nur einmal zerlegt.
     static func containsTokenSequence(
         _ inputTokens: [Substring],
         _ needleTokens: [String]
@@ -212,13 +216,13 @@ struct CategoryRuleEngine: Sendable {
             case .merchantEquals(let value):
                 condition = .merchantEquals(Self.normalizedKey(value))
             case .merchantContains(let value):
-                condition = .merchantContains(Self.normalizedKey(value).split(separator: " ").map(String.init))
+                condition = .merchantContains(Self.tokens(Self.normalizedKey(value)))
             case .descriptionContains(let value):
-                condition = .descriptionContains(Self.normalizedKey(value).split(separator: " ").map(String.init))
+                condition = .descriptionContains(Self.tokens(Self.normalizedKey(value)))
             case .descriptionContainsDebit(let value):
-                condition = .descriptionContainsDebit(Self.normalizedKey(value).split(separator: " ").map(String.init))
+                condition = .descriptionContainsDebit(Self.tokens(Self.normalizedKey(value)))
             case .descriptionContainsCredit(let value):
-                condition = .descriptionContainsCredit(Self.normalizedKey(value).split(separator: " ").map(String.init))
+                condition = .descriptionContainsCredit(Self.tokens(Self.normalizedKey(value)))
             }
             return CompiledRules.Entry(rule: rule, condition: condition)
         }
