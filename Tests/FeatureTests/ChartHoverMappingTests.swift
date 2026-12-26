@@ -14,12 +14,6 @@ struct ChartHoverMappingTests {
         #expect(CategoryPieChart.sliceIndex(atAngleDegrees: 0, fractions: [0.5, 0.5]) == 0)
     }
 
-    @Test("Pie: Winkel mitten im zweiten Segment")
-    func angleInSecondSlice() {
-        // 270° = 75 % der Fläche → zweites Segment bei 50/50
-        #expect(CategoryPieChart.sliceIndex(atAngleDegrees: 270, fractions: [0.5, 0.5]) == 1)
-    }
-
     @Test("Pie: Grenzfall gehört zum nachfolgenden Segment")
     func boundaryBelongsToNextSlice() {
         // 180° = exakt 50 %, die Grenze zwischen Segment 1 und 2

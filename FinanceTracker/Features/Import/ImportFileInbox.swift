@@ -41,7 +41,6 @@ final class ImportFileInbox {
         return offer(url)
     }
 
-    /// Nimmt die wartende Datei heraus.
     func take() -> PendingFile? {
         defer { pending = nil }
         return pending

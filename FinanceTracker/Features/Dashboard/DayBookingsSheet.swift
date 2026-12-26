@@ -91,7 +91,7 @@ struct DayBookingsSheet: View {
                 .listStyle(.plain)
                 .textCase(nil)
                 .scrollContentBackground(.hidden)
-                .background(AppPalette.plainCanvas)
+                .background(AppPalette.canvas)
                 #if os(macOS)
                 .padding(.horizontal, AppSpacing.l)
                 #endif

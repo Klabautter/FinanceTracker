@@ -133,7 +133,6 @@ struct Prio2WorkflowAndParityTests {
         }
         #expect(model.preparedImport == nil)
         #expect(model.lastCommittedIssues == issues)
-        #expect(model.lastCommittedIssueCount == issues.count)
         model.dismissCommittedIssues()
         #expect(model.lastCommittedIssues.isEmpty)
         // A new import also clears diagnostics without requiring an explicit dismissal.
@@ -172,7 +171,7 @@ struct Prio2WorkflowAndParityTests {
             TransactionSplitLine(parentTransactionID: row.id, amount: 30, categoryID: leaf.id),
             TransactionSplitLine(parentTransactionID: row.id, amount: 70, categoryID: other.id)
         ])
-        let model = CategoryDrilldownModel(categoryID: parent.id,
+        let model = CategoryDrilldownModel(categoryIDs: [parent.id],
                                           dateInterval: DateInterval(start: Date().addingTimeInterval(-3600), duration: 7200),
                                           currency: .eur, dependencies: deps)
         await model.load()

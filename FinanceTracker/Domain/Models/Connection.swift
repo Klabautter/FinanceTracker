@@ -1,21 +1,9 @@
 import Foundation
 
 enum ConnectionProvider: String, Codable, Sendable, CaseIterable {
-    case local
     case enablebanking
-    case tink
-    case future
-    case mock
 
-    var displayName: String {
-        switch self {
-        case .local: String(localized: "Lokal")
-        case .enablebanking: "Enable Banking"
-        case .tink: "Tink"
-        case .future: String(localized: "Zukünftig")
-        case .mock: String(localized: "Demo-Bank")
-        }
-    }
+    var displayName: String { "Enable Banking" }
 }
 
 enum ConnectionStatus: String, Codable, Sendable {

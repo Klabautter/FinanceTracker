@@ -41,15 +41,13 @@ enum LiquidityPresentation {
     /// 1.375,17 $" oder „aus Anfangsbestand".
     static func asOfText(
         _ summary: AccountSummary,
-        privacy: PrivacyPresentationState,
-        calendar: Calendar = .current
+        privacy: PrivacyPresentationState
     ) -> String? {
         asOfText(
             basis: summary.balanceBasis,
             reportedAt: summary.balanceReportedAt,
             convertedFrom: summary.balanceConvertedFrom,
-            privacy: privacy,
-            calendar: calendar
+            privacy: privacy
         )
     }
 
@@ -58,13 +56,12 @@ enum LiquidityPresentation {
         basis: AccountBalanceCalculator.Basis?,
         reportedAt: Date?,
         convertedFrom: Money?,
-        privacy: PrivacyPresentationState,
-        calendar: Calendar = .current
+        privacy: PrivacyPresentationState
     ) -> String? {
         switch basis {
         case .reported:
             guard let date = reportedAt else { return nil }
-            let stand = calendar.isDateInToday(date)
+            let stand = Calendar.current.isDateInToday(date)
                 ? String(localized: "Stand heute \(date.formatted(date: .omitted, time: .shortened))")
                 : String(localized: "Stand \(AppDateFormatter.day(date))")
             guard let original = convertedFrom else { return stand }

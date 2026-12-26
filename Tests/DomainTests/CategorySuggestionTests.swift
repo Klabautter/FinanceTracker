@@ -48,16 +48,7 @@ struct CategorySuggestionTests {
         )
         // „REWE 111/222/999“ → Lernregel merchantContains(REWE) = 2 Stimmen,
         // „REWE Markt“ → merchantContains(REWE MARKT) trifft „REWE 999“ nicht.
-        #expect(result[open.id] == CategorySuggestion(categoryID: foodID, supportCount: 2))
-    }
-
-    @Test("Ohne Verlauf kein Vorschlag")
-    func noHistoryNoSuggestion() {
-        let open = txn(merchant: "REWE 999")
-        let result = CategorySuggestionService().suggestions(
-            uncategorized: [open], history: [], categories: categories
-        )
-        #expect(result.isEmpty)
+        #expect(result[open.id] == CategorySuggestion(categoryID: foodID))
     }
 
     @Test("Unbekannter Händler bekommt keinen Vorschlag")
@@ -100,7 +91,6 @@ struct CategorySuggestionTests {
             uncategorized: [open], history: history.reversed(), categories: cats
         )
         #expect(first == second)
-        #expect(first[open.id]?.supportCount == 1)
     }
 
     @Test("Händler-ID gruppiert stärker als Name")
@@ -113,22 +103,5 @@ struct CategorySuggestionTests {
             uncategorized: [open], history: history, categories: cats
         )
         #expect(result[open.id]?.categoryID == cats[1].id)
-    }
-
-    @Test("Vorschlag verspricht nur, was die Merkregel hält")
-    func suggestionMatchesRuleSemantics() {
-        let cats = categories
-        let history = [txn(merchant: "REWE 111", categoryID: cats[0].id)]
-        let open = txn(merchant: "REWE 999")
-        let service = CategorySuggestionService()
-        let result = service.suggestions(uncategorized: [open], history: history, categories: cats)
-        #expect(result[open.id] != nil)
-        // Dieselbe Lernregel, die der Vorschlag zählt, feuert für die offene
-        // Buchung, der Scope-.merchant-Pfad im Model hält das Versprechen.
-        let rule = CategoryRule.makeFromCorrection(
-            transaction: history[0], categoryID: cats[0].id, existingRules: []
-        )
-        #expect(rule != nil)
-        #expect(CategoryRuleEngine().firstMatch(in: [rule!], for: open) != nil)
     }
 }

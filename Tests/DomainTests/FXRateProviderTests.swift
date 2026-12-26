@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -38,12 +37,6 @@ struct FXRateProviderTests {
         }
     }
 
-    struct FailingTransport: HTTPTransport, Sendable {
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            throw URLError(.notConnectedToInternet)
-        }
-    }
-
     actor CountingFailingTransport: HTTPTransport {
         private(set) var requests = 0
 
@@ -51,13 +44,6 @@ struct FXRateProviderTests {
             requests += 1
             throw URLError(.notConnectedToInternet)
         }
-    }
-
-    /// Deterministischer Provider-Double für die AppDependencies-Verdrahtung.
-    struct StubFXProvider: FXRateProvider, Sendable {
-        let snapshotToReturn: FXRateSnapshot
-
-        func snapshot() async -> FXRateSnapshot { snapshotToReturn }
     }
 
     private func tempCacheURL() -> URL {
@@ -115,7 +101,7 @@ struct FXRateProviderTests {
     @Test("Netzwerkfehler → statischer Fallback (Referenzkurse 29.08.2026)")
     func networkFailureFallsBack() async {
         let provider = ECBFXRateProvider(
-            transport: FailingTransport(),
+            transport: MerchantDetailModelTests.FailingTransport(),
             cacheURL: tempCacheURL()
         )
         let snapshot = await provider.snapshot()
@@ -141,7 +127,7 @@ struct FXRateProviderTests {
 
         // Dann mit failing Transport: gültiger Cache (TTL 24h) gewinnt.
         let cached = ECBFXRateProvider(
-            transport: FailingTransport(),
+            transport: MerchantDetailModelTests.FailingTransport(),
             cacheURL: cacheURL
         )
         let second = await cached.snapshot()
@@ -246,81 +232,6 @@ struct FXRateProviderTests {
         )
     }
 
-    /// Fallback bei failing Transport: Fehlender Kurs = nil (nie still 0,
-    /// #17) und wird über `excludedCurrencies` gemeldet, in Analytics UND
-    /// Budget-Pipeline mit demselben Provider-Converter.
-    @Test("Wiring: Fallback meldet fehlenden Kurs (nil + excludedCurrencies)")
-    func fallbackWiringReportsMissingRate() async {
-        let provider = ECBFXRateProvider(
-            transport: FailingTransport(),
-            cacheURL: tempCacheURL()
-        )
-        let snapshot = await provider.snapshot()
-        #expect(snapshot.source == .fallback)
-
-        let converter = CurrencyConverter(eurPerUnit: snapshot.eurPerUnit)
-        let exotic = CurrencyCode("XYZ")
-        // Fehlender Kurs = nil, kein stiller Fallback-Wert (#17).
-        #expect(converter.convert(Money(amount: -100, currency: exotic), to: .eur) == nil)
-
-        let categoryID = UUID()
-        let transactions = [wiringExpense(amount: -100, currency: exotic, categoryID: categoryID)]
-
-        let analytics = AnalyticsCalculator(baseCurrency: .eur, converter: converter).snapshot(
-            transactions: transactions,
-            categories: [],
-            calendar: Self.wiringCalendar
-        )
-        #expect(analytics.excludedForeignTransactionCount == 1)
-        #expect(analytics.excludedCurrencies == [exotic])
-        // Ausgeschlossen heißt: nicht in den Summen (0 aus Exklusion,
-        // nicht aus 0-Kurs-Maskierung).
-        #expect(analytics.totalSpending == 0)
-        #expect(analytics.convertedForeignTransactionCount == 0)
-
-        let budget = Budget(name: "Wiring", amount: 500, currency: .eur, categoryIDs: [categoryID])
-        let period = DateInterval(
-            start: Self.wiringCalendar.date(from: DateComponents(year: 2026, month: 3, day: 1))!,
-            end: Self.wiringCalendar.date(from: DateComponents(year: 2026, month: 4, day: 1))!
-        )
-        let budgetResult = BudgetContributionCalculator(converter: converter).result(
-            budget: budget,
-            transactions: transactions,
-            splitLines: [],
-            period: period,
-            calendar: Self.wiringCalendar
-        )
-        #expect(budgetResult.contributions.isEmpty)
-        #expect(budgetResult.excludedCurrencies == [exotic])
-    }
-
-    /// Cache-Hit: Die Pipeline rechnet mit den gecachten (Fixture-)Kursen,
-    /// nicht mit den statischen Referenzkursen.
-    @Test("Wiring: Cache-Hit speist die Pipeline mit gecachten Kursen")
-    func cacheHitWiringUsesCachedRates() async throws {
-        let cacheURL = tempCacheURL()
-        let live = ECBFXRateProvider(
-            transport: StubTransport(data: Data(Self.ecbFixture.utf8), status: 200),
-            cacheURL: cacheURL
-        )
-        let first = await live.snapshot()
-        #expect(first.source == .live)
-
-        let cachedProvider = ECBFXRateProvider(
-            transport: FailingTransport(),
-            cacheURL: cacheURL
-        )
-        let second = await cachedProvider.snapshot()
-        #expect(second.source == .cache)
-
-        let converter = CurrencyConverter(eurPerUnit: second.eurPerUnit)
-        let converted = try #require(converter.convert(Money(amount: 100, currency: .usd), to: .eur))
-        let value = NSDecimalNumber(decimal: converted.amount).doubleValue
-        // Fixture-Kurs (≈ 92.06), nicht der statische 0.92-Fallback (92.00).
-        #expect(abs(value - 92.064) < 0.01)
-        #expect(converted.amount != Decimal(string: "92")!)
-    }
-
     /// Provider → Pipeline → Analytics E2E (#25, #28): Live-Fixture-Kurse
     /// fließen identisch in Analytics- und Budget-Summen ein.
     @Test("Wiring: Provider-Kurse gelten gleich in Analytics und Budget")
@@ -357,37 +268,9 @@ struct FXRateProviderTests {
             budget: budget,
             transactions: transactions,
             splitLines: [],
-            period: period,
-            calendar: Self.wiringCalendar
+            period: period
         ))
         // Gleiche effektive Semantik (#28): Budget == Analytics.
         #expect(budgetTotal == analytics.totalSpending)
-    }
-
-    /// Verdrahtung in AppDependencies: injizierter Provider wird verwendet
-    /// (kein Singleton, kein globaler Zugriff).
-    @Test("AppDependencies verdrahtet den injizierten FX-Provider")
-    func appDependenciesWiresFXProvider() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let stubSnapshot = FXRateSnapshot(
-            eurPerUnit: CurrencyConverter.referenceEURRates,
-            fetchedAt: Date(timeIntervalSince1970: 1_786_000_000),
-            source: .fallback
-        )
-        let dependencies = AppDependencies.make(
-            container: store.container,
-            baseCurrency: .eur,
-            fxRateProvider: StubFXProvider(snapshotToReturn: stubSnapshot)
-        )
-        #expect(await dependencies.fxRateProvider.snapshot() == stubSnapshot)
-    }
-
-    /// Default-Verdrahtung: Ohne Override liefert AppDependencies den
-    /// EZB-Provider (lazy, hier ohne Snapshot, also ohne Netzwerk).
-    @Test("AppDependencies-Default ist der EZB-Provider")
-    func appDependenciesDefaultsToECB() throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        #expect(dependencies.fxRateProvider is ECBFXRateProvider)
     }
 }

@@ -88,7 +88,7 @@ struct TransactionDaySectionTests {
         #expect(!page[1].isComplete)
         #expect(page[1].headerTotals.isEmpty)
         let complete = TransactionDaySection.sections(rows, calendar: Self.calendar)
-        #expect(complete[1].headerTotals == [.zero(in: .eur)])
+        #expect(complete[1].headerTotals == [Money(amount: 0, currency: .eur)])
         let next = TransactionDaySection.sections(rows + [Self.transaction(on: Self.date(24))], calendar: Self.calendar, hasMore: true)
         #expect(next[1].headerTotals == complete[1].headerTotals)
     }

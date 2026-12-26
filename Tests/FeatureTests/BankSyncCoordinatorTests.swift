@@ -38,75 +38,37 @@ struct BankSyncCoordinatorTests {
         func leave() { lock.withLock { running -= 1 } }
     }
 
-    private struct ThrowingProvider: BankDataProvider {
-        let bankError: BankProviderError
+    private struct ThrowingProvider: BankDataProviderStub {
+        let bankError: any Error
         let log: CallLog
         var identifier: String = ConnectionProvider.enablebanking.rawValue
-        var displayName: String = "Test"
-        func institutions(country: String) async throws -> [BankInstitution] { throw bankError }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { throw bankError }
         func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
             log.enter()
             defer { log.leave() }
             throw bankError
         }
-        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData { throw bankError }
-        func authorizeSession(code: String) async throws -> String { throw bankError }
-    }
-
-    private struct OfflineProvider: BankDataProvider {
-        let log: CallLog
-        var identifier: String = ConnectionProvider.enablebanking.rawValue
-        var displayName: String = "Offline"
-        func institutions(country: String) async throws -> [BankInstitution] { [] }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { ("x", nil) }
-        func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
-            log.enter()
-            defer { log.leave() }
-            throw URLError(.notConnectedToInternet)
-        }
-        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
-            throw URLError(.notConnectedToInternet)
-        }
-        func authorizeSession(code: String) async throws -> String { "x" }
     }
 
     /// Scheitert auf Wunsch mit 503, sonst leerer, erfolgreicher Abruf.
-    private final class SwitchableProvider: BankDataProvider, @unchecked Sendable {
-        let log: CallLog
+    private final class SwitchableProvider: BankDataProviderStub, @unchecked Sendable {
         var fails = false
         let identifier: String = ConnectionProvider.enablebanking.rawValue
-        let displayName: String = "Schaltbar"
-        init(log: CallLog) { self.log = log }
-        func institutions(country: String) async throws -> [BankInstitution] { [] }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { ("x", nil) }
         func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
             if fails { throw BankProviderError.requestFailed(endpoint: "sync", status: 503, body: nil) }
             return RemoteConnectionState(linkedAccountIDs: [], authorization: .ready)
         }
-        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
-            throw BankProviderError.invalidResponse(endpoint: "accounts")
-        }
-        func authorizeSession(code: String) async throws -> String { "x" }
     }
 
     /// Bleibt kurz im Abruf stehen, damit sich überlappende Abrufe zeigen.
-    private struct SlowProvider: BankDataProvider {
+    private struct SlowProvider: BankDataProviderStub {
         let log: CallLog
         var identifier: String = ConnectionProvider.enablebanking.rawValue
-        var displayName: String = "Langsam"
-        func institutions(country: String) async throws -> [BankInstitution] { [] }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { ("x", nil) }
         func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
             log.enter()
             defer { log.leave() }
             try await Task.sleep(for: .milliseconds(40))
             return RemoteConnectionState(linkedAccountIDs: [], authorization: .ready)
         }
-        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
-            throw BankProviderError.invalidResponse(endpoint: "accounts")
-        }
-        func authorizeSession(code: String) async throws -> String { "x" }
     }
 
     private func mockProvider(accountID: String, transactionIDs: [String]) -> MockBankDataProvider {
@@ -283,7 +245,7 @@ struct BankSyncCoordinatorTests {
     func failureIsReportedAndBacksOff() async throws {
         let log = CallLog()
         let failing = ThrowingProvider(
-            bankError: .requestFailed(endpoint: "sync", status: 503, body: nil),
+            bankError: BankProviderError.requestFailed(endpoint: "sync", status: 503, body: nil),
             log: log
         )
         let healthy = mockProvider(accountID: "acc-ok-0001", transactionIDs: ["O1"])
@@ -320,7 +282,7 @@ struct BankSyncCoordinatorTests {
     func rejectedConnectionIsNotRetriedAutomatically() async throws {
         let log = CallLog()
         let failing = ThrowingProvider(
-            bankError: .requestFailed(endpoint: "sync", status: 401, body: nil),
+            bankError: BankProviderError.requestFailed(endpoint: "sync", status: 401, body: nil),
             log: log
         )
         let dependencies = try makeDependencies(providers: ["bad": failing])
@@ -339,7 +301,7 @@ struct BankSyncCoordinatorTests {
     @Test("Ohne Netz meldet die Automatik nichts und versucht es bald wieder")
     func offlineIsSilentForAutomaticRuns() async throws {
         let log = CallLog()
-        let dependencies = try makeDependencies(providers: ["a": OfflineProvider(log: log)])
+        let dependencies = try makeDependencies(providers: ["a": ThrowingProvider(bankError: URLError(.notConnectedToInternet), log: log)])
         try await dependencies.connectionRepository.upsert([connection(session: "a", name: "Bank A")])
         let coordinator = dependencies.bankSyncCoordinator
 
@@ -361,7 +323,7 @@ struct BankSyncCoordinatorTests {
 
     @Test("Problemmeldung verschwindet, sobald die Bank wieder abrufbar ist")
     func problemNoticeClearsAfterSuccess() async throws {
-        let provider = SwitchableProvider(log: CallLog())
+        let provider = SwitchableProvider()
         let dependencies = try makeDependencies(providers: ["a": provider])
         let stored = connection(session: "a", name: "Bank A")
         try await dependencies.connectionRepository.upsert([stored])
@@ -408,7 +370,7 @@ struct BankSyncCoordinatorTests {
     @Test("401 beim Abruf landet bei „Zugang erneuern“")
     func reauthFailureIsListedForRenewal() async throws {
         let failing = ThrowingProvider(
-            bankError: .requestFailed(endpoint: "sync", status: 401, body: nil),
+            bankError: BankProviderError.requestFailed(endpoint: "sync", status: 401, body: nil),
             log: CallLog()
         )
         let dependencies = try makeDependencies(providers: ["bad": failing])
@@ -420,9 +382,9 @@ struct BankSyncCoordinatorTests {
         #expect(summary.message.contains("Zugang erneuern: Volksbank"))
     }
 
-    /// Seit dem Vorabruf (08.12.2026) dürfen sich Anfragen an verschiedene
-    /// Banken überlappen; verarbeitet und gespeichert wird weiter nur ein
-    /// Abruf zur Zeit, und der Einzelabruf wartet auf den Sammelabruf.
+    /// Anfragen an verschiedene Banken dürfen sich überlappen; verarbeitet und
+    /// gespeichert wird nur ein Abruf zur Zeit, und der Einzelabruf wartet auf
+    /// den Sammelabruf.
     @Test("Einzelabruf und Sammelabruf verarbeiten nie gleichzeitig")
     func syncsAreSerialized() async throws {
         let log = CallLog()
@@ -468,7 +430,7 @@ struct BankSyncCoordinatorTests {
     @Test("Abruflimit bei aktuellem Stand ist keine Warnung, nur eine Auskunft")
     func rateLimitWithCurrentDataIsQuiet() async throws {
         let log = CallLog()
-        let limited = ThrowingProvider(bankError: .requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
+        let limited = ThrowingProvider(bankError: BankProviderError.requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
         let dependencies = try makeDependencies(providers: ["limited": limited])
         try await dependencies.connectionRepository.upsert([
             connection(session: "limited", name: "Volksbank", lastSyncHoursAgo: 9)
@@ -485,7 +447,7 @@ struct BankSyncCoordinatorTests {
     @Test("Abruflimit der Bank (429) bei altem Stand wird benannt und nicht gleich wieder angefragt")
     func rateLimitedBankIsNamedAndWaits() async throws {
         let log = CallLog()
-        let limited = ThrowingProvider(bankError: .requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
+        let limited = ThrowingProvider(bankError: BankProviderError.requestFailed(endpoint: "/accounts/x/details", status: 429, body: nil), log: log)
         let healthy = mockProvider(accountID: "acc-ok-0001", transactionIDs: ["OK1"])
         let dependencies = try makeDependencies(providers: ["limited": limited, "ok": healthy])
         try await dependencies.connectionRepository.upsert([
@@ -543,12 +505,9 @@ struct BankSyncCoordinatorTests {
     @Test("Der Knopf zählt nur Verbindungen, die sich abrufen lassen")
     func availabilityCountsSyncableConnections() async throws {
         let dependencies = try makeDependencies(providers: [:])
-        var local = connection(session: "local", name: "Lokal", createdOffset: 2)
-        local.provider = .local
         try await dependencies.connectionRepository.upsert([
             connection(session: "a", name: "Bank A"),
-            connection(session: "gone", name: "Getrennt", status: .disconnected, createdOffset: 1),
-            local
+            connection(session: "gone", name: "Getrennt", status: .disconnected, createdOffset: 1)
         ])
         let coordinator = dependencies.bankSyncCoordinator
         #expect(coordinator.syncableConnectionCount == 0)

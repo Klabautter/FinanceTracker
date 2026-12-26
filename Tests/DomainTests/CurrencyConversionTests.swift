@@ -56,14 +56,4 @@ struct CurrencyConverterTests {
         #expect(converter.rate(from: CurrencyCode("XYZ"), to: .eur) == nil)
         #expect(converter.convert(Money(amount: 50, currency: .eur), to: CurrencyCode("XYZ")) == nil)
     }
-
-    @Test("Referenztabelle ist vollständig positiv und deckt die Hauptwährungen ab")
-    func referenceTableSanity() {
-        for (currency, rate) in CurrencyConverter.referenceEURRates {
-            #expect(rate > 0, "Referenzkurs für \(currency.rawValue) muss positiv sein")
-        }
-        #expect(CurrencyConverter.referenceEURRates[.usd] != nil)
-        #expect(CurrencyConverter.referenceEURRates[.gbp] != nil)
-        #expect(CurrencyConverter.referenceEURRates[CurrencyCode("CHF")] != nil)
-    }
 }

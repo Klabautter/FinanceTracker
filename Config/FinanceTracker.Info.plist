@@ -43,8 +43,6 @@
 			</array>
 		</dict>
 	</array>
-	<key>FTAppGroupIdentifier</key>
-	<string>$(TeamIdentifierPrefix)de.klabautter.FinanceTracker</string>
 	<!-- Ausschließlich Apples System-Verschlüsselung (CryptoKit, CommonCrypto, Security, HTTPS). -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

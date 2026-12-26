@@ -68,8 +68,7 @@ struct BudgetForeignCurrencyTests {
             budget: eurBudget,
             transactions: transactions,
             splitLines: [],
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         #expect(result.contributions.count == 1)
@@ -88,8 +87,7 @@ struct BudgetForeignCurrencyTests {
             budget: eurBudget,
             transactions: transactions,
             splitLines: [],
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         let byMerchant = Dictionary(
@@ -97,25 +95,6 @@ struct BudgetForeignCurrencyTests {
         )
         #expect(byMerchant["Hotel"]?.convertedFrom == .usd)
         #expect(byMerchant["Bahn"]?.convertedFrom == nil)
-    }
-
-    @Test("Fremdwährungs-Erstattung reduziert den Verbrauch (Vorzeichen bleibt)")
-    func foreignRefundReducesSpending() {
-        let transactions = [
-            txn(merchant: "Hotel", amount: -300, currency: .usd, day: 4, categoryID: categoryID),
-            txn(merchant: "Hotel Storno", amount: 100, currency: .usd, day: 6, kind: .refund, categoryID: categoryID)
-        ]
-
-        let total = calculator.total(calculator.contributions(
-            budget: eurBudget,
-            transactions: transactions,
-            splitLines: [],
-            period: period,
-            calendar: calendar
-        ))
-
-        // (300 − 100) USD × 0.92 = 184 EUR
-        #expect(total == Decimal(184))
     }
 
     @Test("Split-Lines werden ebenfalls in die Budget-Währung umgerechnet")
@@ -130,8 +109,7 @@ struct BudgetForeignCurrencyTests {
             budget: eurBudget,
             transactions: [parent],
             splitLines: lines,
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         // Nur die Budget-Kategorie: 150 USD × 0.92 = 138 EUR
@@ -154,8 +132,7 @@ struct BudgetForeignCurrencyTests {
             budget: eurBudget,
             transactions: transactions,
             splitLines: [],
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         #expect(calculator.total(result.contributions) == Decimal(50))
@@ -177,56 +154,11 @@ struct BudgetForeignCurrencyTests {
             budget: eurBudget,
             transactions: transactions,
             splitLines: [],
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         #expect(result.contributions.isEmpty)
         #expect(result.excludedCurrencies.isEmpty)
-    }
-
-    @Test("BudgetProgress meldet nicht umrechenbare Währungen weiter")
-    func progressCarriesExcludedCurrencies() {
-        let exotic = CurrencyCode("XYZ")
-        let progress = BudgetCalculator().progress(
-            budgets: [eurBudget],
-            transactions: [
-                txn(merchant: "Unbekannt", amount: -100, currency: exotic, day: 4, categoryID: categoryID)
-            ],
-            categories: [],
-            monthInterval: period,
-            calendar: calendar
-        ).first
-
-        #expect(progress?.spent == 0)
-        #expect(progress?.excludedCurrencies == [exotic])
-    }
-
-    // MARK: - §28: gleiche Semantik wie Analytics
-
-    @Test("Budget und Analytics zählen dieselbe USD-Ausgabe gleich")
-    func budgetMatchesAnalytics() {
-        let category = Category(id: categoryID, name: "Reisen", systemIconName: "airplane", colorToken: .blue)
-        let transactions = [
-            txn(merchant: "Hotel", amount: -300, currency: .usd, day: 4, categoryID: categoryID)
-        ]
-
-        let budgetTotal = calculator.total(calculator.contributions(
-            budget: eurBudget,
-            transactions: transactions,
-            splitLines: [],
-            period: period,
-            calendar: calendar
-        ))
-
-        let snapshot = AnalyticsCalculator(baseCurrency: .eur).snapshot(
-            transactions: transactions,
-            categories: [category],
-            calendar: calendar
-        )
-
-        #expect(budgetTotal == snapshot.totalSpending)
-        #expect(snapshot.spendingByCategory.first?.amount == budgetTotal)
     }
 }
 

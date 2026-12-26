@@ -42,7 +42,7 @@ struct ScreenGalleryRenderTests {
         }
     }
 
-    @Test("Übersicht, Konten und Analyse mit Beispieldaten")
+    @Test("Konten, Analyse und Kurven mit Beispieldaten")
     func rendersMainScreens() async throws {
         guard let directory = ProcessInfo.processInfo.environment["MAIN_SCREENS_DIR"] else { return }
         let output = URL(fileURLWithPath: directory)
@@ -50,14 +50,7 @@ struct ScreenGalleryRenderTests {
         let dependencies = PreviewDependencies.dependencies()
         let privacy = PrivacyPresentationState(defaults: scratchDefaults())
         let size = CGSize(width: 1_080, height: 1_000)
-        for scheme in [ColorScheme.light, .dark] {
-            let suffix = scheme == .dark ? "-dark" : ""
-            try await render(DashboardView(dependencies: dependencies), size: size, scheme: scheme, privacy: privacy, name: "overview\(suffix)", directory: output)
-            try await render(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: scheme, privacy: privacy, name: "accounts\(suffix)", directory: output)
-            try await render(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: size, scheme: scheme, privacy: privacy, name: "analytics\(suffix)", directory: output)
-        }
         let narrow = CGSize(width: 620, height: 900)
-        try await render(DashboardView(dependencies: dependencies), size: narrow, scheme: .light, privacy: privacy, name: "overview-narrow", directory: output)
         try await render(AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)), size: narrow, scheme: .light, privacy: privacy, name: "accounts-narrow", directory: output)
         // Erstattungsmonat: Ausgaben unter der Nulllinie.
         let calendar = Calendar.current
@@ -192,7 +185,7 @@ struct ScreenGalleryRenderTests {
                 ("pocket-editor", AnyView(PocketEditorSheet(model: pocketsModel, editing: nil)), CGSize(width: 560, height: 640)),
                 ("recurring-create", AnyView(FixkostenCreateSheet(dependencies: dependencies, onSaved: {})), CGSize(width: 560, height: 560)),
                 ("merchant-detail", AnyView(MerchantDetailSheet(merchantName: transaction.effectiveMerchantName, scope: AnalyticsScope(rangeTitle: "Dieser Monat", query: TransactionQuery(dateInterval: month), accountNames: [], categoryNames: [], source: nil), dependencies: dependencies)), CGSize(width: 640, height: 640)),
-                ("category-drilldown", AnyView(CategoryDrilldownSheet(categoryID: categories.first?.id, categoryName: categories.first?.name ?? "", dateInterval: month, currency: .eur, dependencies: dependencies)), CGSize(width: 640, height: 640)),
+                ("category-drilldown", AnyView(CategoryDrilldownSheet(categoryIDs: [categories.first?.id], categoryName: categories.first?.name ?? "", dateInterval: month, currency: .eur, dependencies: dependencies)), CGSize(width: 640, height: 640)),
             ]
             if let commitment = commitments.first {
                 dialogs.append(("recurring-detail", AnyView(FixkostenDetailSheet(commitment: commitment, dependencies: dependencies, onChanged: {})), CGSize(width: 640, height: 760)))

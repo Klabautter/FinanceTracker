@@ -7,19 +7,15 @@ import QuickLook
 /// Belege/Attachments (Roadmap #143–148): Datei-Import (PDF/Bilder) per
 /// Auswahl oder Ziehen aus dem Finder, Liste, Öffnen, Löschen. Dateien im
 /// Dateisystem, Metadaten in SwiftData (AGENTS.md Regel 33).
-/// WP16 (§114-118): iOS öffnet Belege über QuickLook-Preview.
 struct TransactionAttachmentSection: View {
-    let transaction: Transaction
-
     @State private var model: TransactionAttachmentModel
     @State private var showsImporter = false
-    /// WP16: Für die QuickLook-Preview ausgewählte Datei (iOS).
+    /// Für die QuickLook-Preview ausgewählte Datei (iOS).
     @State private var previewURL: URL?
     /// Beleg, dessen Löschen bestätigt werden muss (Datei ist danach weg).
     @State private var attachmentPendingDeletion: TransactionAttachment?
 
     init(transaction: Transaction, dependencies: any HasTransactionAttachmentRepository, baseDirectory: URL? = nil) {
-        self.transaction = transaction
         _model = State(initialValue: TransactionAttachmentModel(
             transactionID: transaction.id,
             dependencies: dependencies,
@@ -86,7 +82,6 @@ struct TransactionAttachmentSection: View {
         .contentShape(Rectangle())
         .task { await model.load() }
         #if os(iOS)
-        // WP16 (§115): QuickLook-Preview für PDF/Bilder.
         .quickLookPreview($previewURL)
         #endif
         // Beleg (PDF, Foto) aus dem Finder auf die Buchung ziehen.
@@ -163,14 +158,13 @@ struct TransactionAttachmentSection: View {
 @MainActor
 @Observable
 final class TransactionAttachmentModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasTransactionAttachmentRepository
 
     private(set) var attachments: [TransactionAttachment] = []
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
-    /// Der zuletzt entfernte Beleg samt Inhalt: bis zur nächsten Aktion
-    /// lässt sich das Entfernen zurücknehmen (Roadmap 2.5).
+    /// Der zuletzt entfernte Beleg samt Inhalt: bis zum nächsten Entfernen
+    /// lässt sich das zurücknehmen (Roadmap 2.5).
     struct RemovedAttachment {
         let attachment: TransactionAttachment
         let data: Data
@@ -332,11 +326,6 @@ final class TransactionAttachmentModel {
         } catch {
             actionError = String(localized: "Der Beleg konnte nicht wiederhergestellt werden.")
         }
-    }
-
-    /// Verwirft die Möglichkeit, das letzte Entfernen zurückzunehmen.
-    func forgetRemoved() {
-        lastRemoved = nil
     }
 
     /// Pfad der Belegdatei; `nil` mit sichtbarem Fehler, wenn sie fehlt.

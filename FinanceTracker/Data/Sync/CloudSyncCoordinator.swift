@@ -15,7 +15,6 @@ final class CloudSyncCoordinator {
     private(set) var isEnabled: Bool = false
     private(set) var syncBankCredentialsEnabled: Bool = true
     private(set) var lastSyncedAt: Date?
-    private(set) var lastSummary: SyncSummary?
     /// Ein selbst gestarteter Bankabruf läuft, samt dem iCloud-Abgleich davor.
     private(set) var isRefreshingBanks = false
 
@@ -104,14 +103,6 @@ final class CloudSyncCoordinator {
         }
     }
 
-    /// Synchronisiert still mit iCloud, sofern aktiviert. Ist iCloud-Sync
-    /// ausgeschaltet oder läuft bereits ein Sync, kehrt der Aufruf sofort
-    /// ohne Fehler oder Nebeneffekte zurück (z. B. für Pull-to-Refresh).
-    func syncIfEnabled(dependencies: Dependencies) async {
-        guard isEnabled, !isSyncing else { return }
-        await syncNow(dependencies: dependencies)
-    }
-
     /// Gemeinsamer Aktualisierungs-Ablauf für „Alle aktualisieren“:
     /// Synchronisiert zuerst iCloud (sofern aktiviert), ruft dann alle Banken ab
     /// und schiebt neu geladene Buchungen direkt wieder in die iCloud. Ohne
@@ -126,16 +117,18 @@ final class CloudSyncCoordinator {
         // Nur so sieht dieses Gerät, dass das andere die Banken eben erst
         // abgerufen hat, und lässt sie in Ruhe (Abruflimit der Banken).
         await waitUntilIdle()
-        await syncIfEnabled(dependencies: dependencies)
+        await syncNow(dependencies: dependencies)
         let summary = await dependencies.bankSyncCoordinator.syncAll(
             trigger: trigger,
             dependencies: dependencies
         )
         if isEnabled, let summary, summary.importedCount + summary.updatedCount > 0 {
-            await syncIfEnabled(dependencies: dependencies)
+            await syncNow(dependencies: dependencies)
         }
     }
 
+    /// Synchronisiert mit iCloud. Ist iCloud-Sync ausgeschaltet oder läuft
+    /// bereits ein Sync, kehrt der Aufruf sofort ohne Fehler zurück.
     func syncNow(dependencies: Dependencies) async {
         guard isEnabled, !isSyncing else { return }
         isSyncing = true
@@ -168,14 +161,13 @@ final class CloudSyncCoordinator {
         do {
             let summary: SyncSummary? = try await dependencies.bankSyncCoordinator.runExclusively {
                 // Beim Warten abgeschaltet (z. B. „Alle Daten löschen“).
-                guard await self.isEnabled else { return nil }
+                guard self.isEnabled else { return nil }
                 return try await engine.synchronize()
             }
             guard let summary else {
                 status = .disabled
                 return
             }
-            lastSummary = summary
             let savedState = await stateStore.load()
             lastSyncedAt = savedState.lastSyncedAt
             if summary.unreadableRemoteRecords > 0 {

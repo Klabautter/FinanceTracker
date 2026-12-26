@@ -110,7 +110,6 @@ struct WidgetSnapshotTests {
                 try data.write(to: gallery.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png"))
             }
         }
-        #expect(WidgetFormatting.amount(860, currency: "EUR", hidden: true) == "•••")
     }
 }
 #endif

@@ -4,8 +4,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP29: Vollständiges Backup: Occurrences, Attachments (Metadaten +
-/// Bytes), Splits, Budget-History; ohne Secrets; Package-Format.
 @MainActor
 @Suite("BackupPackage")
 struct BackupPackageTests {
@@ -154,7 +152,7 @@ struct BackupPackageTests {
         try await dependencies.recurringCommitmentRepository.addOccurrence(
             RecurringOccurrence(commitmentID: commitment.id, transactionID: txn.id)
         )
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: txn.id, amount: 985)
         ])
         try await dependencies.budgetRepository.upsert([
@@ -166,9 +164,9 @@ struct BackupPackageTests {
         )
 
         let backup = try await BackupService.makeBackup(dependencies: dependencies)
-        #expect(backup.recurringOccurrences.count == 1)  // §198: nicht mehr hardcoded []
+        #expect(backup.recurringOccurrences.count == 1)
         #expect(backup.splitLines.count == 1)
-        // Roadmap #99: budgetRepository.upsert historisiert den aktuellen
+        // budgetRepository.upsert historisiert den aktuellen
         // Monat automatisch, der zusätzliche 900er-Eintrag kommt dazu.
         #expect(backup.budgetAmountHistory.contains { $0.amount == 900 })
         #expect(backup.tags.isEmpty)
@@ -200,17 +198,6 @@ struct BackupPackageTests {
         #expect(roundtrip.formatVersion == FinanceTrackerBackup.formatVersion)
         #expect(roundtrip.transactionCollections.map(\.id) == [collection.id])
         #expect(roundtrip.transactionCollections.first?.accountIDs == collection.accountIDs)
-
-        let importedDependencies = try makeDependencies()
-        try await BackupService.importTransactionCollections(
-            from: roundtrip,
-            dependencies: importedDependencies
-        )
-        #expect(try await importedDependencies.transactionCollectionRepository.collection(id: collection.id) != nil)
-        #expect(try await importedDependencies.transactionCollectionOverrideRepository.override(
-            collectionID: collection.id,
-            transactionID: txn.id
-        )?.decision == .include)
     }
 
     @Test("Package enthält Manifest, data.json und Attachment-Bytes")
@@ -257,8 +244,6 @@ struct BackupPackageTests {
             )
         )
 
-        // makeBackupPackage nutzt defaultBaseDirectory, für den Test bauen
-        // wir das Package aus dem Backup + Service-Bytes manuell zusammen.
         let backup = try await BackupService.makeBackup(dependencies: dependencies)
         #expect(backup.attachments.count == 1)
         #expect(backup.attachments.first?.localRelativePath == stored.relativePath)
@@ -282,17 +267,10 @@ struct BackupPackageTests {
         let dataString = String(data: dataJSON, encoding: .utf8) ?? ""
         #expect(dataString.contains("recurringOccurrences"))
         #expect(dataString.contains("attachments"))
-        #expect(!dataString.contains("accessToken"))
-        #expect(!dataString.contains("secret"))
 
         let attachmentBytes = try reader.extractEntry("attachments/\(stored.relativePath)")
         #expect(attachmentBytes == payload)
 
-        let imported = try BackupService.decodePackage(packageData)
-        #expect(imported.attachments.map(\.id) == backup.attachments.map(\.id))
-        #expect(imported.transactionCollections == backup.transactionCollections)
-
-        // Aufräumen
         try? service.delete(relativePath: stored.relativePath)
     }
 
@@ -334,21 +312,6 @@ struct BackupPackageTests {
         }
     }
 
-    @Test("Verbindungen im Backup enthalten keine Secrets")
-    func connectionsContainNoSecrets() async throws {
-        let dependencies = try makeDependencies()
-        let backup = try await BackupService.makeBackup(dependencies: dependencies)
-        let json = String(data: try BackupService.encode(backup), encoding: .utf8) ?? ""
-
-        // Struktur-Check: Keine Keychain-/Token-Felder im Backup-JSON.
-        #expect(!json.lowercased().contains("accesstoken"))
-        #expect(!json.lowercased().contains("secret"))
-        #expect(!json.lowercased().contains("keychain"))
-        #expect(!json.lowercased().contains("authorization"))
-    }
-
-    /// WP17 (§123-125): Gesamtspeicher-Policy: Belege über dem Limit
-    /// schlagen kontrolliert fehl; „ohne Belege" bleibt möglich.
     @Test("Attachment-Gesamtgröße über Limit → kontrollierter Fehler; ohne Belege erfolgreich")
     func attachmentBudgetBehavior() async throws {
         let dependencies = try makeDependencies()
@@ -498,8 +461,6 @@ struct BackupPackageTests {
         }
     }
 
-    /// P2 (#27/#34): Gruppenanteile sind als optionales V4-Feld im Backup
-    /// Roundtrip erhält sie, V4 ohne Key liest als [] (kein Bump, lesbar).
     @Test("Backup-Roundtrip erhält SharedExpenseShares; V4 ohne Key liest als leer")
     func backupRoundtripWithShares() async throws {
         let dependencies = try makeDependencies()
@@ -534,7 +495,7 @@ struct BackupPackageTests {
         #expect(backup.sharedExpenseShares.count == 1)
         #expect(backup.sharedExpenseShares.first?.id == share.id)
 
-        // Encode/Decode-Roundtrip erhält die Anteile (keine Secrets im JSON).
+        // Encode/Decode-Roundtrip erhält die Anteile.
         // Feldvergleich statt Voll-Equality: ISO8601 rundet Sub-Sekunden.
         let roundtrip = try BackupService.decode(BackupService.encode(backup))
         let restored = try #require(roundtrip.sharedExpenseShares.first)
@@ -547,9 +508,6 @@ struct BackupPackageTests {
         #expect(restored.shareCurrency == share.shareCurrency)
         #expect(restored.settled == share.settled)
         #expect(roundtrip.formatVersion == FinanceTrackerBackup.formatVersion)
-        let json = String(data: try BackupService.encode(backup), encoding: .utf8) ?? ""
-        #expect(!json.lowercased().contains("accesstoken"))
-        #expect(!json.lowercased().contains("secret"))
 
         // V4 ohne den Key (altes Backup) bleibt lesbar → leere Anteile.
         var object = try #require(

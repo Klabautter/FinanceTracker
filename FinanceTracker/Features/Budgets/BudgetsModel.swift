@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 @Observable
 final class BudgetsModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     private let dependencies: Dependencies
@@ -18,8 +17,6 @@ final class BudgetsModel {
     func leadCategory(for progress: BudgetProgress) -> Category? {
         progress.budget.leadCategory(in: categoriesByID)
     }
-    /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
-    /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
 
@@ -28,8 +25,7 @@ final class BudgetsModel {
     }
     var isLoading: Bool { loadState.isLoading }
     private(set) var currency: CurrencyCode = .eur
-    /// FX-Status für UI-Debug (Quelle live/cache/fallback + Stand, `nil` =
-    /// keine Fremdwährung im Scope). Fallback blockiert nie.
+    /// `nil` = keine Fremdwährung im Scope.
     private(set) var fxSnapshot: FXRateSnapshot?
     private(set) var fxIsLoading = false
     private(set) var salaryCycleFallbackBudgetIDs: Set<UUID> = []
@@ -60,34 +56,18 @@ final class BudgetsModel {
         )
     }
 
-    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
-    @ObservationIgnored private var reloadRequested = false
+    private let loader = CoalescedLoader()
 
     func load() async {
-        guard !isLoading else {
-            reloadRequested = true
-            return
-        }
-        loadState = .loading
-        fxIsLoading = true
-        var failure: String?
-        let signpost = PerfSignpost.signposter.beginInterval("BudgetLoad")
-        defer {
-            PerfSignpost.signposter.endInterval("BudgetLoad", signpost)
-            loadState = failure.map { .failed($0) } ?? .loaded
-            fxIsLoading = false
-        }
-        reloadRequested = false
-        failure = await loadOnce()
-        while reloadRequested {
-            reloadRequested = false
-            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
-            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
-            failure = await Task { await self.loadOnce() }.value
+        await loader.run(loadOnce) {
+            loadState = $0
+            fxIsLoading = $0.isLoading
         }
     }
 
     private func loadOnce() async -> String? {
+        let signpost = PerfSignpost.signposter.beginInterval("BudgetLoad")
+        defer { PerfSignpost.signposter.endInterval("BudgetLoad", signpost) }
         do {
             let result = try await progressLoader.execute(
                 now: now(),

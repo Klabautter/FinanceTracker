@@ -20,7 +20,6 @@ struct Prio4EvidenceDomainTests {
         }
 
         func categories() async throws -> [FinanceTracker.Category] { stored }
-        func category(id: UUID) async throws -> FinanceTracker.Category? { stored.first { $0.id == id } }
         func upsert(_ categories: [FinanceTracker.Category]) async throws { stored += categories }
         func deleteAll() async throws { stored = [] }
         func usageCounts() async throws -> [UUID: Int] { [:] }
@@ -35,12 +34,13 @@ struct Prio4EvidenceDomainTests {
 
     private struct EmptyBudgetRepository: BudgetRepository {
         func budgets() async throws -> [Budget] { [] }
-        func budget(id: UUID) async throws -> Budget? { nil }
         func upsert(_ budgets: [Budget]) async throws {}
         func delete(id: UUID) async throws {}
         func deleteAll() async throws {}
         func amountHistory(budgetID: UUID?) async throws -> [BudgetAmountHistory] { [] }
         func upsertAmountHistory(_ entry: BudgetAmountHistory) async throws {}
+        func deleteAmountHistory(id: UUID) async throws {}
+        func mergeRemoteAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) async throws {}
     }
 
     private let parent = FinanceTracker.Category(name: "Parent", systemIconName: "folder")

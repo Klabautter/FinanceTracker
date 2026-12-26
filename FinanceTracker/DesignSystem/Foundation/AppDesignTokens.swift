@@ -11,9 +11,7 @@ import UIKit
 /// Jede Farbe ist adaptiv (hell/dunkel) und wird ausschließlich hier definiert.
 enum AppPalette {
     #if os(iOS)
-    // iOS (Redesign): eine ruhige Sprache für alle Seiten. Inhalte stehen
-    // frei auf der Systemfläche (Weiß bzw. Schwarz, in Sheets automatisch
-    // die angehobene Ebene); Karten gibt es nicht mehr. Gliederung
+    // iOS: keine Karten, Inhalte stehen frei auf der Systemfläche. Gliederung
     // entsteht durch fette Abschnittstitel, Abstand und Haarlinien.
     /// Fläche hinter allen Inhalten, Leseseiten wie Detailseiten.
     static let canvas = Color(uiColor: .systemBackground)
@@ -22,8 +20,6 @@ enum AppPalette {
     /// Vertiefte Flächen (Eingaben, Hinweise, Chips): durchscheinend, damit
     /// sie auf Karte und Arbeitsfläche gleichermaßen sichtbar bleiben.
     static let sunken = Color(uiColor: .tertiarySystemFill)
-    /// Freie Fläche ohne Karten (Startseite): reines Weiß bzw. Schwarz.
-    static let plainCanvas = Color(uiColor: .systemBackground)
     #else
     /// Arbeitsfläche hinter allen Inhalten.
     static let canvas = Color(AppPaletteValues.canvas)
@@ -31,8 +27,6 @@ enum AppPalette {
     static let card = Color(AppPaletteValues.card)
     /// Vertiefte Flächen (Eingaben, Hinweise, Chips).
     static let sunken = Color(AppPaletteValues.sunken)
-    /// Freie Fläche ohne Karten.
-    static let plainCanvas = canvas
     #endif
     /// Hover/hervorgehobene Zeile.
     static let raised = Color(AppPaletteValues.raised)
@@ -65,7 +59,6 @@ enum AppPalette {
     /// Diagramme: Einnahmen grün, Ausgaben rot, weicher als die Textfarben.
     static let chartIncome = Color(AppPaletteValues.chartIncome)
     static let chartExpense = Color(AppPaletteValues.chartExpense)
-    static let chartForecast = Color(AppPaletteValues.chartForecast)
 }
 
 // MARK: - Geometry
@@ -82,7 +75,6 @@ enum AppRadius {
     #else
     static let card: CGFloat = 14
     #endif
-    static let sheet: CGFloat = 14
 }
 
 /// Flächen kleiner Kennzeichnungen: Chips, Badges, Pillen und die Spur
@@ -160,7 +152,6 @@ enum AppTypography {
     /// Achsenbeschriftung kleiner Diagramme. Nie kleiner als `caption2`,
     /// damit sie lesbar bleibt und mit Dynamic Type wächst.
     static let chartAxis = Font.system(.caption2, weight: .medium)
-    static let eyebrow = Font.caption.weight(.medium)
     static let amount = Font.callout.weight(.medium)
     static let rowMetric = Font.callout.weight(.semibold)
     #else
@@ -170,7 +161,6 @@ enum AppTypography {
     static let sectionSubtitle = Font.subheadline
     static let metadata = Font.subheadline
     static let compactMetadata = Font.subheadline
-    static let chartAxis = Font.system(.subheadline, weight: .medium)
     static let eyebrow = Font.system(size: 11, weight: .medium)
     static let amount = Font.system(size: 13, weight: .medium)
     /// Betrag in einer Kontozeile.
@@ -183,17 +173,11 @@ enum AppTypography {
     static let heroMetric = Font.system(.largeTitle, weight: .bold)
     static let largeMetric = Font.system(.title, weight: .bold)
     static let metric = Font.system(.title3, weight: .semibold)
-    /// Die eine Zahl der Startseite (größter Textstil).
-    static let displayMetric = Font.system(.largeTitle, weight: .bold)
-    /// Währungszeichen neben `displayMetric`, kleiner und zurückgenommen.
-    static let displayCurrency = Font.system(.title2, weight: .semibold)
     static let compactMetric = Font.system(.subheadline, weight: .semibold)
     #else
     static let heroMetric = Font.system(size: 40, weight: .semibold)
     static let largeMetric = Font.system(size: 28, weight: .semibold)
     static let metric = Font.system(size: 21, weight: .semibold)
-    static let displayMetric = Font.system(size: 48, weight: .bold)
-    static let displayCurrency = Font.system(size: 26, weight: .semibold)
     static let compactMetric = Font.system(size: 15, weight: .semibold)
     #endif
     // Feste Stufen für Gruppen und Zeilen (iOS-Redesign): eine Überschrift
@@ -202,8 +186,6 @@ enum AppTypography {
     static let rowTitle = Font.body.weight(.medium)
     static let rowMeta = Font.subheadline
     static let rowAmount = Font.body.weight(.medium)
-    static let label = Font.subheadline.weight(.medium)
-    static let body = Font.body
     static let supporting = Font.callout
     /// Große Symbole in Zustandsseiten (Erfolg, leer, Bank-Anmeldung).
     static let stateSymbol = Font.system(size: 48)
@@ -214,7 +196,6 @@ enum AppTypography {
 /// Meaning is expressed through a single semantic vocabulary.
 enum AppTone: String, CaseIterable, Sendable {
     case neutral
-    case accent
     case positive
     case warning
     case critical
@@ -223,7 +204,6 @@ enum AppTone: String, CaseIterable, Sendable {
     var foregroundColor: Color {
         switch self {
         case .neutral: .primary
-        case .accent: AppPalette.brand
         case .positive: AppPalette.positive
         case .warning: AppPalette.warning
         case .critical: AppPalette.critical
@@ -231,16 +211,9 @@ enum AppTone: String, CaseIterable, Sendable {
         }
     }
 
-    /// Farbe für Flächen/Balken: `neutral` wird hier zum Markenakzent statt
-    /// zu reinem Schwarz.
-    var fillColor: Color {
-        self == .neutral ? Color.secondary : foregroundColor
-    }
-
     var defaultSystemImage: String {
         switch self {
         case .neutral: "circle"
-        case .accent: "sparkles"
         case .positive: "checkmark.circle.fill"
         case .warning: "exclamationmark.triangle.fill"
         case .critical: "xmark.octagon.fill"
@@ -251,56 +224,10 @@ enum AppTone: String, CaseIterable, Sendable {
     var accessibilityPrefix: String {
         switch self {
         case .neutral: String(localized: "Status")
-        case .accent: String(localized: "Hervorgehoben")
         case .positive: String(localized: "Erfolgreich")
         case .warning: String(localized: "Warnung")
         case .critical: String(localized: "Fehler")
         case .information: String(localized: "Information")
-        }
-    }
-}
-
-// MARK: - Surfaces
-
-/// Content surfaces stay solid (AGENTS rule 36): finance content cards never
-/// use Liquid Glass or material as their background. Glass is reserved for
-/// the functional layer (toolbars, floating controls) and is applied there
-/// directly, never through these content roles.
-enum AppSurface: Sendable {
-    case plain
-    /// Inhaltskarte mit Haarlinie und sehr weichem Schatten.
-    case groupedContent
-    /// Vertiefte Fläche innerhalb einer Karte.
-    case insetContent
-}
-
-private struct AppSurfaceModifier: ViewModifier {
-    let surface: AppSurface
-    let cornerRadius: CGFloat
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        switch surface {
-        case .plain:
-            content
-        case .groupedContent:
-            #if os(iOS)
-            // iPhone: keine Kartenfläche. Der Inhalt steht frei auf der
-            // Seite; Abschnitte trennt der Abstand, nicht ein Kasten.
-            content
-            #else
-            content
-                .background(
-                    shape
-                        .fill(AppPalette.card)
-                        .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
-                        .overlay { shape.strokeBorder(AppPalette.hairline, lineWidth: 1) }
-                )
-            #endif
-        case .insetContent:
-            content
-                .background(shape.fill(AppPalette.sunken))
         }
     }
 }
@@ -395,15 +322,30 @@ extension View {
         background(AppPalette.canvas)
     }
 
-    func appSurface(
-        _ surface: AppSurface,
-        cornerRadius: CGFloat = AppRadius.card
-    ) -> some View {
-        modifier(AppSurfaceModifier(surface: surface, cornerRadius: cornerRadius))
+    /// Inhaltskarte mit Haarlinie und sehr weichem Schatten.
+    ///
+    /// Content surfaces stay solid (AGENTS rule 36): finance content cards
+    /// never use Liquid Glass or material as their background. Glass is
+    /// reserved for the functional layer (toolbars, floating controls) and is
+    /// applied there directly, never through this surface.
+    func appSurface() -> some View {
+        #if os(iOS)
+        // iPhone: keine Kartenfläche. Der Inhalt steht frei auf der
+        // Seite; Abschnitte trennt der Abstand, nicht ein Kasten.
+        self
+        #else
+        let shape = RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        return background(
+            shape
+                .fill(AppPalette.card)
+                .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
+                .overlay { shape.strokeBorder(AppPalette.hairline, lineWidth: 1) }
+        )
+        #endif
     }
 
     /// Standard-Inhaltskarte mit Innenabstand.
-    func financeCard(padding: CGFloat = AppLayout.cardPadding, cornerRadius: CGFloat = AppRadius.card) -> some View {
+    func financeCard(padding: CGFloat = AppLayout.cardPadding) -> some View {
         #if os(iOS)
         // iPhone: ohne Kasten braucht es keinen seitlichen Innenabstand;
         // der Inhalt schließt bündig mit dem Seitenrand ab.
@@ -414,7 +356,7 @@ extension View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .appSurface(.groupedContent, cornerRadius: cornerRadius)
+            .appSurface()
         #endif
     }
 
@@ -422,8 +364,8 @@ extension View {
     /// Standardweiß, gruppierte Sektionen wirken dadurch wie Karten.
     func financeFormStyle() -> some View {
         #if os(iOS)
-        // iPhone: freie Fläche statt gruppierter Kästen, Abschnittstitel
-        // fett wie auf den Leseseiten; Zeilen trennt eine Haarlinie.
+        // iPhone: freie Fläche ohne Kästen und Trennlinien, Abschnittstitel
+        // fett wie auf den Leseseiten.
         self
             .formStyle(CalmFormStyle())
             .listStyle(.plain)

@@ -5,7 +5,6 @@ import SwiftUI
 /// und erlaubt direkte Korrekturen (Kategorie, Tags, Geprüft,
 /// Analyse-Ausschluss), die Aktionen rufen nur Model-Methoden auf.
 struct TransactionDetailView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasPreferences & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository
 
     let model: TransactionsModel
@@ -62,7 +61,7 @@ struct TransactionDetailView: View {
                     txn: txn,
                     category: model.category(for: txn),
                     assignableCategories: model.assignableCategories,
-                    accountName: model.accountLabelsByID[txn.accountID] ?? model.account(for: txn)?.name,
+                    accountName: model.accountLabelsByID[txn.accountID],
                     accountColor: model.accountColors[txn.accountID],
                     allTags: model.allTags,
                     onAssignCategory: { categoryID, rememberMerchant in

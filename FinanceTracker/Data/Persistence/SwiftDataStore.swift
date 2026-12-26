@@ -17,7 +17,7 @@ final class SwiftDataStore {
     let container: ModelContainer
 
     private static var schema: Schema {
-        Schema(FinanceTrackerSchemaV17.models)
+        Schema(FinanceTrackerMigrationPlan.currentModels)
     }
 
     /// Eigener, app-spezifischer Store-Pfad: Der SwiftData-Defaultname

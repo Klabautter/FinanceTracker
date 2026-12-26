@@ -3,14 +3,14 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Roadmap 3.3: Der Bankabruf gleicht gezielt ab (Datumsfenster der Antwort,
+/// Der Bankabruf gleicht gezielt ab (Datumsfenster der Antwort,
 /// gemeldete Bank-IDs, offene Vormerkungen) und lädt dafür weder das Konto
 /// noch den ganzen Bestand.
 @Suite("BankSyncTargetedReconciliation")
 struct BankSyncTargetedReconciliationTests {
     /// Zählt Ladevorgänge ohne Grenze: Abfragen ohne Zeitraum, den
     /// Kontobestand einer Quelle und die leichte Projektion über alles.
-    final class UnboundedLoadRecorder: TransactionRepository, @unchecked Sendable {
+    final class UnboundedLoadRecorder: ForwardingTransactionRepository, @unchecked Sendable {
         let base: any TransactionRepository
         private let lock = NSLock()
         private var unbounded: [String] = []
@@ -52,19 +52,6 @@ struct BankSyncTargetedReconciliationTests {
             try await base.transactions(accountID: accountID, source: source, uncategorizedOrIn: categoryIDs)
         }
         func transactions(ids: Set<UUID>) async throws -> [Transaction] { try await base.transactions(ids: ids) }
-        func transactionPage(
-            matching query: TransactionQuery, sort: TransactionSortOrder, offset: Int, limit: Int
-        ) async throws -> TransactionPage {
-            try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
-        }
-        func recentTransactions(limit: Int) async throws -> [Transaction] { try await base.recentTransactions(limit: limit) }
-        func transaction(id: UUID) async throws -> Transaction? { try await base.transaction(id: id) }
-        func upsert(_ transactions: [Transaction]) async throws { try await base.upsert(transactions) }
-        func deleteTransactions(importBatchID: UUID) async throws { try await base.deleteTransactions(importBatchID: importBatchID) }
-        func deleteTransactions(ids: Set<UUID>) async throws { try await base.deleteTransactions(ids: ids) }
-        func count() async throws -> Int { try await base.count() }
-        func deleteAll() async throws { try await base.deleteAll() }
-        func deleteAllDemoTransactions() async throws { try await base.deleteAllDemoTransactions() }
         func assignCategoriesToUncategorized(
             matching rules: [CategoryRule], assignableCategoryIDs: Set<FinanceTracker.Category.ID>
         ) async throws -> Set<UUID> {
@@ -122,8 +109,7 @@ struct BankSyncTargetedReconciliationTests {
         )
         let connection = try await service.connect(
             institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
+            providerConnectionID: "req-1"
         )
         return (service, provider, recorder, base, connection)
     }

@@ -119,11 +119,9 @@ struct PerformanceBudgetTests {
 
         #expect(model.snapshot != nil)
         #expect(imported == 20_000)
-        // Gemessen am 17.11.2026 (Debug): Übersicht sichtbar 0,19 s, komplett
-        // 2,6 s (vorher 4,2 s), Monatswechsel 2 ms vorbereitet, 0,26 s ohne
-        // Vorbereitung, erste Seite 0,02 s, Suche 0,07 s (vorher 2,6 s),
-        // Import von 20.000 Zeilen 14 s (vorher 80 s; optimiert 8–9 s).
-        // Grenzen mit Reserve.
+        // Gemessen am 17.11.2026 (Debug): Übersicht sichtbar 0,19 s, komplett 2,6 s,
+        // Monatswechsel 2 ms vorbereitet, 0,26 s ohne Vorbereitung, erste Seite 0,02 s,
+        // Suche 0,07 s, Import von 20.000 Zeilen 14 s (optimiert 8–9 s).
         #expect(firstVisible < .seconds(1))
         #expect(firstLoad < .seconds(7))
         #expect(monthSwitch < .milliseconds(100))

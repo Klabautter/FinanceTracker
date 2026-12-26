@@ -103,4 +103,29 @@ struct FinanceQuestionTests {
         #expect(everything.total == 100)
         #expect(everything.transactionIDs == [parent.id])
     }
+
+    @Test("Aufgeteilte Fremdwährungs-Buchung: Der Gegenwert zählt nur anteilig")
+    func answerScalesOriginalAmount() {
+        var parent = Transaction(
+            accountID: UUID(), source: .demo, externalID: "split-fx", status: .booked, kind: .purchase,
+            amount: Money(amount: -100, currency: .usd), bookedAt: date(2026, 7, 3),
+            rawDescription: "X", rawMerchantName: "X", merchantDisplayName: "X"
+        )
+        parent.originalAmount = -80
+        parent.originalCurrency = .eur
+        let answer = FinanceQuestionParser.answer(
+            FinanceQuestionParser.parse(
+                "Restaurants im Sommer", categories: [restaurants], merchantNames: [], now: now, calendar: calendar
+            ),
+            transactions: [parent],
+            splitLines: [
+                TransactionSplitLine(parentTransactionID: parent.id, amount: 75, categoryID: groceries.id),
+                TransactionSplitLine(parentTransactionID: parent.id, amount: 25, categoryID: restaurants.id)
+            ],
+            baseCurrency: .eur,
+            converter: CurrencyConverter()
+        )
+        #expect(answer.total == 20)
+        #expect(answer.transactionIDs == [parent.id])
+    }
 }

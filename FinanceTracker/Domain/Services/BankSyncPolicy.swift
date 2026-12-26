@@ -38,32 +38,15 @@ struct BankSyncPolicy: Sendable {
         case needsUserAction
     }
 
-    static let defaultMinimumInterval: TimeInterval = 8 * 60 * 60
-    static let defaultManualMinimumInterval: TimeInterval = 2 * 60 * 60
-    static let defaultRetryInterval: TimeInterval = 60 * 60
-    static let defaultOfflineRetryInterval: TimeInterval = 10 * 60
-
     /// Mindestabstand zum letzten erfolgreichen Abruf (Automatik).
-    let minimumInterval: TimeInterval
+    let minimumInterval: TimeInterval = 8 * 60 * 60
     /// Mindestabstand für einen Klick („Alle aktualisieren“, Herunterziehen).
-    let manualMinimumInterval: TimeInterval
+    let manualMinimumInterval: TimeInterval = 2 * 60 * 60
     /// Wartezeit nach dem ersten Fehlversuch (nur Automatik), damit ein
     /// Limit der Bank nicht bei jedem Fensterwechsel erneut getroffen wird.
-    let retryInterval: TimeInterval
+    let retryInterval: TimeInterval = 60 * 60
     /// Wartezeit, wenn nur das Netz fehlte.
-    let offlineRetryInterval: TimeInterval
-
-    init(
-        minimumInterval: TimeInterval = BankSyncPolicy.defaultMinimumInterval,
-        manualMinimumInterval: TimeInterval = BankSyncPolicy.defaultManualMinimumInterval,
-        retryInterval: TimeInterval = BankSyncPolicy.defaultRetryInterval,
-        offlineRetryInterval: TimeInterval = BankSyncPolicy.defaultOfflineRetryInterval
-    ) {
-        self.minimumInterval = minimumInterval
-        self.manualMinimumInterval = manualMinimumInterval
-        self.retryInterval = retryInterval
-        self.offlineRetryInterval = offlineRetryInterval
-    }
+    let offlineRetryInterval: TimeInterval = 10 * 60
 
     /// Wartezeit bis zum nächsten automatischen Versuch. Scheitert eine Bank
     /// wiederholt, gilt der volle Mindestabstand: Auch Fehlversuche zählen
@@ -84,8 +67,7 @@ struct BankSyncPolicy: Sendable {
         automaticNotBefore: Date? = nil,
         now: Date = Date()
     ) -> Decision {
-        guard connection.provider.supportsRemoteSync,
-              connection.providerConnectionID != nil else { return .notSyncable }
+        guard connection.providerConnectionID != nil else { return .notSyncable }
 
         switch connection.status {
         case .disconnected, .pendingAuthorization:
@@ -115,15 +97,5 @@ struct BankSyncPolicy: Sendable {
             return .notDue
         }
         return .sync
-    }
-}
-
-extension ConnectionProvider {
-    /// Anbieter, über die die App Umsätze online abrufen kann.
-    var supportsRemoteSync: Bool {
-        switch self {
-        case .enablebanking: true
-        case .local, .tink, .future, .mock: false
-        }
     }
 }

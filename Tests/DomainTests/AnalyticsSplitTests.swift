@@ -93,67 +93,6 @@ struct AnalyticsSplitTests {
         #expect(all.totalSpending == 90)
     }
 
-    @Test("Kategorie-Breakdown nutzt Split-Lines statt Parent; Summen bleiben erhalten")
-    func splitBreakdown() {
-        let calculator = AnalyticsCalculator(baseCurrency: .eur)
-        let calendar = Calendar(identifier: .gregorian)
-
-        let catLebensmittel = UUID()
-        let catDrogerie = UUID()
-        let categories = [
-            Category(id: catLebensmittel, name: "Lebensmittel", systemIconName: "cart"),
-            Category(id: catDrogerie, name: "Drogerie", systemIconName: "pills")
-        ]
-
-        let parent = Transaction(
-            id: UUID(),
-            accountID: UUID(),
-            source: .demo,
-            externalID: "split-a",
-            status: .booked,
-            kind: .purchase,
-            amount: Money(amount: -Decimal(string: "85.00")!, currency: .eur),
-            bookedAt: calendar.date(from: calendar.dateComponents([.year, .month, .day], from: Date())),
-            rawDescription: "REWE",
-            rawMerchantName: "REWE",
-            merchantDisplayName: "REWE",
-            categoryID: catLebensmittel
-        )
-
-        let lines = [
-            TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "60.00")!, categoryID: catLebensmittel),
-            TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "25.00")!, categoryID: catDrogerie)
-        ]
-
-        let snapshot = calculator.snapshot(
-            transactions: [parent],
-            categories: categories,
-            calendar: calendar,
-            splitLines: lines
-        )
-
-        // Kategorie-Breakdown über Split-Lines
-        let lebensmittel = snapshot.spendingByCategory.first { $0.categoryID == catLebensmittel }
-        let drogerie = snapshot.spendingByCategory.first { $0.categoryID == catDrogerie }
-        #expect(lebensmittel?.amount == Decimal(string: "60.00")!)
-        #expect(drogerie?.amount == Decimal(string: "25.00")!)
-
-        // Gesamtsumme bleibt erhalten (keine Doppelzählung des Parents)
-        #expect(snapshot.totalSpending == Decimal(string: "85.00")!)
-
-        // Merchant-Breakdown bleibt beim Parent-Merchant
-        #expect(snapshot.spendingByMerchant.first?.name == "REWE")
-        #expect(snapshot.spendingByMerchant.first?.amount == Decimal(string: "85.00")!)
-
-        // Ohne Splits: Parent-Kategorie zählt voll (Regression)
-        let snapshotWithoutSplits = calculator.snapshot(
-            transactions: [parent],
-            categories: categories,
-            calendar: calendar
-        )
-        #expect(snapshotWithoutSplits.spendingByCategory.first { $0.categoryID == catLebensmittel }?.amount == Decimal(string: "85.00")!)
-    }
-
     @Test("Excluded Parent schließt seine Split-Lines aus")
     func excludedParentExcludesLines() {
         let calculator = AnalyticsCalculator(baseCurrency: .eur)

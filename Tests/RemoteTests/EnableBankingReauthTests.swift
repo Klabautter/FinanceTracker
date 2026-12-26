@@ -10,11 +10,7 @@ struct EnableBankingReauthTests {
     private actor RoutingTransport: HTTPTransport {
         private(set) var paths: [String] = []
         private(set) var authBody: Data?
-        let details: String
-
-        init(details: String = #"{"uid":"session-uid","currency":"EUR","identification_hash":"stable-hash"}"#) {
-            self.details = details
-        }
+        private let details = #"{"uid":"session-uid","currency":"EUR","identification_hash":"stable-hash"}"#
 
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let url = try #require(request.url)
@@ -44,7 +40,7 @@ struct EnableBankingReauthTests {
     @Test("Ohne geladene Bankliste wird die maximale Freigabedauer vorher nachgeladen")
     func consentMaximumIsLoadedBeforeAuth() async throws {
         let transport = RoutingTransport()
-        _ = try await provider(transport).createConnection(institutionID: "DE|VR Bank Beispiel", redirectURL: nil)
+        _ = try await provider(transport).createConnection(institutionID: "DE|VR Bank Beispiel", redirectURL: nil, state: "state")
 
         let paths = await transport.paths
         #expect(paths.first?.hasSuffix("/aspsps") == true)

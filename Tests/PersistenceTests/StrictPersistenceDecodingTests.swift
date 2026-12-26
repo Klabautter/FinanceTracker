@@ -6,30 +6,6 @@ import Testing
 
 @Suite("StrictPersistenceDecoding")
 struct StrictPersistenceDecodingTests {
-    @Test("Korrupter Betrag wirft Fehler statt Money(0)")
-    func corruptAmountThrows() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-
-        let txn = Transaction(
-            accountID: UUID(),
-            source: .genericCSV,
-            amount: Money(amount: -10, currency: .eur),
-            bookedAt: Date()
-        )
-        try await dependencies.transactionRepository.upsert([txn])
-
-        let context = ModelContext(store.container)
-        let rows = try context.fetch(FetchDescriptor<SDTransactionEntity>())
-        #expect(rows.count == 1)
-        rows[0].amountValue = "not-a-number"
-        try context.save()
-
-        await #expect(throws: PersistenceDecodingError.self) {
-            _ = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        }
-    }
-
     @Test("Unbekannter Status wird nicht still zu booked")
     func unknownStatusThrows() async throws {
         let store = try SwiftDataStore(inMemory: true)

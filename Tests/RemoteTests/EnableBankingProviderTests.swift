@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import Foundation
 import Testing
 
 @testable import FinanceTracker
@@ -141,10 +140,12 @@ struct EnableBankingProviderTests {
         let state = try await provider(json: #"{"status":"AUTHORIZED","accounts":["a"],"access":{"valid_until":"2026-09-30T12:00:00.000000+00:00"}}"#).connectionStatus(connectionID: "s")
         #expect(state.authorization == .ready)
         #expect(state.consentValidUntil == ISO8601DateFormatter().date(from: "2026-09-30T12:00:00Z"))
-        #expect(EnableBankingBankDataProvider.dateTime(fromString: "2026-01-02T03:04:05Z") == ISO8601DateFormatter().date(from: "2026-01-02T03:04:05Z"))
-        #expect(EnableBankingBankDataProvider.dateTime(fromString: "2026-01-02T03:04:05.123+02:00") == ISO8601DateFormatter().date(from: "2026-01-02T03:04:05+02:00"))
-        #expect(EnableBankingBankDataProvider.dateTime(fromString: nil) == nil)
-        #expect(EnableBankingBankDataProvider.dateTime(fromString: "garbage") == nil)
+        #expect(EnableBankingDateCodec.parse("2026-01-02T03:04:05Z") == ISO8601DateFormatter().date(from: "2026-01-02T03:04:05Z"))
+        let fractional = try #require(EnableBankingDateCodec.parse("2026-01-02T03:04:05.123+02:00"))
+        let whole = try #require(ISO8601DateFormatter().date(from: "2026-01-02T03:04:05+02:00"))
+        #expect(abs(fractional.timeIntervalSince(whole) - 0.123) < 0.001)
+        #expect(EnableBankingDateCodec.parse(nil) == nil)
+        #expect(EnableBankingDateCodec.parse("garbage") == nil)
     }
 
     // MARK: - Transaction-Mapping (Rule 16/17)
@@ -153,7 +154,7 @@ struct EnableBankingProviderTests {
         try JSONDecoder().decode(EnableBankingTransaction.self, from: Data(json.utf8))
     }
 
-    @Test("Mapping: DBIT → negativ, CRDT → positiv; externalID = UID + entry_reference")
+    @Test("Mapping: DBIT → negativ, CRDT → positiv; externalID = eb- + entry_reference")
     func debitCreditSigns() throws {
         let debitJSON = """
         {
@@ -167,8 +168,7 @@ struct EnableBankingProviderTests {
         }
         """
         let debit = try #require(EnableBankingBankDataProvider.map(
-            transaction: decode(debitJSON),
-            accountUID: "acc-1"
+            transaction: decode(debitJSON)
         ))
         #expect(debit.amount.amount == Decimal(string: "-43.27")!)
         #expect(debit.amount.currency == .eur)
@@ -188,8 +188,7 @@ struct EnableBankingProviderTests {
         }
         """
         let credit = try #require(EnableBankingBankDataProvider.map(
-            transaction: decode(creditJSON),
-            accountUID: "acc-1"
+            transaction: decode(creditJSON)
         ))
         #expect(credit.amount.amount == Decimal(string: "2850.00")!)
         #expect(credit.creditorName == nil)
@@ -207,8 +206,7 @@ struct EnableBankingProviderTests {
         }
         """
         let mapped = try #require(EnableBankingBankDataProvider.map(
-            transaction: decode(pendingJSON),
-            accountUID: "acc-9"
+            transaction: decode(pendingJSON)
         ))
         #expect(mapped.state == .pending)
         #expect(mapped.externalID == nil)
@@ -225,8 +223,7 @@ struct EnableBankingProviderTests {
         """
         let dto = try decode(brokenJSON)
         #expect(EnableBankingBankDataProvider.map(
-            transaction: dto,
-            accountUID: "acc-1"
+            transaction: dto
         ) == nil)
     }
 
@@ -345,7 +342,7 @@ struct EnableBankingProviderTests {
     @Test("Mapping: ungültige Beträge werden vollständig abgelehnt", arguments: ["5oops", "--5.00", "5,00", "", "NaN", #"5.00\n"#])
     func invalidAmountsRejected(_ amount: String) throws {
         let dto = try decode(Self.validTransaction.replacingOccurrences(of: "5.00", with: amount))
-        #expect(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "account") == nil)
+        #expect(EnableBankingBankDataProvider.map(transaction: dto) == nil)
     }
 
     /// Trade Republic schickt Belastungen mit Minuszeichen UND DBIT
@@ -353,7 +350,7 @@ struct EnableBankingProviderTests {
     @Test("Mapping: Belastung mit Minuszeichen und DBIT wird einmal negativ")
     func signedDebitAccepted() throws {
         let dto = try decode(#"{"entry_reference":"tr-1","transaction_amount":{"amount":"-70.000000","currency":"EUR"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-10-02","creditor":null,"debtor":null,"remittance_information":null}"#)
-        let mapped = try #require(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "account"))
+        let mapped = try #require(EnableBankingBankDataProvider.map(transaction: dto))
         #expect(mapped.amount == Money(amount: -70, currency: .eur))
         #expect(mapped.state == .booked)
         #expect(EnableBankingBankDataProvider.rejectionReason(dto) == nil)
@@ -364,7 +361,7 @@ struct EnableBankingProviderTests {
         let dto = try decode(Self.validTransaction
             .replacingOccurrences(of: "5.00", with: "-5.00")
             .replacingOccurrences(of: "DBIT", with: "CRDT"))
-        #expect(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "account") == nil)
+        #expect(EnableBankingBankDataProvider.map(transaction: dto) == nil)
         #expect(EnableBankingBankDataProvider.rejectionReason(dto)?.hasPrefix("credit_debit_indicator") == true)
     }
 
@@ -381,12 +378,12 @@ struct EnableBankingProviderTests {
     @Test("Mapping: unbekannte, stornierte und abgelehnte Status sind keine Buchungen", arguments: ["CNCL", "RJCT", "OTHR", "UNKNOWN"])
     func unsupportedStatusRejected(_ status: String) throws {
         let dto = try decode(Self.validTransaction.replacingOccurrences(of: "BOOK", with: status))
-        #expect(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "account") == nil)
+        #expect(EnableBankingBankDataProvider.map(transaction: dto) == nil)
     }
 
     @Test("Mapping: geplanter Umsatz wird als ausstehend normalisiert")
     func scheduledIsPending() throws {
         let dto = try decode(Self.validTransaction.replacingOccurrences(of: "BOOK", with: "SCHD"))
-        #expect(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "account")?.state == .pending)
+        #expect(EnableBankingBankDataProvider.map(transaction: dto)?.state == .pending)
     }
 }

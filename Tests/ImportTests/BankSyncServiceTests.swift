@@ -38,9 +38,7 @@ struct BankSyncServiceTests {
 
         let connection = try await service.connect(
             institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs,
-            consentDays: 180
+            providerConnectionID: "req-1"
         )
 
         let accounts = try await dependencies.accountRepository.accounts()
@@ -75,11 +73,7 @@ struct BankSyncServiceTests {
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("S1", "-43.27", day: 20, merchant: "SPAR MARKT 4711")]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "merchant-sync",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
 
         _ = try await service.sync(connection: connection)
 
@@ -103,11 +97,7 @@ struct BankSyncServiceTests {
             remoteTxn("CORRECTION", "-100.00", day: 31, merchant: "GEHALT KORREKTUR")
         ]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "salary-sync",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
 
         _ = try await service.sync(connection: connection)
 
@@ -121,11 +111,7 @@ struct BankSyncServiceTests {
         let dependencies = try makeDependencies()
         let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
         provider.stubbedTransactions = [
             remoteTxn("OK", "-5.00", day: 20),
             RemoteBankTransaction(
@@ -157,11 +143,7 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
 
         _ = try await service.sync(connection: connection)
         let secondRun = try await service.sync(connection: connection)
@@ -183,14 +165,10 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
-        let callsBefore = await provider.fetchAccountDataCallCount
+        let connection = try await connect(service, provider: provider)
+        let callsBefore = provider.fetchAccountDataCallCount
         _ = try await service.sync(connection: connection)
-        let callsAfter = await provider.fetchAccountDataCallCount
+        let callsAfter = provider.fetchAccountDataCallCount
 
         #expect(callsAfter - callsBefore == 1, "Pro Sync darf der Account-Details-Pfad nur einmal laufen")
     }
@@ -202,11 +180,7 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("P1", "-18.30", day: 23, pending: true)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: connection)
 
         provider.stubbedTransactions = [remoteTxn("B1", "-18.30", day: 24)]
@@ -220,16 +194,15 @@ struct BankSyncServiceTests {
         #expect(stored.first?.status == .booked)
     }
 
-    // MARK: - WP-MacUX: Re-Connect-Dedup (keine doppelten Konten)
+    // MARK: - Re-Connect-Dedup (keine doppelten Konten)
 
-    private func reconnect(
+    private func connect(
         _ service: BankSyncService,
         provider: MockBankDataProvider
     ) async throws -> Connection {
         try await service.connect(
             institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-\(UUID().uuidString)",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
+            providerConnectionID: "req-\(UUID().uuidString)"
         )
     }
 
@@ -240,15 +213,11 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let firstConnection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let firstConnection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: firstConnection)
 
         // Re-Connect: neue Connection-ID, gleiches Provider-Konto.
-        let secondConnection = try await reconnect(service, provider: provider)
+        let secondConnection = try await connect(service, provider: provider)
         #expect(secondConnection.id != firstConnection.id)
         let secondRun = try await service.sync(connection: secondConnection)
 
@@ -266,11 +235,7 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let firstConnection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let firstConnection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: firstConnection)
 
         // Neue Session vergibt eine NEUE Provider-Account-ID; die maskierte
@@ -283,7 +248,7 @@ struct BankSyncServiceTests {
             currency: .eur
         )]
         provider.stubbedLinkedAccountIDs = ["acc-2"]
-        let secondConnection = try await reconnect(service, provider: provider)
+        let secondConnection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: secondConnection)
 
         let storedAccounts = try await dependencies.accountRepository.accounts()
@@ -296,11 +261,11 @@ struct BankSyncServiceTests {
         let dependencies = try makeDependencies()
         let provider = MockBankDataProvider()
         provider.stubbedRemoteAccounts = ["hash-1", "hash-2"].map {
-            RemoteBankAccount(id: "uid-\($0)", providerAccountID: $0, ownerName: "Test User", maskedIBAN: "•••• 4821", currency: .eur)
+            RemoteBankAccount(id: "uid-" + $0, providerAccountID: $0, ownerName: "Test User", maskedIBAN: "•••• 4821", currency: .eur)
         }
         provider.stubbedLinkedAccountIDs = provider.stubbedRemoteAccounts.map(\.id)
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await reconnect(service, provider: provider)
+        let connection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: connection)
         _ = try await service.sync(connection: connection)
 
@@ -315,11 +280,7 @@ struct BankSyncServiceTests {
         provider.stubbedTransactions = [remoteTxn("T1", "-43.27", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
 
-        let firstConnection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let firstConnection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: firstConnection)
 
         provider.stubbedRemoteAccounts = [RemoteBankAccount(
@@ -330,7 +291,7 @@ struct BankSyncServiceTests {
             currency: .eur
         )]
         provider.stubbedLinkedAccountIDs = ["acc-2"]
-        let secondConnection = try await reconnect(service, provider: provider)
+        let secondConnection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: secondConnection)
 
         let storedAccounts = try await dependencies.accountRepository.accounts()
@@ -343,11 +304,7 @@ struct BankSyncServiceTests {
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-10.00", day: 20), remoteTxn("T2", "-5.00", day: 3)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-history",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
         let start = try #require(calendar.date(from: DateComponents(year: 2025, month: 8, day: 1)))
 
         let result = try await service.sync(connection: connection, historyStart: start)
@@ -362,11 +319,7 @@ struct BankSyncServiceTests {
         let provider = MockBankDataProvider()
         provider.stubbedTransactions = [remoteTxn("T1", "-10.00", day: 20)]
         let service = BankSyncService(dependencies: dependencies, provider: provider)
-        let connection = try await service.connect(
-            institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "req-default",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
-        )
+        let connection = try await connect(service, provider: provider)
         _ = try await service.sync(connection: connection)
         #expect(provider.lastRequestedDateFrom == .some(nil))
     }
@@ -375,16 +328,16 @@ struct BankSyncServiceTests {
     func reauthReusesAccount() async throws {
         let dependencies = try makeDependencies()
         let service = BankSyncService(dependencies: dependencies, provider: MockBankDataProvider())
-        let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel", bic: nil, transactionTotalDays: nil)
+        let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel")
 
-        let first = try await service.connect(institution: institution, providerConnectionID: "s1", linkedAccountIDs: [], providerRaw: .enablebanking)
+        let first = try await service.connect(institution: institution, providerConnectionID: "s1")
         let original = try await service.ensureBankAccount(
             remote: RemoteBankAccount(id: "uid-1", providerAccountID: "stable-hash", ownerName: "Erika", maskedIBAN: nil, currency: .eur),
             connection: first,
             fallbackName: "Erika"
         )
 
-        let second = try await service.connect(institution: institution, providerConnectionID: "s2", linkedAccountIDs: [], providerRaw: .enablebanking)
+        let second = try await service.connect(institution: institution, providerConnectionID: "s2")
         let again = try await service.ensureBankAccount(
             remote: RemoteBankAccount(id: "uid-2", providerAccountID: "stable-hash", ownerName: "Erika", maskedIBAN: nil, currency: .eur),
             connection: second,
@@ -400,8 +353,8 @@ struct BankSyncServiceTests {
     func migratesSessionIDToStableID() async throws {
         let dependencies = try makeDependencies()
         let service = BankSyncService(dependencies: dependencies, provider: MockBankDataProvider())
-        let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel", bic: nil, transactionTotalDays: nil)
-        let connection = try await service.connect(institution: institution, providerConnectionID: "s1", linkedAccountIDs: [], providerRaw: .enablebanking)
+        let institution = BankInstitution(id: "DE|VR Bank Beispiel", name: "VR Bank Beispiel")
+        let connection = try await service.connect(institution: institution, providerConnectionID: "s1")
 
         // Früher gespeichert: Sitzungs-ID als Konto-Kennung.
         let legacy = try await service.ensureBankAccount(

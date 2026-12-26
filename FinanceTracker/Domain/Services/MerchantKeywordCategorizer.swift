@@ -278,7 +278,7 @@ enum MerchantKeywordCategorizer {
         let direction: Direction
         let categoryID: Category.ID
         let singleWords: Set<Substring>
-        let wordSequences: [[Substring]]
+        let wordSequences: [[String]]
         let parts: [String]
     }
 
@@ -288,7 +288,7 @@ enum MerchantKeywordCategorizer {
             direction: entry.direction,
             categoryID: entry.category.id,
             singleWords: Set(tokenized.filter { $0.count == 1 }.map { $0[0] }),
-            wordSequences: tokenized.filter { $0.count > 1 },
+            wordSequences: tokenized.filter { $0.count > 1 }.map { $0.map(String.init) },
             parts: entry.parts
         )
     }
@@ -304,23 +304,12 @@ enum MerchantKeywordCategorizer {
             default: break
             }
             let hasWord = !entry.singleWords.isDisjoint(with: tokenSet)
-                || entry.wordSequences.contains { Self.contains(tokens, sequence: $0) }
+                || entry.wordSequences.contains { CategoryRuleEngine.containsTokenSequence(tokens, $0) }
             let hasPart = entry.parts.contains { part in tokens.contains { $0.contains(part) } }
             if hasWord || hasPart {
                 return entry.categoryID
             }
         }
         return nil
-    }
-
-    /// Zusammenhängende Wortfolge in den Tokens (wie
-    /// `CategoryRuleEngine.containsTokenSequence`).
-    private static func contains(_ tokens: [Substring], sequence: [Substring]) -> Bool {
-        guard sequence.count <= tokens.count else { return false }
-        for start in 0...(tokens.count - sequence.count)
-        where tokens[start] == sequence[0] && tokens[start..<(start + sequence.count)].elementsEqual(sequence) {
-            return true
-        }
-        return false
     }
 }

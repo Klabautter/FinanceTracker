@@ -4,8 +4,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP31: Attachment-IO-Hardening: Limits, Copy statt RAM-Load,
-/// Delete-Semantik, Kontrollfehler.
 @MainActor
 @Suite("AttachmentServiceHardening")
 struct AttachmentServiceHardeningTests {
@@ -77,7 +75,7 @@ struct AttachmentServiceHardeningTests {
 
     @Test("Delete entfernt die Datei; doppeltes Delete ist idempotent")
     func deleteSemantics() throws {
-        let (service, base) = makeService()
+        let (service, _) = makeService()
         let stored = try service.store(
             data: Data("x".utf8),
             fileName: "beleg.png",

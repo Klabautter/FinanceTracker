@@ -126,10 +126,7 @@ struct EnableBankingJWTSigner: Sendable {
         // version INTEGER
         guard inner.readTag() == 0x02 else { throw SignerError(reason: .unsupportedKeyFormat) }
         let versionLength = try inner.readLength()
-        let version = try inner.readContents(of: versionLength)
-        guard version == Data([0x00]) || version == Data([0x02]) else {
-            throw SignerError(reason: .unsupportedKeyFormat)
-        }
+        _ = try inner.readContents(of: versionLength)
         // AlgorithmIdentifier SEQUENCE
         guard inner.readTag() == 0x30 else { throw SignerError(reason: .unsupportedKeyFormat) }
         let algLength = try inner.readLength()
@@ -174,11 +171,6 @@ struct DERReader {
             offset += 1
         }
         return length
-    }
-
-    mutating func readContents() throws -> Data {
-        let length = try readLength()
-        return try readContents(of: length)
     }
 
     mutating func readContents(of length: Int) throws -> Data {

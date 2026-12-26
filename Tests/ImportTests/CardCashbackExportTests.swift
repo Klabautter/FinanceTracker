@@ -19,7 +19,6 @@ struct CardCashbackExportTests {
 
     private var provider: GenericCSVProvider { GenericCSVProvider(fallbackCurrency: .eur) }
 
-
     private func makeDependenciesForE2E() throws -> AppDependencies {
         let store = try SwiftDataStore(inMemory: true)
         return AppDependencies.make(
@@ -38,7 +37,7 @@ struct CardCashbackExportTests {
 
     @Test("Spalten des Kartenexports werden erkannt, inklusive Cashback und Branche")
     func detectsColumns() throws {
-        let document = try CSVReader.parse(fixtureData("fixture_card_cashback"))
+        let document = try CSVDocument(parsing: fixtureData("fixture_card_cashback"))
         let mapping = try #require(GenericCSVMapping.detect(in: document))
         #expect(mapping.dateColumn == "timestamp")
         #expect(mapping.amountColumn == "amount")
@@ -102,16 +101,8 @@ struct CardCashbackExportTests {
 
     @Test("Analytics-E2E: Spends zählen als Ausgaben, nicht Einnahmen")
     func analyticsEndToEnd() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(
-            container: store.container,
-            baseCurrency: .eur,
-            importProviders: [provider]
-        )
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try makeDependenciesForE2E()
+        let pipeline = makePipeline(dependencies)
 
         _ = try await pipeline.run(
             try ImportFile(fileName: nil, data: fixtureData("fixture_card_cashback")),
@@ -151,16 +142,8 @@ struct CardCashbackExportTests {
 
     @Test("Pipeline-E2E mit xlsx: Cashback, Status, Re-Import-Dedup")
     func pipelineEndToEndWithXlsx() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(
-            container: store.container,
-            baseCurrency: .eur,
-            importProviders: [provider]
-        )
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository
-        )
+        let dependencies = try makeDependenciesForE2E()
+        let pipeline = makePipeline(dependencies)
 
         let accountID = UUID()
         let xlsxFile = try ImportFile(fileName: "transaction-history.xlsx", data: fixtureData("fixture_card_cashback", ext: "xlsx"))

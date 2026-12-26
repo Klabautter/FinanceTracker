@@ -184,11 +184,8 @@ struct PocketsView: View {
             if geometry.size.width >= 760 {
                 HStack(spacing: AppSpacing.l) {
                     pocketList
-                        .scrollContentBackground(.hidden)
                         .frame(width: 272)
-                        .background(AppPalette.card)
-                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(AppPalette.hairline))
+                        .tableCard(horizontalPadding: 0)
                     pocketDetail
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(AppPalette.card)
@@ -275,7 +272,7 @@ struct PocketsView: View {
                 Text(item.collection.name)
                     .fontWeight(.medium)
                     .lineLimit(1)
-                Text("\(periodText(item.collection)) · \(pocketAccountCountText(item.collection.accountIDs.count))")
+                Text("\(pocketPeriodText(item.collection) { AppDateFormatter.day($0) }) · \(pocketAccountCountText(item.collection.accountIDs.count))")
                     .font(AppTypography.compactMetadata)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -293,7 +290,7 @@ struct PocketsView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("pocket-row-\(item.collection.name)")
-        .accessibilityLabel("Sammlung \(item.collection.name), \(periodText(item.collection))")
+        .accessibilityLabel("Sammlung \(item.collection.name), \(pocketPeriodText(item.collection) { AppDateFormatter.day($0) })")
     }
 
     /// Was ausgegeben wurde, wie am iPhone: alle Währungen in einer Zeile.
@@ -363,25 +360,23 @@ struct PocketsView: View {
         }
         .contentMargins(.top, 4, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
         .accessibilityIdentifier("screen-ready-pockets")
         .syncRefreshable { await model.load() }
     }
     #endif
-
-    private func periodText(_ collection: TransactionCollection) -> String {
-        let inclusiveEnd = Calendar.current.date(
-            byAdding: .day,
-            value: -1,
-            to: collection.endDateExclusive
-        ) ?? collection.endDateExclusive
-        return "\(AppDateFormatter.day(collection.startDate)) – \(AppDateFormatter.day(inclusiveEnd))"
-    }
 }
 
 /// „1 Konto" bzw. „N Konten" für Listen- und Detailzeilen.
 private func pocketAccountCountText(_ count: Int) -> String {
     count == 1 ? String(localized: "\(count) Konto") : String(localized: "\(count) Konten")
+}
+
+/// Zeitraum einer Sammlung mit dem letzten enthaltenen Tag als Ende.
+private func pocketPeriodText(_ collection: TransactionCollection, format: (Date) -> String) -> String {
+    let end = Calendar.current.date(byAdding: .day, value: -1, to: collection.endDateExclusive)
+        ?? collection.endDateExclusive
+    return "\(format(collection.startDate)) – \(format(end))"
 }
 
 #if os(macOS)
@@ -474,7 +469,7 @@ private struct PocketMacDetail: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: AppSpacing.m) {
-            let summaries = PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)
+            let summaries = item.snapshot.currencySummaries
             if summaries.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Noch keine Bewegung")
@@ -484,10 +479,8 @@ private struct PocketMacDetail: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                // Nebeneinander, solange alle Währungen passen, sonst
-                // untereinander. Vorher lag die Zeile in einem horizontalen
-                // ScrollView ohne Rollbalken: Ab etwa 1280 pt war der
-                // USD-Block abgeschnitten, ohne dass man es sah.
+                // Nebeneinander, solange alle Währungen passen, sonst untereinander:
+                // Ein horizontaler ScrollView schneidet ohne sichtbaren Rollbalken ab.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: AppSpacing.xl) {
                         ForEach(summaries) { summary in
@@ -517,7 +510,7 @@ private struct PocketMacDetail: View {
                     .accessibilityIdentifier("pocket-income-hint")
             }
             HStack(spacing: AppSpacing.m) {
-                Label(periodText, systemImage: "calendar")
+                Label(pocketPeriodText(item.collection) { AppDateFormatter.day($0) }, systemImage: "calendar")
                 Label(
                     pocketAccountCountText(item.collection.accountIDs.count),
                     systemImage: "creditcard"
@@ -532,16 +525,7 @@ private struct PocketMacDetail: View {
         .padding(.bottom, AppSpacing.m)
     }
 
-    private var periodText: String {
-        let inclusiveEnd = Calendar.current.date(
-            byAdding: .day,
-            value: -1,
-            to: item.collection.endDateExclusive
-        ) ?? item.collection.endDateExclusive
-        return "\(AppDateFormatter.day(item.collection.startDate)) – \(AppDateFormatter.day(inclusiveEnd))"
-    }
-
-    private func currencySummary(_ summary: PocketCurrencySummaryPresentation) -> some View {
+    private func currencySummary(_ summary: TransactionCollectionCurrencySummary) -> some View {
         HStack(alignment: .bottom, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Saldo")
@@ -702,11 +686,11 @@ private struct PocketMobileDetail: View {
                     // Einnahmen (z. B. Gehalt im Zeitraum) stehen getrennt
                     // darunter, statt die Ausgaben zu verrechnen. Weitere
                     // Währungen bleiben eigene Zeilen.
-                    let summaries = PocketCurrencySummaryPresentation.rows(from: item.snapshot.currencySummaries)
+                    let summaries = item.snapshot.currencySummaries
                     let main = summaries.first { $0.spending != 0 } ?? summaries.first
                     Section {
                         PlainDetailHero(
-                            label: String(localized: "Ausgegeben · \(periodLabel(item.collection))"),
+                            label: String(localized: "Ausgegeben · \(pocketPeriodText(item.collection) { AppDateFormatter.relativeShortDay($0) })"),
                             amount: main.map { PrivacyAwareMoney.decimalString($0.spending, currency: $0.currency, privacy: privacyState) }
                                 ?? PrivacyAwareMoney.decimalString(0, currency: emptyCurrency(item.collection), privacy: privacyState),
                             status: item.snapshot.transactions.count == 1
@@ -790,12 +774,6 @@ private struct PocketMobileDetail: View {
         model.accounts.first { collection.accountIDs.contains($0.id) }?.currency ?? .eur
     }
 
-    private func periodLabel(_ collection: TransactionCollection) -> String {
-        let end = Calendar.current.date(byAdding: .day, value: -1, to: collection.endDateExclusive)
-            ?? collection.endDateExclusive
-        return "\(AppDateFormatter.relativeShortDay(collection.startDate)) – \(AppDateFormatter.relativeShortDay(end))"
-    }
-
     /// Dieselbe Buchungszeile wie in allen Listen; statt der Kategorie
     /// steht das Konto, weil eine Sammlung mehrere Konten bündelt.
     private func transactionRow(_ row: PocketTransactionRow) -> some View {
@@ -845,9 +823,7 @@ struct PocketPlanRow: View {
     }
 
     private var meta: String {
-        let end = Calendar.current.date(byAdding: .day, value: -1, to: item.collection.endDateExclusive)
-            ?? item.collection.endDateExclusive
-        let period = "\(AppDateFormatter.relativeShortDay(item.collection.startDate)) – \(AppDateFormatter.relativeShortDay(end))"
+        let period = pocketPeriodText(item.collection) { AppDateFormatter.relativeShortDay($0) }
         return showsStatus && item.status == .upcoming ? "\(item.status.title) · \(period)" : period
     }
 

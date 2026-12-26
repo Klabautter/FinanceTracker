@@ -4,25 +4,21 @@ import Testing
 @testable import FinanceTracker
 
 /// P0 UX: Import ist über Konten & Verbindungen erreichbar; die Prüfliste
-/// ist über die Command Palette und den macOS-Befehl erreichbar. Der Inspector
-/// öffnet nie automatisch.
+/// ist über die Command Palette und den macOS-Befehl erreichbar.
 @MainActor
 @Suite("SidebarP0UX")
 struct SidebarP0UXTests {
 
     @Test("AppSection-Titel entsprechen den kanonischen Navigationsnamen")
     func sectionTitles() {
+        #expect(AppSection.overview.title == "Übersicht")
+        #expect(AppSection.transactions.title == "Transaktionen")
+        #expect(AppSection.analytics.title == "Analyse")
+        #expect(AppSection.budgets.title == "Budgets")
         #expect(AppSection.recurring.title == "Wiederkehrend")
         #expect(AppSection.pockets.title == "Sammlungen")
         #expect(AppSection.accounts.title == "Konten")
         #expect(AppSection.categories.title == "Kategorien")
-    }
-
-    @Test("Jede Sektion hat ein SF-Symbol")
-    func sectionIcons() {
-        for section in AppSection.allCases {
-            #expect(!section.systemImage.isEmpty, "Kein Icon für \(section)")
-        }
     }
 
     @Test("Sidebar gruppiert alle Sektionen nach Alltag, Planung und Organisation")
@@ -62,39 +58,5 @@ struct SidebarP0UXTests {
         #expect(!titles.contains("Import"))
         let queueEntry = try #require(entries.first { $0.kind == .reviewQueue })
         #expect(queueEntry.subtitle == "4 zu prüfen")
-    }
-}
-
-/// P0 (#31): Inspector-Sichtbarkeit: Auswahlwechsel öffnet/schließt nie,
-/// nur explizite Aktionen (Doppelklick, Info-Button, ⌘I, Deep-Link).
-@Suite("TransactionInspectorState")
-struct TransactionInspectorStateTests {
-    @Test("Startet geschlossen")
-    func startsClosed() {
-        #expect(TransactionInspectorState().isPresented == false)
-    }
-
-    @Test("Auswahlwechsel öffnet nicht und schließt nicht")
-    func selectionChangeNeverToggles() {
-        var state = TransactionInspectorState()
-        state.selectionDidChange()
-        #expect(state.isPresented == false)
-
-        state.openExplicitly()
-        state.selectionDidChange()
-        #expect(state.isPresented == true, "Leeren der Auswahl schließt nicht zwangsläufig")
-    }
-
-    @Test("Explizite Aktionen steuern die Sichtbarkeit")
-    func explicitActions() {
-        var state = TransactionInspectorState()
-        state.openExplicitly()
-        #expect(state.isPresented == true)
-        state.toggle()
-        #expect(state.isPresented == false)
-        state.toggle()
-        #expect(state.isPresented == true)
-        state.close()
-        #expect(state.isPresented == false)
     }
 }

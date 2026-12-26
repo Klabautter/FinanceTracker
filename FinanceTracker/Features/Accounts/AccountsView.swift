@@ -18,7 +18,7 @@ struct AccountsView: View {
     @State private var showsDisconnectedAccounts = false
     #endif
     @Environment(PrivacyPresentationState.self) private var privacyState
-    /// WP24: Ausstehende Palette-Route (Konto-Detail).
+    /// Ausstehende Palette-Route (Konto-Detail).
     var pendingRoute: Binding<PaletteRoute?>
 
     private enum AccountSheet: Identifiable {
@@ -96,7 +96,6 @@ struct AccountsView: View {
         )
     }
 
-    /// Löschen wird nur für manuell angelegte Konten angeboten.
     private func deleteAction(for account: Account) -> (@MainActor () async -> Void)? {
         guard model.canDeleteManually(account) else { return nil }
         return { @MainActor [model] in await model.deleteManualAccount(account) }
@@ -125,7 +124,7 @@ struct AccountsView: View {
         .modifier(SectionFocusedActions(refresh: { await model.load() }, undoService: dependencies.undoService))
         #endif
         .onChange(of: pendingRoute.wrappedValue) { _, route in
-            // WP24/MacUX-Perf: Deep-Link bei bereits sichtbarem Screen.
+            // Deep-Link bei bereits sichtbarem Screen.
             guard route != nil else { return }
             Task { await consumePendingRoute() }
         }
@@ -232,7 +231,6 @@ struct AccountsView: View {
         )
     }
 
-    /// WP24: Deep-Link-Konsum: Konto-Detail exakt öffnen.
     private func consumePendingRoute() async {
         guard case .account(let accountID) = pendingRoute.wrappedValue else { return }
         pendingRoute.wrappedValue = nil
@@ -254,7 +252,6 @@ struct AccountsView: View {
         }
     }
 
-    /// Verbundene, verbindungslose und getrennte Konten sind gleichermaßen Inhalt.
     private var hasAccountsContent: Bool {
         !model.accounts.isEmpty || !model.connections.isEmpty || !model.disconnectedAccounts.isEmpty
     }
@@ -337,7 +334,7 @@ struct AccountsView: View {
                 VStack(spacing: 0) {
                     ForEach(model.disconnectedAccounts) { summary in
                         disconnectedRow(for: summary)
-                        if summary.id != model.disconnectedAccounts.last?.id { accountDivider }
+                        if summary.id != model.disconnectedAccounts.last?.id { Divider().padding(.leading, 28) }
                     }
                 }
             }
@@ -533,10 +530,6 @@ struct AccountsView: View {
             }
             .accessibilityIdentifier("accounts-hidden-group")
         }
-    }
-
-    private var accountDivider: some View {
-        Divider().padding(.leading, 28)
     }
 
     private func liquidityHero(_ liquidity: LiquidityOverview) -> some View {

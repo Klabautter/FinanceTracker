@@ -1,25 +1,17 @@
 import XCTest
 import AppKit
 
-/// WP3 (§19-26): Visual-QA-Harness.
+/// Visual-QA: Screenshots nur vom FinanceTracker-Fenster, in drei
+/// Fenstergrößen, hell und dunkel, dazu Privacy ON als eigene Fälle.
+/// Gewartet wird auf die Accessibility-Identifier `screen-ready-*`; sleep nur
+/// als kurze Settling-Zeit danach.
 ///
-/// Reproduzierbare Fenster-Screenshots statt Full-Screen-Captures:
-/// - Nur das FinanceTracker-Zielfenster wird fotografiert (§21).
-/// - 3 Fenstergrößen × Light/Dark × alle Screens (§22).
-/// - Privacy ON als separate Cases (§23).
-/// - Deterministisches Abwarten über Accessibility-Readiness-Identifier
-///   `screen-ready-*`; sleep nur als kurze Settling-Zeit danach (§24).
-/// - `manifest.json` mit App-Version, Build, macOS-, Xcode-Version,
-///   Fenstergröße, Appearance, Privacy, Locale, Timestamp (§25).
-///
-/// Ausgabe: PNGs + manifest.json unter
-/// `TMP/FinanceTrackerVisualQA/` und zusätzlich als xcresult-Attachments
-/// (keepAlways, Export via `xcrun xcresulttool export attachments`).
+/// Ausgabe: PNGs unter `TMP/FinanceTrackerVisualQA/` und zusätzlich als
+/// xcresult-Attachments (keepAlways, Export via
+/// `xcrun xcresulttool export attachments`).
 final class VisualQAUITests: XCTestCase {
 
-    private static let bundleID = UITestLaunch.bundleID
-
-    // MARK: - Harness-Typen (§25)
+    // MARK: - Harness-Typen
 
     private struct QAVariant: Equatable {
         let windowSize: String
@@ -33,25 +25,9 @@ final class VisualQAUITests: XCTestCase {
         let sidebar: String
         let managementSegment: String?
         let ready: String
-        let readyFallback: String?
         let qa: String
     }
 
-    private struct ManifestEntry: Codable {
-        let screenshot: String
-        let appVersion: String
-        let appBuild: String
-        let macOSVersion: String
-        let xcodeVersion: String
-        let windowSize: String
-        let actualWindowSize: String?
-        let appearance: String
-        let privacyState: String
-        let locale: String
-        let timestamp: String
-    }
-
-    private var manifest: [ManifestEntry] = []
     private var currentVariant = QAVariant(
         windowSize: "1240x800",
         appearance: "light",
@@ -63,26 +39,21 @@ final class VisualQAUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    override func tearDown() {
-        flushManifest()
-        super.tearDown()
-    }
-
-    // MARK: - Screens (§22)
+    // MARK: - Screens
 
     private let mainScreens: [QAScreen] = [
-        QAScreen(sidebar: "Übersicht", managementSegment: nil, ready: "screen-ready-dashboard", readyFallback: nil, qa: "Dashboard"),
-        QAScreen(sidebar: "Transaktionen", managementSegment: nil, ready: "screen-ready-transactions", readyFallback: nil, qa: "Transactions"),
-        QAScreen(sidebar: "Analyse", managementSegment: nil, ready: "screen-ready-analytics", readyFallback: nil, qa: "Analytics"),
-        QAScreen(sidebar: "Budgets", managementSegment: nil, ready: "screen-ready-budgets", readyFallback: nil, qa: "Budgets"),
-        QAScreen(sidebar: "Wiederkehrend", managementSegment: nil, ready: "screen-ready-recurring", readyFallback: nil, qa: "Recurring"),
-        QAScreen(sidebar: "Konten & Verbindungen", managementSegment: nil, ready: "screen-ready-accounts", readyFallback: nil, qa: "Accounts"),
-        QAScreen(sidebar: "Kategorien & Regeln", managementSegment: nil, ready: "screen-ready-categories", readyFallback: nil, qa: "Categories"),
-        QAScreen(sidebar: "Kategorien & Regeln", managementSegment: "Tags", ready: "screen-ready-tags", readyFallback: nil, qa: "Tags"),
-        QAScreen(sidebar: "Sammlungen", managementSegment: nil, ready: "screen-ready-pockets", readyFallback: nil, qa: "Pockets")
+        QAScreen(sidebar: "Übersicht", managementSegment: nil, ready: "screen-ready-dashboard", qa: "Dashboard"),
+        QAScreen(sidebar: "Transaktionen", managementSegment: nil, ready: "screen-ready-transactions", qa: "Transactions"),
+        QAScreen(sidebar: "Analyse", managementSegment: nil, ready: "screen-ready-analytics", qa: "Analytics"),
+        QAScreen(sidebar: "Budgets", managementSegment: nil, ready: "screen-ready-budgets", qa: "Budgets"),
+        QAScreen(sidebar: "Wiederkehrend", managementSegment: nil, ready: "screen-ready-recurring", qa: "Recurring"),
+        QAScreen(sidebar: "Konten & Verbindungen", managementSegment: nil, ready: "screen-ready-accounts", qa: "Accounts"),
+        QAScreen(sidebar: "Kategorien & Regeln", managementSegment: nil, ready: "screen-ready-categories", qa: "Categories"),
+        QAScreen(sidebar: "Kategorien & Regeln", managementSegment: "Tags", ready: "screen-ready-tags", qa: "Tags"),
+        QAScreen(sidebar: "Sammlungen", managementSegment: nil, ready: "screen-ready-pockets", qa: "Pockets")
     ]
 
-    // MARK: - Matrix-Tests (§22)
+    // MARK: - Matrix-Tests
 
     @MainActor
     func testCaptureWindowSizeAndAppearanceMatrix() {
@@ -97,7 +68,7 @@ final class VisualQAUITests: XCTestCase {
         }
     }
 
-    /// WP3 (§23): Privacy ON separat, normale Screens bleiben unmaskiert,
+    /// Privacy ON separat, normale Screens bleiben unmaskiert,
     /// damit Betrags-Clipping geprüft werden kann.
     @MainActor
     func testCapturePrivacyOnScreens() {
@@ -126,22 +97,9 @@ final class VisualQAUITests: XCTestCase {
     @MainActor
     func testCaptureSupplementalFlows() {
         let variant = QAVariant(windowSize: "1240x800", appearance: "dark", privacy: "off")
-        currentVariant = variant
         let app = launchApp(variant: variant)
         defer { app.terminate() }
         captureSupplementalFlows(app)
-    }
-
-    @MainActor
-    func testCapturePockets() {
-        let variant = QAVariant(windowSize: "1240x800", appearance: "light", privacy: "off")
-        currentVariant = variant
-        let app = launchApp(variant: variant)
-        defer { app.terminate() }
-
-        let pockets = mainScreens.first { $0.qa == "Pockets" }!
-        guard visit(app, screen: pockets) else { return }
-        capture(app, name: pockets.qa)
     }
 
     /// README-Screenshots: englische Oberfläche mit erfundenen Demo-Daten
@@ -171,7 +129,6 @@ final class VisualQAUITests: XCTestCase {
                 app.typeKey(key, modifierFlags: .command)
                 let readyElement = app.descendants(matching: .any)[ready].firstMatch
                 XCTAssertTrue(readyElement.waitForExistence(timeout: 20), "Readiness-Signal '\(ready)' fehlt")
-                guard readyElement.exists else { continue }
                 settle()
                 capture(app, name: "readme-\(name)")
             }
@@ -254,7 +211,6 @@ final class VisualQAUITests: XCTestCase {
 
         let ready = app.descendants(matching: .any)["screen-ready-dashboard"].firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 20), "Leerer First Run wurde nicht bereit")
-        guard ready.exists else { return }
         settle()
         capture(app, name: "FirstRun-EmptyDashboard")
 
@@ -263,17 +219,7 @@ final class VisualQAUITests: XCTestCase {
     }
 
     @MainActor
-    func testWindowLaunchArgumentControlsActualFrame() {
-        let variant = QAVariant(windowSize: "1440x900", appearance: "light", privacy: "off")
-        let app = launchApp(variant: variant, dataMode: "-ui-testing-empty")
-        defer { app.terminate() }
-
-        assertWindowFrame(app.windows.firstMatch, matches: variant)
-    }
-
-    @MainActor
     private func captureAllScreens(variant: QAVariant, includeDetails: Bool) {
-        currentVariant = variant
         let app = launchApp(variant: variant)
         defer { app.terminate() }
 
@@ -299,7 +245,6 @@ final class VisualQAUITests: XCTestCase {
             detailTitle.waitForExistence(timeout: 10),
             "Transaction Detail (Inspector) nicht geöffnet"
         )
-        guard detailTitle.exists else { return }
         settle()
         capture(app, name: "TransactionDetail")
 
@@ -318,7 +263,6 @@ final class VisualQAUITests: XCTestCase {
             didOpenBudgetDetail,
             "Budget-Detail-Inspector nicht geöffnet. Elementbaum:\n\(app.debugDescription.prefix(3000))"
         )
-        guard didOpenBudgetDetail else { return }
         settle()
         capture(app, name: "BudgetDetail")
 
@@ -335,7 +279,6 @@ final class VisualQAUITests: XCTestCase {
             didOpenRecurringDetail,
             "Fixkosten-Detail-Inspector nicht geöffnet. Elementbaum:\n\(app.debugDescription.prefix(3000))"
         )
-        guard didOpenRecurringDetail else { return }
         settle()
         capture(app, name: "RecurringDetail")
     }
@@ -345,11 +288,9 @@ final class VisualQAUITests: XCTestCase {
         guard visit(app, screen: mainScreens[1]) else { return }
         let addTransaction = app.buttons["transaction-add-button"].firstMatch
         XCTAssertTrue(addTransaction.waitForExistence(timeout: 10), "Neue-Transaktion-Aktion fehlt")
-        guard addTransaction.exists else { return }
         addTransaction.click()
         let transactionSheet = app.sheets.firstMatch
         XCTAssertTrue(transactionSheet.waitForExistence(timeout: 10), "Neue-Transaktion-Sheet wurde nicht geöffnet")
-        guard transactionSheet.exists else { return }
         settle()
         capture(app, name: "AddTransaction")
         let cancelTransaction = app.buttons["Abbrechen"].firstMatch
@@ -359,21 +300,17 @@ final class VisualQAUITests: XCTestCase {
         guard visit(app, screen: mainScreens[5]) else { return }
         let addDataSource = app.buttons["account-add-source-button"].firstMatch
         XCTAssertTrue(addDataSource.waitForExistence(timeout: 10), "Datenquelle-hinzufügen-Aktion fehlt")
-        guard addDataSource.exists else { return }
         addDataSource.click()
         let bankSource = app.buttons["data-source-bank"].firstMatch
         XCTAssertTrue(bankSource.waitForExistence(timeout: 10), "Datenquellen-Auswahl wurde nicht geöffnet")
-        guard bankSource.exists else { return }
         settle()
         capture(app, name: "AddDataSource")
 
         let importSource = app.buttons["data-source-file"].firstMatch
         XCTAssertTrue(importSource.waitForExistence(timeout: 5), "Import-Aktion fehlt in der Datenquellen-Auswahl")
-        guard importSource.exists else { return }
         importSource.click()
         let filePicker = app.buttons["import-choose-file"].firstMatch
         XCTAssertTrue(filePicker.waitForExistence(timeout: 10), "Import-Screen wurde nicht geöffnet")
-        guard filePicker.exists else { return }
         settle()
         capture(app, name: "Import")
         let importDone = app.buttons["import-close"].firstMatch
@@ -404,7 +341,6 @@ final class VisualQAUITests: XCTestCase {
     private func captureSettings(_ app: XCUIApplication) {
         let settingsNavigation = app.descendants(matching: .any)["sidebar-Einstellungen"].firstMatch
         XCTAssertTrue(settingsNavigation.waitForExistence(timeout: 10), "Einstellungen fehlen in der Navigation")
-        guard settingsNavigation.exists else { return }
         UITestLaunch.selectSidebarItem(settingsNavigation, in: app)
 
         // Das Fenster öffnet mit dem zuletzt gewählten Reiter.
@@ -492,13 +428,12 @@ final class VisualQAUITests: XCTestCase {
             searchTitle.waitForExistence(timeout: 10),
             "Command Palette nicht über ⌘K geöffnet"
         )
-        guard searchTitle.exists else { return }
         settle()
         capture(app, name: "CommandPalette")
         app.typeKey(.escape, modifierFlags: [])
     }
 
-    // MARK: - Harness-Helper (§21/§24)
+    // MARK: - Harness-Helper
 
     @MainActor
     private func launchApp(
@@ -507,23 +442,7 @@ final class VisualQAUITests: XCTestCase {
         extraArguments: [String] = []
     ) -> XCUIApplication {
         currentVariant = variant
-        // Die installierte App teilt die App-Kennung; der Durchlauf würde
-        // sie beenden. Lieber klar abbrechen.
-        let installedIsRunning = NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier == Self.bundleID && $0.bundleURL?.path.hasPrefix("/Applications/") == true
-        }
-        if installedIsRunning {
-            XCTFail("Die installierte FinanceTracker-App läuft. Bitte zuerst beenden, dann den UI-Durchlauf starten.")
-        }
-        for running in NSWorkspace.shared.runningApplications
-        where running.bundleIdentifier == Self.bundleID && running.bundleURL?.path.hasPrefix("/Applications/") != true {
-            running.forceTerminate()
-        }
-        let terminationDeadline = Date().addingTimeInterval(10)
-        while Date() < terminationDeadline,
-              NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == Self.bundleID }) {
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        UITestLaunch.quitDebugInstances()
 
         let app = UITestLaunch.application()
         app.launchArguments = [
@@ -555,17 +474,12 @@ final class VisualQAUITests: XCTestCase {
             guard tapManagementSegment(app, title: segment) else { return false }
         }
 
-        // §24: Readiness deterministisch abwarten, kein sleep als primäre
+        // Readiness deterministisch abwarten, kein sleep als primäre
         // Synchronisation. Exakte Identifier-Queries (keine teuren
         // Whole-Tree-Prädikate).
         let ready = app.descendants(matching: .any)[screen.ready].firstMatch
         let exists = ready.waitForExistence(timeout: 20)
         if exists {
-            settle()
-            return true
-        }
-        if let fallback = screen.readyFallback,
-           app.descendants(matching: .any)[fallback].firstMatch.waitForExistence(timeout: 5) {
             settle()
             return true
         }
@@ -618,13 +532,13 @@ final class VisualQAUITests: XCTestCase {
         XCTAssertLessThanOrEqual(frame.height, expectedContentHeight + 80, "Fensterhöhe weicht stärker als die macOS-Titelleiste ab")
     }
 
-    /// Kurze visuelle Settling-Zeit NACH dem echten Readiness-Signal (§24).
+    /// Kurze visuelle Settling-Zeit NACH dem echten Readiness-Signal.
     @MainActor
     private func settle() {
         usleep(600_000)
     }
 
-    // MARK: - Screenshot + Manifest (§21/§25)
+    // MARK: - Screenshot
 
     @MainActor
     private func capture(
@@ -634,9 +548,8 @@ final class VisualQAUITests: XCTestCase {
     ) {
         let window = window ?? app.windows.firstMatch
         XCTAssertTrue(window.exists, "Zielfenster für '\(name)' nicht vorhanden")
-        guard window.exists else { return }
 
-        // §21: Nur das Zielfenster, kein Full-Screen.
+        // Nur das Zielfenster, kein Full-Screen.
         let screenshot = window.screenshot()
 
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -644,42 +557,7 @@ final class VisualQAUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        let fileName = "\(currentVariant.prefix)-\(name).png"
-        guard writeFile(screenshot: screenshot, fileName: fileName) else { return }
-        manifest.append(makeEntry(screenshot: fileName, window: window))
-    }
-
-    @MainActor
-    private func makeEntry(screenshot: String, window: XCUIElement) -> ManifestEntry {
-        var appVersion = "unknown"
-        var appBuild = "unknown"
-        if let running = NSWorkspace.shared.runningApplications.first(where: {
-            $0.bundleIdentifier == Self.bundleID
-        }), let bundleURL = running.bundleURL, let bundle = Bundle(url: bundleURL) {
-            appVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-            appBuild = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
-        }
-
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-
-        return ManifestEntry(
-            screenshot: screenshot,
-            appVersion: appVersion,
-            appBuild: appBuild,
-            macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-            xcodeVersion: ProcessInfo.processInfo.environment["XCODE_VERSION_ACTUAL"] ?? "unknown",
-            windowSize: currentVariant.windowSize,
-            actualWindowSize: formattedSize(window.frame.size),
-            appearance: currentVariant.appearance,
-            privacyState: currentVariant.privacy,
-            locale: Locale.current.identifier,
-            timestamp: formatter.string(from: Date())
-        )
-    }
-
-    private func formattedSize(_ size: CGSize) -> String {
-        "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))"
+        writeFile(screenshot: screenshot, fileName: "\(currentVariant.prefix)-\(name).png")
     }
 
     @discardableResult
@@ -696,35 +574,6 @@ final class VisualQAUITests: XCTestCase {
             print("VisualQA: PNG \(fileName) konnte nicht geschrieben werden: \(error)")
             return false
         }
-    }
-
-    private func flushManifest() {
-        guard !manifest.isEmpty else { return }
-        let directory = outputDirectory()
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let manifestURL = directory.appendingPathComponent("manifest.json")
-            var combined: [ManifestEntry] = []
-            if let existingData = try? Data(contentsOf: manifestURL) {
-                combined = (try? JSONDecoder().decode([ManifestEntry].self, from: existingData)) ?? []
-            }
-            combined.removeAll {
-                !$0.screenshot.hasSuffix(".png")
-                    || !FileManager.default.fileExists(
-                        atPath: directory.appendingPathComponent($0.screenshot).path
-                    )
-            }
-            let newScreenshotNames = Set(manifest.map(\.screenshot))
-            combined.removeAll { newScreenshotNames.contains($0.screenshot) }
-            combined.append(contentsOf: manifest)
-            combined.sort { $0.screenshot < $1.screenshot }
-            let data = try encoder.encode(combined)
-            try data.write(to: manifestURL, options: .atomic)
-        } catch {
-            print("VisualQA: manifest.json konnte nicht geschrieben werden: \(error)")
-        }
-        manifest = []
     }
 
     private func outputDirectory() -> URL {

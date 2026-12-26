@@ -241,35 +241,9 @@ extension SDTransactionEntity {
 
         let kind = try Self.decodeKind(kindRaw)
 
-        let originalAmount: Decimal?
-        if let originalAmountValue {
-            guard let decoded = Decimal.strictPersistence(originalAmountValue) else {
-                throw PersistenceDecodingError.invalidAmount(field: "originalAmount", raw: originalAmountValue)
-            }
-            originalAmount = decoded
-        } else {
-            originalAmount = nil
-        }
-
-        let cryptoAmount: Decimal?
-        if let cryptoAmountValue {
-            guard let decoded = Decimal.strictPersistence(cryptoAmountValue) else {
-                throw PersistenceDecodingError.invalidAmount(field: "cryptoAmount", raw: cryptoAmountValue)
-            }
-            cryptoAmount = decoded
-        } else {
-            cryptoAmount = nil
-        }
-
-        let cashbackAmount: Decimal?
-        if let cashbackAmountValue {
-            guard let decoded = Decimal.strictPersistence(cashbackAmountValue) else {
-                throw PersistenceDecodingError.invalidAmount(field: "cashback", raw: cashbackAmountValue)
-            }
-            cashbackAmount = decoded
-        } else {
-            cashbackAmount = nil
-        }
+        let originalAmount = try Self.decimal(originalAmountValue, field: "originalAmount")
+        let cryptoAmount = try Self.decimal(cryptoAmountValue, field: "cryptoAmount")
+        let cashbackAmount = try Self.decimal(cashbackAmountValue, field: "cashback")
 
         return Transaction(
             id: id,
@@ -306,6 +280,14 @@ extension SDTransactionEntity {
             createdAt: createdAt,
             updatedAt: updatedAt
         )
+    }
+
+    private static func decimal(_ raw: String?, field: String) throws -> Decimal? {
+        guard let raw else { return nil }
+        guard let decoded = Decimal.strictPersistence(raw) else {
+            throw PersistenceDecodingError.invalidAmount(field: field, raw: raw)
+        }
+        return decoded
     }
 
     /// Leer/nil ist eine Legacy-Zeile ohne Art (`.unknown`); ein unbekannter

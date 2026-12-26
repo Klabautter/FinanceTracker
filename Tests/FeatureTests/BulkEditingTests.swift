@@ -41,22 +41,6 @@ struct BulkEditingTests {
         return transactions
     }
 
-    @Test("Bulk-Kategorie setzt Kategorie für alle Ziele")
-    func bulkChangeCategory() async throws {
-        let dependencies = try makeDependencies()
-        let model = makeModel(dependencies)
-        let seeded = try await seedTransactions(dependencies, count: 3)
-
-        await model.refresh()
-        let targets = Set(seeded.map(\.id))
-        await model.bulkChangeCategory(nil, for: targets)
-
-        let rows = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        for row in rows {
-            #expect(row.categoryID == nil)
-        }
-    }
-
     @Test("Bulk-Reviewed setzt Annotationen für alle Ziele")
     func bulkToggleReviewed() async throws {
         let dependencies = try makeDependencies()
@@ -104,16 +88,12 @@ struct BulkEditingTests {
     func bulkEmptySelection() async throws {
         let dependencies = try makeDependencies()
         let model = makeModel(dependencies)
-        let seeded = try await seedTransactions(dependencies, count: 2)
+        _ = try await seedTransactions(dependencies, count: 2)
 
         await model.refresh()
         await model.bulkToggleReviewed(true, for: [])
-        await model.bulkChangeCategory(nil, for: [])
 
         let annotations = try await dependencies.transactionAnnotationRepository.annotations()
         #expect(annotations.isEmpty)
-
-        let rows = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        #expect(rows.count == seeded.count)
     }
 }

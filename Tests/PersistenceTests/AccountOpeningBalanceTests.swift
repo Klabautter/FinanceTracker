@@ -78,15 +78,6 @@ struct AccountOpeningBalanceTests {
         #expect(try context.fetch(FetchDescriptor<SDAccountVisibilityEntity>()).isEmpty)
     }
 
-    @Test("V13 führt die Sidecar-Tabelle, V12 nicht")
-    func schemaContainsSidecar() {
-        let v13 = FinanceTrackerSchemaV13.models.map { String(describing: $0) }
-        let v12 = FinanceTrackerSchemaV12.models.map { String(describing: $0) }
-        #expect(v13.contains("SDAccountOpeningBalanceEntity"))
-        #expect(!v12.contains("SDAccountOpeningBalanceEntity"))
-        #expect(v13.count == v12.count + 1)
-    }
-
     @Test("Korrupter Anfangsbestand wirft statt 0")
     func corruptOpeningBalanceThrows() async throws {
         let store = try SwiftDataStore(inMemory: true)

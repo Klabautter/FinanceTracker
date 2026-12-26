@@ -44,10 +44,10 @@ struct TransactionSortingTests {
 
         // Bewusst unsortiert und cross-currency:
         let rows = [
-            txn("USD100", Decimal(string: "100.00")!, .usd, dayOffset: 1),
-            txn("EUR10", Decimal(string: "10.00")!, .eur, dayOffset: 2),
-            txn("EUR90", Decimal(string: "90.00")!, .eur, dayOffset: 3),
-            txn("USD5", Decimal(string: "5.00")!, .usd, dayOffset: 4)
+            txn("USD100", Decimal(string: "-100.00")!, .usd, dayOffset: 1),
+            txn("EUR10", Decimal(string: "-10.00")!, .eur, dayOffset: 2),
+            txn("EUR90", Decimal(string: "-90.00")!, .eur, dayOffset: 3),
+            txn("USD5", Decimal(string: "-5.00")!, .usd, dayOffset: 4)
         ]
         try await dependencies.transactionRepository.upsert(rows)
 
@@ -59,17 +59,17 @@ struct TransactionSortingTests {
         await model.applyTableSort()
 
         let ascending = model.transactions.map { "\($0.rawMerchantName!)" }
-        #expect(ascending == ["EUR10", "EUR90", "USD5", "USD100"])
+        #expect(ascending == ["EUR90", "EUR10", "USD100", "USD5"])
 
         // Descending: Richtung invertiert in beiden Ebenen
         model.tableSortOrder = [KeyPathComparator(\.amountSortValue, order: .reverse)]
         await model.applyTableSort()
 
         let descending = model.transactions.map { "\($0.rawMerchantName!)" }
-        #expect(descending == ["USD100", "USD5", "EUR90", "EUR10"])
+        #expect(descending == ["USD5", "USD100", "EUR10", "EUR90"])
     }
 
-    @Test("Datumssortierung nutzt native Comparators")
+    @Test("Datumssortierung lädt in der gewählten Reihenfolge neu")
     func dateSort() async throws {
         let dependencies = try makeDependencies()
         let model = makeModel(dependencies)
@@ -99,7 +99,6 @@ struct TransactionSortingTests {
         try await dependencies.transactionRepository.upsert(rows)
         await model.refresh()
 
-        // WP21: Sortierwechsel = Store-Query (global über alle Seiten).
         model.tableSortOrder = [KeyPathComparator(\.displayDate, order: .forward)]
         await model.applyTableSort()
         #expect(model.transactions.first?.externalID == "old")

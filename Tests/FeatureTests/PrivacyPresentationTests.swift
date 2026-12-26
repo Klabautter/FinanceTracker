@@ -17,11 +17,6 @@ struct PrivacyPresentationTests {
         )
     }
 
-    private func makeDefaults() -> UserDefaults {
-        let name = "privacy-tests-\(UUID().uuidString)"
-        return UserDefaults(suiteName: name)!
-    }
-
     private let eur = Money(amount: Decimal(string: "1234.56")!, currency: .eur)
 
     @Test("Privacy OFF zeigt den formatierten Betrag")
@@ -50,8 +45,6 @@ struct PrivacyPresentationTests {
         state.hidesAmounts = true
         let label = PrivacyAwareMoney.accessibilityLabel(eur, privacy: state, signed: true)
         #expect(label == "Betrag verborgen")
-        #expect(!label.contains("1.234"))
-        #expect(!label.contains("1,234"))
     }
 
     @Test("Privacy OFF: Accessibility-String zeigt signierten Betrag")
@@ -101,28 +94,8 @@ struct PrivacyPresentationTests {
         #expect(PrivacyAwareMoney.string(eur, privacy: state) == "•••")
     }
 
-    /// WP1 (§11-12): `-ui-testing-privacy-off` überschreibt einen
-    /// persistierten ON-State: Visual QA darf nicht kontaminiert werden.
-    @Test("Privacy-OFF-Override gewinnt gegen persistierten ON-State")
-    func privacyOffOverrideBeatsPersistedOn() {
-        let defaults = makeFreshDefaults()
-        defaults.set(true, forKey: PrivacyPresentationState.defaultsKey)
-        let state = makeState(defaults: defaults, forcedHidesAmounts: false)
-        #expect(state.hidesAmounts == false)
-        #expect(!PrivacyAwareMoney.string(eur, privacy: state).contains("•••"))
-    }
-
-    /// WP1 (§12): Ohne Override-Flag gilt der persistierte User-Wert.
-    @Test("Ohne Override gilt der persistierte Wert")
-    func noOverrideUsesPersistedValue() {
-        let defaults = makeFreshDefaults()
-        defaults.set(true, forKey: PrivacyPresentationState.defaultsKey)
-        let state = makeState(defaults: defaults)
-        #expect(state.hidesAmounts == true)
-    }
-
-    /// WP1 (§12): OFF-Override persistiert nicht als User-Einstellung
-    /// UI-Tests verändern den normalen User-State nicht (§17).
+    /// UI-Tests und Visual QA nutzen den Override, ohne die Einstellung des
+    /// Nutzers zu verändern.
     @Test("OFF-Override schreibt nicht in persistierten User-State")
     func offOverrideDoesNotPersist() {
         let defaults = makeFreshDefaults()

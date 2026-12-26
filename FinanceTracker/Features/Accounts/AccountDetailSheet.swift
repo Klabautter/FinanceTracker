@@ -6,7 +6,6 @@ struct AccountDetailSheet: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository
 
-    let account: Account
     let connectionName: String?
     let lastSync: Date?
     let dependencies: Dependencies
@@ -29,7 +28,6 @@ struct AccountDetailSheet: View {
         isPushed: Bool = false
     ) {
         self.isPushed = isPushed
-        self.account = account
         self.connectionName = connectionName
         self.lastSync = lastSync
         self.dependencies = dependencies

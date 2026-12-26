@@ -65,7 +65,7 @@ struct SpendingPlanFeatureTests {
         #expect(plan.amount == nil)
         #expect(plan.spent == 42)
         #expect(SpendingPlanPresentation.headline(plan) == 42)
-        #expect(try await MonthSummary.current(dependencies: dependencies).available == nil)
+        #expect(try await MonthSummary.current(dependencies: dependencies).plan?.free == nil)
         let widget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: dependencies, hidesAmounts: false))
         #expect(widget.availableUntilMonthEnd == nil)
     }
@@ -85,7 +85,7 @@ struct SpendingPlanFeatureTests {
         #expect(model.plan?.free == expected)
 
         let summary = try await MonthSummary.current(dependencies: dependencies)
-        #expect(summary.available == expected)
+        #expect(summary.plan?.free == expected)
         #expect(summary.availableText.contains(summary.formatted(expected)))
         let widget = try #require(await WidgetSnapshotPublisher.makeSnapshot(dependencies: dependencies, hidesAmounts: false))
         #expect(widget.availableUntilMonthEnd == expected)

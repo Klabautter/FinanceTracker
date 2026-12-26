@@ -32,11 +32,7 @@ enum NewCategoryProposalPolicy {
     /// Vergleichsform: klein, ohne Umlaut-Punkte, einfache Plural-Endungen
     /// entfernt („Versicherung" ≈ „Versicherungen").
     static func key(_ name: String) -> String {
-        var key = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        var key = CategoryRuleEngine.normalizedKey(name).lowercased()
         for suffix in ["en", "n", "e", "s"] where key.count > suffix.count + 3 && key.hasSuffix(suffix) {
             key.removeLast(suffix.count)
             break
@@ -53,15 +49,10 @@ enum NewCategoryProposalPolicy {
     /// Das Modell muss das Branchenwort nennen, und es muss wirklich im
     /// Händlernamen stehen (mindestens vier Zeichen).
     static func isGrounded(evidence: String, in merchantName: String) -> Bool {
-        let fold: (String) -> String = {
-            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                .lowercased()
-                .filter { $0.isLetter || $0.isNumber }
-        }
-        let word = fold(evidence)
+        let word = WalletAccountMatcher.compactAlphanumeric(evidence)
         // Rechtsformen und Orte sagen nichts über die Branche.
         let notIndustry: Set<String> = ["gmbh", "mbh", "gmbhco", "kgaa", "ltd", "limited", "inc", "sarl", "filiale", "deutschland", "germany", "austria", "osterreich"]
-        return word.count >= 4 && !notIndustry.contains(word) && fold(merchantName).contains(word)
+        return word.count >= 4 && !notIndustry.contains(word) && WalletAccountMatcher.compactAlphanumeric(merchantName).contains(word)
     }
 
     /// Bereinigt den vorgeschlagenen Namen; `nil`, wenn er unbrauchbar ist.

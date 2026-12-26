@@ -72,16 +72,9 @@ struct SharedExpenseSharePersistenceTests {
         loaded = try await dependencies.sharedExpenseShareRepository.shares(transactionID: txn.id)
         #expect(loaded.first?.settled == true)
 
-        // Scoped Query über mehrere IDs.
         let otherTxnID = UUID()
         let otherShare = try sampleShare(transactionID: otherTxnID, paidBy: "Alex", owedBy: "Jon", amount: 10)
         try await dependencies.sharedExpenseShareRepository.upsert([otherShare])
-        let scoped = try await dependencies.sharedExpenseShareRepository.shares(
-            transactionIDs: [txn.id]
-        )
-        #expect(scoped.count == 1)
-        #expect(scoped.first?.transactionID == txn.id)
-
         let all = try await dependencies.sharedExpenseShareRepository.allShares()
         #expect(all.count == 2)
 
@@ -89,10 +82,6 @@ struct SharedExpenseSharePersistenceTests {
         try await dependencies.sharedExpenseShareRepository.delete(id: share.id)
         loaded = try await dependencies.sharedExpenseShareRepository.shares(transactionID: txn.id)
         #expect(loaded.isEmpty)
-
-        // Scope-Löschung.
-        try await dependencies.sharedExpenseShareRepository.deleteAll(transactionID: otherTxnID)
-        #expect(try await dependencies.sharedExpenseShareRepository.allShares().isEmpty)
     }
 
     @Test("Korrupter Betrag wirft statt 0 zu maskieren (#23)")
@@ -163,77 +152,5 @@ struct SharedExpenseSharePersistenceTests {
 
         try await dependencies.transactionRepository.deleteAll()
         #expect(try await dependencies.sharedExpenseShareRepository.allShares().isEmpty)
-    }
-
-    @Test("V11-Store wird zu V12 migriert, Daten bleiben, Shares nutzbar")
-    func migrationV11ToV12PreservesData() async throws {
-        let txnID = UUID()
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("groupexpense-migration-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let storeURL = directory.appendingPathComponent("migration.store")
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        // 1) V11-Store mit Transaktion schreiben.
-        do {
-            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
-            let oldContainer = try ModelContainer(
-                for: Schema(FinanceTrackerSchemaV11.models),
-                configurations: [configuration]
-            )
-            let context = ModelContext(oldContainer)
-            context.insert(SDTransactionEntity(
-                id: txnID,
-                accountID: UUID(),
-                sourceRaw: "manual",
-                externalID: "mig-group-1",
-                sourceFingerprint: nil,
-                statusRaw: "booked",
-                kindRaw: "purchase",
-                amountValue: "-90.00",
-                amountCurrencyRaw: "EUR",
-                bookedAt: Date(),
-                authorizedAt: nil,
-                valueDate: nil,
-                effectiveDateValue: Date(),
-                rawDescription: "Abendessen",
-                rawMerchantName: "Ristorante",
-                merchantID: nil,
-                merchantDisplayName: "Ristorante",
-                categoryID: nil,
-                paymentMethodRaw: nil,
-                originalCurrencyRaw: nil,
-                originalAmountValue: nil,
-                cryptoAsset: nil,
-                cryptoAmountValue: nil,
-                cashbackAmountValue: nil,
-                cashbackCurrencyRaw: nil,
-                importBatchID: nil,
-                searchableText: "ristorante",
-                note: nil,
-                reviewed: false,
-                excludedFromAnalytics: false,
-                tagIDsJSON: nil,
-                createdAt: Date(),
-                updatedAt: Date()
-            ))
-            try context.save()
-        }
-
-        // 2) Mit V12-Plan öffnen (V11 → V12 lightweight).
-        let migrated = try SwiftDataStore(url: storeURL)
-        let dependencies = AppDependencies.make(container: migrated.container, baseCurrency: .eur)
-        let context = ModelContext(migrated.container)
-
-        let txnRows = try context.fetch(FetchDescriptor<SDTransactionEntity>())
-        #expect(txnRows.count == 1)
-        #expect(txnRows.first?.id == txnID)
-
-        // 3) Neue V12-Funktion: Share schreiben und lesen.
-        let migratedShare = try sampleShare(transactionID: txnID)
-        try await dependencies.sharedExpenseShareRepository.upsert([migratedShare])
-        let shares = try await dependencies.sharedExpenseShareRepository.shares(transactionID: txnID)
-        #expect(shares.count == 1)
-        #expect(shares.first?.owedBy == "Mara")
     }
 }

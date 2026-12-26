@@ -73,10 +73,6 @@ struct RecurringOccurrenceResolution: Sendable, Equatable {
         scheduled.filter(\.isPaid).count
     }
 
-    var explicitlyAssignedCount: Int {
-        scheduled.filter { $0.matchOrigin == .explicitUserAssignment }.count
-    }
-
     /// Transaktionen, die im Zeitraum als Zahlung gelten (nach Datum sortiert).
     var paidTransactions: [Transaction] {
         scheduled
@@ -228,22 +224,15 @@ extension RecurringOccurrenceResolver {
             uniquingKeysWith: { first, _ in first }
         )
 
-        // 1) Explizite Nutzerzuordnungen zuerst (authoritative, §57).
-        //    Eine Transaktion zugeordnet: einmal.
-        var explicitTxnIDs = Set<UUID>()
-        for occurrence in explicitOccurrences {
-            guard transactionsByID[occurrence.transactionID] != nil else { continue }
-            explicitTxnIDs.insert(occurrence.transactionID)
-        }
-
-        // Heuristische Kandidaten: nur aus dem Zeitraum, ohne zugeordnete.
+        // 1) Explizite Nutzerzuordnungen zuerst (authoritative).
+        //    Heuristische Kandidaten: nur aus dem Zeitraum, ohne zugeordnete.
         let heuristicCandidates = RecurringPaymentMatcher.matchingTransactions(
             for: commitment,
             in: allTransactions,
             calendar: calendar
         )
         .filter { period.containsHalfOpen($0.displayDate) }
-        .filter { !explicitTxnIDs.contains($0.id) }
+        .filter { transactionsByID[$0.id] == nil }
         .sorted { $0.displayDate < $1.displayDate }
 
         // 2) Geplante Vorkommen im Zeitraum generieren. Seed: letzte reale
@@ -261,7 +250,7 @@ extension RecurringOccurrenceResolver {
             ) ?? commitment.nextExpectedDate
             // Auch die früheren Termine bis zur ersten Zahlung im Zeitraum:
             // Ohne sie bezahlte deren Zahlung einen späteren Termin.
-            let firstPayment = (explicitTxnIDs.compactMap { transactionsByID[$0]?.displayDate }
+            let firstPayment = (transactionsByID.values.map(\.displayDate)
                 .filter(period.containsHalfOpen) + heuristicCandidates.map(\.displayDate)).min()
             if period.containsHalfOpen(latestPaymentDate), let firstPayment {
                 earlierDates = schedule.occurrences(
@@ -287,11 +276,7 @@ extension RecurringOccurrenceResolver {
         // Turnus: Bei genau einem Turnus Abstand ist sie die Zahlung des
         // Vortermins, nicht die des nächsten.
         var assignedExplicit: [RecurringOccurrenceKey: UUID] = [:]
-        for transactionID in explicitTxnIDs.sorted(by: {
-            (transactionsByID[$0]?.displayDate ?? .distantPast)
-                < (transactionsByID[$1]?.displayDate ?? .distantPast)
-        }) {
-            guard let txn = transactionsByID[transactionID] else { continue }
+        for txn in transactionsByID.values.sorted(by: { $0.displayDate < $1.displayDate }) {
             let isInPeriod = period.containsHalfOpen(txn.displayDate)
             let candidates = scheduledDates
                 .filter { date in
@@ -308,7 +293,7 @@ extension RecurringOccurrenceResolver {
                     commitmentID: commitment.id,
                     scheduledDate: nearest,
                     calendar: calendar
-                )] = transactionID
+                )] = txn.id
             }
         }
 
@@ -336,27 +321,10 @@ extension RecurringOccurrenceResolver {
                 scheduledDate: date,
                 calendar: calendar
             )
-            if let txnID = assignedExplicit[key] {
-                return ScheduledRecurringOccurrence(
-                    id: key,
-                    commitmentID: commitment.id,
-                    scheduledDate: date,
-                    expectedAmount: commitment.expectedAmount,
-                    currency: commitment.currency,
-                    matchedTransactionID: txnID,
-                    matchOrigin: .explicitUserAssignment
-                )
-            }
-            if let txnID = assignedHeuristic[key] {
-                return ScheduledRecurringOccurrence(
-                    id: key,
-                    commitmentID: commitment.id,
-                    scheduledDate: date,
-                    expectedAmount: commitment.expectedAmount,
-                    currency: commitment.currency,
-                    matchedTransactionID: txnID,
-                    matchOrigin: .heuristicMatch
-                )
+            let origin: ScheduledRecurringOccurrence.MatchOrigin = if assignedExplicit[key] != nil {
+                .explicitUserAssignment
+            } else {
+                assignedHeuristic[key] != nil ? .heuristicMatch : .open
             }
             return ScheduledRecurringOccurrence(
                 id: key,
@@ -364,8 +332,8 @@ extension RecurringOccurrenceResolver {
                 scheduledDate: date,
                 expectedAmount: commitment.expectedAmount,
                 currency: commitment.currency,
-                matchedTransactionID: nil,
-                matchOrigin: .open
+                matchedTransactionID: assignedExplicit[key] ?? assignedHeuristic[key],
+                matchOrigin: origin
             )
         }
 

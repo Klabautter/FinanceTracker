@@ -15,19 +15,6 @@ struct ZipArchiveReaderTests {
         return try Data(contentsOf: url)
     }
 
-    @Test("Listet Einträge und extrahiert deflatete XML-Dateien")
-    func extractsEntries() throws {
-        let archive = try ZipArchiveReader(data: fixtureData("fixture_card_cashback", ext: "xlsx"))
-
-        #expect(archive.containsEntry(named: "xl/workbook.xml"))
-        #expect(archive.containsEntry(named: "xl/worksheets/sheet1.xml"))
-        #expect(!archive.entryNames.isEmpty)
-
-        let workbook = try archive.extractEntry("xl/workbook.xml")
-        let xml = String(decoding: workbook, as: UTF8.self)
-        #expect(xml.contains("sheet"))
-    }
-
     @Test("Kein ZIP wirft Fehler, fehlender Eintrag ebenfalls")
     func errorCases() throws {
         #expect(throws: ZipArchiveError.notAZipArchive) {
@@ -64,7 +51,7 @@ struct XLSXConverterTests {
         #expect(csv.contains("PENDING"))
         #expect(csv.contains("0.55"))
 
-        let document = try CSVReader.parse(Data(csv.utf8))
+        let document = try CSVDocument(parsing: Data(csv.utf8))
         #expect(document.headers.first == "timestamp")
         #expect(document.recordCount == 6)
     }

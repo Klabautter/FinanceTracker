@@ -22,11 +22,7 @@ actor ECBFXHistory {
     private let now: @Sendable () -> Date
     private var loaded: (fetchedAt: Date, rates: DailyFXRates)?
     private var didLoadCache = false
-    private var isRefreshingInBackground = false
-
-    private func finishBackgroundRefresh() {
-        isRefreshingInBackground = false
-    }
+    private let backgroundRefresh = FXBackgroundRefreshGate()
 
     init(transport: any HTTPTransport, cacheURL: URL?, now: @escaping @Sendable () -> Date) {
         self.transport = transport
@@ -51,12 +47,8 @@ actor ECBFXHistory {
         // Veraltete Historie: sofort verwenden, im Hintergrund nachladen
         // (wie beim Tageskurs; die Übersicht wartet nicht auf das Netz).
         if let loaded, !forceRefresh {
-            if !isRefreshingInBackground {
-                isRefreshingInBackground = true
-                Task {
-                    _ = await self.rates(forceRefresh: true)
-                    self.finishBackgroundRefresh()
-                }
+            await backgroundRefresh.startIfIdle {
+                _ = await self.rates(forceRefresh: true)
             }
             return loaded.rates
         }

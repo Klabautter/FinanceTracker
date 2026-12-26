@@ -8,7 +8,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP13: Kuratierter Icon-Katalog: Integrität und Renderbarkeit.
 @MainActor
 @Suite("FinanceIconPickerCatalog")
 struct FinanceIconPickerCatalogTests {

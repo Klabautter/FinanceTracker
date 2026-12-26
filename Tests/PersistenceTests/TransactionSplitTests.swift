@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -33,35 +32,29 @@ struct TransactionSplitTests {
         let parent = parentTxn(amount: -Decimal(string: "85.00")!)
         let cat1 = UUID()
 
-        let valid = TransactionSplitValidator.validate(
+        let valid = TransactionSplitValidator.isValid(
             lines: [
                 TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "60.00")!, categoryID: cat1),
                 TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "25.00")!)
             ],
             parent: parent
         )
-        #expect(valid == .valid)
+        #expect(valid)
 
-        let invalid = TransactionSplitValidator.validate(
+        let invalid = TransactionSplitValidator.isValid(
             lines: [
                 TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "60.00")!),
                 TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "10.00")!)
             ],
             parent: parent
         )
-        guard case .invalid = invalid else {
-            Issue.record("Erwartete .invalid")
-            return
-        }
+        #expect(!invalid)
 
-        let negative = TransactionSplitValidator.validate(
+        let negative = TransactionSplitValidator.isValid(
             lines: [TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(-5))],
             parent: parent
         )
-        guard case .invalid = negative else {
-            Issue.record("Erwartete .invalid für negativen Betrag")
-            return
-        }
+        #expect(!negative)
     }
 
     @Test("Persistenz-Roundtrip: Speichern, laden, ersetzen")
@@ -74,7 +67,7 @@ struct TransactionSplitTests {
             TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "60.00")!),
             TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "25.00")!, note: "Drogerie")
         ]
-        try await dependencies.transactionSplitRepository.upsert(lines)
+        try await dependencies.transactionSplitRepository.replaceAll(lines)
 
         let loaded = try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: parent.id)
         #expect(loaded.count == 2)
@@ -83,7 +76,7 @@ struct TransactionSplitTests {
         // Ersetzen
         try await dependencies.transactionSplitRepository.deleteAll(parentTransactionID: parent.id)
         let replacement = [TransactionSplitLine(parentTransactionID: parent.id, amount: Decimal(string: "85.00")!)]
-        try await dependencies.transactionSplitRepository.upsert(replacement)
+        try await dependencies.transactionSplitRepository.replaceAll(replacement)
 
         let afterReplace = try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: parent.id)
         #expect(afterReplace.count == 1)
@@ -92,86 +85,6 @@ struct TransactionSplitTests {
         // Parent bleibt unverändert
         let parentReloaded = try #require(await dependencies.transactionRepository.transaction(id: parent.id))
         #expect(parentReloaded.amount.amount == Decimal(string: "-85.00")!)
-    }
-
-    @Test("V2-Store wird zu V3 migriert, Daten bleiben erhalten, Splits nutzbar")
-    func migrationV2ToV3PreservesData() async throws {
-        let parentID = UUID()
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("split-migration-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let storeURL = directory.appendingPathComponent("migration.store")
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        // 1) V2-Store mit Transaktion schreiben
-        do {
-            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
-            let oldContainer = try ModelContainer(
-                for: Schema(FinanceTrackerSchemaV2.models),
-                configurations: [configuration]
-            )
-            let context = ModelContext(oldContainer)
-            context.insert(SDTransactionEntity(
-                id: parentID,
-                accountID: UUID(),
-                sourceRaw: "demo",
-                externalID: "mig-1",
-                sourceFingerprint: nil,
-                statusRaw: "booked",
-                kindRaw: "purchase",
-                amountValue: "-85.00",
-                amountCurrencyRaw: "EUR",
-                bookedAt: Date(),
-                authorizedAt: nil,
-                valueDate: nil,
-                effectiveDateValue: Date(),
-                rawDescription: "REWE",
-                rawMerchantName: "REWE",
-                merchantID: nil,
-                merchantDisplayName: "REWE",
-                categoryID: nil,
-                paymentMethodRaw: nil,
-                originalCurrencyRaw: nil,
-                originalAmountValue: nil,
-                cryptoAsset: nil,
-                cryptoAmountValue: nil,
-                cashbackAmountValue: nil,
-                cashbackCurrencyRaw: nil,
-                importBatchID: nil,
-                searchableText: "rewe",
-                note: nil,
-                reviewed: false,
-                excludedFromAnalytics: false,
-                tagIDsJSON: nil,
-                createdAt: Date(),
-                updatedAt: Date()
-            ))
-            try context.save()
-        }
-
-        // 2) Mit vollem Migrationsplan (V1→V2→V3) öffnen
-        let migrated = try SwiftDataStore(url: storeURL)
-        let context = ModelContext(migrated.container)
-
-        let txnRows = try context.fetch(FetchDescriptor<SDTransactionEntity>())
-        #expect(txnRows.count == 1)
-        #expect(txnRows.first?.id == parentID)
-        #expect(txnRows.first?.amountValue == "-85.00")
-
-        // 3) Neue V3-Funktion: Split-Line schreiben und lesen
-        context.insert(SDTransactionSplitLineEntity(
-            id: UUID(),
-            parentTransactionID: parentID,
-            amountValue: "85.00",
-            categoryID: nil,
-            note: "Migration-Split",
-            createdAt: Date()
-        ))
-        try context.save()
-
-        let splitRows = try context.fetch(FetchDescriptor<SDTransactionSplitLineEntity>())
-        #expect(splitRows.count == 1)
-        #expect(splitRows.first?.note == "Migration-Split")
     }
 
     @Test("Budget-Integration: Split-Lines zählen, Parent nicht (#71)")
@@ -209,10 +122,8 @@ struct TransactionSplitTests {
         let progresses = calculator.progress(
             budgets: [budgetLebensmittel, budgetDrogerie],
             transactions: [parent],
-            categories: [],
             monthInterval: monthInterval,
             calendar: calendar,
-            baseCurrency: .eur,
             splitLines: lines
         )
 

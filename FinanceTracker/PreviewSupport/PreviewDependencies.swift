@@ -42,9 +42,6 @@ enum PreviewDependencies {
                 context.insert(entity)
             }
         }
-        // Budgets und Fixkosten fehlten bisher, dadurch blieben in
-        // Previews Budget-Abschnitt, Verbrauchstempo und Prognose leer,
-        // obwohl `DemoDataFactory` beides liefert.
         for budget in data.budgets {
             context.insert(SDBudget2Entity(from: budget))
         }
@@ -54,7 +51,7 @@ enum PreviewDependencies {
         // Import-Verlauf mit fehlgeschlagenen Zeilen (validiert wie jeder
         // Schreibpfad, damit Rückgängig-Daten nie still verloren gehen).
         for batch in data.importBatches {
-            if let entity = try? SDImportBatchEntity(validating: batch) {
+            if let entity = try? SDImportBatchEntity(from: batch) {
                 context.insert(entity)
             }
         }

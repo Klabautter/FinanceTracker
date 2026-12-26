@@ -281,7 +281,6 @@ WIDGET_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$WIDGETS" 2>/dev/null
 
 echo "→ Notarisiere bei Apple (dauert meist wenige Minuten) …"
 NOTARY_ZIP="$ROOT/build/FinanceTracker-notarize.zip"
-mkdir -p "$ROOT/build"
 rm -f "$NOTARY_ZIP"
 ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
 NOTARY_OUT="$(xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" || true
@@ -313,7 +312,6 @@ MINOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Conten
     echo "Gebaute Version $BUILT_VERSION ≠ Projektversion $VERSION" >&2; exit 1; }
 ZIP="$ROOT/build/FinanceTracker-$VERSION.zip"
 
-mkdir -p "$ROOT/build"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 

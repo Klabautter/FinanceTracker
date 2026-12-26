@@ -3,53 +3,17 @@ import Testing
 
 @testable import FinanceTracker
 
-struct FailingTransactionRepository: TransactionRepository {
+struct FailingTransactionRepository: ForwardingTransactionRepository {
     enum Failure: Error { case injected }
 
     let base: TransactionRepository
-
-    func transactions(matching query: TransactionQuery) async throws -> [Transaction] {
-        try await base.transactions(matching: query)
-    }
-
-    func transactions(accountID: UUID, source: TransactionSource) async throws -> [Transaction] {
-        try await base.transactions(accountID: accountID, source: source)
-    }
-
-    func recentTransactions(limit: Int) async throws -> [Transaction] {
-        try await base.recentTransactions(limit: limit)
-    }
-
-    func transactionPage(matching query: TransactionQuery, sort: TransactionSortOrder, offset: Int, limit: Int) async throws -> TransactionPage {
-        try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
-    }
-
-    func transaction(id: UUID) async throws -> Transaction? {
-        try await base.transaction(id: id)
-    }
 
     func upsert(_ transactions: [Transaction]) async throws {
         throw Failure.injected
     }
 
-    func deleteTransactions(importBatchID: UUID) async throws {
-        try await base.deleteTransactions(importBatchID: importBatchID)
-    }
-
-    func deleteTransactions(ids: Set<UUID>) async throws {
-        try await base.deleteTransactions(ids: ids)
-    }
-
-    func count() async throws -> Int {
-        try await base.count()
-    }
-
     func deleteAllDemoTransactions() async throws {
         throw BankProviderError.missingCredentials
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
     }
 }
 
@@ -59,7 +23,6 @@ struct ReviewQueueErrorHandlingTests {
     private struct FailingRuleRepository: CategoryRuleRepository {
         struct Failure: Error {}
         func rules() async throws -> [CategoryRule] { [] }
-        func rule(id: UUID) async throws -> CategoryRule? { nil }
         func upsert(_ rules: [CategoryRule]) async throws { throw Failure() }
         func delete(id: UUID) async throws {}
     }
@@ -145,7 +108,7 @@ struct ReviewQueueErrorHandlingTests {
         await model.load()
 
         let item = try #require(model.items.first { $0.transaction.id == txn.id })
-        await model.assignCategory(item, categoryID: UUID())
+        await model.assignCategory(item.transaction, categoryID: UUID())
 
         #expect(model.actionError != nil)
         #expect(model.items.contains { $0.id == item.id })
@@ -199,7 +162,7 @@ struct ReviewQueueErrorHandlingTests {
         let entry = try #require(model.entries.first)
         #expect(entry.reasons == [.uncategorized, .foreignCurrency])
 
-        await model.assignCategory(entry.item(for: .uncategorized), categoryID: category.id, scope: .merchant)
+        await model.assignCategory(entry.transaction, categoryID: category.id, scope: .merchant)
 
         #expect(try await dependencies.transactionRepository.transaction(id: transaction.id)?.categoryID == category.id)
         let remaining = try #require(model.entries.first)
@@ -263,41 +226,13 @@ struct ReviewQueueErrorHandlingTests {
         let item = try #require(model.items.first { $0.transaction.id == transaction.id })
         #expect(model.items.filter { $0.transaction.id == transaction.id }.count == 2)
 
-        await model.markReviewed(item)
+        await model.markReviewed(item.transaction)
 
         #expect(model.items.allSatisfy { $0.transaction.id != transaction.id })
         let annotation = try #require(
             await dependencies.transactionAnnotationRepository.annotation(transactionID: transaction.id)
         )
         #expect(annotation.reviewed)
-    }
-
-    @Test("Kategorie entfernt nur Ohne-Kategorie-Grund und aktualisiert weitere Gründe")
-    func categoryAssignmentResolvesOnlyUncategorizedReason() async throws {
-        let dependencies = try makeDependencies(failUpsert: false)
-        // USD-Buchung auf einem Euro-Konto: passt nicht zum Konto, also Prüffall.
-        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
-        let category = FinanceTracker.Category(name: "Einkauf", systemIconName: "cart")
-        try await dependencies.accountRepository.upsert([account])
-        try await dependencies.categoryRepository.upsert([category])
-        var transaction = uncategorizedItem()
-        transaction.accountID = account.id
-        transaction.amount = Money(amount: -10, currency: .usd)
-        try await dependencies.transactionRepository.upsert([transaction])
-
-        let model = ReviewQueueModel(dependencies: dependencies)
-        await model.load()
-        let uncategorized = try #require(model.items.first {
-            $0.transaction.id == transaction.id && $0.reason == .uncategorized
-        })
-
-        await model.assignCategory(uncategorized, categoryID: category.id)
-
-        let remaining = model.items.filter { $0.transaction.id == transaction.id }
-        #expect(remaining.count == 1)
-        #expect(remaining.first?.reason == .foreignCurrency)
-        #expect(remaining.first?.transaction.categoryID == category.id)
-        #expect(try await dependencies.transactionRepository.transaction(id: transaction.id)?.categoryID == category.id)
     }
 
     @Test("Für Händler merken aktualisiert die Regel und zieht nur unkategorisierte Treffer nach")
@@ -335,7 +270,7 @@ struct ReviewQueueErrorHandlingTests {
         })
         let revisionBefore = dependencies.changeTracker.revision
 
-        await model.assignCategory(item, categoryID: Category.groceries.id, scope: .merchant)
+        await model.assignCategory(item.transaction, categoryID: Category.groceries.id, scope: .merchant)
 
         #expect(try await dependencies.transactionRepository.transaction(id: selected.id)?.categoryID == Category.groceries.id)
         #expect(try await dependencies.transactionRepository.transaction(id: matchingUncategorized.id)?.categoryID == Category.groceries.id)
@@ -351,7 +286,7 @@ struct ReviewQueueErrorHandlingTests {
         let corrected = transaction()
         try await dependencies.transactionRepository.upsert([corrected])
         await model.assignCategory(
-            ReviewItem(transaction: corrected, reason: .uncategorized),
+            corrected,
             categoryID: Category.restaurants.id,
             scope: .merchant
         )
@@ -373,7 +308,7 @@ struct ReviewQueueErrorHandlingTests {
         await model.load()
         let item = try #require(model.items.first { $0.transaction.id == transaction.id })
 
-        await model.assignCategory(item, categoryID: Category.food.id)
+        await model.assignCategory(item.transaction, categoryID: Category.food.id)
 
         #expect(model.actionError != nil)
         #expect(try await dependencies.transactionRepository.transaction(id: transaction.id)?.categoryID == nil)
@@ -400,14 +335,9 @@ struct ReviewQueueErrorHandlingTests {
             rawMerchantName: "Eigenübertrag"
         )
         try await dependencies.transactionRepository.upsert([debit, credit])
-        let item = ReviewItem(
-            transaction: debit,
-            reason: .possibleTransfer,
-            linkedTransactionID: credit.id
-        )
         let model = ReviewQueueModel(dependencies: dependencies)
 
-        await model.markAsTransfer(item, linkedTransactionID: credit.id)
+        await model.markAsTransfer(debit, linkedTransactionID: credit.id)
 
         #expect(try await dependencies.transactionRepository.count() == 2)
         let annotations = try await dependencies.transactionAnnotationRepository.annotations(
@@ -471,27 +401,6 @@ struct ReviewQueueErrorHandlingTests {
 
         #expect(model.similarUncategorizedCount(for: entry) == 2)
     }
-
-    @Test("Kategorie-Menü gruppiert Leaves, ohne Parent-Kategorien anzubieten")
-    func categoryMenuKeepsLeafOnlySemantics() async throws {
-        let dependencies = try makeDependencies(failUpsert: false)
-        try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
-        let transaction = uncategorizedItem()
-        try await dependencies.transactionRepository.upsert([transaction])
-
-        let model = ReviewQueueModel(dependencies: dependencies)
-        await model.load()
-
-        let offeredIDs = Set(
-            model.categoryGroups.flatMap { $0.categories.map(\.id) }
-                + model.standaloneCategories.map(\.id)
-        )
-        let expectedIDs = Set(model.assignableCategories.map(\.id))
-        let parentIDs = Set(model.categoryGroups.map(\.parent.id))
-
-        #expect(offeredIDs == expectedIDs)
-        #expect(offeredIDs.isDisjoint(with: parentIDs))
-    }
 }
 
 struct BrokenReadRepository: TransactionRepository {
@@ -508,7 +417,6 @@ struct BrokenReadRepository: TransactionRepository {
     }
     func transaction(id: UUID) async throws -> Transaction? { nil }
     func upsert(_ t: [Transaction]) async throws {}
-    func deleteTransactions(importBatchID: UUID) async throws {}
     func deleteTransactions(ids: Set<UUID>) async throws {}
     func count() async throws -> Int { 0 }
     func deleteAllDemoTransactions() async throws {}

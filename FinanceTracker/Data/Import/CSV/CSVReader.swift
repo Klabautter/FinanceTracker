@@ -21,16 +21,6 @@ struct CSVDocument: Equatable, Sendable {
 
     var recordCount: Int { records.count }
 
-    func recordDictionaries() -> [[String: String]] {
-        records.map { record in
-            var dictionary: [String: String] = [:]
-            for (index, header) in headers.enumerated() where index < record.count {
-                dictionary[header] = record[index]
-            }
-            return dictionary
-        }
-    }
-
     func value(_ header: String, in record: [String]) -> String? {
         guard let index = indices[header] ?? indices[header.trimmingCharacters(in: .whitespaces).lowercased()],
               index < record.count else { return nil }
@@ -40,17 +30,12 @@ struct CSVDocument: Equatable, Sendable {
 
 enum CSVReadError: Error, Equatable {
     case emptyInput
-    case noHeaderRow
     /// Ein Anführungszeichen wird bis zum Dateiende nicht geschlossen: der
     /// Rest der Datei landete sonst still in einem einzigen Feld (#18).
     case unterminatedQuote(record: Int)
 }
 
 enum CSVReader {
-    static func parse(_ data: Data) throws -> CSVDocument {
-        try parse(text(from: data))
-    }
-
     /// Dekodiert die Datei als UTF-8; ältere Bankexporte (Windows-1252 /
     /// ISO-8859-1) sind kein gültiges UTF-8 und werden dann in ihrer
     /// Kodierung gelesen, damit Umlaute erhalten bleiben.
@@ -76,18 +61,6 @@ enum CSVReader {
             content.removeFirst()
         }
         return content
-    }
-
-    static func parse(_ content: String) throws -> CSVDocument {
-        let records = try parseRows(content)
-        guard let headerRow = records.first, !headerRow.isEmpty else {
-            throw CSVReadError.noHeaderRow
-        }
-
-        return CSVDocument(
-            headers: headerRow.map { $0.trimmingCharacters(in: .whitespaces) },
-            records: Array(records.dropFirst())
-        )
     }
 
     /// Alle Zeilen der Datei ohne Annahme, welche davon die Überschrift ist.

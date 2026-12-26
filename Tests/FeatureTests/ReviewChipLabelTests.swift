@@ -3,8 +3,7 @@ import Testing
 
 @testable import FinanceTracker
 
-/// MacUX-Audit Runde 2: Der Review-Chip benennt den konkreten dominierenden
-/// Grund statt vager „Einträge warten auf Prüfung".
+/// Der Review-Chip benennt den dominierenden Grund.
 @Suite("ReviewChipLabel")
 @MainActor
 struct ReviewChipLabelTests {
@@ -36,33 +35,5 @@ struct ReviewChipLabelTests {
         #expect(DashboardView.reviewQueueLabel(for: ReviewSummary(
             uncategorizedCount: 0, unknownMerchantCount: 0, transferCandidateCount: 0, foreignCurrencyCount: 0
         )) == "Nichts zu prüfen")
-    }
-
-    @Test("Importstatus bleibt eine kompakte Metazeile und zählt Updates mit")
-    func importStatusMetaLine() {
-        let batch = ImportBatch(
-            providerIdentifier: "test",
-            sourceRaw: "csv",
-            fileName: "umsatz.csv",
-            fileHashSHA256: "hash",
-            startedAt: Date(timeIntervalSince1970: 0),
-            completedAt: Date(timeIntervalSince1970: 60),
-            totalRows: 5,
-            importedCount: 2,
-            updatedCount: 1,
-            duplicateCount: 1,
-            failedCount: 1
-        )
-
-        let label = DashboardView.importStatusText(for: batch)
-        #expect(label.contains("3 Transaktionen übernommen"))
-        #expect(label.hasSuffix("1 Fehler"))
-    }
-
-    @Test("Eine einzelne Aufgabe belegt keine eigene Dashboard-Spalte")
-    func sideRailRequiresMultipleWorkAreas() {
-        #expect(!DashboardView.shouldUseSideRail(availableWidth: 1_200, nextStepCount: 1))
-        #expect(!DashboardView.shouldUseSideRail(availableWidth: 900, nextStepCount: 3))
-        #expect(DashboardView.shouldUseSideRail(availableWidth: 1_200, nextStepCount: 2))
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -19,7 +18,6 @@ struct GlobalSortingTests {
         accountID: UUID,
         merchant: String,
         amount: Decimal,
-        currency: CurrencyCode = .eur,
         daysAgo: Int
     ) -> Transaction {
         Transaction(
@@ -29,7 +27,7 @@ struct GlobalSortingTests {
             externalID: "sort-\(UUID().uuidString)",
             status: .booked,
             kind: .purchase,
-            amount: Money(amount: -amount, currency: currency),
+            amount: Money(amount: -amount, currency: .eur),
             bookedAt: Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()),
             rawDescription: merchant,
             rawMerchantName: merchant,
@@ -120,37 +118,6 @@ struct GlobalSortingTests {
             let result = names[index].localizedCaseInsensitiveCompare(names[index + 1])
             #expect(result == .orderedDescending || result == .orderedSame)
         }
-    }
-
-    @Test("Amount-Sortierung: Währung primär, Betrag sekundär (EUR/USD getrennt)")
-    func amountSortCurrencyPrimary() async throws {
-        let dependencies = try makeDependencies()
-        try await dependencies.accountRepository.upsert([
-            Account(name: "Giro", type: .checking, currency: .eur, source: .demo),
-            Account(name: "Wallet", type: .checking, currency: .usd, source: .blockchain)
-        ])
-        let accounts = try await dependencies.accountRepository.accounts()
-        let eurAccount = try #require(accounts.first { $0.currency == .eur })
-        let usdAccount = try #require(accounts.first { $0.currency == .usd })
-
-        var rows: [Transaction] = []
-        rows.append(makeTxn(accountID: eurAccount.id, merchant: "EUR-klein", amount: 5, daysAgo: 1))
-        rows.append(makeTxn(accountID: eurAccount.id, merchant: "EUR-groß", amount: 500, daysAgo: 2))
-        rows.append(makeTxn(accountID: usdAccount.id, merchant: "USD-groß", amount: 400, currency: .usd, daysAgo: 3))
-        rows.append(makeTxn(accountID: usdAccount.id, merchant: "USD-klein", amount: 4, currency: .usd, daysAgo: 4))
-        try await dependencies.transactionRepository.upsert(rows)
-
-        let ascending = try await page(dependencies, sort: .amountAscending, offset: 0, limit: 10).transactions
-        let currencies = ascending.map(\.amount.currency.rawValue)
-
-        // Deterministisch ohne FX: EUR-Block zuerst (alphabetisch), Beträge
-        // in der Währung aufsteigend (Ausgaben sind negativ → größte Ausgabe
-        // zuerst); dann der USD-Block.
-        #expect(currencies == ["EUR", "EUR", "USD", "USD"])
-        #expect(ascending[0].amount.amount == -500)
-        #expect(ascending[1].amount.amount == -5)
-        #expect(ascending[2].amount.amount == -400)
-        #expect(ascending[3].amount.amount == -4)
     }
 
     @Test("Date-Sortierung bleibt global korrekt (asc/desc)")

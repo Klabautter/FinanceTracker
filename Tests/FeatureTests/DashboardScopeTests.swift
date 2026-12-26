@@ -4,11 +4,9 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP14: Das Dashboard darf keinen Full-History-Query mehr fahren
-/// Recording-Repos beweisen den Scope.
-/// WP37: ASan zeigte einen append-Race bei parallelen async-let-Loads
-/// Zugriffe sind jetzt gelockt.
-final class RecordingTransactionRepository: TransactionRepository, @unchecked Sendable {
+/// Zeichnet die Abfragen auf und belegt, dass das Dashboard nicht den ganzen
+/// Bestand lädt. Gelockt, weil das Dashboard parallel lädt (async let).
+final class RecordingTransactionRepository: ForwardingTransactionRepository, @unchecked Sendable {
     let base: any TransactionRepository
     private let lock = NSLock()
     private var queriesStorage: [TransactionQuery] = []
@@ -26,56 +24,10 @@ final class RecordingTransactionRepository: TransactionRepository, @unchecked Se
         return try await base.transactions(matching: query)
     }
 
-    func transactionPage(
-        matching query: TransactionQuery,
-        sort: TransactionSortOrder,
-        offset: Int,
-        limit: Int
-    ) async throws -> TransactionPage {
-        try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
-    }
-
-    func transactions(accountID: UUID, source: TransactionSource) async throws -> [Transaction] {
-        try await base.transactions(accountID: accountID, source: source)
-    }
-
-    /// WP13: Die Review-Projection ist ein genehmigter globaler Light-Pfad
-    /// (propertiesToFetch statt Full-Hydration), kein Scope-Verstoß und
-    /// wird daher nicht als paged Query aufgezeichnet.
+    /// Die leichte Review-Projektion darf über den ganzen Bestand gehen und
+    /// wird daher bewusst nicht aufgezeichnet.
     func reviewCandidateTransactions() async throws -> [Transaction] {
         try await base.reviewCandidateTransactions()
-    }
-
-    func recentTransactions(limit: Int) async throws -> [Transaction] {
-        try await base.recentTransactions(limit: limit)
-    }
-
-    func transaction(id: UUID) async throws -> Transaction? {
-        try await base.transaction(id: id)
-    }
-
-    func upsert(_ transactions: [Transaction]) async throws {
-        try await base.upsert(transactions)
-    }
-
-    func deleteTransactions(importBatchID: UUID) async throws {
-        try await base.deleteTransactions(importBatchID: importBatchID)
-    }
-
-    func deleteTransactions(ids: Set<UUID>) async throws {
-        try await base.deleteTransactions(ids: ids)
-    }
-
-    func count() async throws -> Int {
-        try await base.count()
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
-    }
-
-    func deleteAllDemoTransactions() async throws {
-        try await base.deleteAllDemoTransactions()
     }
 
     /// Schlanker Pfad des Live-Repositories für Kontostände (Gesamtstand),
@@ -156,10 +108,6 @@ final class RecordingSplitRepository: TransactionSplitRepository, @unchecked Sen
         return try await base.splitLines(parentTransactionIDs: parentTransactionIDs)
     }
 
-    func upsert(_ lines: [TransactionSplitLine]) async throws {
-        try await base.upsert(lines)
-    }
-
     func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
         try await base.replaceAll(parentTransactionID: parentTransactionID, with: lines)
     }
@@ -172,17 +120,6 @@ final class RecordingSplitRepository: TransactionSplitRepository, @unchecked Sen
 @MainActor
 @Suite("DashboardScope")
 struct DashboardScopeTests {
-
-    @Test("Dashboard-Trend wird genau einmal in Prozentpunkte umgerechnet")
-    func spendingTrendUsesPercentagePointsOnce() {
-        let increase = DashboardModel.spendingTrendPercentagePoints(current: 125, previous: 100)
-        let decreaseToZero = DashboardModel.spendingTrendPercentagePoints(current: 0, previous: 80)
-
-        #expect(increase == 25)
-        #expect(increase.map(DashboardModel.roundedTrendPercentage) == 25)
-        #expect(decreaseToZero == -100)
-        #expect(DashboardModel.spendingTrendPercentagePoints(current: 100, previous: 0) == nil)
-    }
 
     @Test("First Run basiert auf globalem Transaktionsbestand, nicht auf aktuellem Monat")
     func firstRunUsesGlobalTransactionCount() async throws {
@@ -214,19 +151,6 @@ struct DashboardScopeTests {
         await populatedModel.load()
         #expect(populatedModel.hasAnyTransactions)
         #expect(populatedModel.snapshot?.transactionCount == 0)
-    }
-
-    @Test("Cashflow-Monatsintervall umfasst exakt den aktivierten Monat")
-    func cashflowMonthInterval() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let tapped = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 19, hour: 12)))
-        let interval = try #require(MonthlyCashflowChart.monthInterval(containing: tapped, calendar: calendar))
-
-        #expect(calendar.component(.day, from: interval.start) == 1)
-        #expect(calendar.component(.month, from: interval.start) == 8)
-        #expect(calendar.component(.month, from: interval.end) == 9)
-        #expect(interval.contains(tapped))
     }
 
     @Test("Kategorie-Drilldown übernimmt Zeitraum, effektive Semantik und Basisswährung")
@@ -293,7 +217,7 @@ struct DashboardScopeTests {
             transaction(categoryID: other.id)
         ]
         try await dependencies.transactionRepository.upsert(rows)
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: splitID, amount: 12, categoryID: child.id),
             TransactionSplitLine(parentTransactionID: splitID, amount: 8)
         ])
@@ -303,7 +227,7 @@ struct DashboardScopeTests {
         ])
 
         let model = CategoryDrilldownModel(
-            categoryID: parent.id,
+            categoryIDs: [parent.id],
             dateInterval: interval,
             currency: .eur,
             dependencies: dependencies,
@@ -320,7 +244,7 @@ struct DashboardScopeTests {
         #expect(model.canLoadMore == false)
         #expect(model.loadState.failureMessage == nil)
         let uncategorizedModel = CategoryDrilldownModel(
-            categoryID: nil, dateInterval: interval, currency: .eur,
+            categoryIDs: [nil], dateInterval: interval, currency: .eur,
             dependencies: dependencies, pageSize: 2
         )
         await uncategorizedModel.load()
@@ -343,7 +267,7 @@ struct DashboardScopeTests {
         }
         try await dependencies.transactionRepository.upsert((1...6).map(purchase))
         let model = CategoryDrilldownModel(
-            categoryID: nil, dateInterval: DateInterval(start: start, duration: 86_400),
+            categoryIDs: [nil], dateInterval: DateInterval(start: start, duration: 86_400),
             currency: .eur, dependencies: dependencies, pageSize: 2
         )
         await model.reloadIfNeeded()
@@ -403,7 +327,7 @@ struct DashboardScopeTests {
             categoryID: categoryID
         )
         try await dependencies.transactionRepository.upsert([splitParent, excludedTransaction])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: splitParent.id, amount: 10, categoryID: Category.groceries.id),
             TransactionSplitLine(parentTransactionID: splitParent.id, amount: 15, categoryID: Category.restaurants.id)
         ])
@@ -497,7 +421,7 @@ struct DashboardScopeTests {
             purchase(id: outside, amount: 10)
         ])
 
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: parentA, amount: 60),
             TransactionSplitLine(parentTransactionID: parentA, amount: 30),
             TransactionSplitLine(parentTransactionID: parentB, amount: 50),

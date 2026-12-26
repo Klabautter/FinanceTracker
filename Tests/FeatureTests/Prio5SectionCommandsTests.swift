@@ -7,7 +7,7 @@ import Testing
 /// Prio 5: ⌘R und ⌘Z in allen Bereichen des Hauptfensters. Getestet wird
 /// die Vorrangregel zwischen dem eigenen Schritt eines Bereichs
 /// (Wiederkehrend: Vorschlag bestätigt/ausgeblendet) und dem gemeinsamen
-/// Verlauf sowie die Sichtbarkeitsregel der eingehängten Bereiche.
+/// Verlauf.
 @MainActor
 @Suite("Prio5SectionCommands")
 struct Prio5SectionCommandsTests {
@@ -96,23 +96,6 @@ struct Prio5SectionCommandsTests {
         let actions = TransactionUndoActions(undoService: service)
         #expect(actions.canUndo)
         #expect(actions.undoName == "Kategorie")
-        let withOwn = TransactionUndoActions.resolved(section: ownStep(Log()), shared: actions)
-        #expect(withOwn?.undoName == "Vorschlag bestätigen")
-        // Nach dem eigenen Schritt greift wieder der gemeinsame Verlauf.
-        let afterOwn = TransactionUndoActions.resolved(section: nil, shared: actions)
-        #expect(afterOwn?.undoName == "Kategorie")
-    }
-
-    @Test("Nur der ausgewählte Bereich ist aktiv; eingehängte Hintergrundbereiche nicht")
-    func onlySelectedSectionIsActive() {
-        var navigation = AppSectionNavigationState()
-        for section in [AppSection.budgets, .recurring, .categories] {
-            navigation.select(section)
-        }
-        #expect(navigation.mountedSections.count == AppSectionNavigationState.mountedSectionLimit)
-        let active = navigation.mountedSections.filter { navigation.selection == $0 }
-        #expect(active == [.categories])
-        #expect(navigation.mountedSections.contains(.recurring))
     }
 }
 #endif

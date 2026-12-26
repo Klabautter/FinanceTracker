@@ -124,10 +124,13 @@ struct ImportMutation: Codable, Sendable, Hashable {
     let kind: Kind
     let previousSnapshot: TransactionSnapshot?
 
-    init(transactionID: UUID, kind: Kind, previousSnapshot: TransactionSnapshot?) {
-        self.transactionID = transactionID
-        self.kind = kind
-        self.previousSnapshot = previousSnapshot
+    /// Merkt den Stand der Buchung vor ihrer Änderung.
+    static func update(of transaction: Transaction) -> ImportMutation {
+        ImportMutation(
+            transactionID: transaction.id,
+            kind: .updated,
+            previousSnapshot: TransactionSnapshot(transaction: transaction)
+        )
     }
 }
 

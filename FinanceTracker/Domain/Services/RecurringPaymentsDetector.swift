@@ -10,7 +10,6 @@ struct RecurringSeries: Identifiable, Hashable, Sendable {
     let accountID: UUID
     let displayName: String
     let cadence: Cadence
-    let medianIntervalDays: Int
     let medianAmount: Decimal
     let currency: CurrencyCode
     let occurrences: [Date]
@@ -28,12 +27,8 @@ struct RecurringPaymentsDetector: Sendable {
         var minimumOccurrences: Int = 3
     }
 
-    private let tolerance: Tolerance
+    private let tolerance = Tolerance()
     private let normalizer = MerchantNormalizer()
-
-    init(tolerance: Tolerance = Tolerance()) {
-        self.tolerance = tolerance
-    }
 
     func detect(
         transactions: [Transaction],
@@ -110,11 +105,8 @@ struct RecurringPaymentsDetector: Sendable {
         calendar: Calendar,
         now: Date
     ) -> RecurringSeries? {
-        let sorted = txns.sorted {
-            ($0.bookedAt ?? $0.authorizedAt ?? $0.createdAt) < ($1.bookedAt ?? $1.authorizedAt ?? $1.createdAt)
-        }
-
-        let dates = sorted.map { $0.bookedAt ?? $0.authorizedAt ?? $0.createdAt }
+        let sorted = txns.sorted { $0.displayDate < $1.displayDate }
+        let dates = sorted.map(\.displayDate)
         let amounts = sorted.map { abs($0.amount.amount) }
         let currency = sorted[0].amount.currency
 
@@ -169,7 +161,6 @@ struct RecurringPaymentsDetector: Sendable {
             accountID: sorted[0].accountID,
             displayName: displayName,
             cadence: cadence,
-            medianIntervalDays: interval,
             medianAmount: medianAmountValue,
             currency: currency,
             occurrences: dates,
@@ -193,9 +184,6 @@ struct RecurringPaymentsDetector: Sendable {
         }?.key
     }
 
-    /// Teilt Buchungen in Betragsstufen: Eine Stufe nimmt Beträge auf,
-    /// solange sie innerhalb der Betragstoleranz ihres kleinsten Betrags
-    /// liegen.
     /// Ein Abo zwischen gleich teuren Einzelkäufen beim selben Händler
     /// (z. B. Monatsabo am 28. und API-Käufe zum selben Preis): je Monat
     /// zählt die Buchung, die dem üblichen Tag am nächsten liegt. Nur wenn
@@ -208,24 +196,23 @@ struct RecurringPaymentsDetector: Sendable {
         calendar: Calendar,
         now: Date
     ) -> RecurringSeries? {
-        func date(_ txn: Transaction) -> Date { txn.bookedAt ?? txn.authorizedAt ?? txn.createdAt }
-        let days = cluster.map { calendar.component(.day, from: date($0)) }
+        let days = cluster.map { calendar.component(.day, from: $0.displayDate) }
         guard let usualDay = median(days) else { return nil }
 
         var byMonth: [DateComponents: Transaction] = [:]
         for txn in cluster {
-            let month = calendar.dateComponents([.year, .month], from: date(txn))
-            let distance = abs(calendar.component(.day, from: date(txn)) - usualDay)
+            let month = calendar.dateComponents([.year, .month], from: txn.displayDate)
+            let distance = abs(calendar.component(.day, from: txn.displayDate) - usualDay)
             if let current = byMonth[month],
-               abs(calendar.component(.day, from: date(current)) - usualDay) <= distance { continue }
+               abs(calendar.component(.day, from: current.displayDate) - usualDay) <= distance { continue }
             byMonth[month] = txn
         }
-        let picked = byMonth.values.sorted { date($0) < date($1) }
+        let picked = byMonth.values.sorted { $0.displayDate < $1.displayDate }
         guard picked.count >= tolerance.minimumOccurrences + 1, picked.count < cluster.count,
-              let first = picked.first.map(date), let last = picked.last.map(date),
+              let first = picked.first?.displayDate, let last = picked.last?.displayDate,
               let span = calendar.dateComponents([.month], from: first, to: last).month,
               span + 1 <= picked.count,
-              picked.allSatisfy({ abs(calendar.component(.day, from: date($0)) - usualDay) <= 3 }) else { return nil }
+              picked.allSatisfy({ abs(calendar.component(.day, from: $0.displayDate) - usualDay) <= 3 }) else { return nil }
         let amounts = picked.map { abs($0.amount.amount) }
         guard let typical = medianDecimal(amounts),
               amounts.allSatisfy({ abs($0 - typical) <= max(Decimal(string: "0.50")!, typical * Decimal(string: "0.02")!) }),
@@ -234,6 +221,9 @@ struct RecurringPaymentsDetector: Sendable {
         return part
     }
 
+    /// Teilt Buchungen in Betragsstufen: Eine Stufe nimmt Beträge auf,
+    /// solange sie innerhalb der Betragstoleranz ihres kleinsten Betrags
+    /// liegen.
     private func amountClusters(_ txns: [Transaction]) -> [[Transaction]] {
         let sorted = txns.sorted { abs($0.amount.amount) < abs($1.amount.amount) }
         var clusters: [[Transaction]] = []

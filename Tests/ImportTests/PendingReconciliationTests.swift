@@ -24,8 +24,7 @@ struct PendingReconciliationTests {
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(
             institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "pending-1",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
+            providerConnectionID: "pending-1"
         )
         return Setup(dependencies: dependencies, provider: provider, service: service, connectionID: connection.id)
     }

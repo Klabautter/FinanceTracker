@@ -1,14 +1,8 @@
 import Foundation
 import os
 
-enum CloudSyncEngineError: LocalizedError, Equatable, Sendable {
+enum CloudSyncEngineError: Error, Equatable, Sendable {
     case unavailable(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .unavailable(let reason): reason
-        }
-    }
 }
 
 /// Vollständige, Ende-zu-Ende-verschlüsselte Zwei-Wege-Sync-Pipeline:
@@ -289,9 +283,5 @@ actor CloudSyncEngine {
         return syncedRecordNames.compactMap(SyncRecordID.init(recordName:))
             .filter { !snapshotRecordIDs.contains($0) && !remotelyDeletedIDs.contains($0) }
             .sorted()
-    }
-
-    func stop() async {
-        await transport.stop()
     }
 }

@@ -20,16 +20,9 @@ struct LocalDataResetService: Sendable {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasWalletCaptureStore
 
-    enum Scope: Sendable {
-        /// Alle lokalen Finanzdaten inkl. abgeleiteter Indizes und
-        /// Attachment-Dateien, ohne Keychain-Credentials (§16).
-        case allLocalFinanceData
-    }
-
     let dependencies: Dependencies
 
-    func wipe(scope: Scope = .allLocalFinanceData) async throws {
-        // Attachment-Dateien VOR dem Metadata-Wipe entfernen (§15).
+    func wipe() async throws {
         let attachments = try await dependencies.transactionAttachmentRepository.allAttachments()
         if !attachments.isEmpty {
             let baseDirectory = try AttachmentService.defaultBaseDirectory()
@@ -40,7 +33,6 @@ struct LocalDataResetService: Sendable {
         }
         try await dependencies.transactionAttachmentRepository.deleteAll()
 
-        // Join-/Child-Rows vor Parent-Entities (§15).
         try await dependencies.tagRepository.deleteAll()
         try await dependencies.transactionAnnotationRepository.deleteAll()
         try await dependencies.transactionCollectionOverrideRepository.deleteAll()

@@ -271,7 +271,7 @@ struct Prio3UndoTests {
         let model = ReviewQueueModel(dependencies: dependencies)
         await model.load()
         let entry = try #require(model.entries.first)
-        await model.markReviewed(entry.item())
+        await model.markReviewed(entry.transaction)
         #expect(!model.entries.contains { $0.id == entry.id })
         #expect(dependencies.undoService.undoActionName == "Prüfstatus")
 
@@ -295,7 +295,7 @@ struct Prio3UndoTests {
 
         // Eigene Aktion: im Speicher nachgezogen, Liste gilt als aktuell.
         let entry = try #require(model.entries(for: .categorize).first)
-        await model.assignCategory(entry.item(for: .uncategorized), categoryID: fixture.food.id)
+        await model.assignCategory(entry.transaction, categoryID: fixture.food.id)
         #expect(model.loadedRevision == model.dataRevision)
 
         // Fremde Änderung (z. B. Bankabruf) während die Prüfliste offen ist.
@@ -325,7 +325,7 @@ struct Prio3UndoTests {
 
         let review = ReviewQueueModel(dependencies: dependencies)
         await review.load()
-        await review.markReviewed(try #require(review.entries.first).item())
+        await review.markReviewed(try #require(review.entries.first).transaction)
 
         // Die Liste sieht den Schritt der Prüfliste als Spitze.
         #expect(list.undoActionName == "Prüfstatus")

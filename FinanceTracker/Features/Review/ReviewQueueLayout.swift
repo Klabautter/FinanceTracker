@@ -63,7 +63,7 @@ struct ReviewQueueLayout {
     @MainActor
     init(model: ReviewQueueModel) {
         let visible = model.entries.map { entry in
-            Row(entry: entry, suggestion: entry.primaryAction == .categorize ? model.suggestionCategory(for: entry)?.0 : nil)
+            Row(entry: entry, suggestion: entry.primaryAction == .categorize ? model.suggestionCategory(for: entry) : nil)
         }
         let groups = Dictionary(grouping: visible, by: \.section)
         sections = groups

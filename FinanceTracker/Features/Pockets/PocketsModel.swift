@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 @Observable
 final class PocketsModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasCategoryRepository & HasChangeTracker & HasTransactionAnnotationRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository
 
     private let dependencies: Dependencies
@@ -20,14 +19,11 @@ final class PocketsModel {
     private(set) var excludedTransactionsByCollectionID: [UUID: [Transaction]] = [:]
     private(set) var overridesByCollectionID: [UUID: [TransactionCollectionOverride]] = [:]
     private(set) var candidateRows: [PocketTransactionRow] = []
-    /// Laden der Sammlungen (AGENTS #37); Speicher-, Lösch- und
-    /// Zuordnungsfehler stehen getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     /// Laden der Kandidaten für „Transaktion hinzufügen" (AGENTS #37),
     /// getrennt von `loadState` und `actionError`: Ein Ladefehler der
     /// Kandidaten ist kein Speicher- oder Löschfehler.
     private(set) var candidatesLoadState: LoadState = .idle
-    var isLoadingCandidates: Bool { candidatesLoadState.isLoading }
     /// Was der Kandidaten-Picker zeigt: Spinner, Fehler, leer oder Liste.
     var candidatesScreenState: ScreenState {
         ScreenState(load: candidatesLoadState, hasContent: !candidateRows.isEmpty)
@@ -49,8 +45,6 @@ final class PocketsModel {
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
         loadCollection = LoadTransactionCollection(
-            collectionRepository: dependencies.transactionCollectionRepository,
-            overrideRepository: dependencies.transactionCollectionOverrideRepository,
             transactionRepository: dependencies.transactionRepository,
             annotationRepository: dependencies.transactionAnnotationRepository
         )
@@ -85,25 +79,10 @@ final class PocketsModel {
         items.filter { $0.status == status }
     }
 
-    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
-    @ObservationIgnored private var reloadRequested = false
+    private let loader = CoalescedLoader()
 
     func load(now: Date = Date()) async {
-        guard !isLoading else {
-            reloadRequested = true
-            return
-        }
-        loadState = .loading
-        var failure: String?
-        defer { loadState = failure.map { .failed($0) } ?? .loaded }
-        reloadRequested = false
-        failure = await loadOnce(now: now)
-        while reloadRequested {
-            reloadRequested = false
-            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
-            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
-            failure = await Task { await self.loadOnce(now: now) }.value
-        }
+        await loader.run({ await self.loadOnce(now: now) }) { loadState = $0 }
     }
 
     private func loadOnce(now: Date) async -> String? {
@@ -136,7 +115,7 @@ final class PocketsModel {
             })
             overridesByCollectionID = Dictionary(grouping: overrides, by: \.collectionID)
             overrideMapsByCollectionID = overridesByCollectionID.mapValues(Self.makeOverrideMap)
-            try await loadExcludedTransactions(from: overrides)
+            excludedTransactionsByCollectionID = try await loadExcludedTransactions(from: overrides)
 
             if selectedCollectionID == nil || !items.contains(where: { $0.id == selectedCollectionID }) {
                 selectedCollectionID = items.first?.id
@@ -344,13 +323,10 @@ final class PocketsModel {
 
     private func loadExcludedTransactions(
         from overrides: [TransactionCollectionOverride]
-    ) async throws {
+    ) async throws -> [UUID: [Transaction]] {
         let excluded = overrides.filter { $0.decision == .exclude }
         let transactionIDs = Set(excluded.map(\.transactionID))
-        guard !transactionIDs.isEmpty else {
-            excludedTransactionsByCollectionID = [:]
-            return
-        }
+        guard !transactionIDs.isEmpty else { return [:] }
 
         let raw = try await dependencies.transactionRepository.transactions(ids: transactionIDs)
         let annotations = try await dependencies.transactionAnnotationRepository.annotations(
@@ -364,7 +340,7 @@ final class PocketsModel {
                 grouped[override.collectionID, default: []].append(transaction)
             }
         }
-        excludedTransactionsByCollectionID = grouped.mapValues {
+        return grouped.mapValues {
             $0.sorted { ($0.displayDate, $0.id.uuidString) > ($1.displayDate, $1.id.uuidString) }
         }
     }
@@ -437,29 +413,7 @@ final class PocketsModel {
         items = sortedItems(items)
         overridesByCollectionID[collection.id] = overrides
         overrideMapsByCollectionID[collection.id] = Self.makeOverrideMap(overrides)
-        try await loadExcludedTransactions(collectionID: collection.id, overrides: overrides)
-    }
-
-    private func loadExcludedTransactions(
-        collectionID: UUID,
-        overrides: [TransactionCollectionOverride]
-    ) async throws {
-        let transactionIDs = Set(
-            overrides.lazy
-                .filter { $0.decision == .exclude }
-                .map(\.transactionID)
-        )
-        guard !transactionIDs.isEmpty else {
-            excludedTransactionsByCollectionID[collectionID] = nil
-            return
-        }
-        let raw = try await dependencies.transactionRepository.transactions(ids: transactionIDs)
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: transactionIDs
-        )
-        excludedTransactionsByCollectionID[collectionID] = effectiveResolver
-            .applying(annotations: annotations, to: raw)
-            .sorted { ($0.displayDate, $0.id.uuidString) > ($1.displayDate, $1.id.uuidString) }
+        excludedTransactionsByCollectionID[collection.id] = try await loadExcludedTransactions(from: overrides)[collection.id]
     }
 
     private func sortedItems(_ values: [PocketListItem]) -> [PocketListItem] {
@@ -491,8 +445,8 @@ final class PocketsModel {
     ) -> PocketTransactionRow {
         PocketTransactionRow(
             transaction: transaction,
-            accountName: accountNamesByID[transaction.accountID] ?? String(localized: "Unbekanntes Konto"),
-            categoryName: transaction.categoryID.flatMap { categoryNamesByID[$0] } ?? String(localized: "Ohne Kategorie"),
+            account: accountNamesByID[transaction.accountID] ?? String(localized: "Unbekanntes Konto"),
+            category: transaction.categoryID.flatMap { categoryNamesByID[$0] } ?? String(localized: "Ohne Kategorie"),
             accountColor: accountColors[transaction.accountID],
             assignedCategory: categories.first { $0.id == transaction.categoryID },
             overrideDecision: decision

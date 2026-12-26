@@ -3,7 +3,7 @@ import SwiftUI
 
 struct DashboardView: View {
     let dependencies: AppDependencies
-    /// Roadmap #79: „Alle anzeigen": Navigation zur Transaktionsliste.
+    /// „Alle anzeigen“: Navigation zur Transaktionsliste.
     var onShowAllTransactions: (() -> Void)?
     var onShowBudgets: (() -> Void)?
     var onShowRecurring: (() -> Void)?
@@ -11,7 +11,6 @@ struct DashboardView: View {
     /// iOS: Einstellungen aus der Übersicht öffnen (kein eigener Tab).
     var onShowSettings: (() -> Void)?
     @State private var model: DashboardModel
-    @Environment(PrivacyPresentationState.self) private var privacyState
 
     /// Eine einzige Sheet-Quelle (item-basiert) statt mehrerer
     /// isPresented-Sheets: Verhindert leere Ghost-Sheets (macOS 26)
@@ -77,27 +76,22 @@ struct DashboardView: View {
                 firstRunContent
                     .accessibilityIdentifier("screen-ready-dashboard")
             case .dashboard(let snapshot):
-                // Lade-/Fehlerzustand, Toolbar, Sheets und Routing bleiben
-                // gemeinsam; alle Installationen verwenden dieselbe
-                // kanonische Dashboard-Gestaltung.
-                dashboardContent(snapshot) {
-                    BentoDashboardContent(
-                        model: model,
-                        snapshot: snapshot,
-                        statusHeader: AnyView(sharedStatusHeader(snapshot)),
-                        onShowAllTransactions: $0,
-                        onOpenCategory: $1,
-                        onOpenReviewQueue: $2,
-                        onOpenImportIssues: openImportIssues,
-                        onOpenTransaction: $3,
-                        onOpenDay: { activeSheet = .day($0) },
-                        onShowBudgets: onShowBudgets,
-                        onShowRecurring: onShowRecurring,
-                        onShowAccounts: onShowAccounts,
-                        bankRefreshStatus: bankRefreshStatus,
-                        onBankRefreshStatusShown: { bankSync.dismissSummary() }
-                    )
-                }
+                BentoDashboardContent(
+                    model: model,
+                    snapshot: snapshot,
+                    statusHeader: AnyView(sharedStatusHeader(snapshot)),
+                    onShowAllTransactions: onShowAllTransactions,
+                    onOpenCategory: openCategoryDrilldown,
+                    onOpenReviewQueue: { activeSheet = .reviewQueue },
+                    onOpenImportIssues: openImportIssues,
+                    onOpenTransaction: { activeSheet = .transactionDetail($0) },
+                    onOpenDay: { activeSheet = .day($0) },
+                    onShowBudgets: onShowBudgets,
+                    onShowRecurring: onShowRecurring,
+                    onShowAccounts: onShowAccounts,
+                    bankRefreshStatus: bankRefreshStatus,
+                    onBankRefreshStatusShown: { bankSync.dismissSummary() }
+                )
                 .accessibilityIdentifier("screen-ready-dashboard")
             case .empty:
                 EmptyStateView(
@@ -187,7 +181,7 @@ struct DashboardView: View {
                 DayBookingsSheet(date: date, model: model, dependencies: dependencies)
             case .categoryDrilldown(let id, let name, let interval, let currency):
                 CategoryDrilldownSheet(
-                    categoryID: id,
+                    categoryIDs: [id],
                     categoryName: name,
                     dateInterval: interval,
                     currency: currency,
@@ -357,40 +351,6 @@ struct DashboardView: View {
     private static let showsSuccessfulSyncNotice = false
     #endif
 
-    static func importStatusText(for batch: ImportBatch) -> String {
-        let processed = batch.importedCount + batch.updatedCount
-        let result = processed == 1
-            ? String(localized: "1 Transaktion übernommen")
-            : String(localized: "\(processed) Transaktionen übernommen")
-        let errors = batch.failedCount > 0 ? String(localized: " · \(batch.failedCount) Fehler") : ""
-        return String(localized: "Datenstand \(AppDateFormatter.day(batch.completedAt)) · \(result)\(errors)")
-    }
-
-    /// Eine dauerhafte Seitenspalte lohnt sich nur, wenn sie tatsächlich
-    /// mehrere unabhängige Arbeitsbereiche bündelt.
-    static func shouldUseSideRail(availableWidth: CGFloat, nextStepCount: Int) -> Bool {
-        availableWidth >= 980 && nextStepCount >= 2
-    }
-
-    @ViewBuilder
-    /// Status und Routing der kanonischen Übersicht werden zentral verdrahtet.
-    private func dashboardContent<Content: View>(
-        _ snapshot: AnalyticsSnapshot,
-        @ViewBuilder build: (
-            (() -> Void)?,
-            @escaping (CategoryTotal) -> Void,
-            @escaping () -> Void,
-            @escaping (Transaction.ID) -> Void
-        ) -> Content
-    ) -> some View {
-        build(
-            onShowAllTransactions,
-            openCategoryDrilldown,
-            { activeSheet = .reviewQueue },
-            { activeSheet = .transactionDetail($0) }
-        )
-    }
-
     /// Bank-, Kurs- und Planungshinweise ergänzen die kanonische Übersicht.
     @ViewBuilder
     private func sharedStatusHeader(_ snapshot: AnalyticsSnapshot) -> some View {
@@ -399,7 +359,7 @@ struct DashboardView: View {
             snapshot: snapshot,
             baseCurrency: model.currency,
             fxSnapshot: model.fxSnapshot,
-            fxIsLoading: model.fxIsLoading
+            fxIsLoading: model.isLoading
         )
         // Mac: Nur fehlende oder veraltete Kurse; die gewöhnliche Umrechnung
         // steht unter der großen Zahl. iPhone: alles dort.
@@ -498,9 +458,7 @@ struct DashboardView: View {
 
     private func bankSyncNotice(_ summary: BankSyncRunSummary) -> some View {
         #if os(iOS)
-        // iPhone: Text über die volle Breite, ohne Karte (ruhige iPhone-
-        // Gestaltung), Aktion darunter. Neben den Knöpfen wurde der Text
-        // vorher in eine schmale Spalte gequetscht und sehr hoch.
+        // Text über die volle Breite; neben den Knöpfen würde er gequetscht.
         let tone: AppTone = summary.hasProblems ? .warning : .positive
         return HStack(alignment: .firstTextBaseline, spacing: AppSpacing.s) {
                 // Wie die übrigen Hinweise der Übersicht (`highlightRow`).
@@ -568,8 +526,7 @@ struct DashboardView: View {
         #endif
     }
 
-    /// WP12 (§91): Drilldown routet die Kategorie-ID; Namen sind kein
-    /// stabiler Identifier (Namenskollisionen → falscher Drilldown).
+    /// Kategorie-ID statt Name: Namen können mehrfach vorkommen.
     private func openCategoryDrilldown(_ item: CategoryTotal) {
         guard let interval = model.dashboardInterval else { return }
         activeSheet = .categoryDrilldown(
@@ -584,29 +541,18 @@ struct DashboardView: View {
 struct MonthlyCashflowChart: View {
     let points: [MonthlyCashflowPoint]
     var currency: CurrencyCode = .eur
-    /// MacUX-Audit: Klick auf einen Balken → Drilldown in die Transaktionen
-    /// dieses Monats. Ohne Callback bleibt das Chart rein informativ.
+    /// Tippen öffnet den Monat; ohne Callback ist das Chart nicht klickbar.
     var onMonthTap: ((DateInterval) -> Void)?
-    var showsHeading = true
 
-    /// Hover-Zustand (Produkt-Wunsch 29.08.2026): exakte Einnahmen/Ausgaben/
-    /// Netto pro Monat als Tooltip.
+    /// Tooltip mit Einnahmen, Ausgaben und Netto des Monats.
     @State private var hoveredPoint: MonthlyCashflowPoint?
     @State private var hoverLocation: CGPoint = .zero
 
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.s) {
-            if showsHeading {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Cashflow")
-                    .font(.title3.weight(.semibold))
-            }
-            }
-            cashflowChart
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        cashflowChart
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var cashflowChart: some View {
@@ -793,7 +739,7 @@ struct MonthlyCashflowChart: View {
     }
 
     private func open(_ point: MonthlyCashflowPoint) {
-        guard let interval = Self.monthInterval(containing: point.monthStart) else { return }
+        guard let interval = Calendar.current.dateInterval(of: .month, for: point.monthStart) else { return }
         onMonthTap?(interval)
     }
 
@@ -801,12 +747,6 @@ struct MonthlyCashflowChart: View {
         let income = PrivacyAwareMoney.accessibilityLabel(point.income, currency: currency, privacy: privacyState)
         let spending = PrivacyAwareMoney.accessibilityLabel(point.spending, currency: currency, privacy: privacyState)
         return String(localized: "\(AppDateFormatter.monthYear(point.monthStart)): Einnahmen \(income), Ausgaben \(spending)")
-    }
-
-    nonisolated static func monthInterval(containing date: Date, calendar: Calendar = .current) -> DateInterval? {
-        guard let start = calendar.date(from: calendar.dateComponents([.year, .month], from: date)),
-              let end = calendar.date(byAdding: .month, value: 1, to: start) else { return nil }
-        return DateInterval(start: start, end: end)
     }
 
     private func clamp(_ value: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {

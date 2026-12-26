@@ -3,9 +3,8 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP9 (§74-75): Tag-ALL ist global korrekt über die GESAMTE Datenmenge
-/// kein 10-Seiten-Cap als Datenkorrektheit, Treffer außerhalb geladener
-/// Seiten werden gefunden.
+/// Tag-ALL ist global korrekt über die GESAMTE Datenmenge:
+/// Treffer außerhalb geladener Seiten werden gefunden.
 @MainActor
 @Suite("TagAllFilter")
 struct TagAllFilterTests {
@@ -39,7 +38,7 @@ struct TagAllFilterTests {
         return txn
     }
 
-    @Test("ALL über 600 Txns: Treffer am Anfang und bei Txn 4000+ auf Seite 1, global vollständig")
+    @Test("ALL über 600 Txns: Treffer auch jenseits der Seitengröße auf Seite 1, global vollständig")
     func tagAllBeyondPaginationBoundary() async throws {
         let dependencies = try makeDependencies()
 
@@ -217,7 +216,7 @@ struct TagAllFilterTests {
         #expect(merchants == merchants.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending })
     }
 
-    @Test("Model-Level: ALL-Filter liefert vollständige Treffer ohne Client-Cap (§73)")
+    @Test("Model-Level: ALL-Filter liefert vollständige Treffer ohne Client-Cap")
     func modelLevelAllFilterComplete() async throws {
         let dependencies = try makeDependencies()
 
@@ -242,8 +241,7 @@ struct TagAllFilterTests {
         // Der Filter lädt selbst neu; das letzte Laden zählt.
         await model.filterReloadTask?.value
 
-        // Alle 3 Treffer sind direkt sichtbar, auch die, die unter dem
-        // alten Best-Effort-Cap außerhalb geladener Seiten lagen.
+        // Alle 3 Treffer sind direkt sichtbar, auch außerhalb geladener Seiten.
         #expect(model.visibleTransactions.count == 3)
         #expect(model.canLoadMore == false)
     }

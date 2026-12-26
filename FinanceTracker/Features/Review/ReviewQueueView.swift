@@ -26,13 +26,11 @@ struct ReviewQueueView: View {
     @State private var selection: UUID?
     @AccessibilityFocusState private var focusedEntry: UUID?
     @Environment(\.dismiss) private var dismiss
-    private let showsDismissButton: Bool
     private let dependencies: Dependencies
 
-    init(dependencies: Dependencies, showsDismissButton: Bool = true) {
+    init(dependencies: Dependencies) {
         self.dependencies = dependencies
         _model = State(initialValue: ReviewQueueModel(dependencies: dependencies))
-        self.showsDismissButton = showsDismissButton
     }
 
     var body: some View {
@@ -62,9 +60,7 @@ struct ReviewQueueView: View {
                             }
                         }
                     }
-                    if showsDismissButton {
-                        ToolbarItem(placement: .confirmationAction) { doneButton }
-                    }
+                    ToolbarItem(placement: .confirmationAction) { doneButton }
                 }
         }
         #else
@@ -77,9 +73,7 @@ struct ReviewQueueView: View {
                 bulkButton(layout)
             }
             content(layout)
-            if showsDismissButton {
-                HStack { Spacer(); doneButton.keyboardShortcut(.defaultAction) }
-            }
+            HStack { Spacer(); doneButton.keyboardShortcut(.defaultAction) }
         }
         .padding(AppSpacing.l)
         .background(AppPalette.canvas)
@@ -171,14 +165,10 @@ struct ReviewQueueView: View {
             ReviewCategoryPicker(model: model, entry: entry) { category, scope in
                 sheet = nil
                 perform(entry) {
-                    await model.assignCategory(entry.item(for: .uncategorized), categoryID: category.id, scope: scope)
+                    await model.assignCategory(entry.transaction, categoryID: category.id, scope: scope)
                 }
             } onCreate: { name, parent, scope in
-                model.requestCategoryCreation(for: entry, suggestedName: name, suggestedParentID: parent, scope: scope)
-                if let request = model.categoryCreationRequest {
-                    sheet = .editor(request)
-                    model.categoryCreationRequest = nil
-                }
+                sheet = .editor(model.requestCategoryCreation(for: entry, suggestedName: name, suggestedParentID: parent, scope: scope))
             } onClose: { sheet = nil }
             #if os(iOS)
             .presentationDetents([.height(492), .large])
@@ -240,7 +230,7 @@ struct ReviewQueueView: View {
                     }
                     Button(entry.primaryAction == .complete ? "Prüfung abschließen" : "Ohne weitere Änderung abschließen") {
                         sheet = nil
-                        perform(entry) { await model.markReviewed(entry.item()) }
+                        perform(entry) { await model.markReviewed(entry.transaction) }
                     }
                     if entry.reasons.contains(.unconfirmedPending), transaction.isWalletShortcutPending {
                         Button("Vormerkung löschen", role: .destructive) { pendingDeletion = entry }
@@ -308,8 +298,8 @@ struct ReviewQueueView: View {
             switch entry.primaryAction {
             case .categorize: await model.acceptSuggestion(entry)
             case .confirmTransfer:
-                await model.markAsTransfer(entry.item(for: .possibleTransfer), linkedTransactionID: entry.linkedTransactionID)
-            case .complete: await model.markReviewed(entry.item())
+                await model.markAsTransfer(entry.transaction, linkedTransactionID: entry.linkedTransactionID)
+            case .complete: await model.markReviewed(entry.transaction)
             }
         }
     }

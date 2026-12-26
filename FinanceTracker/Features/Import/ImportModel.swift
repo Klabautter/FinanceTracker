@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 @Observable
 final class ImportModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService & HasUserDefaults
 
     enum Phase: Equatable {
@@ -13,8 +12,8 @@ final class ImportModel {
         case committing
         case rollingBack(UUID)
         case choosingColumns
-        case reviewing(fileName: String?, providerName: String)
-        case needsAccount(suggestedName: String)
+        case reviewing(fileName: String?)
+        case needsAccount
         case completed(ImportResult)
         case failed(String)
 
@@ -58,7 +57,6 @@ final class ImportModel {
     private(set) var preparedImport: PreparedImport?
     /// Session-local diagnostics survive commit; no schema change or retained file required.
     private(set) var lastCommittedIssues: [ImportRowIssue] = []
-    var lastCommittedIssueCount: Int { lastCommittedIssues.count }
 
     func dismissCommittedIssues() { lastCommittedIssues = [] }
 
@@ -100,11 +98,6 @@ final class ImportModel {
         await retryLastFile()
     }
 
-    var preparedTargetAccountName: String? {
-        guard let targetAccountID = preparedImport?.targetAccountID else { return nil }
-        return accounts.first(where: { $0.id == targetAccountID })?.name
-    }
-
     var canChangeTargetAccount: Bool {
         preparedImport == nil && canPickFile
     }
@@ -131,7 +124,7 @@ final class ImportModel {
         guard phase.allowsColumnChoice, let file = pendingFile, let mapping = columns.validated else { return }
         let provider = GenericCSVProvider(fallbackCurrency: targetCurrency, forcedMapping: mapping)
         do {
-            try await runPreparation(file, providerDisplayName: provider.displayName, provider: provider)
+            try await runPreparation(file, provider: provider)
         } catch is CancellationError {
             return
         } catch let error as ImportError {
@@ -204,7 +197,7 @@ final class ImportModel {
 
     /// Letzte Vorbereitung, damit „Trotzdem importieren“ dieselbe Datei mit
     /// demselben Format erneut vorbereiten kann.
-    private var lastPreparation: (file: StatementSource, providerDisplayName: String, provider: any ImportProvider)?
+    private var lastPreparation: (file: StatementSource, provider: any ImportProvider)?
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
@@ -216,12 +209,11 @@ final class ImportModel {
         accounts.first { $0.id == selectedAccountID }?.currency ?? dependencies.baseCurrency
     }
 
-    private var pipeline: ImportPipeline {
-        let currency = targetCurrency
-        return ImportPipeline(
-            providers: dependencies.importProviders.map { provider in
-                provider is GenericCSVProvider ? GenericCSVProvider(fallbackCurrency: currency) : provider
-            },
+    private var pipeline: ImportPipeline { makePipeline(providers: dependencies.importProviders) }
+
+    private func makePipeline(providers: [any ImportProvider]) -> ImportPipeline {
+        ImportPipeline(
+            providers: providers,
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
             importBatchRepository: dependencies.importBatchRepository,
@@ -283,7 +275,12 @@ final class ImportModel {
     /// Benennt einen Import nach seinem Weg in die App (Datei oder
     /// Bankabruf), nicht nach dem Format der Datei.
     func displayName(forProviderIdentifier identifier: String) -> String {
-        ImportBatchDisplayNames.fallback(for: identifier)
+        switch identifier {
+        case "etherfi_cash_csv", "metamask_card_csv", "generic_csv": String(localized: "Datei-Import")
+        case "enablebanking": String(localized: "Bankabruf (Enable Banking)")
+        case WalletPaymentOrigin.providerIdentifier: String(localized: "Apple Pay (Kurzbefehl)")
+        default: identifier
+        }
     }
 
     func prepareFile(at url: URL) async {
@@ -312,7 +309,7 @@ final class ImportModel {
             pendingFile = file
             if let matchedID { selectedAccountID = matchedID }
             guard selectedAccountID != nil else {
-                phase = .needsAccount(suggestedName: "")
+                phase = .needsAccount
                 return
             }
             let pipelineSnapshot = pipeline
@@ -357,7 +354,6 @@ final class ImportModel {
 
     func createAccountAndContinue(named name: String) async {
         guard case .needsAccount = phase, let file = pendingFile else { return }
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard await createAccount(named: name) else { return }
         phase = .preparing(.parsing)
 
@@ -376,7 +372,7 @@ final class ImportModel {
 
     private func process(file: StatementSource, detectedProvider: (any ImportProvider)?) async throws {
         if let provider = detectedProvider {
-            try await runPreparation(file, providerDisplayName: provider.displayName, provider: provider)
+            try await runPreparation(file, provider: provider)
             return
         }
 
@@ -448,16 +444,7 @@ final class ImportModel {
         stored[accountID.uuidString] = forAccount
         dependencies.userDefaults.set(stored, forKey: Self.typeMeaningsDefaultsKey)
 
-        guard let last = lastPreparation else { return }
-        do {
-            try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: last.provider)
-        } catch is CancellationError {
-            return
-        } catch let error as ImportError {
-            fail(error.userFacingMessage)
-        } catch {
-            fail(String(localized: "Die Datei konnte nicht erneut vorbereitet werden."))
-        }
+        await retryLastFile()
     }
 
     /// Stellt ein noch leeres Zielkonto auf die Währung der Datei um und
@@ -474,8 +461,7 @@ final class ImportModel {
             dependencies.changeTracker.markChanged()
             await loadAccounts()
             selectedAccountID = accountID
-            let provider = (last.provider as? GenericCSVProvider)?.with(fallbackCurrency: currency) ?? last.provider
-            try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: provider)
+            try await runPreparation(last.file, provider: last.provider)
         } catch is CancellationError {
             if case .savingAccount = phase {
                 fail(String(localized: "Die Kontowährung konnte nicht umgestellt werden."))
@@ -490,32 +476,18 @@ final class ImportModel {
 
     /// Die Ausnahme gilt nur für die aktuelle Vorschau und ist umkehrbar.
     func includeCrossSourceDuplicates() async {
-        guard case .reviewing = phase, let last = lastPreparation else { return }
-        do {
-            try await runPreparation(
-                last.file,
-                providerDisplayName: last.providerDisplayName,
-                provider: last.provider,
-                importCrossSourceDuplicates: true
-            )
-        } catch is CancellationError {
-            return
-        } catch let error as ImportError {
-            fail(error.userFacingMessage)
-        } catch {
-            fail(String(localized: "Die Datei konnte nicht erneut vorbereitet werden."))
-        }
+        guard case .reviewing = phase else { return }
+        await retryLastFile(importCrossSourceDuplicates: true)
     }
 
     private func runPreparation(
         _ file: StatementSource,
-        providerDisplayName: String,
         provider: any ImportProvider,
         importCrossSourceDuplicates: Bool = false
     ) async throws {
-        lastPreparation = (file, providerDisplayName, provider)
+        lastPreparation = (file, provider)
         guard let accountID = selectedAccountID else {
-            phase = .needsAccount(suggestedName: "")
+            phase = .needsAccount
             return
         }
 
@@ -537,15 +509,7 @@ final class ImportModel {
             effectiveProvider = provider
         }
 
-        let singleProviderPipeline = ImportPipeline(
-            providers: [effectiveProvider],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let singleProviderPipeline = makePipeline(providers: [effectiveProvider])
 
         phase = .preparing(.parsing)
         preparationID = UUID()
@@ -581,7 +545,7 @@ final class ImportModel {
         }
 
         preparedImport = prepared
-        phase = .reviewing(fileName: file.original.fileName, providerName: providerDisplayName)
+        phase = .reviewing(fileName: file.original.fileName)
     }
 
     /// Nur den Kontostand aus der Datei übernehmen, keine Buchungen.
@@ -633,10 +597,10 @@ final class ImportModel {
     /// Nach einem Fehler dieselbe Datei noch einmal vorbereiten.
     var canRetryLastFile: Bool { lastPreparation != nil }
 
-    func retryLastFile() async {
+    func retryLastFile(importCrossSourceDuplicates: Bool = false) async {
         guard canPickFile, let last = lastPreparation else { return }
         do {
-            try await runPreparation(last.file, providerDisplayName: last.providerDisplayName, provider: last.provider)
+            try await runPreparation(last.file, provider: last.provider, importCrossSourceDuplicates: importCrossSourceDuplicates)
         } catch is CancellationError {
             return
         } catch let error as ImportError {
@@ -690,15 +654,6 @@ final class ImportModel {
         }
     }
 
-    func rollbackLastImport() async {
-        guard let batchID = lastCompletedBatchID else { return }
-        await rollback(batchID: batchID)
-    }
-
-    var canRollbackLastImport: Bool {
-        lastCompletedBatchID != nil
-    }
-
     private func releasePreview() {
         pendingFile = nil
         lastPreparation = nil
@@ -718,16 +673,5 @@ final class ImportModel {
         lastCompletedBatchID = nil
         lastCompletedAccount = nil
         phase = .idle
-    }
-}
-
-enum ImportBatchDisplayNames {
-    static func fallback(for identifier: String) -> String {
-        switch identifier {
-        case "etherfi_cash_csv", "metamask_card_csv", "generic_csv": String(localized: "Datei-Import")
-        case "enablebanking": String(localized: "Bankabruf (Enable Banking)")
-        case WalletPaymentOrigin.providerIdentifier: String(localized: "Apple Pay (Kurzbefehl)")
-        default: identifier
-        }
     }
 }

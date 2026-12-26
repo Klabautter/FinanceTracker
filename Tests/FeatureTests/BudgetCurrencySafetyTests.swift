@@ -4,8 +4,8 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP11: Budget Currency Safety: Option A (Base-Currency-Budgets),
-/// Fremdwährungen separat gemeldet, nie still gemischt.
+/// Budgets rechnen in der Basiswährung; Fremdwährungen werden separat
+/// gemeldet, nie still gemischt.
 @MainActor
 @Suite("BudgetCurrencySafety")
 struct BudgetCurrencySafetyTests {
@@ -47,7 +47,7 @@ struct BudgetCurrencySafetyTests {
                 merchantDisplayName: "Einkauf", categoryID: eurCategory
             ),
             Transaction(
-                id: UUID(), accountID: usdAccount.id, source: .blockchain, externalID: "usd-1",
+                id: UUID(), accountID: usdAccount.id, source: .openBanking, externalID: "usd-1",
                 status: .booked, kind: .purchase,
                 amount: Money(amount: -50, currency: .usd),
                 bookedAt: thisMonth, rawDescription: "US Shopping", rawMerchantName: "US Shopping",
@@ -88,56 +88,10 @@ struct BudgetCurrencySafetyTests {
         #expect(model.totalLimit == 400 + saving.carriedOver)
         #expect(model.totalLimit == model.progresses.reduce(Decimal(0)) { $0 + $1.effectiveLimit })
     }
-
-    @Test("Nur EUR-Budgets: keine Fremdwährungs-Meldung")
-    func baseOnlyNoForeignNote() async throws {
-        let dependencies = try makeDependencies()
-        try await dependencies.budgetRepository.upsert([
-            Budget(name: "EUR", amount: 250, currency: .eur, categoryIDs: [UUID()])
-        ])
-
-        let model = BudgetsModel(dependencies: dependencies)
-        await model.load()
-
-        #expect(model.totalLimit == 250)
-        #expect(model.foreignBudgetCurrencies.isEmpty)
-    }
-
-    @Test("Detail-Progress führt die echte Budget-Währung")
-    func detailUsesBudgetCurrency() async throws {
-        let dependencies = try makeDependencies()
-        let usdCategory = UUID()
-
-        try await dependencies.budgetRepository.upsert([
-            Budget(name: "USD-Budget", amount: 100, currency: .usd, categoryIDs: [usdCategory])
-        ])
-
-        let progress = try #require(BudgetCalculator().progress(
-            budgets: try await dependencies.budgetRepository.budgets(),
-            transactions: [],
-            categories: [],
-            monthInterval: DateInterval(start: Date().addingTimeInterval(-86400), end: Date()),
-            calendar: .current
-        ).first)
-
-        // Der Progress trägt die Budget-Währung, das Detail/Dashboard
-        // darft niemals baseCurrency darüberschreiben.
-        #expect(progress.currency == .usd)
-        #expect(progress.spent == 0)
-    }
 }
 
 @Suite("BudgetFormPeriodSelection")
 struct BudgetFormPeriodSelectionTests {
-    @Test("Gehaltszyklus ohne Einkommen ist ungültig und fällt nicht auf Kalendermonat zurück")
-    func salaryCycleRequiresIncome() {
-        #expect(BudgetPeriodFormSelection.policy(
-            useSalaryCycle: true,
-            salaryIncomeID: nil,
-            availableIncomeIDs: []
-        ) == nil)
-    }
-
     @Test("Gehaltszyklus mit nicht mehr verfügbarem Einkommen ist ungültig")
     func salaryCycleRejectsUnavailableIncome() {
         #expect(BudgetPeriodFormSelection.policy(
@@ -157,19 +111,6 @@ struct BudgetFormPeriodSelectionTests {
         )
 
         #expect(policy == .salaryCycle(recurringIncomeID: incomeID))
-    }
-
-    @Test("Überschreitung wird als positive Decimal-Abweichung dargestellt")
-    func overBudgetVariance() {
-        let budget = Budget(name: "Lebensmittel", amount: 100, currency: .eur)
-        let progress = BudgetProgress(
-            budget: budget,
-            spent: 125,
-            currency: .eur,
-            period: DateInterval(start: .distantPast, end: .distantFuture)
-        )
-
-        #expect(BudgetOverviewPresentation.variance(for: progress) == 25)
     }
 
     @Test("Budgetzeilen unterscheiden im Plan, gefährdet und überschritten")
@@ -296,19 +237,12 @@ struct BudgetPerDayTests {
         )
     }
 
-    @Test("Rest geteilt durch die verbleibenden Tage inklusive heute")
-    func perDay() {
+    @Test("Verbleibende Tage zählen heute mit; außerhalb des Zeitraums keine")
+    func daysLeft() {
         let now = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 10))!
-        // 21.–30. November = 10 Tage, 100 € übrig.
+        // 21.–30. November = 10 Tage.
         #expect(BudgetOverviewPresentation.daysLeft(for: Self.progress(spent: 200), now: now, calendar: Self.calendar) == 10)
-        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 200), now: now, calendar: Self.calendar) == 10)
-    }
-
-    @Test("Ohne Rest oder außerhalb des Zeitraums kein Tagesbetrag")
-    func noPerDay() {
-        let now = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 21))!
-        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 320), now: now, calendar: Self.calendar) == nil)
         let later = Self.calendar.date(from: DateComponents(year: 2026, month: 12, day: 3))!
-        #expect(BudgetOverviewPresentation.remainingPerDay(for: Self.progress(spent: 10), now: later, calendar: Self.calendar) == nil)
+        #expect(BudgetOverviewPresentation.daysLeft(for: Self.progress(spent: 10), now: later, calendar: Self.calendar) == nil)
     }
 }

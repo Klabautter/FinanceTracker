@@ -6,12 +6,6 @@ import Testing
 @MainActor
 @Suite("SettingsDeleteAll")
 struct SettingsDeleteAllTests {
-    actor SilentNotifications: LocalNotificationScheduling {
-        func requestAuthorization() async -> Bool { false }
-        func replaceScheduled(with notifications: [PendingLocalNotification]) async {}
-        func clearAll() async {}
-    }
-
     @Test("Alle Daten löschen speichert vorher eine Sicherheitskopie, die sich wiederherstellen lässt")
     func deleteAllKeepsSafetyCopy() async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -26,7 +20,7 @@ struct SettingsDeleteAllTests {
         let model = SettingsModel(
             dependencies: dependencies,
             defaults: UserDefaults(suiteName: "delete-all-\(UUID().uuidString)")!,
-            notificationService: SilentNotifications()
+            notificationService: SettingsNotificationsTests.MockNotificationService(granted: false)
         )
 
         await model.deleteAllData()

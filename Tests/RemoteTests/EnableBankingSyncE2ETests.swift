@@ -149,15 +149,11 @@ struct EnableBankingSyncE2ETests {
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let institution = BankInstitution(
             id: EnableBankingBankDataProvider.institutionID(name: "Mock ASPSP", country: "DE"),
-            name: "Mock ASPSP",
-            bic: nil,
-            transactionTotalDays: 90
+            name: "Mock ASPSP"
         )
         let connection = try await service.connect(
             institution: institution,
-            providerConnectionID: sessionID,
-            linkedAccountIDs: [],
-            providerRaw: .enablebanking
+            providerConnectionID: sessionID
         )
         let first = try await service.sync(connection: connection)
         #expect(first.accountsSynced == 1)
@@ -171,7 +167,7 @@ struct EnableBankingSyncE2ETests {
         #expect(stored.consentExpiresAt == ISO8601DateFormatter().date(from: "2026-09-30T12:00:00Z"))
 
         // 3) Sync #2 (Overlap-Fenster): ALLE als Duplikate erkannt (Rule 20:
-        //    Dedup über externalID = Account-UID + entry_reference).
+        //    Dedup über externalID = eb- + entry_reference).
         let second = try await service.sync(connection: connection)
         #expect(second.importedCount == 0)
         #expect(second.duplicateCount == 3)

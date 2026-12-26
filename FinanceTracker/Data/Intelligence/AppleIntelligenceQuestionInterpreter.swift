@@ -1,23 +1,17 @@
 import Foundation
-
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 /// Verdrahtung des Frage-Verstehers: das Sprachmodell des Geräts, wo es
 /// eines gibt, sonst keiner (Fragen laufen dann nur über die festen Regeln).
 enum FinanceQuestionInterpreterFactory {
     static func systemInterpreter() -> (any FinanceQuestionInterpreter)? {
-        #if canImport(FoundationModels)
         if #available(macOS 26.0, iOS 26.0, *) {
             return AppleIntelligenceQuestionInterpreter()
         }
-        #endif
         return nil
     }
 }
 
-#if canImport(FoundationModels)
 /// Fragt das Sprachmodell von Apple Intelligence, welche vorhandene
 /// Kategorie eine frei formulierte Frage meint. Es läuft auf dem Gerät:
 /// Die Frage und die Kategorienamen verlassen es nicht, und es werden
@@ -55,7 +49,7 @@ struct AppleIntelligenceQuestionInterpreter: FinanceQuestionInterpreter {
             let choice = try await session.respond(
                 to: text,
                 schema: schema,
-                options: Self.greedyOptions
+                options: GenerationOptions(samplingMode: .greedy)
             ).content.value(String.self)
             return names.contains(choice) ? choice : nil
         } catch {
@@ -65,17 +59,3 @@ struct AppleIntelligenceQuestionInterpreter: FinanceQuestionInterpreter {
         }
     }
 }
-
-@available(macOS 26.0, iOS 26.0, *)
-private extension AppleIntelligenceQuestionInterpreter {
-    /// Deterministische Antworten. Das Argument heißt ab dem SDK mit Swift
-    /// 6.4 `samplingMode:`, davor `sampling:` (CI baut mit älterem Xcode).
-    static var greedyOptions: GenerationOptions {
-        #if compiler(>=6.4)
-        GenerationOptions(samplingMode: .greedy)
-        #else
-        GenerationOptions(sampling: .greedy)
-        #endif
-    }
-}
-#endif

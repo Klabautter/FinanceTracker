@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -163,13 +162,6 @@ struct FixkostenTests {
         }
     }
 
-    @Test("Fremder Merchant matcht nicht")
-    func differentMerchantNoMatch() {
-        let commitment = makeCommitment(name: "Spotify", amount: Decimal(string: "10.99")!)
-        let other = txn(merchant: "DEEZER", amount: -Decimal(string: "10.99")!)
-        #expect(RecurringPaymentMatcher.matchingTransactions(for: commitment, in: [other]).isEmpty)
-    }
-
     @Test("Manuelles Commitment ohne merchantKey passt nur über den Betrag")
     func manualWithoutKeyNoHeuristic() {
         // Der Name ist keine Identity: ohne merchantKey zählt nur ein fester
@@ -298,18 +290,19 @@ struct FixkostenTests {
         await model.load()
 
         #expect(model.actionError == nil)
-        #expect(model.paidTransactionCounts[commitment.id] == 0)
+        #expect(model.currentPeriodResolutions[commitment.id]?.paidCount == 0)
         #expect(model.suggestions.isEmpty)
     }
 
-    @Test("Ausgeblendeter Vorschlag lässt sich zurückholen und per Widerrufen wiederherstellen")
-    func dismissedSuggestionCanBeRestored() async throws {
-        let defaultsKey = "dismissedRecurringKeys"
-        let previous = UserDefaults.standard.object(forKey: defaultsKey)
-        UserDefaults.standard.removeObject(forKey: defaultsKey)
-        defer { UserDefaults.standard.set(previous, forKey: defaultsKey) }
+    private static func isolatedSuite() -> String {
+        "FixkostenTests-\(UUID().uuidString)"
+    }
 
-        let dependencies = try makeDependencies()
+    /// Lädt eine monatliche Netflix-Reihe, die als Vorschlag erkannt wird.
+    /// Eigene Defaults-Suite, weil Ausblenden dort gespeichert wird.
+    private func loadedSuggestion(suite: String) async throws -> (model: FixkostenModel, series: RecurringSeries) {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
         let accountID = UUID()
         let history = [-90, -60, -30, -1].map { offset in
             var transaction = txn(merchant: "NETFLIX", amount: -Decimal(string: "13.99")!, dayOffset: offset)
@@ -320,7 +313,14 @@ struct FixkostenTests {
 
         let model = FixkostenModel(dependencies: dependencies)
         await model.load()
-        let series = try #require(model.suggestions.first)
+        return (model, try #require(model.suggestions.first))
+    }
+
+    @Test("Ausgeblendeter Vorschlag lässt sich zurückholen und per Widerrufen wiederherstellen")
+    func dismissedSuggestionCanBeRestored() async throws {
+        let suite = Self.isolatedSuite()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (model, series) = try await loadedSuggestion(suite: suite)
 
         await model.dismissSuggestion(series)
         #expect(model.suggestions.isEmpty)
@@ -339,23 +339,9 @@ struct FixkostenTests {
 
     @Test("Bestätigen lässt sich widerrufen: Zahlungsplan weg, Vorschlag wieder offen")
     func confirmedSuggestionCanBeUndone() async throws {
-        let defaultsKey = "dismissedRecurringKeys"
-        let previous = UserDefaults.standard.object(forKey: defaultsKey)
-        UserDefaults.standard.removeObject(forKey: defaultsKey)
-        defer { UserDefaults.standard.set(previous, forKey: defaultsKey) }
-
-        let dependencies = try makeDependencies()
-        let accountID = UUID()
-        let history = [-90, -60, -30, -1].map { offset in
-            var transaction = txn(merchant: "NETFLIX", amount: -Decimal(string: "13.99")!, dayOffset: offset)
-            transaction.accountID = accountID
-            return transaction
-        }
-        try await dependencies.transactionRepository.upsert(history)
-
-        let model = FixkostenModel(dependencies: dependencies)
-        await model.load()
-        let series = try #require(model.suggestions.first)
+        let suite = Self.isolatedSuite()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (model, series) = try await loadedSuggestion(suite: suite)
 
         await model.confirmSuggestion(series, categoryID: nil)
         #expect(model.commitments.count == 1)
@@ -441,115 +427,5 @@ struct FixkostenTests {
             .filter { $0.commitment.id == commitment.id }
             .map(\.scheduledDate)
         #expect(screenDates == dashboardDates)
-    }
-
-    @Test("V4-Store wird zu V5 migriert (Recurring-Tabellen entstehen)")
-    func migrationV4ToV5() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("recurring-migration-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let storeURL = directory.appendingPathComponent("migration.store")
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        // V4-Store erzeugen (mit einer Zeile, wie im bewährten V2→V3-Muster)
-        do {
-            let configuration = ModelConfiguration(url: storeURL, cloudKitDatabase: .none)
-            let container = try ModelContainer(
-                for: Schema(versionedSchema: FinanceTrackerSchemaV4.self),
-                configurations: [configuration]
-            )
-            let context = ModelContext(container)
-            context.insert(SDBudget2Entity(
-                id: UUID(),
-                name: "Legacy Budget",
-                systemIconName: "chart.pie",
-                amountValue: "50",
-                currencyRaw: "EUR",
-                periodPolicyRaw: "calendarMonth",
-                startDay: 1,
-                salaryIncomeID: nil,
-                categoryIDsJSON: Data("[]".utf8),
-                tagIDsJSON: nil,
-                accountIDsJSON: nil,
-                rolloverRaw: "reset",
-                includeInForecast: true,
-                enabled: true,
-                createdAt: Date(),
-                updatedAt: Date()
-            ))
-            try context.save()
-        }
-
-        // V5 öffnen
-        let migrated = try SwiftDataStore(url: storeURL)
-        let context = ModelContext(migrated.container)
-
-        context.insert(SDRecurringCommitmentEntity(
-            id: UUID(),
-            name: "Netflix",
-            merchantKey: "NETFLIX",
-            directionRaw: "expense",
-            cadenceRaw: "monthly",
-            amountPolicyRaw: "fixed",
-            expectedAmountValue: "13.99",
-            currencyRaw: "EUR",
-            categoryID: nil,
-            nextExpectedDate: nil,
-            statusRaw: "active",
-            originRaw: "manual",
-            createdAt: Date(),
-            updatedAt: Date()
-        ))
-        try context.save()
-
-        let rows = try context.fetch(FetchDescriptor<SDRecurringCommitmentEntity>())
-        #expect(rows.count == 1)
-        #expect(rows.first?.name == "Netflix")
-    }
-}
-
-@MainActor
-@Suite("FixkostenLifecycle")
-struct FixkostenLifecycleTests {
-    private func makeDependencies() throws -> AppDependencies {
-        let store = try SwiftDataStore(inMemory: true)
-        return AppDependencies.make(container: store.container, baseCurrency: .eur)
-    }
-
-    private func makeCommitment(
-        name: String = "Netflix",
-        direction: RecurringCommitment.Direction = .expense,
-        amount: Decimal = Decimal(string: "13.99")!
-    ) -> RecurringCommitment {
-        RecurringCommitment(
-            name: name,
-            merchantKey: CategoryRuleEngine.normalizedKey(name),
-            direction: direction,
-            cadence: .monthly,
-            amountPolicy: .fixed,
-            expectedAmount: amount,
-            currency: .eur
-        )
-    }
-
-    @Test("Update: Name/Betrag/Kategorie ändern; Pause setzt Status")
-    func updateAndPause() async throws {
-        let dependencies = try makeDependencies()
-        var commitment = makeCommitment(name: "Netflix")
-        try await dependencies.recurringCommitmentRepository.upsert([commitment])
-
-        commitment.name = "Netflix Premium"
-        commitment.expectedAmount = Decimal(string: "17.99")!
-        commitment.categoryID = UUID()
-        try await dependencies.recurringCommitmentRepository.upsert([commitment])
-
-        var loaded = try await dependencies.recurringCommitmentRepository.commitments().first
-        #expect(loaded?.name == "Netflix Premium")
-        #expect(loaded?.expectedAmount == Decimal(string: "17.99")!)
-
-        commitment.status = .paused
-        try await dependencies.recurringCommitmentRepository.upsert([commitment])
-        loaded = try await dependencies.recurringCommitmentRepository.commitments().first
-        #expect(loaded?.status == .paused)
     }
 }

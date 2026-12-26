@@ -58,22 +58,15 @@ struct ReviewCategoryPicker: View {
             model.categories.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        var seenIDs = Set<Category.ID>()
-        let uniqueAssignable = model.assignableCategories.filter { seenIDs.insert($0.id).inserted }
+        let assignable = model.assignableCategories
 
-        let nameCounts = Dictionary(grouping: uniqueAssignable) {
+        let nameCounts = Dictionary(grouping: assignable) {
             normalizedName($0.name)
         }.mapValues(\.count)
 
-        let suggestedID: Category.ID? = {
-            guard let (suggested, _) = model.suggestionCategory(for: entry),
-                  seenIDs.contains(suggested.id) else {
-                return nil
-            }
-            return suggested.id
-        }()
+        let suggestedID = model.suggestionCategory(for: entry)?.id
 
-        let ordered = uniqueAssignable.map { category -> CategoryRowItem in
+        let ordered = assignable.map { category -> CategoryRowItem in
             let path = ancestorPath(for: category, in: categoriesByID)
             let needsDisambiguation = nameCounts[normalizedName(category.name), default: 0] > 1
             return CategoryRowItem(
@@ -147,9 +140,6 @@ struct ReviewCategoryPicker: View {
             createFooter
         }
         .background(AppPalette.canvas)
-        #if os(macOS)
-        .frame(minWidth: 380, idealWidth: 440, minHeight: 400, idealHeight: 510)
-        #endif
     }
 
     // MARK: - Sections

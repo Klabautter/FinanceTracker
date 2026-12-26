@@ -1,7 +1,6 @@
 import Foundation
 @preconcurrency import SwiftData
 
-/// Teil von `PersistenceModelActor` (nach Thema aufgeteilt, Roadmap 7.3).
 extension PersistenceModelActor {
     // MARK: - Transaction Collections (Schema V10)
 
@@ -34,9 +33,7 @@ extension PersistenceModelActor {
                 modelContext.insert(try SDTransactionCollectionEntity(from: collection))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteTransactionCollection(id: UUID) throws {
@@ -47,17 +44,13 @@ extension PersistenceModelActor {
         for row in try modelContext.fetch(descriptor) {
             modelContext.delete(row)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllTransactionCollections() throws {
         try modelContext.delete(model: SDTransactionCollectionOverrideEntity.self)
         try modelContext.delete(model: SDTransactionCollectionEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadTransactionCollectionOverrides(collectionID: UUID) throws -> [TransactionCollectionOverride] {
@@ -70,21 +63,6 @@ extension PersistenceModelActor {
     func loadAllTransactionCollectionOverrides() throws -> [TransactionCollectionOverride] {
         try modelContext.fetch(FetchDescriptor<SDTransactionCollectionOverrideEntity>())
             .map { try $0.toDomain() }
-    }
-
-    func loadTransactionCollectionOverride(
-        collectionID: UUID,
-        transactionID: UUID
-    ) throws -> TransactionCollectionOverride? {
-        let key = TransactionCollectionOverride.compositeKey(
-            collectionID: collectionID,
-            transactionID: transactionID
-        )
-        var descriptor = FetchDescriptor<SDTransactionCollectionOverrideEntity>(
-            predicate: #Predicate { $0.compositeKey == key }
-        )
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first.map { try $0.toDomain() }
     }
 
     func upsertTransactionCollectionOverrides(_ overrides: [TransactionCollectionOverride]) throws {
@@ -103,9 +81,7 @@ extension PersistenceModelActor {
                 modelContext.insert(SDTransactionCollectionOverrideEntity(from: override))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteTransactionCollectionOverride(collectionID: UUID, transactionID: UUID) throws {
@@ -119,9 +95,7 @@ extension PersistenceModelActor {
         for row in try modelContext.fetch(descriptor) {
             modelContext.delete(row)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteTransactionCollectionOverrides(collectionID: UUID) throws {
@@ -131,16 +105,12 @@ extension PersistenceModelActor {
         for row in try modelContext.fetch(descriptor) {
             modelContext.delete(row)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllTransactionCollectionOverrides() throws {
         try modelContext.delete(model: SDTransactionCollectionOverrideEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     // MARK: - Shared Expense Shares (Schema V12, #27/#11)
@@ -154,23 +124,6 @@ extension PersistenceModelActor {
             predicate: #Predicate { $0.transactionID == transactionID }
         )
         return try modelContext.fetch(descriptor).map { try $0.toDomain() }
-    }
-
-    /// Scoped Query für mehrere Transaktionen (kein Full-Load).
-    func loadSharedExpenseShares(transactionIDs: Set<UUID>) throws -> [SharedExpenseShare] {
-        guard !transactionIDs.isEmpty else { return [] }
-        let descriptor = FetchDescriptor<SDSharedExpenseShareEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )
-        return try modelContext.fetch(descriptor).map { try $0.toDomain() }
-    }
-
-    func loadSharedExpenseShare(id: UUID) throws -> SharedExpenseShare? {
-        var descriptor = FetchDescriptor<SDSharedExpenseShareEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first.map { try $0.toDomain() }
     }
 
     func upsertSharedExpenseShares(_ shares: [SharedExpenseShare]) throws {
@@ -189,9 +142,7 @@ extension PersistenceModelActor {
                 modelContext.insert(SDSharedExpenseShareEntity(from: share))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteSharedExpenseShare(id: UUID) throws {
@@ -201,28 +152,12 @@ extension PersistenceModelActor {
         for entity in try modelContext.fetch(descriptor) {
             modelContext.delete(entity)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-    }
-
-    func deleteSharedExpenseShares(transactionID: UUID) throws {
-        let descriptor = FetchDescriptor<SDSharedExpenseShareEntity>(
-            predicate: #Predicate { $0.transactionID == transactionID }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllSharedExpenseShares() throws {
         try modelContext.delete(model: SDSharedExpenseShareEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// Cascade-Helfer für Transaktions-Löschpfade (kein eigener Save:

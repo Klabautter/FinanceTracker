@@ -17,20 +17,8 @@ final class ReviewFlowUITests: XCTestCase {
         return app
     }
 
-    private func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 5))
-        element.tap()
-    }
-
     private func button(_ app: XCUIApplication, _ prefix: String, _ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", prefix, name)).firstMatch
-    }
-
-    private func capture(_ name: String, _ app: XCUIApplication) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Review-" + name
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     func testChooseAnotherCategoryAndUndo() {
@@ -38,13 +26,13 @@ final class ReviewFlowUITests: XCTestCase {
         let studio = button(app, "review-category-", "Studio Lindner")
         XCTAssertTrue(studio.waitForExistence(timeout: 5))
         XCTAssertTrue(studio.label.contains("Freizeit"))
-        capture("Queue", app)
+        capture("Review-Queue", app)
         tap(studio)
         let search = app.textFields["review-category-search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         let remember = app.switches["review-remember"].firstMatch
         XCTAssertEqual(remember.value as? String, "0")
-        capture("Picker", app)
+        capture("Review-Picker", app)
         tap(search)
         search.typeText("Leben")
         tap(button(app, "review-choice-", "Lebensmittel"))
@@ -93,7 +81,7 @@ final class ReviewFlowUITests: XCTestCase {
         tap(button(app, "review-action-", "Starbucks"))
         tap(button(app, "review-action-", "Amazon"))
         XCTAssertTrue(app.staticTexts["review-complete"].waitForExistence(timeout: 6))
-        capture("Complete", app)
+        capture("Review-Complete", app)
         tap(app.buttons["review-undo"])
         XCTAssertTrue(button(app, "review-action-", "Amazon").waitForExistence(timeout: 5))
         XCTAssertFalse(button(app, "review-action-", "Starbucks").exists)
@@ -107,7 +95,7 @@ final class ReviewFlowUITests: XCTestCase {
         XCTAssertTrue(kiosk.waitForExistence(timeout: 5))
         XCTAssertFalse(kiosk.label.contains("5,60"))
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '6,85'")).firstMatch.exists)
-        capture("Hidden", app)
+        capture("Review-Hidden", app)
         tap(button(app, "review-action-", "Kiosk am Platz"))
         XCTAssertTrue(kiosk.waitForNonExistence(timeout: 5))
         tap(app.buttons["review-undo"])

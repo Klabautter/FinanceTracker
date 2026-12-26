@@ -80,6 +80,7 @@ struct TransactionActiveFilterTests {
     @Test("Leerer Bestand wird als „keine Daten“ erkannt")
     func emptyStoreIsRecognised() async throws {
         let (model, _) = try await makeModel(transactionCount: 0)
+        #expect(model.loadState == .loaded)
         #expect(model.hasNoTransactionsAtAll)
     }
 }

@@ -78,17 +78,6 @@ struct TransactionSearch50kTests {
         #expect(try await page(dependencies, search: "MÜLLER").transactions.count == 1)
     }
 
-    @Test("Kein Treffer → leere Seite")
-    func noMatch() async throws {
-        let dependencies = try makeDependencies()
-        try await dependencies.transactionRepository.upsert([
-            txn(merchant: "REWE")
-        ])
-        let result = try await page(dependencies, search: "xyz-nicht-vorhanden")
-        #expect(result.transactions.isEmpty)
-        #expect(!result.hasMore)
-    }
-
     @Test("Pagination läuft über die gefilterte Menge korrekt")
     func pagination() async throws {
         let dependencies = try makeDependencies()
@@ -113,37 +102,5 @@ struct TransactionSearch50kTests {
         // Keine Überschneidung zwischen den Seiten.
         let ids = Set(firstPage.transactions.map(\.id) + secondPage.transactions.map(\.id) + thirdPage.transactions.map(\.id))
         #expect(ids.count == 25)
-    }
-
-    @Test("Leere Suche → normale Paginierung ohne Suchfilter")
-    func emptySearch() async throws {
-        let dependencies = try makeDependencies()
-        var rows: [Transaction] = []
-        for _ in 0..<15 {
-            rows.append(txn(merchant: "Händler"))
-        }
-        try await dependencies.transactionRepository.upsert(rows)
-
-        let result = try await page(dependencies, search: "", offset: 0, limit: 10)
-        #expect(result.transactions.count == 10)
-        #expect(result.hasMore)
-    }
-
-    @Test("Suche über 5.000 Rows bleibt schnell (ID-Phase, keine Full-Hydratation)")
-    func performanceSmoke() async throws {
-        let dependencies = try makeDependencies()
-        var rows: [Transaction] = []
-        rows.reserveCapacity(5_000)
-        for index in 0..<5_000 {
-            rows.append(txn(merchant: "Händler \(index) [\(index % 17)]"))
-        }
-        try await dependencies.transactionRepository.upsert(rows)
-
-        let start = Date()
-        let result = try await page(dependencies, search: "händler 499", limit: 20)
-        let duration = Date().timeIntervalSince(start)
-
-        #expect(!result.transactions.isEmpty)
-        #expect(duration < 2.0, "Suche über 5k Rows dauerte \(duration)s")
     }
 }

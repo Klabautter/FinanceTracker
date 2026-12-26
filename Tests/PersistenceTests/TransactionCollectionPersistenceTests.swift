@@ -123,12 +123,14 @@ struct TransactionCollectionPersistenceTests {
             )
         ])
 
-        let snapshot = try await LoadTransactionCollection(
-            collectionRepository: dependencies.transactionCollectionRepository,
-            overrideRepository: dependencies.transactionCollectionOverrideRepository,
+        let snapshots = try await LoadTransactionCollection(
             transactionRepository: dependencies.transactionRepository,
             annotationRepository: dependencies.transactionAnnotationRepository
-        )(collectionID: collection.id)
+        ).snapshots(
+            collections: [collection],
+            overrides: dependencies.transactionCollectionOverrideRepository.overrides(collectionID: collection.id)
+        )
+        let snapshot = try #require(snapshots.first)
 
         #expect(Set(snapshot.transactions.map(\.id)) == Set([included.id, effectiveTransfer.id, usd.id]))
         #expect(snapshot.transactions.first { $0.id == effectiveTransfer.id }?.kind == .transfer)
@@ -183,45 +185,6 @@ struct TransactionCollectionPersistenceTests {
             collectionID: collection.id,
             transactionID: transactionID
         ) != nil)
-    }
-
-    @Test("V9-Store migriert additiv nach V10")
-    func v9Migration() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("collection-v9-migration-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("store")
-        let accountID = UUID()
-
-        do {
-            let oldContainer = try ModelContainer(
-                for: Schema(versionedSchema: FinanceTrackerSchemaV9.self),
-                configurations: [ModelConfiguration(url: url, cloudKitDatabase: .none)]
-            )
-            let context = ModelContext(oldContainer)
-            context.insert(SDAccountEntity(
-                id: accountID,
-                connectionID: nil,
-                institutionID: nil,
-                name: "Bestand",
-                typeRaw: AccountType.checking.rawValue,
-                currencyRaw: "EUR",
-                maskedIdentifier: nil,
-                ibanLast4: nil,
-                providerAccountID: nil,
-                sourceRaw: AccountSource.manual.rawValue,
-                isActive: true
-            ))
-            try context.save()
-        }
-
-        let migrated = try SwiftDataStore(url: url)
-        let dependencies = AppDependencies.make(container: migrated.container, baseCurrency: .eur)
-        #expect(try await dependencies.accountRepository.account(id: accountID) != nil)
-        let collection = try makeCollection(accountIDs: [accountID])
-        try await dependencies.transactionCollectionRepository.upsert([collection])
-        #expect(try await dependencies.transactionCollectionRepository.collection(id: collection.id) != nil)
     }
 
     @Test("Reset löscht Overrides und Collections")

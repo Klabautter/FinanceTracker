@@ -49,22 +49,7 @@ struct PendingBookedReconciler: Sendable {
         return best?.candidate
     }
 
-    private struct RankKey: Comparable {
-        /// 0 = Händler bestätigt ähnlich, 1 = Händler unbekannt.
-        let merchantRank: Int
-        let dateDistance: TimeInterval
-        let amountDifference: Decimal
-        let candidateDate: Date
-        let candidateID: String
-
-        static func < (lhs: RankKey, rhs: RankKey) -> Bool {
-            if lhs.merchantRank != rhs.merchantRank { return lhs.merchantRank < rhs.merchantRank }
-            if lhs.dateDistance != rhs.dateDistance { return lhs.dateDistance < rhs.dateDistance }
-            if lhs.amountDifference != rhs.amountDifference { return lhs.amountDifference < rhs.amountDifference }
-            if lhs.candidateDate != rhs.candidateDate { return lhs.candidateDate < rhs.candidateDate }
-            return lhs.candidateID < rhs.candidateID
-        }
-    }
+    private typealias RankKey = WalletPaymentMatcher.RankKey
 
     /// `nil` = Kandidat kommt nicht in Frage.
     private func rank(

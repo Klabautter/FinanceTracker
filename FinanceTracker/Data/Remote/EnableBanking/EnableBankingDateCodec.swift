@@ -1,16 +1,10 @@
 import Foundation
 
 enum EnableBankingDateCodec {
-    private static let dayFormat = "yyyy-MM-dd"
-
     static func parse(_ raw: String?) -> Date? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
 
-        let dayFormatter = DateFormatter()
-        dayFormatter.dateFormat = dayFormat
-        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dayFormatter.timeZone = TimeZone(identifier: "UTC")
-        dayFormatter.isLenient = false
+        let dayFormatter = DateFormatter.isoDay()
         if let date = dayFormatter.date(from: trimmed), dayFormatter.string(from: date) == trimmed {
             return date
         }

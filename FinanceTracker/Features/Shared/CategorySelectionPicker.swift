@@ -7,13 +7,9 @@ struct CategorySelectionPicker: View {
     let title: String
     @Binding var selection: UUID?
     let categories: [Category]
-    let dependencies: any HasCategoryRepository
-    /// Eintrag für „keine Kategorie"; `nil` blendet ihn aus.
-    var noneTitle: String? = Category.uncategorizedDisplayName
-    /// Vorbelegung des Namens im Editor (z. B. der Händler).
-    var suggestedName: String? = nil
-    /// Damit der Aufrufer seine Kategorieliste neu laden kann.
-    var onCreated: (Category) -> Void = { _ in }
+    let dependencies: any HasCategoryRepository & HasChangeTracker
+    /// Eintrag für „keine Kategorie".
+    var noneTitle: String = Category.uncategorizedDisplayName
 
     @State private var createdCategories: [Category] = []
     @State private var showsEditor = false
@@ -38,11 +34,7 @@ struct CategorySelectionPicker: View {
                 }
             }
         )) {
-            if let noneTitle {
-                Text(noneTitle).tag(UUID?.none)
-            } else if selection == nil {
-                Text("Kategorie wählen").tag(UUID?.none).disabled(true)
-            }
+            Text(noneTitle).tag(UUID?.none)
             // Ein gespeicherter Wert kann vor seiner Auswahlliste eintreffen.
             // Auch bei einer inzwischen archivierten Kategorie bleibt er
             // erhalten, bis der Nutzer selbst eine andere Auswahl trifft.
@@ -66,9 +58,7 @@ struct CategorySelectionPicker: View {
                 onCreated: { category in
                     createdCategories.append(category)
                     selection = category.id
-                    onCreated(category)
-                },
-                suggestedName: suggestedName
+                }
             )
         }
     }

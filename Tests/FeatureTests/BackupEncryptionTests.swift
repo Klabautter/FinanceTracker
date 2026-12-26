@@ -3,7 +3,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Roadmap 9.3: Backups lassen sich mit einem Passwort verschlüsseln.
 @Suite("BackupEncryption")
 struct BackupEncryptionTests {
     /// Wenige Runden: Der Test prüft das Format, nicht die Rechenzeit.

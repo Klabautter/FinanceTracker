@@ -8,14 +8,13 @@ import Foundation
 /// - Explizite Zuordnung im Zeitraum gewinnt **immer** gegen die Heuristik,
 ///   auch bei Merchant-/Betrags-Abweichung (User choice wins).
 /// - Ohne explizite Zuordnung im Zeitraum: heuristischer Fallback
-///   (`RecurringPaymentMatcher`, nur mit merchantKey), sonst offen.
+///   (`RecurringPaymentMatcher`: merchantKey, ohne ihn centgenauer Betrag
+///   nah am Termin), sonst offen.
 /// - Der Display-Name fließt nie in das Matching ein (WP4).
 struct RecurringOccurrenceResolver: Sendable {
     struct Result: Sendable, Equatable {
         /// Transaktionen, die im Zeitraum als Zahlung gelten.
         let matchedTransactions: [Transaction]
-        /// `true`, wenn die Zahlung(en) explizit vom Nutzer zugeordnet sind.
-        let isExplicitlyAssigned: Bool
         /// Datum der letzten gültigen Zahlung (über alle Zeiträume).
         let latestOccurrence: Date?
     }
@@ -52,12 +51,11 @@ struct RecurringOccurrenceResolver: Sendable {
             // explizite Nutzer-Entscheidung.
             return Result(
                 matchedTransactions: explicitInPeriod,
-                isExplicitlyAssigned: true,
                 latestOccurrence: explicitInPeriod.last?.displayDate
             )
         }
 
-        // Fallback: Heuristik nur über merchantKey (WP4), nie über Namen.
+        // Fallback: Heuristik, nie über den Display-Namen.
         let heuristic = RecurringPaymentMatcher.matchingTransactions(
             for: commitment,
             in: allTransactions.filter { period.containsHalfOpen($0.displayDate) },
@@ -71,7 +69,6 @@ struct RecurringOccurrenceResolver: Sendable {
 
         return Result(
             matchedTransactions: heuristic,
-            isExplicitlyAssigned: false,
             latestOccurrence: latest ?? heuristic.last?.displayDate
         )
     }

@@ -1,19 +1,14 @@
 import Foundation
 
 struct ImportFile: Sendable, Hashable {
-    let fileName: String?
+    var fileName: String?
     let data: Data
-
-    init(fileName: String? = nil, data: Data) {
-        self.fileName = fileName
-        self.data = data
-    }
 }
 
 struct ImportedTransaction: Sendable, Hashable {
     var externalID: String?
-    var status: TransactionStatus
-    var kind: TransactionKind
+    var status: TransactionStatus = .booked
+    var kind: TransactionKind = .unknown
     var amount: Money
     var bookedAt: Date?
     var authorizedAt: Date?
@@ -44,52 +39,6 @@ struct ImportedTransaction: Sendable, Hashable {
     var counterpartyClass: CounterpartyClass?
     /// Lesbarer Händlername für erkannte Überweisungen („Trade Republic").
     var counterpartyLabel: String?
-
-    init(
-        externalID: String? = nil,
-        status: TransactionStatus = .booked,
-        kind: TransactionKind = .unknown,
-        amount: Money,
-        bookedAt: Date? = nil,
-        authorizedAt: Date? = nil,
-        valueDate: Date? = nil,
-        rawDescription: String? = nil,
-        rawMerchantName: String? = nil,
-        merchantDisplayName: String? = nil,
-        paymentMethod: PaymentMethod? = nil,
-        cryptoAsset: String? = nil,
-        cryptoAmount: Decimal? = nil,
-        cashbackAmount: Decimal? = nil,
-        cashbackCurrency: CurrencyCode? = nil,
-        originalAmount: Decimal? = nil,
-        originalCurrency: CurrencyCode? = nil,
-        suggestedCategoryID: Category.ID? = nil,
-        balanceAfter: Decimal? = nil,
-        counterpartyClass: CounterpartyClass? = nil,
-        counterpartyLabel: String? = nil
-    ) {
-        self.externalID = externalID
-        self.status = status
-        self.kind = kind
-        self.amount = amount
-        self.bookedAt = bookedAt
-        self.authorizedAt = authorizedAt
-        self.valueDate = valueDate
-        self.rawDescription = rawDescription
-        self.rawMerchantName = rawMerchantName
-        self.merchantDisplayName = merchantDisplayName
-        self.paymentMethod = paymentMethod
-        self.cryptoAsset = cryptoAsset
-        self.cryptoAmount = cryptoAmount
-        self.cashbackAmount = cashbackAmount
-        self.cashbackCurrency = cashbackCurrency
-        self.originalAmount = originalAmount
-        self.originalCurrency = originalCurrency
-        self.suggestedCategoryID = suggestedCategoryID
-        self.balanceAfter = balanceAfter
-        self.counterpartyClass = counterpartyClass
-        self.counterpartyLabel = counterpartyLabel
-    }
 }
 
 enum ImportLimits {
@@ -126,10 +75,6 @@ struct ProviderParseResult: Sendable, Equatable {
     var hasStableTransactionIDs = true
     var resolvedPendingCount = 0
     var repeatedRowCount = 0
-
-    static func empty(totalRows: Int = 0) -> ProviderParseResult {
-        ProviderParseResult(totalRows: totalRows, transactions: [], issues: [])
-    }
 }
 
 /// Eine Buchungsart, die das Wörterbuch nicht kennt („Card top-up").

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// WP13: Consumer-tauglicher Icon Picker.
-///
 /// Kuratierte SF-Symbole mit verständlichen deutschen Labels; Nutzer
 /// müssen keine SF-Symbol-Namen kennen. Ein Suchfeld filtert den Katalog.
 struct FinanceIconPicker: View {
@@ -9,7 +7,6 @@ struct FinanceIconPicker: View {
 
     @State private var query = ""
     @State private var showsCatalog = false
-    @State private var popoverAnchor: UUID = UUID()
 
     /// Kuratierter Katalog (Label deutsch, Keywords für die Suche).
     struct CatalogEntry: Identifiable, Hashable {

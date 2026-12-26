@@ -45,41 +45,4 @@ struct ImportBatchProvenanceTests {
         #expect(stored.count == 2)
         #expect(stored.allSatisfy { $0.importBatchID == batch.id })
     }
-
-    @Test("Rollback löscht Transaktionen und Batch, fremde Daten bleiben")
-    func rollbackRemovesOnlyOwnTransactions() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
-        )
-
-        let accountID = UUID()
-
-        let manualTxn = Transaction(
-            accountID: accountID,
-            source: .manual,
-            amount: Money(amount: -1, currency: .eur),
-            bookedAt: Date()
-        )
-        try await dependencies.transactionRepository.upsert([manualTxn])
-
-        let result = try await pipeline.run(ImportFile(fileName: nil, data: sampleCSV), into: accountID)
-        #expect(try await dependencies.transactionRepository.count() == 3)
-
-        let batches = try await dependencies.importBatchRepository.batches()
-        let batchID = batches[0].id
-
-        try await dependencies.transactionRepository.deleteTransactions(importBatchID: batchID)
-        try await dependencies.importBatchRepository.delete(id: batchID)
-
-        let remaining = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        #expect(remaining.count == 1)
-        #expect(remaining.first?.id == manualTxn.id)
-        #expect(try await dependencies.importBatchRepository.batches().isEmpty)
-
-        _ = result
-    }
 }

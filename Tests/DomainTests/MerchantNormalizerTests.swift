@@ -47,26 +47,22 @@ struct MerchantNormalizerTests {
             Merchant(displayName: "Amazon", aliases: ["AMZN MKTP DE"])
         ]
 
-        let byAlias = normalizer.resolve(rawDescriptor: "REWE SAGT DANKE 998171 MUENCHEN", knownMerchants: known)
+        let byAlias = normalizer.resolve(rawDescriptor: "REWE SAGT DANKE 998171 MUENCHEN", index: MerchantKeyIndex(known))
         #expect(byAlias.merchantID == reweID)
         #expect(byAlias.displayName == "REWE")
-        #expect(byAlias.newMerchant == nil)
         #expect(byAlias.merchantToUpsert?.aliases.contains("REWE SAGT DANKE 998171 MUENCHEN") == true)
 
-        let byCanonical = normalizer.resolve(rawDescriptor: "AMZN MKTP DE*99", knownMerchants: known)
+        let byCanonical = normalizer.resolve(rawDescriptor: "AMZN MKTP DE*99", index: MerchantKeyIndex(known))
         #expect(byCanonical.merchantID == known[1].id)
-        #expect(byCanonical.newMerchant == nil)
     }
 
     @Test("Unbekannter Deskriptor erzeugt neuen Merchant-Kandidaten")
     func resolveCreatesNew() {
-        let resolution = normalizer.resolve(rawDescriptor: "Totally New Shop 12", knownMerchants: [])
+        let resolution = normalizer.resolve(rawDescriptor: "Totally New Shop 12", index: MerchantKeyIndex([]))
 
         #expect(resolution.merchantID != nil)
-        #expect(resolution.newMerchant?.displayName != nil)
-        #expect(resolution.displayName == resolution.newMerchant?.displayName)
-        #expect(resolution.merchantToUpsert == resolution.newMerchant)
-        #expect(resolution.newMerchant?.aliases == ["Totally New Shop 12"])
+        #expect(resolution.displayName == resolution.merchantToUpsert?.displayName)
+        #expect(resolution.merchantToUpsert?.aliases == ["Totally New Shop 12"])
     }
 }
 
@@ -111,46 +107,5 @@ struct MerchantPipelineIntegrationTests {
         #expect(mcdonaldsTxns.count == 1)
         #expect(mcdonaldsTxns.allSatisfy { $0.merchantDisplayName == "McDonald's" })
         #expect(stored.allSatisfy { $0.merchantID != nil })
-    }
-
-    @Test("Korrektur erzeugt merchantID-Regel, die auf neue Buchungen desselben Händlers greift")
-    func merchantIDRuleFromCorrection() async throws {
-        let engine = CategoryRuleEngine()
-        let merchantID = UUID()
-
-        var firstPurchase = Transaction(
-            accountID: UUID(),
-            source: .genericCSV,
-            status: .booked,
-            amount: Money(amount: -18.3, currency: .eur),
-            rawMerchantName: "MCDONALDS 155",
-            merchantID: merchantID,
-            merchantDisplayName: "McDonald's"
-        )
-        firstPurchase.categoryID = UUID()
-
-        let rule = CategoryRule.makeFromCorrection(
-            transaction: firstPurchase,
-            categoryID: firstPurchase.categoryID!,
-            existingRules: []
-        )
-
-        guard case .merchantIDEquals(let ruleMerchantID)? = rule?.condition else {
-            Issue.record("Expected merchantIDEquals condition")
-            return
-        }
-        #expect(ruleMerchantID == merchantID)
-
-        var secondPurchase = Transaction(
-            accountID: UUID(),
-            source: .genericCSV,
-            amount: Money(amount: -6.9, currency: .eur),
-            rawMerchantName: "MCDONALDS 999",
-            merchantID: merchantID,
-            merchantDisplayName: "McDonald's"
-        )
-
-        #expect(engine.apply([try #require(rule)], to: &secondPurchase))
-        #expect(secondPurchase.categoryID == firstPurchase.categoryID)
     }
 }

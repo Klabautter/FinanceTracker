@@ -1,61 +1,25 @@
 import Foundation
 @preconcurrency import SwiftData
 
-/// Teil von `PersistenceModelActor` (nach Thema aufgeteilt, Roadmap 7.3).
 extension PersistenceModelActor {
     func loadBudgets() throws -> [Budget] {
         let rows = try modelContext.fetch(FetchDescriptor<SDBudget2Entity>())
-        if !rows.isEmpty {
-            // P2 Sparziele: 1:1-Sidecar joinen (nur Budgets mit Ziel haben
-            // eine Zeile; korrupte Zielbeträge werfen statt 0 zu maskieren).
-            let goals = try modelContext.fetch(FetchDescriptor<SDBudgetGoalEntity>())
-            let goalByBudgetID = Dictionary(
-                uniqueKeysWithValues: goals.map { ($0.budgetID, $0) }
-            )
-            let budgets = try rows.map { row -> Budget in
-                var budget = try row.toDomain()
-                if let goal = goalByBudgetID[row.id] {
-                    budget.targetAmount = try goal.targetAmount()
-                    budget.targetDate = goal.targetDate
-                }
-                return budget
+        guard !rows.isEmpty else { return [] }
+        // Sparziele: 1:1-Sidecar joinen (nur Budgets mit Ziel haben
+        // eine Zeile; korrupte Zielbeträge werfen statt 0 zu maskieren).
+        let goals = try modelContext.fetch(FetchDescriptor<SDBudgetGoalEntity>())
+        let goalByBudgetID = Dictionary(
+            uniqueKeysWithValues: goals.map { ($0.budgetID, $0) }
+        )
+        let budgets = try rows.map { row -> Budget in
+            var budget = try row.toDomain()
+            if let goal = goalByBudgetID[row.id] {
+                budget.targetAmount = try goal.targetAmount()
+                budget.targetDate = goal.targetDate
             }
-            return budgets.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return budget
         }
-
-        // Legacy-Auto-Convert (Milestone F): V1-Budgets (Kategorie+Limit)
-        // einmalig in Budget-2.0-Form übernehmen.
-        let legacy = try modelContext.fetch(FetchDescriptor<SDBudgetEntity>())
-        guard !legacy.isEmpty else { return [] }
-
-        let categories = try modelContext.fetch(FetchDescriptor<SDCategoryEntity>())
-        let namesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
-
-        var converted: [Budget] = []
-        for row in legacy {
-            // Ein korruptes Limit darf das Budget nicht still verwerfen
-            // (die V1-Zeile würde sonst gelöscht): werfen statt `continue`.
-            guard let amount = Decimal.strictPersistence(row.monthlyLimitValue) else {
-                throw PersistenceDecodingError.invalidAmount(field: "legacyBudget.monthlyLimit", raw: row.monthlyLimitValue)
-            }
-            converted.append(Budget(
-                id: row.id,
-                name: namesByID[row.categoryID] ?? "Budget",
-                amount: amount,
-                currency: .eur,
-                categoryIDs: [row.categoryID],
-                enabled: row.enabled
-            ))
-            modelContext.delete(row)
-        }
-
-        for budget in converted {
-            modelContext.insert(SDBudget2Entity(from: budget))
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-        return converted.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return budgets.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     func upsertBudgets(_ budgets: [Budget]) throws {
@@ -79,7 +43,7 @@ extension PersistenceModelActor {
             } else {
                 modelContext.insert(SDBudget2Entity(from: budget))
             }
-            // P2 Sparziel-Sidecar: nur bei gesetztem Ziel persistieren
+            // Sparziel-Sidecar: nur bei gesetztem Ziel persistieren
             // (Ziel gelöscht → Zeile entfernen, kein nil-Geist).
             if budget.targetAmount != nil || budget.targetDate != nil {
                 if let goal = goalsByBudgetID[budget.id] {
@@ -95,29 +59,7 @@ extension PersistenceModelActor {
                 modelContext.delete(goal)
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-    }
-
-    func deleteBudget2(id: UUID) throws {
-        let descriptor2 = FetchDescriptor<SDBudget2Entity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor2) {
-            modelContext.delete(entity)
-        }
-        // P2: Sparziel-Sidecar gehört zum Budget-Scope (keine Orphans).
-        let goalDescriptor = FetchDescriptor<SDBudgetGoalEntity>(
-            predicate: #Predicate { $0.budgetID == id }
-        )
-        for goal in try modelContext.fetch(goalDescriptor) {
-            modelContext.delete(goal)
-        }
-        try deleteBudgetAmountHistory(budgetID: id)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// Die Betragshistorie gehört zum Budget: Zeilen ohne Budget ließen jedes
@@ -131,22 +73,14 @@ extension PersistenceModelActor {
     }
 
     func deleteBudget(id: UUID) throws {
-        // Legacy-Form
-        let legacyDescriptor = FetchDescriptor<SDBudgetEntity>(
+        let descriptor = FetchDescriptor<SDBudget2Entity>(
             predicate: #Predicate { $0.id == id }
         )
-        for entity in try modelContext.fetch(legacyDescriptor) {
+        for entity in try modelContext.fetch(descriptor) {
             modelContext.delete(entity)
         }
 
-        let descriptor2 = FetchDescriptor<SDBudget2Entity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor2) {
-            modelContext.delete(entity)
-        }
-
-        // P2: Sparziel-Sidecar gehört zum Budget-Scope (keine Orphans).
+        // Sparziel-Sidecar gehört zum Budget-Scope (keine Orphans).
         let goalDescriptor = FetchDescriptor<SDBudgetGoalEntity>(
             predicate: #Predicate { $0.budgetID == id }
         )
@@ -155,13 +89,11 @@ extension PersistenceModelActor {
         }
         try deleteBudgetAmountHistory(budgetID: id)
 
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// Löscht eine Kategorie und hängt in EINEM Schreibvorgang alles um, was
-    /// auf sie verweist (Roadmap #50: keine orphaned categoryIDs):
+    /// auf sie verweist (keine orphaned categoryIDs):
     /// Buchungen, Splitzeilen und Fixkosten bekommen `newCategoryID`
     /// (nil = „Ohne Kategorie"), in Budgets wird sie ersetzt bzw. entfernt,
     /// Regeln mit ihr als Ziel entfallen. Ein Verweis ins Leere ließe jedes
@@ -228,11 +160,8 @@ extension PersistenceModelActor {
             modelContext.delete(entity)
         }
 
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
-
 
     func loadTags() throws -> [Tag] {
         let rows = try modelContext.fetch(FetchDescriptor<SDTagEntity>())
@@ -251,9 +180,7 @@ extension PersistenceModelActor {
                 modelContext.insert(SDTagEntity(from: tag))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteTag(id: UUID) throws {
@@ -281,23 +208,10 @@ extension PersistenceModelActor {
                 modelContext.delete(row)
             }
 
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
+            try modelContext.saveIfNeeded()
         } catch {
             modelContext.rollback()
             throw error
-        }
-    }
-
-    /// Entfernt eine tagID aus allen Annotationen (Orphan-Cleanup).
-    /// Fehler beim Laden, Lesen oder Speichern werden weitergereicht statt
-    /// still hängende Tag-IDs zurückzulassen.
-    func removeTagID(_ tagID: UUID, fromAllAnnotations: Bool) throws {
-        guard fromAllAnnotations else { return }
-        try stageTagIDRemovalFromAnnotations(tagID)
-        if modelContext.hasChanges {
-            try modelContext.save()
         }
     }
 
@@ -347,7 +261,7 @@ extension PersistenceModelActor {
             orphans.forEach(modelContext.delete)
             let tagIDs = Set(try modelContext.fetch(FetchDescriptor<SDTagEntity>()).map(\.id))
             let repaired = try stageTagIDRemovalFromTransactions { !tagIDs.contains($0) }
-            if modelContext.hasChanges { try modelContext.save() }
+            try modelContext.saveIfNeeded()
             return orphans.count + repaired
         } catch {
             modelContext.rollback()

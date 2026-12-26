@@ -27,7 +27,7 @@ enum ImportAccountMatcher {
 
     /// Liefert genau dann eine Konto-ID, wenn exakt ein aktives Konto eindeutig
     /// zur Datei passt (zuerst über Endziffern/IBAN, sonst über den Kontonamen).
-    static func matchAccountID(for file: ImportFile, accounts: [Account], statementLines: [String]? = nil,
+    static func matchAccountID(for file: ImportFile, accounts: [Account], statementLines: [String] = [],
                                statedLast4: String? = nil) -> UUID? {
         let active = accounts.filter(\.isActive)
         guard !active.isEmpty else { return nil }
@@ -36,14 +36,7 @@ enum ImportAccountMatcher {
             return matches.count == 1 ? matches.first?.id : nil
         }
 
-        let headerLines: [String]
-        if let statementLines {
-            headerLines = Array(statementLines.prefix(20))
-        } else {
-            headerLines = PDFStatementConverter.isPDF(file.data)
-                ? Array(PDFStatementConverter.textLines(from: file.data).prefix(20)) : []
-        }
-        let searchCorpus = ([file.fileName].compactMap { $0 } + headerLines).joined(separator: " ")
+        let searchCorpus = ([file.fileName].compactMap { $0 } + statementLines.prefix(20)).joined(separator: " ")
         guard !searchCorpus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         // 1. Eindeutiger Treffer über IBAN- oder Karten-Endziffern (4 Ziffern).
@@ -54,7 +47,7 @@ enum ImportAccountMatcher {
                 let context = #"(?i)(?:[*x•]{2,}|ending in|endet auf|karte|card)[\s_:-]*"# + digits + #"(?!\d)"#
                 return searchCorpus.range(of: context, options: .regularExpression) != nil
             }
-            return containsStandaloneDigits(digits, in: searchCorpus)
+            return WalletAccountMatcher.containsStandaloneDigits(digits, in: searchCorpus)
         }
         if last4Matches.count == 1 {
             return last4Matches[0].id
@@ -62,7 +55,7 @@ enum ImportAccountMatcher {
 
         // 2. Eindeutiger Treffer über markante Namensteile des Kontos
         //    (z. B. „Krypto-Karte" ↔ „kryptokarte-statement.pdf").
-        let compactCorpus = compactAlphanumeric(searchCorpus)
+        let compactCorpus = WalletAccountMatcher.compactAlphanumeric(searchCorpus)
         let nameMatches = active.filter { account in
             let tokens = distinctiveNameTokens(for: account.name)
             return tokens.contains { token in
@@ -109,17 +102,6 @@ enum ImportAccountMatcher {
         return nil
     }
 
-    private static func containsStandaloneDigits(_ digits: String, in text: String) -> Bool {
-        let pattern = "(?<!\\d)" + NSRegularExpression.escapedPattern(for: digits) + "(?!\\d)"
-        return text.range(of: pattern, options: .regularExpression) != nil
-    }
-
-    private static func compactAlphanumeric(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .lowercased()
-            .filter { $0.isLetter || $0.isNumber }
-    }
-
     private static let genericAccountWords: Set<String> = [
         "bank", "konto", "giro", "girokonto", "karte", "card", "kredit", "kreditkarte",
         "credit", "debit", "cash", "bargeld", "depot", "tagesgeld", "sparkonto",
@@ -141,7 +123,7 @@ enum ImportAccountMatcher {
                 tokens.append(compact)
             }
         }
-        let whole = compactAlphanumeric(name)
+        let whole = WalletAccountMatcher.compactAlphanumeric(name)
         if whole.count >= 4, !genericAccountWords.contains(whole), !tokens.contains(whole) {
             tokens.append(whole)
         }

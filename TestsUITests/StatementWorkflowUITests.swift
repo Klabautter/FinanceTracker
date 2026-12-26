@@ -1,7 +1,4 @@
 import XCTest
-#if os(macOS)
-import AppKit
-#endif
 
 /// Nur die isolierte Screenshot-Demo liefert gezielt zwei fehlgeschlagene
 /// Zeilen. Der Test liest weder ein echtes Konto noch die persönliche Ablage.
@@ -10,15 +7,7 @@ final class StatementWorkflowUITests: XCTestCase {
     func testHiddenChartAndImportNavigation() {
         continueAfterFailure = false
         #if os(macOS)
-        guard !NSWorkspace.shared.runningApplications.contains(where: {
-            $0.bundleIdentifier == UITestLaunch.bundleID && $0.bundleURL?.path.hasPrefix("/Applications/") == true
-        }) else {
-            XCTFail("Die installierte App läuft. Der Test würde sie beenden.")
-            return
-        }
-        #endif
-
-        #if os(macOS)
+        UITestLaunch.quitDebugInstances()
         let app = UITestLaunch.application()
         #else
         let app = XCUIApplication()

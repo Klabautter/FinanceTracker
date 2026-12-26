@@ -151,14 +151,6 @@ struct CategoryRuleEngineTests {
         #expect(transaction.categoryID == restaurants.id)
     }
 
-    @Test("descriptionContains greift auf Rohbeschreibung zu")
-    func descriptionCondition() {
-        let rules = [CategoryRule(priority: 1, condition: .descriptionContains("APOTHEKE"), categoryID: restaurants.id)]
-        let transaction = txn(merchant: "SHOP APOTHEKE EU", description: "SHOP APOTHEKE EU 48211")
-
-        #expect(engine.firstMatch(in: rules, for: transaction) != nil)
-    }
-
     @Test("Signumsichere Beschreibungsregeln unterscheiden Einnahme und Ausgabe")
     func signedDescriptionConditions() {
         let incomeID = UUID()

@@ -1,9 +1,6 @@
 import Foundation
 
-/// Teil von `TransactionsModel` (nach Thema aufgeteilt, Roadmap 7.3).
 extension TransactionsModel {
-    // MARK: - Bulk Actions
-
     // MARK: - Manuelle Buchungen
 
     /// Nur selbst erfasste Buchungen sind lösch-/änderbar, Bank- und
@@ -32,12 +29,6 @@ extension TransactionsModel {
 
     func isTransferPairLeg(_ transaction: Transaction) -> Bool {
         Self.transferCounterpartExternalID(for: transaction) != nil
-    }
-
-    /// Löscht eine manuelle Buchung (bei Transfers beide Seiten) samt
-    /// Belegen. Ohne Belege ist der Schritt per ⌘Z rückholbar.
-    func deleteManualTransaction(_ transaction: Transaction) async {
-        await deleteManualTransactions([transaction])
     }
 
     /// Die manuell erfassten Buchungen einer Auswahl; Bank- und Importdaten
@@ -236,8 +227,8 @@ extension TransactionsModel {
             let now = Date()
             var changes: [BulkAnnotationChange] = []
             for target in targets {
-                let previous = try await existingAnnotation(for: target)
-                var annotation = try await annotation(for: target)
+                let previous = try await dependencies.transactionAnnotationRepository.annotation(transactionID: target.id)
+                var annotation = previous ?? .legacyFallback(for: target)
                 mutate(&annotation)
                 annotation.updatedAt = now
                 changes.append(BulkAnnotationChange(transaction: target, previous: previous, updated: annotation))

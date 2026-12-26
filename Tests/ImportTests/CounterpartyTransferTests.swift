@@ -80,7 +80,7 @@ struct CounterpartyClassifierTests {
         }
         """
         let dto = try JSONDecoder().decode(EnableBankingTransaction.self, from: Data(json.utf8))
-        let mapped = try #require(EnableBankingBankDataProvider.map(transaction: dto, accountUID: "acc"))
+        let mapped = try #require(EnableBankingBankDataProvider.map(transaction: dto))
         #expect(mapped.counterparty.name == "Bundesagentur")
         #expect(mapped.counterparty.iban == "DE00123456789012345678")
         #expect(mapped.counterparty.bic == "MARKDEF1760")
@@ -123,8 +123,7 @@ struct CounterpartySyncTests {
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(
             institution: provider.stubbedInstitutions[0],
-            providerConnectionID: "cp",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
+            providerConnectionID: "cp"
         )
         return (try await service.sync(connection: connection), connection)
     }
@@ -239,6 +238,30 @@ struct CounterpartySyncTests {
         #expect(stored.first { $0.externalID == "old-3" }?.kind == .income)
     }
 
+    /// Importiert die Gegenbuchung vom 16.09.2026 in ein zweites eigenes Konto.
+    private func importCounterBooking(
+        _ externalID: String, amount: Decimal, text: String, into account: Account, _ dependencies: AppDependencies
+    ) async throws {
+        let incoming = ImportedTransaction(
+            externalID: externalID,
+            amount: Money(amount: amount, currency: .eur),
+            bookedAt: calendar.date(from: DateComponents(year: 2026, month: 9, day: 16)),
+            rawDescription: text,
+            rawMerchantName: text
+        )
+        let pipeline = ImportPipeline(
+            providers: [],
+            transactionRepository: dependencies.transactionRepository,
+            ruleRepository: dependencies.ruleRepository,
+            importBatchRepository: dependencies.importBatchRepository,
+            merchantRepository: dependencies.merchantRepository,
+            categoryRepository: dependencies.categoryRepository
+        )
+        _ = try await pipeline.commitParsedTransactions(
+            [incoming], source: .genericCSV, providerIdentifier: "test", into: account.id
+        )
+    }
+
     @Test("Kommt das Gegenkonto dazu, werden beide Seiten verknüpft und neutral")
     func linkingWhenCounterAccountArrives() async throws {
         let dependencies = try await makeDependencies()
@@ -254,24 +277,7 @@ struct CounterpartySyncTests {
         // Zweites eigenes Konto mit der Gegenbuchung, z. B. per Datei-Import.
         let other = Account(name: "Revolut", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([other])
-        let incoming = ImportedTransaction(
-            externalID: "rev-1",
-            amount: Money(amount: 400, currency: .eur),
-            bookedAt: calendar.date(from: DateComponents(year: 2026, month: 9, day: 16)),
-            rawDescription: "Top-up",
-            rawMerchantName: "Top-up"
-        )
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository
-        )
-        _ = try await pipeline.commitParsedTransactions(
-            [incoming], source: .genericCSV, providerIdentifier: "test", into: other.id
-        )
+        try await importCounterBooking("rev-1", amount: 400, text: "Top-up", into: other, dependencies)
 
         stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
         let out = try #require(stored.first { $0.externalID == "OUT" })
@@ -300,24 +306,7 @@ struct CounterpartySyncTests {
         // Das Broker-Konto kommt per Datei dazu, mit der Gutschrift.
         let broker = Account(name: "Trade Republic", type: .checking, currency: .eur, source: .csvImport)
         try await dependencies.accountRepository.upsert([broker])
-        let incoming = ImportedTransaction(
-            externalID: "tr-1",
-            amount: Money(amount: 1000, currency: .eur),
-            bookedAt: calendar.date(from: DateComponents(year: 2026, month: 9, day: 16)),
-            rawDescription: "Einzahlung",
-            rawMerchantName: "Einzahlung"
-        )
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository
-        )
-        _ = try await pipeline.commitParsedTransactions(
-            [incoming], source: .genericCSV, providerIdentifier: "test", into: broker.id
-        )
+        try await importCounterBooking("tr-1", amount: 1000, text: "Einzahlung", into: broker, dependencies)
 
         stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
         let out = try #require(stored.first { $0.externalID == "BROKER" })
@@ -331,16 +320,6 @@ struct CounterpartySyncTests {
         #expect(CashflowPolicy.shared.contribution(for: into) == .neutral)
         // Das Gehalt in gleicher Höhe bleibt Einnahme.
         #expect(stored.first { $0.externalID == "SALARY" }?.kind == .income)
-    }
-
-    @Test("Personen bekommen keine Händler-Rückfrage")
-    func personNames() {
-        #expect(PersonNameDetector.isPersonName("Anna Schmidt"))
-        #expect(PersonNameDetector.isPersonName("Thomas Weber"))
-        #expect(!PersonNameDetector.isPersonName("Techniker Krankenkasse"))
-        #expect(!PersonNameDetector.isPersonName("Hetzner Online GmbH"))
-        #expect(!PersonNameDetector.isPersonName("Amazon"))
-        #expect(!PersonNameDetector.isPersonName("DB Vertrieb GmbH"))
     }
 
     @Test("Ohne NLTagger-Namensdaten: Vornamen sicher, sonst unbestimmt statt keine Person")
@@ -387,9 +366,6 @@ struct CounterpartySyncTests {
         #expect(PersonNameDetector.classify("Anna Schmidt GmbH", nameTags: { _ in .personalName }) == .notPerson)
         // Ein bekannter Vorname braucht den Tagger nicht.
         #expect(PersonNameDetector.classify("Anna Schmidt", nameTags: { _ in .noPersonalName }) == .person)
-        // Öffentliche API bleibt streng: nur sichere Personen sind Personen.
-        #expect(!PersonNameDetector.isPersonName(""))
-        #expect(!PersonNameDetector.isPersonName("Anna"))
     }
 
     @Test("PayPal-Buchung bekommt den Händler hinter der Zahlung")
@@ -410,28 +386,5 @@ struct CounterpartySyncTests {
         #expect(hetzner.rawMerchantName == "PayPal Europe S.a.r.l. et Cie S.C.A")
         let friend = try #require(stored.first { $0.externalID == "PP-FRIEND" })
         #expect(friend.merchantDisplayName?.localizedCaseInsensitiveContains("PayPal") == true)
-    }
-
-    @Test("Katalog-Rückfill holt den PayPal-Händler für vorhandene Buchungen nach")
-    func payPalBackfill() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
-        try await dependencies.accountRepository.upsert([account])
-        let existing = Transaction(
-            accountID: account.id, source: .openBanking, externalID: "pp-old", kind: .purchase,
-            amount: Money(amount: Decimal(string: "-9.70")!, currency: .eur),
-            rawDescription: "1052096573908/PP.5628.PP/. dm-drogerie markt GmbH + Co. KG, Ihr Einkauf bei dm-drogerie markt",
-            rawMerchantName: "PayPal Europe S.a.r.l. et Cie S.C.A",
-            merchantDisplayName: "PayPal"
-        )
-        try await dependencies.transactionRepository.upsert([existing])
-
-        let defaults = try #require(UserDefaults(suiteName: "paypal-backfill-\(UUID().uuidString)"))
-        await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
-
-        let stored = try #require(await dependencies.transactionRepository.transactions(matching: TransactionQuery()).first)
-        #expect(stored.merchantDisplayName?.localizedCaseInsensitiveContains("dm") == true)
-        #expect(stored.merchantDisplayName?.localizedCaseInsensitiveContains("PayPal") == false)
     }
 }

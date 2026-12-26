@@ -9,11 +9,6 @@ struct SettingsView: View {
     @State private var confirmsDeleteAll = false
     @AppStorage(AppDependencies.baseCurrencyDefaultsKey) private var baseCurrency = CurrencyCode.eur.rawValue
     let dependencies: Dependencies
-    /// P1 UX: Echter Navigations-Link auf Konten & Verbindungen. Hosts mit
-    /// eigener Navigation (z. B. Sidebar-Steuerung) übergeben einen
-    /// Callback; ohne Callback fällt die Sektion auf einen internen
-    /// `NavigationLink` zurück (iOS-Tab bzw. macOS-Settings-Fenster).
-    var onShowAccounts: (() -> Void)?
     /// Plattform-Zusatz unter „Allgemein“, z. B. Updates (macOS).
     var updatesContent: AnyView?
     @State private var model: SettingsModel
@@ -25,7 +20,6 @@ struct SettingsView: View {
     @State private var exportErrorMessage: String?
     /// Bestätigung nach erfolgreichem Speichern (Dateiname, kein Pfad).
     @State private var exportSuccessMessage: String?
-    /// WP30 (§210): Große Exporte zeigen Fortschritt statt stiller Blockade.
     @State private var showsBackupImporter = false
     @State private var showsRestoreConfirmation = false
     /// Dialog zum Erstellen eines Backups oder Öffnen eines geschützten.
@@ -33,9 +27,8 @@ struct SettingsView: View {
     /// Das Backup ist fertig; der Speichern-Dialog folgt, sobald der
     /// Backup-Dialog geschlossen ist.
     @State private var exportsAfterBackupSheet = false
-    init(dependencies: Dependencies, onShowAccounts: (() -> Void)? = nil, updatesContent: AnyView? = nil) {
+    init(dependencies: Dependencies, updatesContent: AnyView? = nil) {
         self.dependencies = dependencies
-        self.onShowAccounts = onShowAccounts
         self.updatesContent = updatesContent
         _model = State(initialValue: SettingsModel(dependencies: dependencies))
     }
@@ -301,47 +294,29 @@ struct SettingsView: View {
             }
 
             settingsSection(String(localized: "Datenquellen", comment: "Settings-Sektion: Datenquellen")) {
-                // P1 UX: Echter Navigations-Link auf Konten & Verbindungen
-                // statt reiner Label-Sektion.
-                if let onShowAccounts {
-                    Button(action: onShowAccounts) {
-                        HStack {
-                            Label("Konten", systemImage: "building.columns")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(AppTypography.metadata)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Konten und Verbindungen öffnen")
-                    .accessibilityIdentifier("settings-show-accounts")
-                } else {
-                    NavigationLink {
-                        AccountsView(dependencies: dependencies, pendingRoute: .constant(nil))
-                    } label: {
-                        #if os(macOS)
-                        // Ganze Zeile mit Pfeil statt eines kleinen Knopfs,
-                        // dem man das Ziel nicht ansieht.
-                        HStack {
-                            Label("Konten und Verbindungen", systemImage: "building.columns")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(AppTypography.metadata)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                        #else
-                        Label("Konten", systemImage: "building.columns")
-                        #endif
-                    }
+                NavigationLink {
+                    AccountsView(dependencies: dependencies, pendingRoute: .constant(nil))
+                } label: {
                     #if os(macOS)
-                    .buttonStyle(.plain)
+                    // Ganze Zeile mit Pfeil statt eines kleinen Knopfs,
+                    // dem man das Ziel nicht ansieht.
+                    HStack {
+                        Label("Konten und Verbindungen", systemImage: "building.columns")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(AppTypography.metadata)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                    #else
+                    Label("Konten", systemImage: "building.columns")
                     #endif
-                    .accessibilityLabel("Konten und Verbindungen öffnen")
-                    .accessibilityIdentifier("settings-show-accounts")
                 }
+                #if os(macOS)
+                .buttonStyle(.plain)
+                #endif
+                .accessibilityLabel("Konten und Verbindungen öffnen")
+                .accessibilityIdentifier("settings-show-accounts")
                 Toggle(isOn: $model.automaticBankSyncEnabled) {
                     Text("Banken automatisch abrufen")
                         .frame(maxWidth: .infinity, alignment: .leading)

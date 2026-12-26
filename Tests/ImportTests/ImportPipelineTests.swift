@@ -46,32 +46,9 @@ struct ImportPipelineTests {
         #expect(secondRun.importedCount == 0)
         #expect(secondRun.duplicateCount == 3)
         #expect(try await dependencies.transactionRepository.count() == 3)
+        #expect(try await pipeline.prepare(file, into: accountID).isExactFileReplay == false)
     }
 
-    @Test("Geänderte Zeile wird neu importiert, unveränderte übersprungen")
-    func reimportsChangedRows() async throws {
-        let dependencies = try makeDependencies()
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository
-        )
-        let accountID = UUID()
-
-        _ = try await pipeline.run(ImportFile(fileName: nil, data: sampleCSV), into: accountID)
-
-        let modifiedCSV = Data("""
-        Date,Memo,Merchant,Amount,Currency
-        2026-08-05,Coffee,COFFEE SHOP,-5.40,EUR
-        2026-08-06,Groceries,GROCER MART,-99.99,EUR
-        2026-08-08,New Row,NEW MERCHANT,-1.00,EUR
-        """.utf8)
-
-        let result = try await pipeline.run(ImportFile(fileName: nil, data: modifiedCSV), into: accountID)
-
-        #expect(result.importedCount == 2)
-        #expect(result.duplicateCount == 1)
-        #expect(result.failedCount == 0)
-    }
     @Test("Kaputte Zeilen werden gezählt statt still verworfen")
     func countsUnparseableRowsAsIssues() async throws {
         let dependencies = try makeDependencies()
@@ -164,34 +141,6 @@ struct ImportPipelineTests {
 
         let others = stored.filter { $0.effectiveMerchantName != "COFFEE SHOP" }
         #expect(others.allSatisfy { $0.categoryID == nil })
-    }
-
-    @Test("Import ohne Kategorie-Repository wendet vorhandene Regeln weiterhin an")
-    func appliesRulesWithoutCategoryRepository() async throws {
-        let dependencies = try makeDependencies()
-        let categoryID = UUID()
-        try await dependencies.ruleRepository.upsert([
-            CategoryRule(
-                priority: 1,
-                condition: .merchantContains("COFFEE SHOP"),
-                categoryID: categoryID
-            )
-        ])
-        let pipeline = ImportPipeline(
-            providers: [GenericCSVProvider(fallbackCurrency: .eur)],
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            categoryRepository: nil
-        )
-
-        _ = try await pipeline.run(
-            ImportFile(fileName: nil, data: sampleCSV),
-            into: UUID()
-        )
-
-        let stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        let coffee = try #require(stored.first { $0.effectiveMerchantName == "COFFEE SHOP" })
-        #expect(coffee.categoryID == categoryID)
     }
 
     @Test("Import leitet den Typ aus dem Betragssignal ab statt Unbekannt zu persistieren")

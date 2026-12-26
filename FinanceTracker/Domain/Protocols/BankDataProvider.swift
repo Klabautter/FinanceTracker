@@ -3,8 +3,6 @@ import Foundation
 struct BankInstitution: Sendable, Hashable, Identifiable {
     let id: String
     let name: String
-    let bic: String?
-    let transactionTotalDays: Int?
     /// Logo der Bank, wenn der Anbieter eins nennt.
     var logoURL: URL? = nil
 }

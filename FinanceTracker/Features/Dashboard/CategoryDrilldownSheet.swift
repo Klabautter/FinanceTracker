@@ -10,37 +10,14 @@ struct DrilldownRowAmounts: Equatable, Sendable {
 /// stabiler Identifier), rekursive Descendants, scoped Query mit
 /// Pagination statt Full-History-Load und sichtbarem Fehler-State.
 struct CategoryDrilldownSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     let categoryName: String
-    let dateInterval: DateInterval
-    let currency: CurrencyCode
     @Environment(\.dismiss) private var dismiss
 
-    private let dependencies: Dependencies
+    private let dependencies: AppDependencies
     @State private var selectedTransaction: Transaction?
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var model: CategoryDrilldownModel
-
-    /// Eine einzelne Kategorie (`nil` = „Ohne Kategorie“).
-    init(
-        categoryID: UUID?,
-        categoryName: String,
-        dateInterval: DateInterval,
-        currency: CurrencyCode,
-        dependencies: Dependencies,
-        scope: AnalyticsScope? = nil
-    ) {
-        self.init(
-            categoryIDs: [categoryID],
-            categoryName: categoryName,
-            dateInterval: dateInterval,
-            currency: currency,
-            dependencies: dependencies,
-            scope: scope
-        )
-    }
 
     /// Mehrere Kategorien auf einmal, etwa der Sammelposten „Weitere
     /// Kategorien“. `nil` in der Liste steht für „Ohne Kategorie“ und wird
@@ -50,15 +27,13 @@ struct CategoryDrilldownSheet: View {
         categoryName: String,
         dateInterval: DateInterval,
         currency: CurrencyCode,
-        dependencies: Dependencies,
+        dependencies: AppDependencies,
         scope: AnalyticsScope? = nil,
         kind: CategoryDrilldownModel.Kind = .categories,
         converter: CurrencyConverter? = nil
     ) {
         self.dependencies = dependencies
         self.categoryName = categoryName
-        self.dateInterval = dateInterval
-        self.currency = currency
         _model = State(initialValue: CategoryDrilldownModel(
             categoryIDs: categoryIDs,
             dateInterval: dateInterval,
@@ -104,16 +79,7 @@ struct CategoryDrilldownSheet: View {
         #endif
         .task(id: model.dataRevision) { await model.reloadIfNeeded() }
         .sheet(item: $selectedTransaction) { transaction in
-            // Hosts pass the live composition through their capability existential.
-            if let appDependencies = dependencies as? AppDependencies {
-                TransactionDetailSheet(transactionID: transaction.id, dependencies: appDependencies)
-            } else {
-                EmptyStateView(
-                    title: String(localized: "Transaktionsdetails"),
-                    message: String(localized: "Transaktionsdetails sind in dieser Vorschau nicht verfügbar."),
-                    systemImage: "doc.text.magnifyingglass"
-                )
-            }
+            TransactionDetailSheet(transactionID: transaction.id, dependencies: dependencies)
         }
     }
 
@@ -144,7 +110,7 @@ struct CategoryDrilldownSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(AppPalette.plainCanvas)
+            .background(AppPalette.canvas)
         } else {
             transactionForm
         }
@@ -235,7 +201,6 @@ struct CategoryDrilldownSheet: View {
 @MainActor
 @Observable
 final class CategoryDrilldownModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     /// Gewählte Kategorien wie übergeben (`nil` = „Ohne Kategorie“).
@@ -307,24 +272,6 @@ final class CategoryDrilldownModel {
     private(set) var actionError: String?
     private(set) var isLoadingPage = false
     var isLoading: Bool { loadState.isLoading }
-
-    convenience init(
-        categoryID: UUID?,
-        dateInterval: DateInterval,
-        currency: CurrencyCode,
-        dependencies: Dependencies,
-        pageSize: Int = 300,
-        scope: AnalyticsScope? = nil
-    ) {
-        self.init(
-            categoryIDs: [categoryID],
-            dateInterval: dateInterval,
-            currency: currency,
-            dependencies: dependencies,
-            pageSize: pageSize,
-            scope: scope
-        )
-    }
 
     init(
         categoryIDs: [UUID?],

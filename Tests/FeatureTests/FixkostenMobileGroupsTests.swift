@@ -46,46 +46,19 @@ struct FixkostenMobileGroupsTests {
         let groups = FixkostenPresentation.mobileGroups(rows: rows, upcoming: upcoming, now: Self.now, calendar: Self.calendar)
         #expect(groups.map(\.group) == [.overdue])
     }
+}
 
-    @Test("Plan bündelt Zahlungen desselben Tages und stellt Überfälliges voran")
-    func planUpcomingSectionsGroupSameDayAndOverdue() {
-        let overdueBill = RecurringCommitment(name: "Strom", expectedAmount: 80)
-        let rent = RecurringCommitment(name: "Miete", expectedAmount: 985)
-        let salary = RecurringCommitment(name: "Gehalt", direction: .income, expectedAmount: 2850)
-        let streaming = RecurringCommitment(name: "Abo", expectedAmount: 15)
-
-        let first = Self.day(1)
-        let afternoon = Self.calendar.date(byAdding: .hour, value: 15, to: first)!
-        let fifth = Self.day(5)
-        let earlier = Self.day(10, month: 11)
-
-        let rows = [
-            FixkostenOverviewRow(commitment: overdueBill, isPaid: false, nextDate: earlier),
-            FixkostenOverviewRow(commitment: rent, isPaid: false, nextDate: first),
-            FixkostenOverviewRow(commitment: salary, isPaid: false, nextDate: afternoon),
-            FixkostenOverviewRow(commitment: streaming, isPaid: false, nextDate: fifth)
-        ]
-        let upcoming = [
-            FixkostenModel.UpcomingEntry(commitment: overdueBill, scheduledDate: earlier, isOverdue: true),
-            FixkostenModel.UpcomingEntry(commitment: rent, scheduledDate: first),
-            FixkostenModel.UpcomingEntry(commitment: salary, scheduledDate: afternoon),
-            FixkostenModel.UpcomingEntry(commitment: streaming, scheduledDate: fifth)
-        ]
-
-        let sections = FixkostenPresentation.planUpcomingSections(
-            rows: rows,
-            upcoming: upcoming,
-            limit: 6,
-            now: Self.now,
-            calendar: Self.calendar
-        )
-
-        #expect(sections.count == 3)
-        #expect(sections[0].kind == .overdue)
-        #expect(sections[0].items.map(\.row.name) == ["Strom"])
-        #expect(sections[1].kind == .day(Self.calendar.startOfDay(for: first)))
-        #expect(sections[1].items.map(\.row.name) == ["Miete", "Gehalt"])
-        #expect(sections[2].kind == .day(Self.calendar.startOfDay(for: fifth)))
-        #expect(sections[2].items.map(\.row.name) == ["Abo"])
+extension FixkostenOverviewRow {
+    /// Zeile mit einem Termin, der bezahlt oder noch offen ist.
+    init(commitment: RecurringCommitment, isPaid: Bool, nextDate: Date?) {
+        let date = nextDate ?? Date(timeIntervalSince1970: 0)
+        self.init(commitment: commitment, resolution: RecurringOccurrenceResolution(scheduled: [
+            ScheduledRecurringOccurrence(
+                id: RecurringOccurrenceKey(commitmentID: commitment.id, scheduledDate: date),
+                commitmentID: commitment.id, scheduledDate: date,
+                expectedAmount: commitment.expectedAmount, currency: commitment.currency,
+                matchedTransactionID: isPaid ? UUID() : nil, matchOrigin: isPaid ? .heuristicMatch : .open
+            )
+        ]), nextDate: nextDate)
     }
 }

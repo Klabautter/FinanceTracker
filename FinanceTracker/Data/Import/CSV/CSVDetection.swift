@@ -56,17 +56,4 @@ enum CSVDetection {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
-
-    static func normalizedHeaders(_ headers: [String]) -> [String] {
-        headers.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-                .lowercased()
-        }
-    }
-
-    static func containsAll(_ headers: [String], required: Set<String>) -> Bool {
-        let normalized = Set(normalizedHeaders(headers))
-        return required.isSubset(of: normalized)
-    }
 }

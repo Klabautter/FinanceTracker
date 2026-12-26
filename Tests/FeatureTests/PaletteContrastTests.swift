@@ -49,13 +49,4 @@ struct PaletteContrastTests {
         #expect(try hex(light) == AppPaletteValues.accent.light)
         #expect(try hex(dark) == AppPaletteValues.accent.dark)
     }
-
-    @Test("Prognoselinie im Diagramm hält 3 : 1 auf Karte und Arbeitsfläche")
-    func chartLineMeetsGraphicsContrast() {
-        let line = AppPaletteValues.chartForecast
-        for surface in [AppPaletteValues.card, AppPaletteValues.canvas] {
-            #expect(AppPaletteValues.contrast(line.light, surface.light) >= 3)
-            #expect(AppPaletteValues.contrast(line.dark, surface.dark) >= 3)
-        }
-    }
 }

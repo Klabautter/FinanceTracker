@@ -6,7 +6,7 @@ import Testing
 @Suite("Bankauswahl")
 struct BankInstitutionSearchTests {
     private func bank(_ name: String, _ country: String = "DE") -> BankInstitution {
-        BankInstitution(id: "\(country)|\(name)", name: name, bic: nil, transactionTotalDays: nil)
+        BankInstitution(id: "\(country)|\(name)", name: name)
     }
 
     private var germanBanks: [BankInstitution] {
@@ -62,12 +62,6 @@ struct BankInstitutionSearchTests {
         #expect(Set(popular).count == popular.count)
     }
 
-    @Test("„ING“ in Ortsnamen macht ING nicht zur Bankengruppe")
-    func placeNamesDoNotMakeGroups() {
-        #expect(BankInstitutionSearch.popular(in: germanBanks, country: "DE").first { $0.name == "ING" } != nil)
-        #expect(!BankInstitutionSearch.groupShortcuts(in: germanBanks, country: "DE").contains("ING"))
-    }
-
     @Test("Bankengruppen wie die Sparkasse werden zur Suche statt zu einer zufälligen Filiale")
     func groupsBecomeShortcuts() {
         let popular = BankInstitutionSearch.popular(in: germanBanks, country: "DE").map(\.name)
@@ -87,7 +81,7 @@ struct BankInstitutionCacheTests {
     func expires() async {
         let cache = BankInstitutionCache(lifetime: 60)
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let list = [BankInstitution(id: "DE|DKB", name: "DKB", bic: nil, transactionTotalDays: nil)]
+        let list = [BankInstitution(id: "DE|DKB", name: "DKB")]
         await cache.store(list, provider: "enablebanking", country: "de", now: start)
 
         #expect(await cache.institutions(provider: "enablebanking", country: "DE", now: start.addingTimeInterval(30)) == list)

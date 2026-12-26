@@ -1,6 +1,5 @@
 import Foundation
 
-/// Budget 2.0 (Roadmap #96–100).
 struct Budget: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
 
@@ -124,8 +123,6 @@ struct Budget: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-/// Budget-Zeitraum (#97). Salary-Cycle ist vorbereitet und wird mit
-/// Recurring Income (#117) aktiv.
 enum BudgetPeriodPolicy: Hashable, Codable, Sendable {
     case calendarMonth(startDay: Int)
     case salaryCycle(recurringIncomeID: UUID)
@@ -156,18 +153,13 @@ struct BudgetFormEdit: Sendable {
         var budget = existing ?? Budget(
             name: name,
             amount: amount,
-            currency: baseCurrency,
-            categoryIDs: categoryIDs,
-            rolloverPolicy: rolloverAccumulate ? .accumulate : .reset
+            currency: baseCurrency
         )
         budget.updatedAt = Date()
         budget.periodPolicy = periodPolicy
         budget.name = name
         budget.systemIconName = systemIconName
         budget.amount = amount
-        if existing == nil {
-            budget.currency = baseCurrency
-        }
         budget.categoryIDs = categoryIDs
         budget.rolloverPolicy = rolloverAccumulate ? .accumulate : .reset
         return budget

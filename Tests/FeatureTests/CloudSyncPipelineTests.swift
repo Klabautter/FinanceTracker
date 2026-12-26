@@ -6,9 +6,11 @@ import Testing
 
 /// Simuliert eine private CloudKit-Datenbank im Speicher. Der Server sieht
 /// ausschließlich `EncryptedSyncRecord`s – niemals Klartext.
-private actor InMemoryCloudRelay {
+actor InMemoryCloudRelay {
     private var records: [SyncRecordID: EncryptedSyncRecord] = [:]
     private var tombstones: [SyncRecordID: Date] = [:]
+
+    var recordIDs: Set<SyncRecordID> { Set(records.keys) }
 
     func allEncryptedBlobs() -> [Data] {
         records.values.flatMap { record -> [Data] in
@@ -78,7 +80,7 @@ private actor InMemoryCloudRelay {
     }
 }
 
-private actor RelayDeviceTransport: CloudSyncTransporting {
+actor RelayDeviceTransport: CloudSyncTransporting {
     private let relay: InMemoryCloudRelay
     private var availability: CloudSyncAvailability
     private var seenByDevice: [SyncRecordID: Date] = [:]
@@ -156,7 +158,7 @@ struct CloudSyncPipelineTests {
         return (dependencies, engine, attachmentsDir, transport)
     }
 
-    @Test("Zwei Geräte (Mac ↔ iPhone) synchronisieren verschlüsselt inkl. Belegdateien, Updates und Löschungen")
+    @Test("Zwei Geräte (Mac ↔ iPhone) synchronisieren verschlüsselt inkl. Belegdateien, neuer Buchungen und Löschungen")
     func twoWayEncryptedSyncBetweenDevices() async throws {
         let relay = InMemoryCloudRelay()
         let sharedKeyStore = InMemorySyncKeyStore()
@@ -218,7 +220,7 @@ struct CloudSyncPipelineTests {
         try await mac.dependencies.accountRepository.saveReportedBalance(balance, accountID: account.id)
         try await mac.dependencies.transactionRepository.upsert([txn])
         try await mac.dependencies.transactionAnnotationRepository.upsert([annotation])
-        try await mac.dependencies.transactionSplitRepository.upsert([splitA, splitB])
+        try await mac.dependencies.transactionSplitRepository.replaceAll([splitA, splitB])
         try await mac.dependencies.transactionAttachmentRepository.add(attachment)
 
         // Mac synct hoch
@@ -256,7 +258,7 @@ struct CloudSyncPipelineTests {
         let decryptedReceipt = try iphoneAttachmentService.data(forRelativePath: storedReceipt.relativePath)
         #expect(decryptedReceipt == receiptBytes)
 
-        // 3. iPhone importiert neue Karten-Buchung, ändert die Notiz und löscht die alte Buchung.
+        // 3. iPhone importiert eine neue Karten-Buchung und löscht die alte.
         let cardTxn = Transaction(
             accountID: account.id,
             source: .genericCSV,
@@ -322,8 +324,8 @@ struct CloudSyncPipelineTests {
         #expect(iphonePreferences.plannedSpending == nil)
 
         // Danach bewegt sich nichts mehr.
-        #expect(try await mac.engine.synchronize().hasChanges == false)
-        #expect(try await iphone.engine.synchronize().hasChanges == false)
+        #expect(try await mac.engine.synchronize() == SyncSummary())
+        #expect(try await iphone.engine.synchronize() == SyncSummary())
     }
 
     @Test("Planbetrag auf beiden Geräten festgelegt: der spätere gilt, egal wer zuerst abgleicht", arguments: [true, false])
@@ -558,7 +560,7 @@ struct CloudSyncPipelineTests {
     }
 
     @Test("Pull-to-Refresh und Bank-Aktualisierung bleiben ohne aktiviertes iCloud-Sync fehlerfrei und still")
-    func syncIfEnabledAndSyncWithBanksAreSilentNoOpWhenDisabled() async throws {
+    func syncNowAndSyncWithBanksAreSilentNoOpWhenDisabled() async throws {
         let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let device = try makeDevice(
@@ -573,7 +575,7 @@ struct CloudSyncPipelineTests {
         #expect(!coordinator.isEnabled)
         #expect(coordinator.status == .disabled)
 
-        await coordinator.syncIfEnabled(dependencies: device.dependencies)
+        await coordinator.syncNow(dependencies: device.dependencies)
         #expect(coordinator.status == .disabled)
 
         await coordinator.syncWithBanks(trigger: .manual, dependencies: device.dependencies)
@@ -660,8 +662,8 @@ struct CloudSyncPipelineTests {
         #expect(try await iphone.dependencies.accountRepository.accounts().map(\.name) == ["Giro"])
     }
 
-    @Test("syncIfEnabled holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")
-    func syncIfEnabledPullsRemoteChangesWhenEnabled() async throws {
+    @Test("syncNow holt bei aktiviertem iCloud-Sync neue Daten vom anderen Gerät ab")
+    func syncNowPullsRemoteChangesWhenEnabled() async throws {
         let relay = InMemoryCloudRelay()
         let sharedKeyStore = InMemorySyncKeyStore()
         let mac = try makeDevice(relay: relay, keyStore: sharedKeyStore)
@@ -680,7 +682,7 @@ struct CloudSyncPipelineTests {
         let syncedBefore = try await iphone.dependencies.accountRepository.accounts()
         #expect(syncedBefore.count == 1)
 
-        // Mac legt weitere Buchung an; iPhone zieht sie über syncIfEnabled (Pull-to-Refresh) nach.
+        // Mac legt weitere Buchung an; iPhone zieht sie über syncNow (Pull-to-Refresh) nach.
         let txn = Transaction(
             accountID: account.id,
             source: .manual,
@@ -693,7 +695,7 @@ struct CloudSyncPipelineTests {
         try await mac.dependencies.transactionRepository.upsert([txn])
         _ = try await mac.engine.synchronize()
 
-        await iphoneCoordinator.syncIfEnabled(dependencies: iphone.dependencies)
+        await iphoneCoordinator.syncNow(dependencies: iphone.dependencies)
         let iphoneTxns = try await iphone.dependencies.transactionRepository.transactions(matching: TransactionQuery())
         #expect(iphoneTxns.map(\.id) == [txn.id])
     }

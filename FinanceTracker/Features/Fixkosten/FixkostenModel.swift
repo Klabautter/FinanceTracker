@@ -1,11 +1,10 @@
 import Foundation
 
-/// Fixkosten & Abos (Roadmap #105–119): persistente Commitments +
-/// Detector-Suggestions (bestätigen/ablehnen) + Paid-Status.
+/// Wiederkehrende Zahlungen: gespeicherte Zahlungspläne, erkannte
+/// Vorschläge und der Zahlungsstatus im laufenden Monat.
 @MainActor
 @Observable
 final class FixkostenModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUserDefaults
 
     let dependencies: Dependencies
@@ -36,18 +35,8 @@ final class FixkostenModel {
     }
     private var accountsByID: [UUID: Account] = [:]
     private var categoriesByID: [UUID: Category] = [:]
-    /// WP7: Anzahl bezahlter Occurrences im aktuellen Zeitraum.
-    private(set) var paidTransactionCounts: [UUID: Int] = [:]
-    /// WP5/WP7: Wie viele Zahlungen explizit vom Nutzer zugeordnet sind.
-    private(set) var explicitOccurrenceCounts: [UUID: Int] = [:]
-    /// WP5: Datum der letzten gültigen Zahlung.
     private(set) var latestOccurrenceDates: [UUID: Date] = [:]
     private(set) var nextExpectedDates: [UUID: Date] = [:]
-    /// Fixkosten, deren Konto gelöscht ist und die sich keinem anderen
-    /// Konto eindeutig zuordnen lassen.
-    private(set) var orphanedCommitmentIDs: Set<RecurringCommitment.ID> = []
-    /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
-    /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
 
@@ -56,12 +45,9 @@ final class FixkostenModel {
     }
     var isLoading: Bool { loadState.isLoading }
 
-    /// WP7: Occurrence-Resolution pro Commitment (aktueller Zeitraum):
-    /// Quelle für Summary und UI-Paid-Status (§59/§60).
+    /// Aufgelöste Termine je Zahlungsplan im laufenden Monat.
     private(set) var currentPeriodResolutions: [UUID: RecurringOccurrenceResolution] = [:]
 
-    /// Dismissed Suggestions (Roadmap #111/#119): konsistent mit der
-    /// Analytics-Recurring-UI über AppStorage.
     @ObservationIgnored private var dismissedKeys: Set<String> = []
 
     var dataRevision: Int { dependencies.changeTracker.revision }
@@ -76,25 +62,10 @@ final class FixkostenModel {
         self.currentDate = currentDate
     }
 
-    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
-    @ObservationIgnored private var reloadRequested = false
+    private let loader = CoalescedLoader()
 
     func load() async {
-        guard !isLoading else {
-            reloadRequested = true
-            return
-        }
-        loadState = .loading
-        var failure: String?
-        defer { loadState = failure.map { .failed($0) } ?? .loaded }
-        reloadRequested = false
-        failure = await loadOnce()
-        while reloadRequested {
-            reloadRequested = false
-            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
-            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
-            failure = await Task { await self.loadOnce() }.value
-        }
+        await loader.run(loadOnce) { loadState = $0 }
     }
 
     private func loadOnce() async -> String? {
@@ -106,11 +77,11 @@ final class FixkostenModel {
             // Erst verwaiste Fixkosten (Konto gelöscht) aufs verbleibende
             // Konto umhängen, sonst fehlen ihre Zahlungen und der Händler
             // wird erneut vorgeschlagen.
-            orphanedCommitmentIDs = try await RelinkOrphanedCommitments(
+            try await RelinkOrphanedCommitments(
                 commitmentRepository: dependencies.recurringCommitmentRepository,
                 accountRepository: dependencies.accountRepository,
                 transactionRepository: dependencies.transactionRepository
-            ).run().orphanedIDs
+            ).run()
 
             async let commitmentsTask = dependencies.recurringCommitmentRepository.commitments()
             async let allTransactionsTask = dependencies.transactionRepository.transactions(
@@ -134,8 +105,7 @@ final class FixkostenModel {
             )
             let allOccurrences = try await occurrencesTask
 
-            // WP7: Occurrence-Level-Resolution: geplante Vorkommen werden
-            // einzeln aufgelöst (explizit → heuristisch → offen).
+            // Jeder Termin einzeln: explizit → heuristisch → offen.
             let resolver = RecurringOccurrenceResolver()
             let occurrencesByCommitment = Dictionary(grouping: allOccurrences, by: \.commitmentID)
             let currentPeriod = currentMonthInterval()
@@ -144,23 +114,11 @@ final class FixkostenModel {
                 calendar: Calendar.current
             )
 
-            paidTransactionCounts = [:]
-            explicitOccurrenceCounts = [:]
             latestOccurrenceDates = [:]
             nextExpectedDates = [:]
             currentPeriodResolutions = [:]
 
             for commitment in commitments {
-                let result = resolver.resolve(
-                    commitment: commitment,
-                    explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
-                    allTransactions: historyTransactions,
-                    period: currentPeriod
-                )
-                paidTransactionCounts[commitment.id] = result.matchedTransactions.count
-                explicitOccurrenceCounts[commitment.id] = result.isExplicitlyAssigned
-                    ? result.matchedTransactions.count
-                    : 0
                 // Die letzte reale Zahlung liegt meist im Vormonat: Sie wird
                 // über denselben Rückblick gesucht wie in der Übersicht, nicht
                 // nur im laufenden Monat. Sonst hängen die Termine hier am
@@ -184,7 +142,6 @@ final class FixkostenModel {
                     nextExpectedDates[commitment.id] = commitment.nextExpectedDate
                 }
 
-                // WP7: Occurrence-Resolution für die Summary (§59).
                 currentPeriodResolutions[commitment.id] = resolver.resolveOccurrences(
                     commitment: commitment,
                     explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
@@ -331,25 +288,16 @@ final class FixkostenModel {
 
     // MARK: - Kennzahlen (#113 / WP6)
 
-    /// WP6: Fachlich korrekte Summary über den RecurringSummaryCalculator.
-    /// Basis-Summen nur in Base Currency; Fremdwährungen separat.
+    /// Summen nur in der Basiswährung; Fremdwährungen stehen separat.
     private(set) var summary = RecurringSummaryCalculator.Summary(
         expenseMonthlyEquivalent: 0,
-        expenseDueInPeriod: 0,
         openDueInPeriod: 0,
         incomeMonthlyEquivalent: 0,
-        incomeDueInPeriod: 0,
-        foreignExpense: [],
-        foreignIncome: [],
-        currenciesWithoutPlan: []
+        foreignCurrencies: []
     )
 
-    /// Kompatibilitäts-Property für die UI: „Ø monatlich“ (Ausgaben,
-    /// Base Currency).
+    /// „Ø monatlich“ (Ausgaben, Basiswährung).
     var monthlyTotal: Decimal { summary.expenseMonthlyEquivalent }
-
-    /// „Fällig in dieser Periode“ (Ausgaben, Base Currency).
-    var dueInPeriodTotal: Decimal { summary.expenseDueInPeriod }
 
     /// „Noch offen“ in dieser Periode (fällig und nicht bezahlt).
     var openTotal: Decimal { summary.openDueInPeriod }
@@ -357,9 +305,7 @@ final class FixkostenModel {
     /// „Ø monatlich“ der wiederkehrenden Einnahmen (Base Currency).
     var incomeTotal: Decimal { summary.incomeMonthlyEquivalent }
 
-    /// WP7 (§53): „Kommende Zahlungen" ist occurrence-basiert: ein
-    /// wöchentliches Commitment erscheint pro geplantem Termin, nicht
-    /// pauschal als ganzes Commitment.
+    /// Ein Eintrag je geplantem Termin, nicht je Zahlungsplan.
     struct UpcomingEntry: Identifiable, Equatable {
         let commitment: RecurringCommitment
         let scheduledDate: Date
@@ -423,15 +369,10 @@ final class FixkostenModel {
 
     private func recomputeSummary() {
         let calculator = RecurringSummaryCalculator()
-        // WP7 (§59): Summary konsumiert die Occurrence-Resolutions statt
-        // eines groben Commitment-Level-Paid-Flags.
         summary = calculator.summary(
             commitments: commitments,
-            latestOccurrences: latestOccurrenceDates,
             resolutions: currentPeriodResolutions,
-            period: currentMonthInterval(),
-            baseCurrency: dependencies.baseCurrency,
-            calendar: Calendar.current
+            baseCurrency: dependencies.baseCurrency
         )
     }
 
@@ -447,13 +388,8 @@ final class FixkostenModel {
     }
 
     private func currentMonthInterval() -> DateInterval {
-        let calendar = Calendar.current
-        let now = currentDate()
-        if let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)),
-           let end = calendar.date(byAdding: .month, value: 1, to: start) {
-            return DateInterval(start: start, end: end)
-        }
-        return DateInterval(start: .distantPast, end: .distantFuture)
+        Calendar.current.dateInterval(of: .month, for: currentDate())
+            ?? DateInterval(start: .distantPast, end: .distantFuture)
     }
 
     private func last12MonthsQuery() -> TransactionQuery {

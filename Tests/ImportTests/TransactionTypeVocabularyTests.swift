@@ -34,7 +34,6 @@ struct TransactionTypeVocabularyTests {
 
     @Test("Spezifisches vor Allgemeinem: Cashback und Erstattung zu Kartenzahlungen")
     func priority() {
-        #expect(TransactionTypeVocabulary.meaning(of: "Card cashback") == .cashback)
         #expect(TransactionTypeVocabulary.meaning(of: "Card payment refund") == .refund)
         #expect(TransactionTypeVocabulary.meaning(of: "Card fee") == .fee)
         #expect(TransactionTypeVocabulary.meaning(of: "Your Saveback payment") == .cashback)

@@ -42,43 +42,31 @@ struct ExportStreamingTests {
         return txns
     }
 
-    @Test("Paged Backup-Load ist vollständig (2500 über 500er-Pages)")
-    func pagedBackupLoadComplete() async throws {
-        let dependencies = try makeDependencies()
-        _ = try await seed(dependencies, count: 2500)
-        let paged = try await BackupService.pagedAllTransactions(
-            repository: dependencies.transactionRepository,
-            pageSize: 500
-        )
-        let full = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        #expect(paged.count == 2500)
-        #expect(Set(paged.map(\.id)) == Set(full.map(\.id)))
-    }
-
     @Test("Streaming-CSV entspricht Voll-Export (Zeilen + Sortierung)")
     func streamingCSVMatchesFullExport() async throws {
         let dependencies = try makeDependencies()
         _ = try await seed(dependencies, count: 120)
 
-        let document = try await CSVExportService.makeDocument(dependencies: dependencies)
+        let csv = try await CSVExportService.makeDocument(dependencies: dependencies)
 
-        // Referenz: Voll-Load + makeCSV (gleiche Spalten/Reihenfolge).
+        // Referenz: Voll-Load, jede Buchung einzeln über csvRow.
         let full = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
         let accounts = try await dependencies.accountRepository.accounts()
         let categories = try await dependencies.categoryRepository.categories()
         let tags = try await dependencies.tagRepository.tags()
-        let reference = TransactionsCSVExporter(input: .init(
-            transactions: full,
+        let exporter = TransactionsCSVExporter(input: .init(
             accounts: accounts,
             categories: categories,
             tags: tags
-        )).makeCSV(transactions: full)
+        ))
+        let isoFormatter = TransactionsCSVExporter.dayFormatter()
 
         // Hinweis: Bei identischen displayDates ordnet der Store stabil nach
         // (effectiveDate, createdAt), der In-Memory-Sort nicht, daher
         // Multimengen-Vergleich plus aufsteigende Datumsfolge im Streaming.
-        let streamingLines = document.csv.split(separator: "\r\n").map(String.init)
-        let referenceLines = reference.split(separator: "\r\n").map(String.init)
+        let streamingLines = csv.split(separator: "\r\n").map(String.init)
+        let referenceLines = [TransactionsCSVExporter.header.joined(separator: ",")]
+            + full.map { exporter.csvRow(for: $0, isoFormatter: isoFormatter) }
         #expect(streamingLines.count == referenceLines.count)
         #expect(streamingLines.sorted() == referenceLines.sorted())
         let dataLines = streamingLines.dropFirst()

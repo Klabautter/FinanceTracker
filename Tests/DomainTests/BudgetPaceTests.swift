@@ -94,7 +94,6 @@ struct BudgetPaceTests {
         #expect(row.projection == pace.projectedSpent)
         #expect(row.projectedOverrun == pace.projectedOverrun)
         #expect(row.depletionDay == pace.depletionDay)
-        #expect(BudgetOverviewPresentation.projection(for: budget, now: now, calendar: calendar) == pace.projectedSpent)
 
         let suite = "BudgetPaceTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

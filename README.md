@@ -66,7 +66,9 @@ The app guides you through it under *Accounts → Add Data Source → Connect Ba
 Account*: create a free application in the
 [Enable Banking control panel](https://enablebanking.com/cp/applications),
 link your own accounts there, then load the downloaded key file into the app.
-The key is stored in your macOS keychain only.
+The key is stored in your macOS keychain. If you turn on iCloud Sync, it is also
+shared with your other devices through iCloud Keychain; you can turn that off in
+Settings.
 
 ## Building from source
 

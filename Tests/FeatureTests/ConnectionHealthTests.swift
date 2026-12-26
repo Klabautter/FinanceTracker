@@ -6,36 +6,23 @@ import Testing
 @MainActor
 @Suite("ConnectionHealthModel")
 struct ConnectionHealthTests {
-    private struct StaticFactory: BankProviderResolving {
-        let provider: any BankDataProvider
-        func makeBankDataProvider() -> any BankDataProvider { provider }
-    }
-
     private struct ThrowingProvider: BankDataProvider {
         let bankError: BankProviderError
         var identifier: String = "test-throwing"
-        var displayName: String = "Test"
         func institutions(country: String) async throws -> [BankInstitution] { throw bankError }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) { throw bankError }
+        func createConnection(institutionID: String, redirectURL: URL?, state: String) async throws -> (connectionID: String, authorizationURL: URL?) { throw bankError }
         func connectionStatus(connectionID: String) async throws -> RemoteConnectionState { throw bankError }
         func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData { throw bankError }
         func authorizeSession(code: String) async throws -> String { throw bankError }
     }
 
-    private func makeDependencies(provider: (any BankDataProvider)? = nil, bankError: BankProviderError? = nil) throws -> AppDependencies {
+    private func makeDependencies(bankError: BankProviderError? = nil) throws -> AppDependencies {
         let store = try SwiftDataStore(inMemory: true)
         if let bankError {
             return AppDependencies.make(
                 container: store.container,
                 baseCurrency: .eur,
-                bankProviderFactory: StaticFactory(provider: ThrowingProvider(bankError: bankError))
-            )
-        }
-        if let provider {
-            return AppDependencies.make(
-                container: store.container,
-                baseCurrency: .eur,
-                bankProviderFactory: StaticFactory(provider: provider)
+                bankProviderFactory: StaticProviderFactory(provider: ThrowingProvider(bankError: bankError))
             )
         }
         return AppDependencies.make(container: store.container, baseCurrency: .eur)
@@ -45,7 +32,7 @@ struct ConnectionHealthTests {
         BankConnectModel(
             dependencies: dependencies,
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
-            providerFactory: StaticFactory(provider: MockBankDataProvider())
+            providerFactory: StaticProviderFactory(provider: MockBankDataProvider())
         )
     }
 
@@ -72,13 +59,11 @@ struct ConnectionHealthTests {
         let model = makeModel(dependencies: dependencies)
         await model.loadConnections()
         #expect(model.connections.count == 1)
-        #expect(model.showsConsentBanner)
         #expect(model.consentBannerMessage != nil)
 
         try await dependencies.connectionRepository.deleteAll()
         try await dependencies.connectionRepository.upsert([storedConnection(expiresInDays: 30)])
         await model.loadConnections()
-        #expect(!model.showsConsentBanner)
         #expect(model.consentBannerMessage == nil)
     }
 

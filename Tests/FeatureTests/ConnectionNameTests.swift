@@ -7,27 +7,11 @@ import Testing
 @MainActor
 @Suite("ConnectionName")
 struct ConnectionNameTests {
-    private struct NamingProvider: BankDataProvider {
+    private struct NamingProvider: BankDataProviderStub {
         var identifier: String { "enablebanking" }
-        var displayName: String { "Enable Banking" }
-        func institutions(country: String) async throws -> [BankInstitution] { [] }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) {
-            throw BankProviderError.missingCredentials
-        }
-        func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
-            throw BankProviderError.missingCredentials
-        }
-        func fetchAccountData(accountID: String, dateFrom: Date?) async throws -> RemoteBankAccountData {
-            throw BankProviderError.missingCredentials
-        }
-        func authorizeSession(code: String) async throws -> String { throw BankProviderError.missingCredentials }
         func institutionDisplayName(forInstitutionID institutionID: String) -> String? {
             institutionID.split(separator: "|", maxSplits: 1).last.map(String.init)
         }
-    }
-
-    private struct NamingFactory: BankProviderResolving {
-        func makeBankDataProvider() -> any BankDataProvider { NamingProvider() }
     }
 
     private func connection(name: String? = nil) -> Connection {
@@ -70,7 +54,7 @@ struct ConnectionNameTests {
         let dependencies = AppDependencies.make(
             container: store.container,
             baseCurrency: .eur,
-            bankProviderFactory: NamingFactory()
+            bankProviderFactory: StaticProviderFactory(provider: NamingProvider())
         )
         try await dependencies.connectionRepository.upsert([connection()])
 

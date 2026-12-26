@@ -33,6 +33,20 @@ struct AddTransactionSheet: View {
     @FocusState private var amountFocused: Bool
     #endif
 
+    private var kindPicker: some View {
+        Picker("Art", selection: $model.draft.kind) {
+            // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
+            // Transfer wäre ein Paar aus zwei Buchungen.
+            ForEach(AddTransactionModel.EntryKind.allCases.filter { !model.isEditing || $0 != .transfer }) { kind in
+                Text(kind.title).tag(kind)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel("Transaktionsart")
+        .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
+    }
+
     var body: some View {
         AdaptiveSheet(title: model.isEditing ? String(localized: "Transaktion bearbeiten") : String(localized: "Neue Transaktion")) {
             Form {
@@ -42,22 +56,9 @@ struct AddTransactionSheet: View {
                 amountHeroSection
                 #else
                 Section {
-                    Picker("Art", selection: $model.draft.kind) {
-                        // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
-                        // Transfer wäre ein Paar aus zwei Buchungen.
-                        ForEach(AddTransactionModel.EntryKind.allCases.filter { !model.isEditing || $0 != .transfer }) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityLabel("Transaktionsart")
-                    .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
+                    kindPicker
 
                     TextField("Betrag", text: $model.draft.amountText, prompt: Text("0,00"))
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
                         .font(.title3.monospacedDigit())
                         .accessibilityLabel("Betrag")
                     DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
@@ -265,17 +266,7 @@ struct AddTransactionSheet: View {
 
                 DecimalInputEcho(text: model.draft.amountText, locale: model.locale)
 
-                Picker("Art", selection: $model.draft.kind) {
-                    // Beim Bearbeiten bleibt es eine Einzelbuchung, ein
-                    // Transfer wäre ein Paar aus zwei Buchungen.
-                    ForEach(AddTransactionModel.EntryKind.allCases.filter { !model.isEditing || $0 != .transfer }) { kind in
-                        Text(kind.title).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityLabel("Transaktionsart")
-                .onChange(of: model.draft.kind) { model.dropUnavailableCategory() }
+                kindPicker
             }
             .padding(.vertical, AppSpacing.s)
         }

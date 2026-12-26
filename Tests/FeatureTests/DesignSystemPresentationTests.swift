@@ -16,22 +16,4 @@ struct DesignSystemPresentationTests {
         #expect(AppTone.critical.accessibilityPrefix == "Fehler")
         #expect(AppTone.information.accessibilityPrefix == "Information")
     }
-
-    @Test("MetricStrip übernimmt Label als stabile ID, erlaubt aber explizite IDs")
-    func metricStripItemIdentity() {
-        let inferred = MetricStripItem(label: "Verfügbar", value: "120 €")
-        let explicit = MetricStripItem(
-            id: "available-balance",
-            label: "Verfügbar",
-            value: "120 €",
-            caption: "Heute",
-            tone: .positive
-        )
-
-        #expect(inferred.id == "Verfügbar")
-        #expect(inferred.tone == .neutral)
-        #expect(explicit.id == "available-balance")
-        #expect(explicit.caption == "Heute")
-        #expect(explicit.tone == .positive)
-    }
 }

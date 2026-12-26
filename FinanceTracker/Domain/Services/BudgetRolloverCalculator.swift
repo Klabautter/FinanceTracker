@@ -1,7 +1,5 @@
 import Foundation
 
-/// WP10: Echtes Budget-Rollover.
-///
 /// Policy (dokumentiert):
 /// - `.accumulate`: Nicht verbrauchter Rest der Vorperiode wird übertragen:
 ///   `previousLimit + incomingCarry − previousSpent`. Bei Überbudget wird der
@@ -28,14 +26,11 @@ struct BudgetRolloverCalculator: Sendable {
     ) -> Decimal {
         guard budget.rolloverPolicy == .accumulate else { return 0 }
 
-        // History-aware: Limit der Vorperiode (§83).
         let previousLimit = amountHistory
             .filter { $0.budgetID == budget.id && $0.periodStart <= previousInterval.start }
             .max { $0.periodStart < $1.periodStart }?
             .amount ?? budget.amount
 
-        // Floor-0-Policy: Überbudget wird nicht als negativer Carry
-        // weitergeschleppt.
         return max(0, previousLimit + incomingCarry - previousSpent)
     }
 }

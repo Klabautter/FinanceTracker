@@ -57,15 +57,10 @@ struct FXRateSnapshot: Sendable, Equatable {
 }
 
 protocol FXRateProvider: Sendable {
-    /// Aktueller Snapshot (live → cache → fallback). Wirft nur bei
-    /// Programmier-/IO-Fehlern, die kein Fallback zulassen; Netzwerkfehler
-    /// führen zum Fallback-Snapshot, nicht zum Throw.
+    /// Aktueller Snapshot; Netzwerkfehler führen zum Fallback-Snapshot.
     func snapshot() async -> FXRateSnapshot
     /// Forces a provider refresh, bypassing a still-valid local cache.
     func refresh() async -> FXRateSnapshot
-    /// Konverter aus dem aktuellen Snapshot (gleiche Pivot-Mathematik wie
-    /// `CurrencyConverter`).
-    func converter() async -> CurrencyConverter
 }
 
 extension FXRateProvider {
@@ -73,5 +68,11 @@ extension FXRateProvider {
 
     func converter() async -> CurrencyConverter {
         await snapshot().converter
+    }
+
+    /// Snapshot nur bei Fremdwährung (`nil` = reine Basiswährung, kein FX-I/O).
+    func snapshot(ifForeignIn transactions: [Transaction], baseCurrency: CurrencyCode) async -> FXRateSnapshot? {
+        guard transactions.contains(where: { $0.amount.currency != baseCurrency }) else { return nil }
+        return await snapshot()
     }
 }

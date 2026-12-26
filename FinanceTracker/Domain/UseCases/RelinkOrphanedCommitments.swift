@@ -10,7 +10,6 @@ import Foundation
 /// als verwaist (`orphanedIDs`), nichts wird geraten oder still gelöscht.
 struct RelinkOrphanedCommitments: Sendable {
     struct Outcome: Sendable, Equatable {
-        var relinkedCount = 0
         var orphanedIDs: Set<RecurringCommitment.ID> = []
     }
 
@@ -53,7 +52,6 @@ struct RelinkOrphanedCommitments: Sendable {
         if !updates.isEmpty {
             try await commitmentRepository.upsert(updates)
         }
-        outcome.relinkedCount = updates.count
         return outcome
     }
 

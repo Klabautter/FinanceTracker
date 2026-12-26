@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// Recurring-Detail (Roadmap #115): Bearbeiten, Pausieren, letzte
-/// Zahlungen, manuelle Zuordnung (#110), Löschen.
 struct FixkostenDetailSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
 
     let dependencies: Dependencies
@@ -119,8 +116,7 @@ struct FixkostenDetailSheet: View {
                                 Spacer()
                                 MoneyText(money: txn.amount, signed: true)
                                     .font(.callout.monospacedDigit())
-                                // WP5: Explizite Zuordnungen sind entfernbar;
-                                // danach greift Heuristik-Fallback bzw. offen.
+                                // Ohne Zuordnung greift wieder die Heuristik.
                                 if model.explicitlyAssignedIDs.contains(txn.id) {
                                     Button {
                                         Task { await model.unassign(transactionID: txn.id) }
@@ -183,10 +179,7 @@ struct FixkostenDetailSheet: View {
                     SheetCancelButton { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    // WP5 (§36-37): Sheet schließt erst NACH bestätigter
-                    // Persistenz; Fehlschlag lässt das Sheet offen und zeigt
-                    // den Fehler (kein Setzen einer ErrorMessage im bereits
-                    // geschlossenen Sheet).
+                    // Sheet schließt erst nach erfolgreichem Speichern.
                     Button("Speichern") {
                         Task {
                             guard await model.persist() else { return }
@@ -229,12 +222,10 @@ struct FixkostenDetailSheet: View {
 @MainActor
 @Observable
 final class FixkostenDetailModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
 
     private(set) var commitment: RecurringCommitment
     var name: String
-    /// WP5 (§35): Typed Decimal statt Display-String als Edit-State.
     var amount: Decimal?
     var categoryID: UUID?
     var direction: RecurringCommitment.Direction
@@ -248,7 +239,6 @@ final class FixkostenDetailModel {
     private(set) var unassignedTransactions: [Transaction] = []
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
-    /// WP5 (§37): Save-Flow mit Persistenz-Bestätigung vor dem Dismiss.
     private(set) var isSaving = false
     private(set) var isUpdatingStatus = false
     private var explicitOccurrences: [RecurringOccurrence] = []
@@ -257,8 +247,6 @@ final class FixkostenDetailModel {
     init(commitment: RecurringCommitment, nextDueDate: Date? = nil, dependencies: Dependencies) {
         self.commitment = commitment
         self.dependencies = dependencies
-        // WP5 (§35): Rohwert ohne Währungssymbol; Display-Formatting und
-        // Edit-Input sind getrennt.
         name = commitment.name
         amount = commitment.expectedAmount
         categoryID = commitment.categoryID
@@ -280,10 +268,7 @@ final class FixkostenDetailModel {
     func load() async {
         loadState = .loading
         do {
-            let all = try await dependencies.categoryRepository.categories()
-            leafCategories = all
-                .filter { category in !all.contains { $0.parentID == category.id } }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            leafCategories = CategoryHierarchy().assignableCategories(in: try await dependencies.categoryRepository.categories())
         } catch {
             loadState = .failed(String(localized: "Kategorien konnten nicht geladen werden."))
             return
@@ -303,8 +288,6 @@ final class FixkostenDetailModel {
         let occurrences = try await occurrencesTask
         explicitOccurrences = occurrences
 
-        // WP7 (§60): Das Recurring-Detail nutzt dieselbe Occurrence-
-        // Resolution wie Fixkosten-Übersicht und Forecast.
         let resolver = RecurringOccurrenceResolver()
         let period = DateInterval(
             start: monthTxns.map(\.displayDate).min() ?? .distantPast,
@@ -335,7 +318,6 @@ final class FixkostenDetailModel {
             .sorted { $0.displayDate > $1.displayDate }
     }
 
-    /// WP5 (§112): Benennung nach Funktion, nicht nach gelogener Dauer.
     private static func recentMatchingHistoryQuery() -> TransactionQuery {
         var query = TransactionQuery()
         if let start = Calendar.current.date(byAdding: .day, value: -45, to: Date()) {
@@ -347,18 +329,8 @@ final class FixkostenDetailModel {
     /// WP5 (§37/§38): Persistiert die Änderungen; `false` bei ungültiger
     /// Eingabe oder Repository-Fehler; das Sheet bleibt in dem Fall offen.
     func persist() async -> Bool {
-        // §38: Ungültige Eingabe blockiert den Save sichtbar: der alte
-        // Betrag wird nicht still beibehalten und auch nicht mit anderen
-        // Änderungen zusammen eingespeichert.
-        guard let amount, amount > 0 else {
-            actionError = String(localized: "Bitte einen gültigen positiven Betrag eingeben.")
-            return false
-        }
+        guard canSave, let amount else { return false }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            actionError = String(localized: "Bitte einen Namen eingeben.")
-            return false
-        }
         let draft = RecurringCommitmentDraft(
             name: trimmedName,
             direction: direction,
@@ -419,8 +391,6 @@ final class FixkostenDetailModel {
             try await loadPayments()
             actionError = nil
         } catch {
-            // WP5: Persistenz-Fehler werden nie geschluckt: der Nutzer
-            // sieht, dass die Zuordnung nicht gespeichert wurde.
             actionError = String(localized: "Zuordnung konnte nicht gespeichert werden. Bitte erneut versuchen.")
         }
     }

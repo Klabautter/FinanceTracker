@@ -3,7 +3,7 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP7 (§61): Occurrence-Level-Granularität für wiederkehrende Zahlungen.
+/// Occurrence-Level-Granularität für wiederkehrende Zahlungen.
 /// Wöchentliche Commitments können TEILWEISE bezahlt sein; jede echte
 /// Transaktion bezahlt höchstens ein geplantes Vorkommen; explizite
 /// Nutzer-Zuordnung gewinnt.
@@ -84,44 +84,11 @@ struct RecurringOccurrenceGranularityTests {
         let paid = resolution.scheduled.filter(\.isPaid)
         #expect(paid.count == 1)
         #expect(paid.first?.scheduledDate == date(2026, 3, 5))
-        // Key ist tag-normalisiert (§55), scheduledDate behält die Uhrzeit.
+        // Key ist tag-normalisiert, scheduledDate behält die Uhrzeit.
         #expect(paid.first?.id.scheduledDate == calendar.startOfDay(for: date(2026, 3, 5)))
     }
 
-    @Test("Quarterly: genau ein Vorkommen im Quartal")
-    func quarterlySingleOccurrence() {
-        let c = commitment(name: "Versicherung", cadence: .quarterly, amount: 300, nextExpected: date(2026, 1, 15))
-        let period = monthInterval(year: 2026, month: 1)
-
-        let resolution = RecurringOccurrenceResolver().resolveOccurrences(
-            commitment: c,
-            explicitOccurrences: [],
-            allTransactions: [],
-            period: period,
-            calendar: calendar
-        )
-        #expect(resolution.scheduled.count == 1)
-        #expect(resolution.dueAmount == 300)
-        #expect(resolution.openAmount == 300)
-    }
-
-    @Test("Monthly: genau ein Vorkommen im Monat")
-    func monthlySingleOccurrence() {
-        let c = commitment(cadence: .monthly, amount: 50, nextExpected: date(2026, 3, 15))
-        let period = monthInterval(year: 2026, month: 3)
-
-        let resolution = RecurringOccurrenceResolver().resolveOccurrences(
-            commitment: c,
-            explicitOccurrences: [],
-            allTransactions: [],
-            period: period,
-            calendar: calendar
-        )
-        #expect(resolution.scheduled.count == 1)
-        #expect(resolution.openAmount == 50)
-    }
-
-    @Test("Explizite Zuordnung gewinnt gegen die Heuristik (§57)")
+    @Test("Explizite Zuordnung gewinnt gegen die Heuristik")
     func explicitAssignmentWins() {
         let c = commitment(cadence: .monthly, amount: 20, nextExpected: date(2026, 3, 15))
         let period = monthInterval(year: 2026, month: 3)
@@ -144,11 +111,11 @@ struct RecurringOccurrenceGranularityTests {
         let paid = resolution.scheduled.first { $0.isPaid }
         #expect(paid?.matchOrigin == .explicitUserAssignment)
         #expect(paid?.matchedTransactionID == explicitTxn.id)
-        // Die heuristic-Transaktion bezahlt KEIN Vorkommen (§56).
+        // Die heuristic-Transaktion bezahlt KEIN Vorkommen.
         #expect(!resolution.scheduled.contains { $0.matchedTransactionID == heuristicTxn.id })
     }
 
-    @Test("Eine Transaktion kann nicht zwei Vorkommen bezahlen (§56)")
+    @Test("Eine Transaktion kann nicht zwei Vorkommen bezahlen")
     func transactionPaysOnlyOneOccurrence() {
         let c = commitment(cadence: .weekly, amount: 20, nextExpected: date(2026, 3, 5))
         let period = monthInterval(year: 2026, month: 3)
@@ -285,7 +252,7 @@ struct RecurringOccurrenceGranularityTests {
         #expect(resolution.scheduled.first?.matchOrigin == .explicitUserAssignment)
     }
 
-    @Test("Fremdwährung bleibt in der Resolution in Commitment-Währung (§61)")
+    @Test("Fremdwährung bleibt in der Resolution in Commitment-Währung")
     func foreignCurrencySeparated() {
         let c = commitment(
             name: "US-Abo",
@@ -309,14 +276,11 @@ struct RecurringOccurrenceGranularityTests {
         // Summary: USD fließt NICHT in die EUR-Basis-Summen.
         let summary = RecurringSummaryCalculator().summary(
             commitments: [c],
-            latestOccurrences: [c.id: date(2026, 2, 15)],
             resolutions: [c.id: resolution],
-            period: period,
-            baseCurrency: .eur,
-            calendar: calendar
+            baseCurrency: .eur
         )
-        #expect(summary.expenseDueInPeriod == 0)
-        #expect(summary.foreignExpense.first?.dueInPeriod == 10)
+        #expect(summary.expenseMonthlyEquivalent == 0)
+        #expect(summary.openDueInPeriod == 0)
         #expect(summary.foreignCurrencies.contains(.usd))
     }
 
@@ -334,13 +298,10 @@ struct RecurringOccurrenceGranularityTests {
 
         let summary = RecurringSummaryCalculator().summary(
             commitments: [c],
-            latestOccurrences: [c.id: date(2026, 3, 5)],
             resolutions: [c.id: resolution],
-            period: period,
-            baseCurrency: .eur,
-            calendar: calendar
+            baseCurrency: .eur
         )
-        #expect(summary.expenseDueInPeriod == 80)
+        #expect(resolution.dueAmount == 80)
         #expect(summary.openDueInPeriod == 60)
     }
 

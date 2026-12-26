@@ -104,34 +104,4 @@ struct SmartImportDetectionTests {
         let ambiguous = ImportFile(fileName: "revolut-export-2026.csv", data: Data("plain".utf8))
         #expect(ImportAccountMatcher.matchAccountID(for: ambiguous, accounts: accounts) == nil)
     }
-
-    @Test("ImportResult enthält den frühesten und spätesten Buchungstag des Imports")
-    func importResultIncludesBookedDateRange() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let account = Account(name: "Karte", type: .creditCard, currency: .eur, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-
-        let csv = """
-        Date,Description,Amount
-        2026-10-01,Spar,-11.12
-        2026-10-22,Alza,-32.77
-        """
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            accountRepository: dependencies.accountRepository
-        )
-        let result = try await pipeline.run(ImportFile(fileName: "oct.csv", data: Data(csv.utf8)), into: account.id)
-        #expect(result.importedCount == 2)
-        let earliest = try #require(result.earliestTransactionDate)
-        let latest = try #require(result.latestTransactionDate)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        #expect(calendar.component(.month, from: earliest) == 10)
-        #expect(calendar.component(.day, from: earliest) == 1)
-        #expect(calendar.component(.month, from: latest) == 10)
-        #expect(calendar.component(.day, from: latest) == 22)
-    }
 }

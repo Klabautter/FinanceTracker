@@ -1,10 +1,5 @@
 import Foundation
 
-/// L10n-Muster (P2-Anbruch, kein Big-Bang): Kern-Strings nutzen
-/// `String(localized:comment:)`; die Compiler-Extraction trägt sie in
-/// `Resources/Localizable.xcstrings` ein (Development Language de).
-/// Restliche ~185 hartcodierte UI-Strings folgen demselben Muster
-/// schrittweise (Sidebar/Toolbar/Settings zuerst, Detail-Texte später).
 enum AppSection: String, Hashable, Identifiable, CaseIterable {
     case overview
     case transactions
@@ -45,14 +40,6 @@ enum AppSection: String, Hashable, Identifiable, CaseIterable {
         }
     }
 
-    var sidebarTitle: String {
-        switch self {
-        case .accounts: String(localized: "Konten", comment: "Sidebar-Titel (kurz): Konten")
-        case .categories: String(localized: "Kategorien", comment: "Sidebar-Titel (kurz): Kategorien")
-        default: title
-        }
-    }
-
     var systemImage: String {
         switch self {
         case .overview: "square.grid.2x2"
@@ -67,8 +54,6 @@ enum AppSection: String, Hashable, Identifiable, CaseIterable {
     }
 }
 
-/// P0: Sidebar-Gruppierung als testbare Quelle (statt Inline-Arrays in der
-/// View); MacRootView rendert diese Gruppen 1:1.
 struct SidebarGroup: Hashable, Sendable {
     let title: String
     let sections: [AppSection]

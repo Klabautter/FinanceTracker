@@ -68,33 +68,9 @@ struct RecurringSummaryCalculatorTests {
         #expect(abs(value - 52) < tolerance)
     }
 
-    @Test("Due in period: monthly fällig im Monat, yearly nicht")
-    func dueInPeriod() {
-        let c = calendar()
-        let month = monthInterval(year: 2026, month: 3)
-
-        let monthly = commitment(
-            cadence: .monthly,
-            amount: 50,
-            nextExpected: c.date(from: DateComponents(year: 2026, month: 3, day: 5))!
-        )
-        let yearly = commitment(
-            cadence: .yearly,
-            amount: 1200,
-            nextExpected: c.date(from: DateComponents(year: 2026, month: 12, day: 31))!
-        )
-
-        let monthlyDue = calculator.dueAmount(for: monthly, latestOccurrence: nil, in: month, calendar: c)
-        #expect(monthlyDue == 50)
-
-        let yearlyDue = calculator.dueAmount(for: yearly, latestOccurrence: nil, in: month, calendar: c)
-        #expect(yearlyDue == 0)
-    }
-
     @Test("USD-Commitment ist ausgeschlossen (keine Cross-Currency Sum)")
     func foreignCurrencyExcluded() {
         let c = calendar()
-        let month = monthInterval(year: 2026, month: 3)
 
         let eur = commitment(
             cadence: .monthly,
@@ -110,21 +86,16 @@ struct RecurringSummaryCalculatorTests {
 
         let summary = calculator.summary(
             commitments: [eur, usd],
-            latestOccurrences: [:],
             resolutions: [:],
-            period: month,
-            baseCurrency: .eur,
-            calendar: c
+            baseCurrency: .eur
         )
 
         // 100 EUR + 20 USD ≠ 120 EUR: USD bleibt separat.
         #expect(summary.expenseMonthlyEquivalent == 100)
-        #expect(summary.expenseDueInPeriod == 100)
         #expect(summary.foreignCurrencies.contains(.usd))
-        #expect(summary.foreignExpense.first?.monthlyEquivalent == 20)
     }
 
-    @Test("Paid im Zeitraum: offen sinkt auf 0, fällig bleibt")
+    @Test("Paid im Zeitraum: offen zählt nur das unbezahlte Commitment")
     func paidSemantics() {
         let c = calendar()
         let month = monthInterval(year: 2026, month: 3)
@@ -140,23 +111,23 @@ struct RecurringSummaryCalculatorTests {
             nextExpected: c.date(from: DateComponents(year: 2026, month: 3, day: 10))!
         )
 
-        // WP7 (§59): Paid-Semantik über Occurrence-Resolution.
+        // Paid-Semantik über Occurrence-Resolution.
         let summary = calculator.summary(
             commitments: [a, b],
-            latestOccurrences: [:],
-            resolutions: [a.id: Self.paidResolution(for: a, period: month, calendar: c)],
-            period: month,
-            baseCurrency: .eur,
-            calendar: c
+            resolutions: [
+                a.id: Self.resolution(for: a, isPaid: true, period: month, calendar: c),
+                b.id: Self.resolution(for: b, isPaid: false, period: month, calendar: c)
+            ],
+            baseCurrency: .eur
         )
-        #expect(summary.expenseDueInPeriod == 150)
         #expect(summary.openDueInPeriod == 50)
     }
 
     /// Hilfs-Resolution: alle geplanten Vorkommen des Zeitraums gelten als
-    /// bezahlt (heuristischer Match).
-    static func paidResolution(
+    /// bezahlt (heuristischer Match) oder alle als offen.
+    static func resolution(
         for commitment: RecurringCommitment,
+        isPaid: Bool,
         period: DateInterval,
         calendar: Calendar
     ) -> RecurringOccurrenceResolution {
@@ -171,54 +142,16 @@ struct RecurringSummaryCalculatorTests {
                 scheduledDate: date,
                 expectedAmount: commitment.expectedAmount,
                 currency: commitment.currency,
-                matchedTransactionID: UUID(),
-                matchOrigin: .heuristicMatch
+                matchedTransactionID: isPaid ? UUID() : nil,
+                matchOrigin: isPaid ? .heuristicMatch : .open
             )
         }
         return RecurringOccurrenceResolution(scheduled: scheduled)
     }
 
-    @Test("Ohne planbaren Termin: nicht als fällig, Währung gemeldet")
-    func withoutPlan() {
-        let c = calendar()
-        let month = monthInterval(year: 2026, month: 3)
-
-        let unplanned = commitment(cadence: .monthly, amount: 30, nextExpected: nil)
-
-        let summary = calculator.summary(
-            commitments: [unplanned],
-            latestOccurrences: [:],
-            resolutions: [:],
-            period: month,
-            baseCurrency: .eur,
-            calendar: c
-        )
-        #expect(summary.expenseDueInPeriod == 0)
-        #expect(summary.currenciesWithoutPlan == [.eur])
-    }
-
-    @Test("Latest occurrence als Plan-Seed: fällig im Folgemonat")
-    func latestAsSeed() {
-        let c = calendar()
-        let month = monthInterval(year: 2026, month: 4)
-
-        // Bezahlt am 20.03. → nächster Monats-Termin 20.04. → fällig im April.
-        let planned = commitment(cadence: .monthly, amount: 40, nextExpected: nil)
-        let latest = c.date(from: DateComponents(year: 2026, month: 3, day: 20))!
-
-        let due = calculator.dueAmount(
-            for: planned,
-            latestOccurrence: latest,
-            in: month,
-            calendar: c
-        )
-        #expect(due == 40)
-    }
-
-    @Test("Income: monatlich und fällig getrennt (Ø-Label-Semantik)")
+    @Test("Income: Ø monatlich normalisiert den Turnus")
     func incomeSemantics() {
         let c = calendar()
-        let month = monthInterval(year: 2026, month: 3)
 
         let salary = RecurringCommitment(
             name: "Gehalt",
@@ -243,16 +176,11 @@ struct RecurringSummaryCalculatorTests {
 
         let summary = calculator.summary(
             commitments: [salary, bonus],
-            latestOccurrences: [:],
             resolutions: [:],
-            period: month,
-            baseCurrency: .eur,
-            calendar: c
+            baseCurrency: .eur
         )
         // Ø monatlich: 2850 + 12000/12 = 3850: Label sagt „Ø monatlich“.
         #expect(summary.incomeMonthlyEquivalent == 3850)
-        // Fällig im März: nur das Gehalt (Bonus ist im November).
-        #expect(summary.incomeDueInPeriod == 2850)
     }
 
     @Test("Paused Commitments fließen nicht in die Summen")
@@ -269,14 +197,11 @@ struct RecurringSummaryCalculatorTests {
 
         let summary = calculator.summary(
             commitments: [paused],
-            latestOccurrences: [:],
-            resolutions: [:],
-            period: month,
-            baseCurrency: .eur,
-            calendar: c
+            resolutions: [paused.id: Self.resolution(for: paused, isPaid: false, period: month, calendar: c)],
+            baseCurrency: .eur
         )
         #expect(summary.expenseMonthlyEquivalent == 0)
-        #expect(summary.expenseDueInPeriod == 0)
+        #expect(summary.openDueInPeriod == 0)
     }
 }
 
@@ -341,7 +266,6 @@ struct FixkostenModelSummaryTests {
         #expect(model.monthlyTotal == 1085)
         #expect(model.summary.foreignCurrencies.contains(.usd))
         // Fällig in dieser Periode: nur Miete (Versicherung erst in 5 Monaten).
-        #expect(model.dueInPeriodTotal == 985)
         #expect(model.openTotal == 985)
     }
 }

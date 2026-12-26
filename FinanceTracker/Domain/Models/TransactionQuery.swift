@@ -30,9 +30,17 @@ enum TransactionSortOrder: String, Codable, Sendable, Hashable, CaseIterable {
 
 /// WP9 (§71): Tag-Match-Semantik der Query, ANY (eines der Tags) oder
 /// ALL (alle Tags, global korrekt via ID-Intersect-Pushdown).
-enum TagMatchMode: String, Sendable, Hashable, Codable {
+enum TagMatchMode: String, Sendable, Hashable, Codable, CaseIterable, Identifiable {
     case any
     case all
+
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .any: String(localized: "Eines der Tags")
+        case .all: String(localized: "Alle Tags")
+        }
+    }
 }
 
 struct TransactionQuery: Sendable, Hashable {
@@ -41,13 +49,9 @@ struct TransactionQuery: Sendable, Hashable {
     var accountIDs: Set<UUID> = []
     var categoryIDs: Set<UUID> = []
     var statuses: Set<TransactionStatus> = []
-    /// WP19: Tag-Filter (DB-Pushdown über Join-Rows).
     var tagIDs: Set<UUID> = []
-    /// WP9 (§71): Match-Modus für tagIDs (any/all), kein Best-Effort.
     var tagMatchMode: TagMatchMode = .any
     var sources: Set<TransactionSource> = []
-    var sort: TransactionSortOrder = .dateDescending
-    var limit: Int?
 
     func matches(_ transaction: Transaction) -> Bool {
         if let interval = dateInterval {
@@ -72,7 +76,6 @@ struct TransactionQuery: Sendable, Hashable {
             return false
         }
 
-        // WP9 (§71): Tag-Filter im matches()-Korrektheitsnetz, Modus-aware.
         if !tagIDs.isEmpty {
             let txnTags = Set(transaction.tagIDs ?? [])
             switch tagMatchMode {
@@ -96,51 +99,5 @@ struct TransactionQuery: Sendable, Hashable {
         }
 
         return true
-    }
-
-    func applying(to transactions: [Transaction]) -> [Transaction] {
-        refining(transactions.filter(matches))
-    }
-
-    func refining(_ transactions: [Transaction]) -> [Transaction] {
-        var result = transactions
-
-        if !categoryIDs.isEmpty {
-            result = result.filter { txn in
-                guard let categoryID = txn.categoryID else { return false }
-                return categoryIDs.contains(categoryID)
-            }
-        }
-
-        if !searchText.isEmpty {
-            let needle = searchText.lowercased()
-            result = result.filter { txn in
-                let candidates = [
-                    txn.effectiveMerchantName,
-                    txn.rawMerchantName ?? "",
-                    txn.rawDescription ?? ""
-                ]
-                return candidates.contains { $0.lowercased().contains(needle) }
-            }
-        }
-
-        switch sort {
-        case .dateDescending:
-            result.sort { $0.displayDate > $1.displayDate }
-        case .dateAscending:
-            result.sort { $0.displayDate < $1.displayDate }
-        case .amountDescending:
-            result.sort { $0.amount.amount > $1.amount.amount }
-        case .amountAscending:
-            result.sort { $0.amount.amount < $1.amount.amount }
-        case .merchantAscending:
-            result.sort { $0.effectiveMerchantName.localizedCaseInsensitiveCompare($1.effectiveMerchantName) == .orderedAscending }
-        case .merchantDescending:
-            result.sort { $0.effectiveMerchantName.localizedCaseInsensitiveCompare($1.effectiveMerchantName) == .orderedDescending }
-        }
-        if let limit {
-            result = Array(result.prefix(limit))
-        }
-        return result
     }
 }

@@ -1,28 +1,6 @@
 import SwiftUI
 
-struct TagChip: View {
-    let tag: Tag
-    var showsColorDot: Bool = true
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if showsColorDot {
-                ColorDot(token: tag.colorToken.categoryToken)
-            }
-            Text(tag.name)
-                .lineLimit(1)
-        }
-        .font(AppTypography.metadata)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(AppFill.tinted(tag.colorToken.color)))
-        .foregroundStyle(.primary)
-        .accessibilityLabel("Tag \(tag.name)")
-    }
-}
-
 struct TagsView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasChangeTracker & HasTagRepository
 
     @State private var model: TagsModel
@@ -31,30 +9,17 @@ struct TagsView: View {
     @State private var tagPendingDeletion: Tag?
     @State private var editingTagID: UUID?
     @State private var editingName = ""
-    /// Eingebettet (Segment in „Kategorien & Regeln"): kein eigener Seitenkopf.
-    private let embedded: Bool
 
-    init(dependencies: Dependencies, embedded: Bool = false) {
-        self.embedded = embedded
+    init(dependencies: Dependencies) {
         _model = State(initialValue: TagsModel(dependencies: dependencies))
     }
 
     var body: some View {
-        Group {
-            if embedded {
-                scrollContent
-            } else {
-                scrollContent
-                    .workspaceHeading(
-                        String(localized: "Tags")
-                    )
-                    .workspaceNavigationTitle(String(localized: "Tags"))
-            }
-        }
-        .workspaceCanvas()
-        .syncRefreshable { await model.load() }
-        .loadingLine(while: ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) == .loading)
-        .task(id: model.dataRevision) { await model.load() }
+        scrollContent
+            .workspaceCanvas()
+            .syncRefreshable { await model.load() }
+            .loadingLine(while: ScreenState(load: model.loadState, hasContent: !model.tags.isEmpty) == .loading)
+            .task(id: model.dataRevision) { await model.load() }
     }
 
     private func loadFailureNotice(_ message: String) -> some View {
@@ -219,21 +184,5 @@ struct TagsView: View {
         let name = newTagName
         newTagName = ""
         Task { await model.createTag(named: name, colorToken: color) }
-    }
-}
-
-private extension TagColorToken {
-    var localizedName: String {
-        switch self {
-        case .blue: String(localized: "Blau")
-        case .green: String(localized: "Grün")
-        case .orange: String(localized: "Orange")
-        case .purple: String(localized: "Violett")
-        case .red: String(localized: "Rot")
-        case .teal: String(localized: "Türkis")
-        case .yellow: String(localized: "Gelb")
-        case .indigo: String(localized: "Indigo")
-        case .gray: String(localized: "Grau")
-        }
     }
 }

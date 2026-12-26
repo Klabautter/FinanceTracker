@@ -11,9 +11,19 @@ struct BankConnectModelTests {
         return AppDependencies.make(container: store.container, baseCurrency: .eur)
     }
 
-    private struct StaticProviderFactory: BankProviderResolving {
-        let provider: any BankDataProvider
-        func makeBankDataProvider() -> any BankDataProvider { provider }
+    /// Enable Banking mit hinterlegten Zugangsdaten und Mock-Anbieter; die
+    /// Antworten setzt der Test danach am Provider.
+    private func makeMockSetup() throws -> (
+        dependencies: AppDependencies, provider: MockBankDataProvider, model: BankConnectModel
+    ) {
+        let dependencies = try makeDependencies()
+        let provider = MockBankDataProvider()
+        let model = BankConnectModel(
+            dependencies: dependencies,
+            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
+            providerFactory: StaticProviderFactory(provider: provider)
+        )
+        return (dependencies, provider, model)
     }
 
     private func sampleTxn(_ id: String, _ amount: String) -> RemoteBankTransaction {
@@ -33,25 +43,14 @@ struct BankConnectModelTests {
     /// Redirect-URL einfügen → Session → Sync (der produktive Weg).
     @Test("Enable Banking: Code-Exchange finalisiert die Verbindung und synchronisiert genau einmal")
     func enableBankingCodeExchangeFlow() async throws {
-        let dependencies = try makeDependencies()
-        let credentials = InMemoryEnableBankingCredentialStore(
-            applicationID: "app-1",
-            privateKeyPEM: "test-key"
-        )
-        let provider = MockBankDataProvider()
-        provider.identifier = ConnectionProvider.enablebanking.rawValue
+        let (dependencies, provider, model) = try makeMockSetup()
         provider.stubbedTransactions = [sampleTxn("EB1", "-25.00")]
 
-        let model = BankConnectModel(
-            dependencies: dependencies,
-            enableBankingCredentialStore: credentials,
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
         await model.loadStoredCredentialsIfNeeded()
         #expect(model.phase == .institutions)
 
         await model.startConnection(for: provider.stubbedInstitutions[0])
-        guard case .codeExchange(_, let name, let authURL) = model.phase else {
+        guard case .codeExchange(let name, let authURL) = model.phase else {
             Issue.record("Expected codeExchange, got \(model.phase)")
             return
         }
@@ -94,15 +93,8 @@ struct BankConnectModelTests {
 
     @Test("Rücksprung-Adresse der App schließt die Anmeldung ab wie eine eingefügte")
     func incomingAppURLFinishesAuthorization() async throws {
-        let dependencies = try makeDependencies()
-        let provider = MockBankDataProvider()
-        provider.identifier = ConnectionProvider.enablebanking.rawValue
+        let (_, provider, model) = try makeMockSetup()
         provider.stubbedLinkedAccountIDs = []
-        let model = BankConnectModel(
-            dependencies: dependencies,
-            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
         // Ohne laufende Anmeldung passiert nichts.
         await model.handleIncomingURL(URL(string: "financetracker://bank-callback?code=abc")!)
         #expect(model.phase != .noAccounts(institutionName: "Sandbox Finance"))
@@ -132,16 +124,9 @@ struct BankConnectModelTests {
     /// Verbindung, sondern eine erklärte Seite mit „Erneut verbinden“.
     @Test("Enable Banking: Freigabe ohne Konten verwirft die Verbindung und erklärt das Verknüpfen")
     func enableBankingWithoutLinkedAccounts() async throws {
-        let dependencies = try makeDependencies()
-        let provider = MockBankDataProvider()
-        provider.identifier = ConnectionProvider.enablebanking.rawValue
+        let (dependencies, provider, model) = try makeMockSetup()
         provider.stubbedLinkedAccountIDs = []
 
-        let model = BankConnectModel(
-            dependencies: dependencies,
-            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
         await model.startConnection(for: provider.stubbedInstitutions[0])
         await model.finishWithRedirectURL("https://enablebanking.com/redirect?state=\(model.pendingAuthorizationState ?? "")&code=abc")
 
@@ -151,7 +136,7 @@ struct BankConnectModelTests {
 
         // Nach dem Verknüpfen: dieselbe Bank erneut freigeben.
         await model.retryAfterLinkingAccounts()
-        guard case .codeExchange(_, let name, _) = model.phase else {
+        guard case .codeExchange(let name, _) = model.phase else {
             Issue.record("Erwartet: Freigabe-Schritt, war \(model.phase)")
             return
         }
@@ -164,8 +149,8 @@ struct BankConnectModelTests {
         calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
         let last = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 9)))
         let expected = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 3, hour: 9)))
-        #expect(BankConnectModel.resumeStart(afterLastSync: last, calendar: calendar) == expected)
-        #expect(BankConnectModel.resumeStart(afterLastSync: nil, calendar: calendar) == nil)
+        #expect(BankSyncService.overlapStart(afterLastSync: last, calendar: calendar) == expected)
+        #expect(BankSyncService.overlapStart(afterLastSync: nil, calendar: calendar) == nil)
     }
 
     @Test("Aktive Verbindung ohne Konten heißt nicht „Verbunden“ und verlangt Neu verbinden")
@@ -187,7 +172,7 @@ struct BankConnectModelTests {
         #expect(ConnectionStatusPresentation.needsReconnect(connection, health: health, accountCount: 0))
         #expect(ConnectionStatusPresentation.label(for: connection, health: health, accountCount: 2) == "Verbunden")
         #expect(!ConnectionStatusPresentation.needsReconnect(connection, health: health, accountCount: 2))
-        // Ohne Kontenzahl (andere Aufrufer) bleibt alles wie bisher.
+        // Ohne Kontenzahl zählt nur der Zustand der Verbindung.
         #expect(ConnectionStatusPresentation.label(for: connection, health: health) == "Verbunden")
     }
 
@@ -195,19 +180,7 @@ struct BankConnectModelTests {
     /// kein stiller Abbruch (Rule 17).
     @Test("Enable Banking: Redirect-URL ohne Code → sichtbarer Fehler")
     func codeExchangeWithoutCodeFails() async throws {
-        let dependencies = try makeDependencies()
-        let credentials = InMemoryEnableBankingCredentialStore(
-            applicationID: "app-1",
-            privateKeyPEM: "test-key"
-        )
-        let provider = MockBankDataProvider()
-        provider.identifier = ConnectionProvider.enablebanking.rawValue
-
-        let model = BankConnectModel(
-            dependencies: dependencies,
-            enableBankingCredentialStore: credentials,
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
+        let (_, provider, model) = try makeMockSetup()
         await model.startConnection(for: provider.stubbedInstitutions[0])
 
         await model.finishWithRedirectURL("https://example.com/redirect?state=ohne-code")
@@ -222,14 +195,7 @@ struct BankConnectModelTests {
 
     @Test("Eingefügte URL einer anderen Anmeldung wird abgelehnt")
     func pastedURLWithForeignStateIsRejected() async throws {
-        let dependencies = try makeDependencies()
-        let provider = MockBankDataProvider()
-        provider.identifier = ConnectionProvider.enablebanking.rawValue
-        let model = BankConnectModel(
-            dependencies: dependencies,
-            enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: "app-1", privateKeyPEM: "test-key"),
-            providerFactory: StaticProviderFactory(provider: provider)
-        )
+        let (_, provider, model) = try makeMockSetup()
         await model.startConnection(for: provider.stubbedInstitutions[0])
 
         await model.finishWithRedirectURL("https://enablebanking.com/redirect?state=fremd&code=abc")
@@ -308,9 +274,9 @@ struct BankConnectModelTests {
         )
         await model.requestOlderTransactions(for: old)
 
-        #expect(model.isRequestingOlderTransactions)
+        #expect(model.renewalPurpose == .olderTransactions)
         #expect(model.historyRange == .oneYear)
-        guard case .codeExchange(_, let institutionName, _) = model.phase else {
+        guard case .codeExchange(let institutionName, _) = model.phase else {
             Issue.record("Erwartet: Freigabe-Schritt, war \(model.phase)")
             return
         }
@@ -330,8 +296,8 @@ struct BankConnectModelTests {
         #expect(connections.first?.institutionID == "DE|VR Bank Beispiel")
     }
 
-    @Test("Leere Zugangsdaten bleiben im Formular statt im Fehlerschritt; Zurück löscht die Erneuerung")
-    func validationStaysInCredentialsAndBackClearsRenewal() async throws {
+    @Test("Leere Zugangsdaten bleiben im Formular statt im Fehlerschritt")
+    func validationStaysInCredentials() async throws {
         let dependencies = try makeDependencies()
         let provider = MockBankDataProvider()
         let credentials = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
@@ -347,11 +313,6 @@ struct BankConnectModelTests {
 
         #expect(model.phase == .credentials)
         #expect(model.credentialsValidationMessage != nil)
-
-        // Nach „Andere Bank wählen" ist keine Erneuerung mehr aktiv.
-        model.chooseAnotherBank()
-        #expect(model.renewalPurpose == nil)
-        #expect(model.phase == .institutions)
     }
 
     // MARK: - Bankliste: Request-Identität
@@ -365,7 +326,6 @@ struct BankConnectModelTests {
         }
 
         let identifier = ConnectionProvider.enablebanking.rawValue
-        let displayName = "Gated"
         private let lock = NSLock()
         private var calls: [Call] = []
 
@@ -382,7 +342,7 @@ struct BankConnectModelTests {
                 lock.withLock { calls.append(Call(country: country, continuation: continuation)) }
             }
         }
-        func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) {
+        func createConnection(institutionID: String, redirectURL: URL?, state: String) async throws -> (connectionID: String, authorizationURL: URL?) {
             throw URLError(.notConnectedToInternet)
         }
         func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
@@ -395,7 +355,7 @@ struct BankConnectModelTests {
     }
 
     private func institution(_ name: String) -> BankInstitution {
-        BankInstitution(id: "XX|\(name)", name: name, bic: nil, transactionTotalDays: nil)
+        BankInstitution(id: "XX|\(name)", name: name)
     }
 
     /// Bankauswahl ohne Laden (Phase `.institutions`, Liste leer).

@@ -99,7 +99,7 @@ struct ManualTransactionEditingTests {
 
         let model = TransactionsModel(dependencies: dependencies)
         await model.refresh()
-        await model.deleteManualTransaction(doomed)
+        await model.deleteManualTransactions([doomed])
 
         #expect(model.transactions.map(\.id) == [kept.id])
         #expect(try await dependencies.transactionRepository.count() == 1)
@@ -130,7 +130,7 @@ struct ManualTransactionEditingTests {
         await model.refresh()
         #expect(!model.canDeleteManually(bank))
         #expect(!model.canEditManually(bank))
-        await model.deleteManualTransaction(bank)
+        await model.deleteManualTransactions([bank])
         #expect(try await dependencies.transactionRepository.count() == 1)
     }
 
@@ -156,7 +156,7 @@ struct ManualTransactionEditingTests {
         let leg = try #require(model.transactions.first { $0.kind == .transfer })
         #expect(model.isTransferPairLeg(leg))
         #expect(!model.canEditManually(leg))
-        await model.deleteManualTransaction(leg)
+        await model.deleteManualTransactions([leg])
 
         let remaining = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
         #expect(remaining.map(\.id) == [other.id])

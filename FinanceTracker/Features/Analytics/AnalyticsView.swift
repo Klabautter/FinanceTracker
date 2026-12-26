@@ -119,10 +119,7 @@ struct AnalyticsFilterControls: View {
 }
 
 struct AnalyticsView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService
-
-    private let dependencies: Dependencies
+    private let dependencies: AppDependencies
     @State private var model: AnalyticsModel
     /// EINE item-basierte Sheet-Quelle am Wurzel-View (wie
     /// `DashboardView.ActiveSheet`): Mehrere `.sheet` an derselben View
@@ -133,24 +130,18 @@ struct AnalyticsView: View {
     @State private var showsPercentages = false
     @Environment(PrivacyPresentationState.self) private var privacyState
 
-    /// WP24: Ausstehende Palette-Route (Kategorie → Analytics-Filter).
     var pendingRoute: Binding<PaletteRoute?>
-    /// MacUX-Audit (Redundanz): Querverweis zu Fixkosten & Abos, als
-    /// Callback statt NavigationLink (macOS-Detail hat keinen Stack).
-    var onOpenRecurring: (() -> Void)?
     /// Monats-Drilldown übernimmt den vollständigen Analysefilter.
     var onShowTransactionsInMonth: ((AnalyticsScope) -> Void)?
 
     init(
-        dependencies: Dependencies,
+        dependencies: AppDependencies,
         pendingRoute: Binding<PaletteRoute?>,
-        onOpenRecurring: (() -> Void)? = nil,
         onShowTransactionsInMonth: ((AnalyticsScope) -> Void)? = nil
     ) {
         self.dependencies = dependencies
         _model = State(initialValue: AnalyticsModel(dependencies: dependencies))
         self.pendingRoute = pendingRoute
-        self.onOpenRecurring = onOpenRecurring
         self.onShowTransactionsInMonth = onShowTransactionsInMonth
     }
 
@@ -301,7 +292,6 @@ struct AnalyticsView: View {
         #endif
     }
 
-    /// WP24: Deep-Link-Konsum: Kategorie als Analytics-Filter.
     private func consumePendingRoute() async {
         guard case .category(let categoryID) = pendingRoute.wrappedValue else { return }
         pendingRoute.wrappedValue = nil
@@ -327,11 +317,11 @@ struct AnalyticsView: View {
                     fxSnapshot: model.fxSnapshot,
                     fxIsLoading: model.fxIsLoading
                 )
-                summaryCards(for: snapshot)
+                MetricStrip(metrics: summaryMetrics(for: snapshot))
                 if !model.displayedMonthlyPoints.isEmpty {
                     PageSection(
                         String(localized: "Cashflow"),
-                        subtitle: Self.cashflowSubtitle
+                        subtitle: String(localized: "Monat anklicken für Details")
                     ) {
                         MonthlyCashflowChart(
                             points: model.displayedMonthlyPoints,
@@ -339,8 +329,7 @@ struct AnalyticsView: View {
                             onMonthTap: { interval in
                                 guard let scope = model.displayedScope else { return }
                                 onShowTransactionsInMonth?(scope.inMonth(interval))
-                            },
-                            showsHeading: false
+                            }
                         )
                     }
                 }
@@ -348,9 +337,6 @@ struct AnalyticsView: View {
                 topMerchantsSection()
             }
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
-            #if !os(macOS)
-            .padding(.top, AppLayout.pageVerticalPadding)
-            #endif
             .padding(.bottom, AppSpacing.xl)
             .frame(maxWidth: AppLayout.summaryMaximumWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -383,9 +369,6 @@ struct AnalyticsView: View {
                             selectedMonth: model.selectedMonth, onSelect: model.selectMonth
                         )
                         .padding(.top, AppSpacing.m)
-                    } else if model.selectedMonth != nil {
-                        Button("Alle Monate") { model.selectMonth(nil) }
-                            .accessibilityIdentifier("analytics-month-clear")
                     }
                     if snapshot.transactionCount > 0 {
                         plainCategorySection.padding(.top, AppSpacing.l)
@@ -398,7 +381,7 @@ struct AnalyticsView: View {
             .padding(.horizontal, AppLayout.pageHorizontalPadding)
             .padding(.bottom, AppSpacing.xl)
         }
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
         .syncRefreshable { await model.load() }
     }
 
@@ -475,44 +458,30 @@ struct AnalyticsView: View {
         let merchants = model.topMerchants
         return VStack(alignment: .leading, spacing: AppSpacing.xs) {
             PlainSectionHeader(String(localized: "Größte Händler"))
-            if merchants.isEmpty {
-                Text("In diesem Zeitraum gab es keine Ausgaben.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(merchants) { merchant in
-                    Button {
-                        openMerchantDetail(merchant.name)
-                    } label: {
-                        HStack(spacing: AppSpacing.m) {
-                            InitialMark(name: merchant.name, color: category(merchant.categoryID)?.colorToken.color)
-                            Text(merchant.name)
-                                .font(AppTypography.rowTitle)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer(minLength: AppSpacing.s)
-                            Text(amountText(merchant.amount))
-                                .amountStyle()
-                        }
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
+            ForEach(merchants) { merchant in
+                Button {
+                    openMerchantDetail(merchant.name)
+                } label: {
+                    HStack(spacing: AppSpacing.m) {
+                        InitialMark(name: merchant.name, color: category(merchant.categoryID)?.colorToken.color)
+                        Text(merchant.name)
+                            .font(AppTypography.rowTitle)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: AppSpacing.s)
+                        Text(amountText(merchant.amount))
+                            .amountStyle()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Händler \(merchant.name), \(PrivacyAwareMoney.accessibilityLabel(merchant.amount, currency: model.currency, privacy: privacyState)), Detail öffnen")
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Händler \(merchant.name), \(PrivacyAwareMoney.accessibilityLabel(merchant.amount, currency: model.currency, privacy: privacyState)), Detail öffnen")
             }
         }
     }
 
     #endif
-
-    private static var cashflowSubtitle: String {
-        #if os(macOS)
-        String(localized: "Monat anklicken für Details")
-        #else
-        String(localized: "Monat antippen für Details")
-        #endif
-    }
 
     private var content: some View {
         Group {
@@ -598,24 +567,14 @@ struct AnalyticsView: View {
     }
     #endif
 
-    /// Kompakte Kennzahl-Zeile (Roadmap #93) statt drei gleichwertiger Cards.
-    private func summaryCards(for snapshot: AnalyticsSnapshot) -> some View {
-        MetricStrip(metrics: summaryMetrics(for: snapshot))
-    }
-
     private func summaryMetrics(for snapshot: AnalyticsSnapshot) -> [MetricStripItem] {
-        var metrics = baseSummaryMetrics(for: snapshot)
-        // Cashback steht als eigene Kennzahl daneben, er ist in keiner der
-        // drei Summen verrechnet.
-        metrics.append(CashbackPresentation.metric(snapshot.cashbackTotals, baseCurrency: model.currency, privacy: privacyState))
-        return metrics
-    }
-
-    private func baseSummaryMetrics(for snapshot: AnalyticsSnapshot) -> [MetricStripItem] {
         [
             MetricStripItem(label: String(localized: "Einnahmen"), value: PrivacyAwareMoney.signedTotal(snapshot.totalIncome, kind: .income, currency: model.currency, privacy: privacyState), tone: snapshot.totalIncome == 0 || privacyState.hidesAmounts ? .neutral : .positive, accessibilityValue: accessibleAmount(snapshot.totalIncome)),
             MetricStripItem(label: String(localized: "Ausgegeben"), value: amountText(snapshot.totalSpending), caption: model.spendingDeltaText ?? String(localized: "netto nach Erstattungen"), accessibilityValue: accessibleAmount(snapshot.totalSpending)),
-            MetricStripItem(label: String(localized: "Saldo"), value: PrivacyAwareMoney.signedTotal(snapshot.netCashflow, kind: .balance, currency: model.currency, privacy: privacyState), tone: snapshot.netCashflow < 0 && !privacyState.hidesAmounts ? .critical : .neutral, accessibilityValue: accessibleAmount(snapshot.netCashflow))
+            MetricStripItem(label: String(localized: "Saldo"), value: PrivacyAwareMoney.signedTotal(snapshot.netCashflow, kind: .balance, currency: model.currency, privacy: privacyState), tone: snapshot.netCashflow < 0 && !privacyState.hidesAmounts ? .critical : .neutral, accessibilityValue: accessibleAmount(snapshot.netCashflow)),
+            // Cashback steht als eigene Kennzahl daneben, er ist in keiner der
+            // drei Summen verrechnet.
+            CashbackPresentation.metric(snapshot.cashbackTotals, baseCurrency: model.currency, privacy: privacyState)
         ]
     }
 
@@ -626,7 +585,6 @@ struct AnalyticsView: View {
         ) {
             categoryPieContent
         } accessory: {
-                // Roadmap #89: €/%-Toggle
                 Picker("Anzeige", selection: $showsPercentages) {
                     Text(model.currency.rawValue).tag(false)
                     Text("%").tag(true)
@@ -705,15 +663,7 @@ struct AnalyticsView: View {
                             .frame(minWidth: 92, alignment: .trailing)
                     }
 
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(AppFill.track)
-                            Capsule()
-                                .fill(categoryColor(for: item))
-                                .frame(width: max(4, proxy.size.width * ratio(item.amount, maximum: maximum)))
-                        }
-                    }
-                    .frame(height: 4)
+                    FinanceProgressBar(fraction: ratio(item.amount, maximum: maximum), fillColor: categoryColor(for: item))
                     .padding(.leading, 34)
                     .accessibilityHidden(true)
                 }
@@ -742,11 +692,7 @@ struct AnalyticsView: View {
 
     private func categoryIcon(for item: CategoryTotal) -> String {
         if item.isRemainder { return "square.grid.2x2" }
-        guard let categoryID = item.categoryID,
-              let category = model.availableCategories.first(where: { $0.id == categoryID }) else {
-            return "tag"
-        }
-        return category.systemIconName
+        return category(item.categoryID)?.systemIconName ?? "tag"
     }
 
     private func ratio(_ amount: Decimal, maximum: Decimal) -> Double {
@@ -769,7 +715,6 @@ struct AnalyticsView: View {
         #endif
     }
 
-    /// Roadmap #90: Merchant-Klick öffnet das Merchant-Detail.
     private func topMerchantsSection() -> some View {
         PageSection(
             String(localized: "Größte Händler")

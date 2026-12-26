@@ -47,7 +47,6 @@ struct KeychainStoreBehaviorTests {
         let keychain = throwawayStore()
         defer {
             keychain.delete(account: "credentials")
-            keychain.deleteEnableBankingCredentials()
         }
         let store = KeychainEnableBankingCredentialStore(keychain: keychain)
         #expect(store.readApplicationID() == nil)

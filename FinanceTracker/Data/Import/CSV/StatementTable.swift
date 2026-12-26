@@ -91,7 +91,7 @@ struct StatementTable: Sendable {
             // sein. Buchungen davor mit derselben Spaltenlage mitnehmen.
             let start = rows[..<index].firstIndex { record in
                 guard record.count == names.count,
-                      let date = sample.value(mapping.dateColumn, in: record), isDate(date) else { return false }
+                      let date = sample.value(mapping.dateColumn, in: record), CSVDateParser.isDate(date) else { return false }
                 return [mapping.amountColumn, mapping.debitColumn, mapping.creditColumn].compactMap { $0 }
                     .contains { CSVMoneyParser.parse(sample.value($0, in: record)) != nil }
             } ?? (index + 1)
@@ -102,22 +102,18 @@ struct StatementTable: Sendable {
         // erste Datumszeile den Anfang. Niemals jede Datenzeile nacheinander
         // als Kopf versuchen, bis nur noch ein passender Rest übrig ist.
         guard let first = search.first(where: { row in
-            rows[row].count >= 2 && rows[row].contains(where: isDate)
+            rows[row].count >= 2 && rows[row].contains(where: CSVDateParser.isDate)
         }) else { return nil }
         let width = rows[first].count
         let previous = first > 0 && rows[first - 1].count == width ? rows[first - 1] : nil
         let hasHeader = previous?.contains(where: { cell in
-            cell.contains(where: \.isLetter) && !isDate(cell)
+            cell.contains(where: \.isLetter) && !CSVDateParser.isDate(cell)
         }) == true && previous?.contains(where: { CSVMoneyParser.parse($0) != nil }) == false
         let names = hasHeader ? (previous ?? []) : (1...width).map { String(localized: "Spalte \($0)") }
         let start = hasHeader ? first : (rows[..<first].lastIndex { $0.count != width }.map { $0 + 1 } ?? 0)
         let sample = CSVDocument(headers: uniqueNames(names), records: Array(rows.dropFirst(first).prefix(25)))
         let mapping = GenericCSVMapping.inferFromContent(in: sample)
         return make(rows, start: start, names: names, mapping: mapping, headerless: !hasHeader)
-    }
-
-    private static func isDate(_ value: String) -> Bool {
-        CSVDateParser.parse(value) != nil || (value.contains("/") && CSVDateParser.parse(value, monthFirst: true) != nil)
     }
 
     private static func make(_ rows: [[String]], start: Int, names: [String],

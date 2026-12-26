@@ -3,7 +3,6 @@ import Foundation
 @MainActor
 @Observable
 final class DashboardModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasFxRateProvider & HasImportBatchRepository & HasPreferences & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     private let dependencies: Dependencies
@@ -14,7 +13,6 @@ final class DashboardModel {
     private let effectiveTransactionResolver = EffectiveTransactionResolver()
 
     private(set) var snapshot: AnalyticsSnapshot?
-    private(set) var previousSnapshot: AnalyticsSnapshot?
     /// Kumulierter Ausgabenverlauf: laufender Monat vs. Vormonat.
     private(set) var spendingPace: SpendingPace?
 
@@ -67,11 +65,9 @@ final class DashboardModel {
         if selectedPaceDay != selection { selectedPaceDay = selection }
     }
 
-    private(set) var monthlyPoints: [MonthlyCashflowPoint] = []
     private(set) var recentTransactions: [Transaction] = []
     private(set) var categoriesByID: [UUID: Category] = [:]
-    /// WP13 (§97-99): Globale Review-Kennzahl aus der leichten Projection:
-    /// „N zu prüfen" heißt wirklich N insgesamt.
+    /// Zählt den ganzen Bestand, nicht nur den gewählten Monat.
     private(set) var reviewSummary = ReviewSummary(
         uncategorizedCount: 0,
         unknownMerchantCount: 0,
@@ -136,7 +132,7 @@ final class DashboardModel {
         guard total > 0 else { return nil }
         let top = Array(positive.filter { !$0.isRemainder }.sorted { $0.amount > $1.amount }.prefix(limit))
         let rest = total - top.reduce(Decimal(0)) { $0 + $1.amount }
-        return HomeCategoryShare(top: top, rest: rest, total: total)
+        return HomeCategoryShare(top: top, rest: rest)
     }
 
     /// Was vom Betrag noch frei ist: die eine Zahl für Plan, Mac-Übersicht,
@@ -226,10 +222,6 @@ final class DashboardModel {
     /// einen alten Fehler sofort; die alten Zahlen bleiben währenddessen.
     private(set) var loadState: LoadState = .idle
     var isLoading: Bool { loadState.isLoading }
-    /// MacUX-Perf: Erstladung sofort, Revisions-Nachläufe gebündelt (View).
-    /// Abgeleitet statt eigener Merker: Sobald ein Laden begonnen hat,
-    /// bündelt die View weitere Anstöße.
-    var hasLoaded: Bool { loadState != .idle }
     /// Jeder Ladevorgang bekommt eine fortlaufende Nummer. Die Monatsansicht
     /// gilt schon vor den Bestandszahlen als geladen; ein danach begonnener
     /// Ladevorgang (z. B. Monatswechsel) läuft deshalb parallel. Nur der
@@ -239,11 +231,8 @@ final class DashboardModel {
     /// Die Review-Kennzahl kann erst nach dem globalen Projection- und
     /// Annotation-Read als belastbarer Palette-/Toolbar-Wert angezeigt werden.
     private(set) var hasLoadedReviewSummary = false
-    /// FX-Status für UI-Debug (Quelle live/cache/fallback + Stand, `nil` =
-    /// keine Fremdwährung im Scope). Budgets/Analytics teilen sich denselben
-    /// Snapshot: gleiche Kurse überall (#28).
+    /// `nil` = keine Fremdwährung im Scope.
     private(set) var fxSnapshot: FXRateSnapshot?
-    private(set) var fxIsLoading = false
     /// Gesamtstand der liquiden Mittel (nur laufender Monat).
     private(set) var liquidity: LiquidityOverview?
     /// Auffälligkeiten des laufenden Monats (Abo teurer, doppelt, …).
@@ -278,10 +267,10 @@ final class DashboardModel {
 
     private func dashboardRequest(monthOffset: Int, today: Date) -> LoadDashboardRequest? {
         guard let anchor = calendar.date(byAdding: .month, value: monthOffset, to: today),
-              let currentInterval = monthInterval(containing: anchor) else { return nil }
+              let currentInterval = calendar.dateInterval(of: .month, for: anchor) else { return nil }
         return LoadDashboardRequest(
             currentMonthInterval: currentInterval,
-            previousMonthInterval: monthInterval(containing: currentInterval.start.addingTimeInterval(-1)),
+            previousMonthInterval: calendar.dateInterval(of: .month, for: currentInterval.start.addingTimeInterval(-1)),
             // Derselbe Rückblick wie in „Wiederkehrend" (letzte reale Zahlung).
             historyInterval: RecurringOccurrenceResolver.latestPaymentPeriod(
                 endingWith: currentInterval,
@@ -404,13 +393,11 @@ final class DashboardModel {
         generation == loadGeneration && requestedOffset == monthOffset
     }
 
-    @discardableResult
     private func performLoad() async -> Int {
         loadGeneration += 1
         let generation = loadGeneration
         let requestedOffset = monthOffset
         loadState = .loading
-        fxIsLoading = true
         var failure: String?
         var wasCancelled = false
         let signpost = PerfSignpost.signposter.beginInterval("DashboardLoad")
@@ -427,6 +414,7 @@ final class DashboardModel {
         var newPlanInputs: SpendingPlanInputs?
         var newFXSnapshot: FXRateSnapshot?
         defer {
+            PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
             // Ein überholter Lauf lässt den Zustand dem jüngeren. Wechselte
             // nur der Monat, bleibt „lädt“ stehen und der Lauf wiederholt sich.
             if generation == loadGeneration {
@@ -436,10 +424,8 @@ final class DashboardModel {
                     // Abbruch ist kein Fehler: vorhandene Zahlen bleiben gültig,
                     // ohne Zahlen beginnt das nächste Erscheinen von vorn.
                     loadState = snapshot != nil ? .loaded : .idle
-                    fxIsLoading = false
                 } else {
                     loadState = failure.map { .failed($0) } ?? .loaded
-                    fxIsLoading = false
                 }
             }
         }
@@ -509,13 +495,11 @@ final class DashboardModel {
             } catch {
                 activeCommitments = []
                 hasCompleteBudgetData = false
-                newBudgetProgresses = []
                 newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
             }
 
-            // Roadmap #120–127 / WP7: Plan („Noch frei“) und Termine.
-            // Occurrences + letzte Zahlungen machen geplante Termine
-            // planbar (occurrences-basierte Fixkosten/Einnahmen).
+            // Plan und Termine: Occurrences und letzte Zahlungen machen
+            // geplante Fixkosten und Einnahmen planbar.
             do {
                 let explicitOccurrences = try await dependencies.recurringCommitmentRepository.allOccurrences()
                 // Plan und anstehende Termine gibt es nur für den
@@ -581,7 +565,6 @@ final class DashboardModel {
                     newCommitmentsByID = Dictionary(uniqueKeysWithValues: activeCommitments.map { ($0.id, $0) })
                 }
             } catch {
-                newPlan = nil
                 if newPlanningDataWarning == nil {
                     newPlanningDataWarning = String(localized: "Planungsdaten sind derzeit unvollständig. Der freie Betrag wird deshalb nicht geschätzt.")
                 }
@@ -590,7 +573,6 @@ final class DashboardModel {
             // Monat gewechselt oder von einem jüngeren Lauf überholt: nichts
             // schreiben, sonst stünde kurz der alte Monat unter dem neuen Titel.
             guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
-                PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
                 return generation
             }
             // Zeitraum, Zahlen, Hinweise und Planung wechseln gemeinsam: Sonst
@@ -613,7 +595,6 @@ final class DashboardModel {
             dashboardInterval = currentInterval
             bookingsByDay = result.bookingsByDay
             snapshot = result.current
-            previousSnapshot = result.previous
             spendingPace = SpendingPace.make(
                 currentDaily: result.current.dailySpending,
                 currentInterval: currentInterval,
@@ -623,7 +604,6 @@ final class DashboardModel {
                 calendar: calendar
             )
             if let day = selectedPaceDay, paceDate(day) == nil { selectedPaceDay = nil }
-            monthlyPoints = result.monthlyPoints
             recentTransactions = result.recentTransactions
             if isCurrentMonth {
                 let dismissed = Set(dependencies.userDefaults.stringArray(forKey: Self.dismissedInsightsKey) ?? [])
@@ -638,7 +618,6 @@ final class DashboardModel {
                     )
                 }.value
                 guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
-                    PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
                     return generation
                 }
                 insights = detected.filter { !dismissed.contains($0.id) }
@@ -653,7 +632,6 @@ final class DashboardModel {
             // 100.000 Buchungen Sekunden) und füllen ihre Bereiche danach.
             // Beim Monatswechsel liegen sie im Cache, dort springt nichts.
             loadState = .loaded
-            fxIsLoading = false
             // Erst jetzt die große Abfrage: Alle Abfragen laufen über einen
             // Persistenz-Actor, parallel gestartet stünde die Monatsansicht
             // hinter ihr in der Schlange.
@@ -667,7 +645,6 @@ final class DashboardModel {
             // neue Daten) begonnen haben: Dann gehört der Gesamtstand ihm,
             // nicht diesem Lauf.
             guard isCurrentLoad(generation, monthOffset: requestedOffset) else {
-                PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
                 return generation
             }
             let balances = isCurrentMonth && balancesCache?.revision == revision ? balancesCache?.balances : nil
@@ -689,14 +666,8 @@ final class DashboardModel {
         } catch {
             failure = String(localized: "Die Auswertung konnte nicht geladen werden.")
             // Die Zahl offener Prüfungen gilt für alle Monate.
-            await loadWholeStoreFigures(
-                needsBalances: false,
-                needsSummary: !(hasLoadedReviewSummary && reviewSummaryRevision == dependencies.changeTracker.revision),
-                balanceConverter: nil,
-                revision: dependencies.changeTracker.revision
-            )
+            await refreshReviewSummaryIfStale()
         }
-        PerfSignpost.signposter.endInterval("DashboardLoad", signpost)
         return generation
     }
 
@@ -724,14 +695,13 @@ final class DashboardModel {
     /// auf 6 Monate begrenzt; ältere offene Prüfungen zählen mit. Ein
     /// unlesbarer Wert lässt nur die Kontostände weg (§23), die Prüfzahl
     /// bleibt; schlägt das Lesen fehl, fehlen beide, die Monatsansicht bleibt.
-    @discardableResult
     private func loadWholeStoreFigures(
         needsBalances: Bool,
         needsSummary: Bool,
         balanceConverter: CurrencyConverter?,
         revision: Int
-    ) async -> Bool {
-        guard needsBalances || needsSummary else { return true }
+    ) async {
+        guard needsBalances || needsSummary else { return }
         // Merkt die laufende Zählung, damit `refreshReviewSummaryIfStale`
         // nicht denselben Durchgang über den Bestand noch einmal startet.
         if needsSummary { reviewSummaryInFlightRevision = revision }
@@ -790,10 +760,8 @@ final class DashboardModel {
                 hasLoadedReviewSummary = true
                 reviewSummaryRevision = revision
             }
-            return true
         } catch {
             // Die Monatsansicht bleibt gültig; Stände und Prüfhinweis fehlen nur.
-            return false
         }
     }
 
@@ -805,40 +773,6 @@ final class DashboardModel {
     var currency: CurrencyCode { dependencies.baseCurrency }
 
     var dataRevision: Int { dependencies.changeTracker.revision }
-
-
-    var spendingTrendPercent: Decimal? {
-        guard let current = snapshot?.totalSpending,
-              let previous = previousSnapshot?.totalSpending else { return nil }
-        return Self.spendingTrendPercentagePoints(current: current, previous: previous)
-    }
-
-    static func spendingTrendPercentagePoints(current: Decimal, previous: Decimal) -> Decimal? {
-        guard previous > 0, current >= 0 else { return nil }
-        return ((current - previous) / previous) * 100
-    }
-
-    static func roundedTrendPercentage(_ percentagePoints: Decimal) -> Int {
-        NSDecimalNumber(decimal: abs(percentagePoints)).rounding(accordingToBehavior:
-            NSDecimalNumberHandler(
-                roundingMode: .plain,
-                scale: 0,
-                raiseOnExactness: false,
-                raiseOnOverflow: false,
-                raiseOnUnderflow: false,
-                raiseOnDivideByZero: false
-            )
-        ).intValue
-    }
-
-    private func monthInterval(containing date: Date) -> DateInterval? {
-        guard let start = calendar.date(from: calendar.dateComponents([.year, .month], from: date)),
-              let end = calendar.date(byAdding: .month, value: 1, to: start) else {
-            return nil
-        }
-        return DateInterval(start: start, end: end)
-    }
-
 }
 
 extension DashboardModel {
@@ -866,7 +800,6 @@ extension DashboardModel {
 struct HomeCategoryShare: Equatable, Sendable {
     let top: [CategoryTotal]
     let rest: Decimal
-    let total: Decimal
 }
 
 /// Ein Hinweis auf der iPhone-Übersicht.

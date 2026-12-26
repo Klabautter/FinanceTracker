@@ -25,7 +25,6 @@ struct MacRootView: View {
     @State private var fileSelectionFailed = false
     /// Optional: Vorschauen und Layout-Tests bauen das Fenster ohne Eingangsfach.
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
-    /// WP24: Ausstehende Palette-Deep-Links für die Ziel-Screens.
     @State private var pendingRoute: PaletteRoute?
     @Environment(\.openSettings) private var openSettings
 
@@ -54,10 +53,8 @@ struct MacRootView: View {
         // Rollbalken folgen der Systemeinstellung („Rollbalken einblenden").
     }
 
-    private var reviewBadgeCount: Int? {
-        guard dashboardModel.hasLoadedReviewSummary else { return nil }
-        let count = dashboardModel.reviewSummary.totalCount
-        return count > 0 ? count : nil
+    private var reviewCount: Int? {
+        dashboardModel.hasLoadedReviewSummary ? dashboardModel.reviewSummary.totalCount : nil
     }
 
     private var workspace: some View {
@@ -66,8 +63,8 @@ struct MacRootView: View {
                 ForEach(AppSection.sidebarGroups, id: \.title) { group in
                     Section(group.title) {
                         ForEach(group.sections) { section in
-                            Label(section.sidebarTitle, systemImage: section.systemImage)
-                                .badge(section == .transactions ? (reviewBadgeCount ?? 0) : 0)
+                            Label(section.title, systemImage: section.systemImage)
+                                .badge(section == .transactions ? (reviewCount ?? 0) : 0)
                                 .tag(section)
                             .accessibilityIdentifier("sidebar-\(section.identifierName)")
                         }
@@ -97,8 +94,6 @@ struct MacRootView: View {
                 // `detailView`, damit die Seitenleiste ungeteilt bleibt.
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
-        // WP22: ⌘K läuft über die native Command-Bar (FinanceCommands),
-        // der unsichtbare 0×0-Shortcut-Button ist entfernt.
         .readingHostWindow(into: hostWindow)
         // Prüf-Badge (Seitenleiste, Kopf der Transaktionen) nach jeder
         // Änderung, auch wenn die Übersicht nicht vorn liegt. Entprellt,
@@ -138,7 +133,7 @@ struct MacRootView: View {
             case .commandPalette:
                 CommandPaletteView(
                     dependencies: dependencies,
-                    reviewCount: dashboardModel.hasLoadedReviewSummary ? dashboardModel.reviewSummary.totalCount : nil,
+                    reviewCount: reviewCount,
                     onSelect: { route in
                         handleRoute(route)
                     }
@@ -165,8 +160,6 @@ struct MacRootView: View {
         }
     }
 
-    /// WP24: Deep-Link-Routing: jedes Ergebnis zielt auf sein exaktes Ziel
-    /// statt nur auf einen Sektionswechsel (§172).
     private func handleRoute(_ route: PaletteRoute) {
         switch route {
         case .section(let section):
@@ -187,7 +180,7 @@ struct MacRootView: View {
         case .tag(let id):
             navigationState.select(.transactions)
             pendingRoute = .tag(id)
-        case .transactionsMonth, .transactionsScope:
+        case .transactionsScope:
             // MacUX-Audit: Cashflow-Klick → Monatstransaktionen.
             navigationState.select(.transactions)
             pendingRoute = route
@@ -262,12 +255,10 @@ struct MacRootView: View {
             TransactionsView(
                 dependencies: dependencies,
                 pendingRoute: $pendingRoute,
-                reviewCount: dashboardModel.hasLoadedReviewSummary ? dashboardModel.reviewSummary.totalCount : nil
+                reviewCount: reviewCount
             )
         case .analytics:
-            AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute, onOpenRecurring: {
-                navigationState.select(.recurring)
-            }, onShowTransactionsInMonth: { scope in
+            AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute, onShowTransactionsInMonth: { scope in
                 navigationState.select(.transactions)
                 pendingRoute = .transactionsScope(scope)
             })

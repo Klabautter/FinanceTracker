@@ -27,8 +27,6 @@ struct AccountEditorDraft: Equatable, Sendable {
         isHiddenInList = editing?.isHiddenInList ?? false
     }
 
-    var isNew: Bool { editing == nil }
-
     /// Die Währung bleibt fest, sobald Buchungen daran hängen (nie
     /// Währungen vermischen) oder die Bank sie vorgibt.
     var canChangeCurrency: Bool {

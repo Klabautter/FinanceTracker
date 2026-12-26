@@ -19,6 +19,7 @@ struct AppDataDirectoryTests {
             let environment = AppLaunchEnvironment(arguments: arguments, configuration: .debug)
             let storeURL = try #require(environment.uiTestStoreURL)
             #expect(storeURL.deletingLastPathComponent().path == root.path)
+            #expect(storeURL.lastPathComponent == "FinanceTracker.store")
         }
     }
 

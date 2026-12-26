@@ -26,7 +26,6 @@ final class LocalTransactionRepository: TransactionRepository {
             .lowercased()
             .trimmingCharacters(in: .whitespaces)
 
-        // WP21: Sort-Case → Store-Deskriptoren (DB-seitige globale Sortierung).
         let merchantSort: Bool? = {
             switch sort {
             case .merchantAscending: true
@@ -42,7 +41,7 @@ final class LocalTransactionRepository: TransactionRepository {
             }
         }()
 
-        // WP20 (§138): Signpost für den Transaction-Page-Hot-Path
+        // Signpost für den Transaction-Page-Hot-Path
         // (Search/Paging), nur Name/Dauer, keine Nutzdaten.
         return try await PerfSignpost.measure("TransactionSearch") {
             try await persistence.loadTransactionPage(
@@ -69,7 +68,7 @@ final class LocalTransactionRepository: TransactionRepository {
     }
 
     func transactions(matching query: TransactionQuery) async throws -> [Transaction] {
-        // WP19/WP9: Tag-Pushdown über die Join-Tabelle (ANY=Union,
+        // Tag-Pushdown über die Join-Tabelle (ANY=Union,
         // ALL=Intersection), dann in-memory Intersect (Korrektheitsnetz).
         let taggedIDs: Set<UUID>? = query.tagIDs.isEmpty
             ? nil
@@ -79,7 +78,7 @@ final class LocalTransactionRepository: TransactionRepository {
         }
 
         if let interval = query.dateInterval {
-            // Query-Pushdown (Roadmap #179): Datum, Konten und Quelle werden
+            // Query-Pushdown: Datum, Konten und Quelle werden
             // in der DB gefiltert; matches() hält die Ergebnis-Korrektheit.
             let sourceRaw: String? = query.sources.count == 1 ? query.sources.first?.rawValue : nil
             let fetched: [Transaction]
@@ -93,13 +92,6 @@ final class LocalTransactionRepository: TransactionRepository {
                 } else {
                     fetched = try await loadTransactionsInParallel(interval: interval)
                 }
-            } else if query.accountIDs.count == 1, let singleAccountID = query.accountIDs.first {
-                fetched = try await persistence.loadTransactionsByAccount(
-                    intervalStart: interval.start,
-                    intervalEnd: interval.end,
-                    accountID: singleAccountID,
-                    sourceRaw: sourceRaw
-                )
             } else if let sourceRaw {
                 fetched = try await persistence.loadTransactionsByAccountsAndSource(
                     intervalStart: interval.start,
@@ -124,9 +116,8 @@ final class LocalTransactionRepository: TransactionRepository {
             ? try await persistence.loadAllTransactions()
             : try await persistence.loadTransactions(accountIDs: query.accountIDs)
         let scoped = taggedIDs.map { ids in all.filter { ids.contains($0.id) } } ?? all
-        var refinement = query
-        refinement.categoryIDs = []
-        return refinement.refining(try await matchingCategories(scoped, query: query))
+        return try await matchingCategories(scoped, query: query)
+            .sorted { $0.displayDate > $1.displayDate }
     }
 
     private func matchingCategories(_ transactions: [Transaction], query: TransactionQuery) async throws -> [Transaction] {
@@ -172,7 +163,6 @@ final class LocalTransactionRepository: TransactionRepository {
         )
     }
 
-    /// WP13/WP14 (§98): Leichte Review-Projection, propertiesToFetch-Pfad.
     func reviewCandidateTransactions() async throws -> [Transaction] {
         var all: [Transaction] = []
         for try await slice in lightTransactionSlices() { all += slice }
@@ -298,19 +288,13 @@ final class LocalTransactionRepository: TransactionRepository {
         try await persistence.upsertTransactions(transactions)
     }
 
-    func deleteTransactions(importBatchID: UUID) async throws {
-        try await persistence.deleteTransactions(importBatchID: importBatchID)
-    }
-
     func deleteTransactions(ids: Set<UUID>) async throws {
         try await persistence.deleteTransactions(ids: ids)
     }
 
     func purgeOrphanedDependents() async throws -> Int {
-        // Mit der Reparatur beim Start: fehlende Sortierdaten nachtragen.
-        let backfilled = try await persistence.backfillMissingSortDates()
         let orphaned = try await persistence.purgeOrphanedTransactionDependents()
-        return try await persistence.repairDanglingReferences() + orphaned + backfilled
+        return try await persistence.repairDanglingReferences() + orphaned
     }
 
     func count() async throws -> Int {
@@ -401,16 +385,6 @@ final class LocalTransactionCollectionOverrideRepository: TransactionCollectionO
         try await persistence.loadAllTransactionCollectionOverrides()
     }
 
-    func override(
-        collectionID: UUID,
-        transactionID: UUID
-    ) async throws -> TransactionCollectionOverride? {
-        try await persistence.loadTransactionCollectionOverride(
-            collectionID: collectionID,
-            transactionID: transactionID
-        )
-    }
-
     func upsert(_ overrides: [TransactionCollectionOverride]) async throws {
         try await persistence.upsertTransactionCollectionOverrides(overrides)
     }
@@ -420,10 +394,6 @@ final class LocalTransactionCollectionOverrideRepository: TransactionCollectionO
             collectionID: collectionID,
             transactionID: transactionID
         )
-    }
-
-    func deleteAll(collectionID: UUID) async throws {
-        try await persistence.deleteTransactionCollectionOverrides(collectionID: collectionID)
     }
 
     func deleteAll() async throws {
@@ -489,10 +459,6 @@ final class LocalCategoryRepository: CategoryRepository {
         }
     }
 
-    func category(id: UUID) async throws -> Category? {
-        try await persistence.loadCategory(id: id)
-    }
-
     func usageCounts() async throws -> [UUID: Int] {
         try await persistence.loadCategoryUsageCounts()
     }
@@ -523,10 +489,6 @@ final class LocalMerchantRepository: MerchantRepository {
         return all.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 
-    func merchant(id: UUID) async throws -> Merchant? {
-        try await persistence.loadMerchant(id: id)
-    }
-
     func upsert(_ merchants: [Merchant]) async throws {
         try await persistence.upsertMerchants(merchants)
     }
@@ -551,10 +513,6 @@ final class LocalCategoryRuleRepository: CategoryRuleRepository {
         try await persistence.loadRules()
     }
 
-    func rule(id: UUID) async throws -> CategoryRule? {
-        try await persistence.loadRule(id: id)
-    }
-
     func upsert(_ rules: [CategoryRule]) async throws {
         try await persistence.upsertRules(rules)
     }
@@ -567,19 +525,9 @@ final class LocalCategoryRuleRepository: CategoryRuleRepository {
 final class LocalImportBatchRepository: ImportBatchRepository {
     private let persistence: PersistenceModelActor
 
-    #if DEBUG
-    private let failureInjector = CommitFailureInjector()
-    #endif
-
     init(modelContainer: ModelContainer) {
         self.persistence = PersistenceModelActor(modelContainer: modelContainer)
     }
-
-    #if DEBUG
-    func _testInjectCommitFailure(_ error: any Error) {
-        failureInjector.set(error)
-    }
-    #endif
 
     func batches() async throws -> [ImportBatch] {
         let all = try await persistence.loadImportBatches()
@@ -607,14 +555,6 @@ final class LocalImportBatchRepository: ImportBatchRepository {
     }
 
     func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws {
-        #if DEBUG
-        if let injected = failureInjector.current {
-            throw injected
-        }
-        #endif
-        // Rückgängig-Daten vorab prüfen: nicht kodierbar → Import scheitert
-        // sichtbar, statt einen nicht rückgängig machbaren Batch zu speichern.
-        try SDImportBatchEntity.validateMutations(of: batch)
         try await persistence.commitImportBatch(batch: batch, inserts: inserts, updates: updates)
     }
 
@@ -622,27 +562,6 @@ final class LocalImportBatchRepository: ImportBatchRepository {
         try await persistence.rollbackImportBatch(id: id)
     }
 }
-
-
-#if DEBUG
-final class CommitFailureInjector: @unchecked Sendable {
-    private let lock = NSLock()
-    private var error: (any Error)?
-
-    func set(_ newError: any Error) {
-        lock.lock()
-        defer { lock.unlock() }
-        error = newError
-    }
-
-    var current: (any Error)? {
-        lock.lock()
-        defer { lock.unlock() }
-        return error
-    }
-}
-#endif
-
 
 final class LocalConnectionRepository: ConnectionRepository {
     private let persistence: PersistenceModelActor
@@ -658,10 +577,6 @@ final class LocalConnectionRepository: ConnectionRepository {
 
     func connection(id: UUID) async throws -> Connection? {
         try await persistence.loadConnection(id: id)
-    }
-
-    func connection(providerConnectionID: String) async throws -> Connection? {
-        try await persistence.loadConnection(providerConnectionID: providerConnectionID)
     }
 
     func upsert(_ connections: [Connection]) async throws {
@@ -681,7 +596,6 @@ final class LocalConnectionRepository: ConnectionRepository {
     }
 }
 
-
 final class LocalBudgetRepository: BudgetRepository {
     private let persistence: PersistenceModelActor
 
@@ -693,13 +607,9 @@ final class LocalBudgetRepository: BudgetRepository {
         try await persistence.loadBudgets()
     }
 
-    func budget(id: UUID) async throws -> Budget? {
-        try await persistence.loadBudget(id: id)
-    }
-
     func upsert(_ budgets: [Budget]) async throws {
         try await persistence.upsertBudgets(budgets)
-        // Roadmap #99: Gültigen Betrag für den aktuellen Monat historisieren
+        // Gültigen Betrag für den aktuellen Monat historisieren
         // (idempotent: der Eintrag wird bei erneuter Änderung im selben
         // Monat überschrieben; vergangene Monate bleiben unverändert).
         let calendar = Calendar.current
@@ -715,7 +625,6 @@ final class LocalBudgetRepository: BudgetRepository {
     }
 
     func delete(id: UUID) async throws {
-        try await persistence.deleteBudget2(id: id)
         try await persistence.deleteBudget(id: id)
     }
 
@@ -740,24 +649,6 @@ final class LocalBudgetRepository: BudgetRepository {
     }
 }
 
-/// Data-interne Fähigkeit für den Sync: einzelne Historieneinträge löschen.
-/// Bewusst nicht im Domain-Protokoll `BudgetRepository`, weil nur das
-/// Einspielen entfernter Löschungen sie braucht.
-protocol BudgetAmountHistoryDeleting: Sendable {
-    func deleteAmountHistory(id: UUID) async throws
-}
-
-/// Data-interne Fähigkeit für den Sync: einen empfangenen Historieneintrag
-/// geräteübergreifend deterministisch mit dem lokalen Eintrag derselben
-/// `(budgetID, periodStart)` zusammenführen (siehe
-/// `PersistenceModelActor.mergeRemoteBudgetAmountHistory`).
-protocol BudgetAmountHistorySyncMerging: Sendable {
-    func mergeRemoteAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) async throws
-}
-
-extension LocalBudgetRepository: BudgetAmountHistoryDeleting, BudgetAmountHistorySyncMerging {}
-
-
 final class LocalTransactionSplitRepository: TransactionSplitRepository {
     private let persistence: PersistenceModelActor
 
@@ -775,10 +666,6 @@ final class LocalTransactionSplitRepository: TransactionSplitRepository {
 
     func splitLines(parentTransactionIDs: Set<UUID>) async throws -> [TransactionSplitLine] {
         try await persistence.loadSplitLines(parentTransactionIDs: parentTransactionIDs)
-    }
-
-    func upsert(_ lines: [TransactionSplitLine]) async throws {
-        try await persistence.upsertSplitLines(lines)
     }
 
     func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
@@ -809,24 +696,12 @@ final class LocalSharedExpenseShareRepository: SharedExpenseShareRepository {
         try await persistence.loadSharedExpenseShares(transactionID: transactionID)
     }
 
-    func shares(transactionIDs: Set<UUID>) async throws -> [SharedExpenseShare] {
-        try await persistence.loadSharedExpenseShares(transactionIDs: transactionIDs)
-    }
-
-    func share(id: UUID) async throws -> SharedExpenseShare? {
-        try await persistence.loadSharedExpenseShare(id: id)
-    }
-
     func upsert(_ shares: [SharedExpenseShare]) async throws {
         try await persistence.upsertSharedExpenseShares(shares)
     }
 
     func delete(id: UUID) async throws {
         try await persistence.deleteSharedExpenseShare(id: id)
-    }
-
-    func deleteAll(transactionID: UUID) async throws {
-        try await persistence.deleteSharedExpenseShares(transactionID: transactionID)
     }
 
     func deleteAll() async throws {
@@ -844,10 +719,6 @@ final class LocalRecurringCommitmentRepository: RecurringCommitmentRepository {
     func commitments() async throws -> [RecurringCommitment] {
         try await persistence.loadRecurringCommitments()
             .sorted { $0.nextExpectedDate ?? .distantFuture < $1.nextExpectedDate ?? .distantFuture }
-    }
-
-    func commitment(id: UUID) async throws -> RecurringCommitment? {
-        try await persistence.loadRecurringCommitment(id: id)
     }
 
     func upsert(_ commitments: [RecurringCommitment]) async throws {
@@ -928,9 +799,7 @@ final class LocalTagRepository: TagRepository {
     }
 
     func usageCounts() async throws -> [UUID: Int] {
-        // WP19: Einmaliger Backfill der Join-Rows für Bestände, dann Pushdown.
-        try await persistence.ensureTagJoinBackfill()
-        return try await persistence.loadTagUsageCounts()
+        try await persistence.loadTagUsageCounts()
     }
 
     func deleteAll() async throws {

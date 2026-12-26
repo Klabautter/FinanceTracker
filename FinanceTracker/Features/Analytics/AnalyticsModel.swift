@@ -129,10 +129,8 @@ final class AnalyticsModel {
     private(set) var availableCategories: [Category] = []
     /// Laden der Analyse (AGENTS #37); diese Ansicht hat keine Aktionen.
     private(set) var loadState: LoadState = .idle
-    var isLoading: Bool { loadState.isLoading }
-    /// FX-Status für UI-Debug (Quelle live/cache/fallback + Stand). `nil` =
-    /// keine Fremdwährung im Scope (kein Fetch nötig) oder noch nie geladen.
-    /// Ein Fallback blockiert die Analyse nie, er gilt immer.
+    /// `nil` = keine Fremdwährung im Scope (kein Fetch nötig) oder noch nie
+    /// geladen.
     private(set) var fxSnapshot: FXRateSnapshot?
     private(set) var fxIsLoading = false
 
@@ -162,15 +160,10 @@ final class AnalyticsModel {
         let fxSnapshot: FXRateSnapshot?
     }
 
-    /// WP16: Bounded LRU (§115): max. 6 Einträge, ältester wird verdrängt.
     private struct LRUCache {
         private var order: [CacheKey] = []
         private var entries: [CacheKey: CacheEntry] = [:]
-        let capacity: Int
-
-        init(capacity: Int = 6) {
-            self.capacity = max(1, capacity)
-        }
+        let capacity = 6
 
         func entry(for key: CacheKey) -> CacheEntry? {
             entries[key]
@@ -183,8 +176,7 @@ final class AnalyticsModel {
 
         mutating func insert(_ entry: CacheEntry, for key: CacheKey) {
             entries[key] = entry
-            order.removeAll { $0 == key }
-            order.insert(key, at: 0)
+            touch(key)
             while order.count > capacity {
                 let oldest = order.removeLast()
                 entries[oldest] = nil
@@ -195,8 +187,6 @@ final class AnalyticsModel {
             order = []
             entries = [:]
         }
-
-        var count: Int { entries.count }
     }
 
     private var cache = LRUCache()
@@ -291,9 +281,6 @@ final class AnalyticsModel {
             cacheRevision = key.revision
         }
         if let entry = cache.entry(for: key) {
-            // Cache-Hit: sofort committen (generation-guarded). Ein veralteter
-            // Load berührt isLoading nicht, wenn längst ein neuerer läuft.
-            guard generation == loadGeneration else { return }
             // Fremdwährungs-Einträge gegen aktuelle Kurse revalidieren:
             // geänderte Kurse machen den Eintrag still veraltet (#19/#35).
             // Reine EUR-Einträge brauchen kein FX-I/O.
@@ -319,7 +306,7 @@ final class AnalyticsModel {
 
         do {
             let currentInterval = range.interval(calendar: calendar) ?? DateInterval(start: .distantPast, duration: 0)
-            let prevInterval = previousInterval(current: currentInterval)
+            let prevInterval = Self.previousInterval(current: currentInterval, now: Date(), calendar: calendar)
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let accountsTask = dependencies.accountRepository.accounts()
 
@@ -339,8 +326,6 @@ final class AnalyticsModel {
                 parentTransactionIDs: Set(transactions.map(\.id) + previousTransactions.map(\.id))
             )
 
-            // WP15: Ein veralteter Load (zwischenzeitlich neuer Filterwechsel)
-            // darf nichts committen, auch keinen Error-State.
             guard generation == loadGeneration, !Task.isCancelled else { return }
 
             availableAccounts = accounts
@@ -421,13 +406,7 @@ final class AnalyticsModel {
             )
             show(entry)
             cache.insert(entry, for: key)
-
-            if generation == loadGeneration {
-                loadState = .loaded
-            }
         } catch {
-            // WP15: Auch der Error eines veralteten Loads überschreibt den
-            // Zustand des aktuellen Loads nicht.
             guard generation == loadGeneration, !Task.isCancelled else { return }
             loadState = .failed(String(localized: "Die Analyse konnte nicht geladen werden."))
         }
@@ -574,19 +553,15 @@ final class AnalyticsModel {
         return top + [restBucket]
     }
 
-    /// Kategorien hinter dem Sammelposten „Weitere Kategorien“, in der
-    /// Reihenfolge der Rangliste. `nil` steht für „Ohne Kategorie“ und ist
-    /// nur enthalten, wenn dieser Posten selbst unter den kleineren liegt.
-    var remainderCategoryIDs: [UUID?] {
-        Self.remainderCategoryIDs(in: displayedSnapshot?.spendingByCategory ?? [])
-    }
-
     /// Welche Kategorien ein Eintrag der Kategorienliste öffnet: der
     /// Sammelposten alle kleineren Kategorien, sonst genau seine eigene.
     func drilldownCategoryIDs(for item: CategoryTotal) -> [UUID?] {
-        item.isRemainder ? remainderCategoryIDs : [item.categoryID]
+        item.isRemainder ? Self.remainderCategoryIDs(in: displayedSnapshot?.spendingByCategory ?? []) : [item.categoryID]
     }
 
+    /// Kategorien hinter dem Sammelposten „Weitere Kategorien“, in der
+    /// Reihenfolge der Rangliste. `nil` steht für „Ohne Kategorie“ und ist
+    /// nur enthalten, wenn dieser Posten selbst unter den kleineren liegt.
     static func remainderCategoryIDs(in spendingByCategory: [CategoryTotal]) -> [UUID?] {
         guard spendingByCategory.count > 8 else { return [] }
         return spendingByCategory.dropFirst(8).map(\.categoryID)
@@ -635,13 +610,11 @@ final class AnalyticsModel {
     }
 
     private func fetchTransactions(query: TransactionQuery) async throws -> [Transaction] {
-        return try await resolveAnnotations(
-            for: try await dependencies.transactionRepository.transactions(matching: query)
+        let transactions = try await dependencies.transactionRepository.transactions(matching: query)
+        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
+            transactionIDs: Set(transactions.map(\.id))
         )
-    }
-
-    private func previousInterval(current: DateInterval) -> DateInterval {
-        Self.previousInterval(current: current, now: Date(), calendar: calendar)
+        return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
     }
 
     /// Roadmap #92: Vergleichszeitraum vor `current`.
@@ -675,13 +648,6 @@ final class AnalyticsModel {
         )
         let cutoff = calendar.date(byAdding: elapsed, to: previousStart) ?? current.start
         return DateInterval(start: previousStart, end: min(max(cutoff, previousStart), current.start))
-    }
-
-    private func resolveAnnotations(for transactions: [Transaction]) async throws -> [Transaction] {
-        let annotations = try await dependencies.transactionAnnotationRepository.annotations(
-            transactionIDs: Set(transactions.map(\.id))
-        )
-        return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
     }
 }
 

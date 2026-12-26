@@ -9,7 +9,6 @@ struct BankSyncPolicyTests {
     private let policy = BankSyncPolicy()
 
     private func connection(
-        provider: ConnectionProvider = .enablebanking,
         providerConnectionID: String? = "session-1",
         status: ConnectionStatus = .active,
         consentExpiresIn: TimeInterval? = 30 * 86_400,
@@ -18,7 +17,7 @@ struct BankSyncPolicyTests {
         Connection(
             id: UUID(),
             userID: UUID(),
-            provider: provider,
+            provider: .enablebanking,
             providerConnectionID: providerConnectionID,
             institutionID: "inst-1",
             status: status,
@@ -27,13 +26,6 @@ struct BankSyncPolicyTests {
             createdAt: now,
             updatedAt: now
         )
-    }
-
-    @Test("Ohne Online-Anbieter oder Sitzung gibt es nichts abzurufen", arguments: [
-        ConnectionProvider.local, .mock, .future, .tink
-    ])
-    func offlineProvidersAreNotSyncable(provider: ConnectionProvider) {
-        #expect(policy.decision(for: connection(provider: provider), trigger: .manual, now: now) == .notSyncable)
     }
 
     @Test("Verbindung ohne Sitzungskennung wird nicht abgerufen")

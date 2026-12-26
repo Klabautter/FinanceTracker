@@ -1,24 +1,18 @@
 import Foundation
-
-#if canImport(FoundationModels)
 import FoundationModels
-#endif
 
 /// Verdrahtung des Kategorie-Beraters: das Sprachmodell des Geräts, wo es
 /// eines gibt, sonst keiner (die Prüfliste bleibt dann ohne diese
 /// Vorschläge voll nutzbar).
 enum MerchantCategoryAdvisorFactory {
     static func systemAdvisor() -> (any MerchantCategoryAdvisor)? {
-        #if canImport(FoundationModels)
         if #available(macOS 26.0, iOS 26.0, *) {
             return AppleIntelligenceCategoryAdvisor()
         }
-        #endif
         return nil
     }
 }
 
-#if canImport(FoundationModels)
 /// Fragt das Sprachmodell von Apple Intelligence. Es läuft auf dem Gerät:
 /// Händlername und Kategorienamen verlassen es nicht, und es werden keine
 /// Beträge, Kontodaten oder Verwendungszwecke übergeben.
@@ -104,7 +98,7 @@ struct AppleIntelligenceCategoryAdvisor: MerchantCategoryAdvisor {
             let choice = try await session.respond(
                 to: "\(direction): \(name)",
                 schema: choiceSchema,
-                options: Self.greedyOptions
+                options: GenerationOptions(samplingMode: .greedy)
             ).content.value(String.self)
 
             if let categoryID = categoryIDsByName[choice] {
@@ -138,7 +132,7 @@ struct AppleIntelligenceCategoryAdvisor: MerchantCategoryAdvisor {
             let proposal = try await session.respond(
                 to: "Schlage für „\(name)“ eine neue Kategorie vor.",
                 schema: proposalSchema,
-                options: Self.greedyOptions
+                options: GenerationOptions(samplingMode: .greedy)
             ).content
             let proposedName = try proposal.value(String.self, forProperty: "name")
             let parentName = try proposal.value(String.self, forProperty: "oberkategorie")
@@ -163,19 +157,5 @@ struct AppleIntelligenceCategoryAdvisor: MerchantCategoryAdvisor {
             // Sprache nicht unterstützt, Antwort nicht lesbar).
             return nil
         }
-    }
-}
-#endif
-
-@available(macOS 26.0, iOS 26.0, *)
-private extension AppleIntelligenceCategoryAdvisor {
-    /// Deterministische Antworten. Das Argument heißt ab dem SDK mit Swift
-    /// 6.4 `samplingMode:`, davor `sampling:` (CI baut mit älterem Xcode).
-    static var greedyOptions: GenerationOptions {
-        #if compiler(>=6.4)
-        GenerationOptions(samplingMode: .greedy)
-        #else
-        GenerationOptions(sampling: .greedy)
-        #endif
     }
 }

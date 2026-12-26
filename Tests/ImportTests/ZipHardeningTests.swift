@@ -66,13 +66,6 @@ struct ZipHardeningTests {
         return Data(local + central + eocd)
     }
 
-    @Test("Keine Signatur wird abgelehnt")
-    func rejectsNonZip() {
-        #expect(throws: ZipArchiveError.notAZipArchive) {
-            _ = try ZipArchiveReader(data: Data("hello world".utf8))
-        }
-    }
-
     @Test("Abgeschnittener EOCD wird kontrolliert abgelehnt")
     func rejectsTruncatedEOCD() throws {
         let valid = buildArchive(declaredUncompressedSize: 3, actualPayload: Array("abc".utf8))

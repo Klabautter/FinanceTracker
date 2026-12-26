@@ -46,5 +46,8 @@ struct ExportPrivacyTests {
         #expect(backup.connections.first?.providerConnectionID == nil)
         let json = String(data: try BackupService.encode(backup), encoding: .utf8) ?? ""
         #expect(!json.contains("session-secret"))
+        for word in ["secret", "keychain", "authorization"] {
+            #expect(!json.lowercased().contains(word))
+        }
     }
 }

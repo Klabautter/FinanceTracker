@@ -53,11 +53,6 @@ struct ImportBatch: Identifiable, Hashable, Codable, Sendable {
         self.rowIssues = Self.capped(rowIssues)
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id, providerIdentifier, sourceRaw, fileName, fileHashSHA256, startedAt, completedAt
-        case totalRows, importedCount, updatedCount, duplicateCount, failedCount, mutations, rowIssues
-    }
-
     /// `rowIssues` fehlt in Backups, Sync-Datensätzen und Geräten älterer
     /// Versionen und ist dann leer; alle übrigen Felder bleiben Pflicht.
     init(from decoder: any Decoder) throws {
@@ -120,7 +115,6 @@ protocol ImportBatchRepository: Sendable {
     func batch(id: UUID) async throws -> ImportBatch?
     func upsert(_ batches: [ImportBatch]) async throws
     func delete(id: UUID) async throws
-    /// WP2 (§14): Alle Import-Batches entfernen.
     func deleteAll() async throws
     func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws
     func rollbackImportBatch(id: UUID) async throws

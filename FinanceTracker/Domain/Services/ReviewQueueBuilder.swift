@@ -14,38 +14,16 @@ struct ReviewItem: Identifiable, Hashable, Sendable {
     var linkedTransactionID: UUID?
 
     var id: String { "\(reason.rawValue)|\(transaction.id.uuidString)" }
-
-    init(transaction: Transaction, reason: Reason, linkedTransactionID: UUID? = nil) {
-        self.transaction = transaction
-        self.reason = reason
-        self.linkedTransactionID = linkedTransactionID
-    }
 }
 
-/// WP13 (§97): Globale Review-Kennzahl, das Dashboard zeigt „N Transaktionen
-/// prüfen" als GESAMT offene Anzahl (nicht nur einen Zeitraum-Ausschnitt).
-/// Alle Counts stammen aus derselben buildItems-Semantik wie die Queue
-/// (§209: eine Implementierung, keine divergierenden Zähllogiken).
+/// Globale Review-Kennzahl: Das Dashboard zeigt „N Transaktionen prüfen" als
+/// GESAMT offene Anzahl (nicht nur einen Zeitraum-Ausschnitt).
 struct ReviewSummary: Sendable, Equatable {
     let uncategorizedCount: Int
     let unknownMerchantCount: Int
     let transferCandidateCount: Int
     let foreignCurrencyCount: Int
-    let unconfirmedPendingCount: Int
-
-    init(
-        uncategorizedCount: Int,
-        unknownMerchantCount: Int,
-        transferCandidateCount: Int,
-        foreignCurrencyCount: Int,
-        unconfirmedPendingCount: Int = 0
-    ) {
-        self.uncategorizedCount = uncategorizedCount
-        self.unknownMerchantCount = unknownMerchantCount
-        self.transferCandidateCount = transferCandidateCount
-        self.foreignCurrencyCount = foreignCurrencyCount
-        self.unconfirmedPendingCount = unconfirmedPendingCount
-    }
+    var unconfirmedPendingCount: Int = 0
 
     var totalCount: Int {
         uncategorizedCount + unknownMerchantCount + transferCandidateCount + foreignCurrencyCount + unconfirmedPendingCount
@@ -99,7 +77,7 @@ struct ReviewQueueBuilder: Sendable {
         switch source {
         case .openBanking, .genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV:
             true
-        case .demo, .manual, .blockchain:
+        case .demo, .manual:
             false
         }
     }
@@ -115,12 +93,8 @@ struct ReviewQueueBuilder: Sendable {
         let policy = CashflowPolicy.shared
         var latestAuthoritativeByAccount: [UUID: Date] = [:]
         for txn in transactions where txn.status.isEffective && Self.isAuthoritativeSource(txn.source) {
-            let date = txn.displayDate
-            if let existing = latestAuthoritativeByAccount[txn.accountID] {
-                if date > existing { latestAuthoritativeByAccount[txn.accountID] = date }
-            } else {
-                latestAuthoritativeByAccount[txn.accountID] = date
-            }
+            latestAuthoritativeByAccount[txn.accountID] =
+                max(latestAuthoritativeByAccount[txn.accountID] ?? txn.displayDate, txn.displayDate)
         }
         var items: [ReviewItem] = []
 
@@ -164,32 +138,12 @@ struct ReviewQueueBuilder: Sendable {
         return items.filter { seen.insert($0.id).inserted }
             .sorted { $0.transaction.displayDate > $1.transaction.displayDate }
     }
-
-    /// WP13 (§97): Globale Counts ohne ReviewItem-Allokation und Sortierung.
-    /// Die Bedingungen bleiben deckungsgleich mit `buildItems`; Transferpaare
-    /// sind durch den Detector eins-zu-eins und daher bereits eindeutig.
-    func buildSummary(
-        transactions: [Transaction],
-        baseCurrency: CurrencyCode,
-        accountCurrencies: [UUID: CurrencyCode] = [:],
-        converter: CurrencyConverter? = nil,
-        calendar: Calendar = .current,
-        now: Date = Date()
-    ) -> ReviewSummary {
-        var accumulator = ReviewSummaryAccumulator(
-            baseCurrency: baseCurrency,
-            accountCurrencies: accountCurrencies,
-            converter: converter,
-            now: now
-        )
-        for transaction in transactions { accumulator.add(transaction) }
-        return accumulator.summary(calendar: calendar)
-    }
 }
 
 /// Die Prüfzahl Buchung für Buchung (effektive, also annotierte Buchungen):
 /// Zähler und schlanke Umbuchungs-Datensätze statt aller Buchungen. So
-/// liest die Übersicht den Bestand in Scheiben.
+/// liest die Übersicht den Bestand in Scheiben. Die Bedingungen müssen
+/// deckungsgleich mit `ReviewQueueBuilder.buildItems` bleiben.
 struct ReviewSummaryAccumulator: Sendable {
     private let baseCurrency: CurrencyCode
     private let accountCurrencies: [UUID: CurrencyCode]
@@ -219,12 +173,8 @@ struct ReviewSummaryAccumulator: Sendable {
     mutating func add(_ transaction: Transaction) {
         transfers.add(transaction)
         if transaction.status.isEffective && ReviewQueueBuilder.isAuthoritativeSource(transaction.source) {
-            let date = transaction.displayDate
-            if let existing = latestAuthoritativeByAccount[transaction.accountID] {
-                if date > existing { latestAuthoritativeByAccount[transaction.accountID] = date }
-            } else {
-                latestAuthoritativeByAccount[transaction.accountID] = date
-            }
+            latestAuthoritativeByAccount[transaction.accountID] =
+                max(latestAuthoritativeByAccount[transaction.accountID] ?? transaction.displayDate, transaction.displayDate)
         }
         guard !transaction.reviewed else { return }
         unreviewedIDs.insert(transaction.id)

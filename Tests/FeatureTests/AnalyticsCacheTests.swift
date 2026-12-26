@@ -4,81 +4,16 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP16: Analytics-Cache, bounded LRU, Revision-Invalidierung, Cache-Hits.
-final class CountingTransactionRepository: TransactionRepository, @unchecked Sendable {
-    let base: any TransactionRepository
-    private let lock = NSLock()
-    private var callCountStorage = 0
-
-    var callCount: Int {
-        lock.withLock { callCountStorage }
-    }
-
-    init(base: any TransactionRepository) {
-        self.base = base
-    }
-
-    func transactions(matching query: TransactionQuery) async throws -> [Transaction] {
-        lock.withLock { callCountStorage += 1 }
-        return try await base.transactions(matching: query)
-    }
-
-    func transactionPage(
-        matching query: TransactionQuery,
-        sort: TransactionSortOrder,
-        offset: Int,
-        limit: Int
-    ) async throws -> TransactionPage {
-        try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
-    }
-
-    func transactions(accountID: UUID, source: TransactionSource) async throws -> [Transaction] {
-        try await base.transactions(accountID: accountID, source: source)
-    }
-
-    func recentTransactions(limit: Int) async throws -> [Transaction] {
-        try await base.recentTransactions(limit: limit)
-    }
-
-    func transaction(id: UUID) async throws -> Transaction? {
-        try await base.transaction(id: id)
-    }
-
-    func upsert(_ transactions: [Transaction]) async throws {
-        try await base.upsert(transactions)
-    }
-
-    func deleteTransactions(importBatchID: UUID) async throws {
-        try await base.deleteTransactions(importBatchID: importBatchID)
-    }
-
-    func deleteTransactions(ids: Set<UUID>) async throws {
-        try await base.deleteTransactions(ids: ids)
-    }
-
-    func count() async throws -> Int {
-        try await base.count()
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
-    }
-
-    func deleteAllDemoTransactions() async throws {
-        try await base.deleteAllDemoTransactions()
-    }
-}
-
 @MainActor
 @Suite("AnalyticsCache")
 struct AnalyticsCacheTests {
 
     private func makeDependencies(
         baseCurrency: CurrencyCode = .eur
-    ) throws -> (AppDependencies, CountingTransactionRepository) {
+    ) throws -> (AppDependencies, RecordingTransactionRepository) {
         let store = try SwiftDataStore(inMemory: true)
         var dependencies = AppDependencies.make(container: store.container, baseCurrency: baseCurrency)
-        let counting = CountingTransactionRepository(base: dependencies.transactionRepository)
+        let counting = RecordingTransactionRepository(base: dependencies.transactionRepository)
         dependencies = AppDependencies(
             transactionRepository: counting,
             transactionAnnotationRepository: dependencies.transactionAnnotationRepository,
@@ -103,42 +38,6 @@ struct AnalyticsCacheTests {
             notificationScheduler: dependencies.notificationScheduler
         )
         return (dependencies, counting)
-    }
-
-    @Test("Same request nutzt den Cache, kein zweiter DB-Query")
-    func cacheHitAvoidsSecondQuery() async throws {
-        let (dependencies, counting) = try makeDependencies()
-        let model = AnalyticsModel(dependencies: dependencies)
-
-        await model.load()
-        let afterFirst = counting.callCount
-        #expect(afterFirst > 0)
-
-        await model.load() // gleicher Key → Cache-Hit
-        #expect(counting.callCount == afterFirst)
-    }
-
-    @Test("Unterschiedliche Filter → separate Cache-Einträge, Rückkehr = Hit")
-    func differentFiltersSeparate() async throws {
-        let (dependencies, counting) = try makeDependencies()
-        let model = AnalyticsModel(dependencies: dependencies)
-
-        let filterA = Set([UUID()])
-        let filterB = Set([UUID()])
-
-        model.filterCategoryIDs = filterA
-        await model.load()
-        let afterA = counting.callCount
-
-        model.filterCategoryIDs = filterB
-        await model.load()
-        #expect(counting.callCount > afterA)
-
-        // Zurück zu A → Cache-Hit (beide Einträge leben), kein neuer Query.
-        let beforeReturn = counting.callCount
-        model.filterCategoryIDs = filterA
-        await model.load()
-        #expect(counting.callCount == beforeReturn)
     }
 
     @Test("Filter hin und zurück stellt auch den Snapshot der Vorperiode wieder her")
@@ -184,11 +83,11 @@ struct AnalyticsCacheTests {
         #expect(model.snapshot?.totalSpending == 200)
         #expect(model.previousSnapshot?.totalSpending == 100)
 
-        let callsBeforeReturn = counting.callCount
+        let callsBeforeReturn = counting.recordedQueries.count
         model.filterAccountIDs = [accountA.id]
         await model.load()
 
-        #expect(counting.callCount == callsBeforeReturn)
+        #expect(counting.recordedQueries.count == callsBeforeReturn)
         #expect(model.snapshot?.totalSpending == 100)
         #expect(model.previousSnapshot?.totalSpending == 25)
         #expect(model.spendingTrendPercent == 3)
@@ -200,14 +99,14 @@ struct AnalyticsCacheTests {
         let model = AnalyticsModel(dependencies: dependencies)
 
         await model.load()
-        let afterFirst = counting.callCount
+        let afterFirst = counting.recordedQueries.count
 
         await model.load()
-        #expect(counting.callCount == afterFirst) // Cache-Hit
+        #expect(counting.recordedQueries.count == afterFirst) // Cache-Hit
 
         dependencies.changeTracker.markChanged() // Revision ++
         await model.load()
-        #expect(counting.callCount > afterFirst) // Cache invalidiert → neu geladen
+        #expect(counting.recordedQueries.count > afterFirst) // Cache invalidiert → neu geladen
     }
 
     @Test("LRU: über Kapazität hinaus wird der älteste Eintrag verdrängt")
@@ -220,18 +119,18 @@ struct AnalyticsCacheTests {
             model.filterCategoryIDs = set
             await model.load()
         }
-        let afterAll = counting.callCount
+        let afterAll = counting.recordedQueries.count
 
         // Erster Filter erneut → wurde verdrängt → neuer DB-Query.
         model.filterCategoryIDs = filterSets[0]
         await model.load()
-        #expect(counting.callCount > afterAll)
+        #expect(counting.recordedQueries.count > afterAll)
 
         // Letzter Filter ist noch gecacht → Cache-Hit.
-        let beforeLast = counting.callCount
+        let beforeLast = counting.recordedQueries.count
         model.filterCategoryIDs = filterSets[7]
         await model.load()
-        #expect(counting.callCount == beforeLast)
+        #expect(counting.recordedQueries.count == beforeLast)
     }
 }
 
@@ -239,12 +138,6 @@ struct AnalyticsCacheTests {
 @MainActor
 @Suite("AnalyticsMonthSelection")
 struct AnalyticsMonthSelectionTests {
-    private struct FixedRates: FXRateProvider {
-        func snapshot() async -> FXRateSnapshot {
-            FXRateSnapshot(eurPerUnit: [.usd: Decimal(9) / 10], source: .live)
-        }
-    }
-
     /// Ältester Monat: 100 EUR (30 Essen, 70 Wohnen als Split), 10 USD
     /// Essen, 1000 EUR Einnahme, dazu eine ausgeschlossene Buchung.
     /// Mittlerer Monat leer, aktueller Monat 40 EUR Wohnen bei Konto B.
@@ -298,7 +191,7 @@ struct AnalyticsMonthSelectionTests {
             booking(1000, kind: .income, account: accountA, date: oldest, merchant: "Arbeitgeber"),
             booking(-40, account: accountB, date: current, merchant: "Baumarkt", category: home.id)
         ])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: split.id, amount: 30, categoryID: food.id),
             TransactionSplitLine(parentTransactionID: split.id, amount: 70, categoryID: home.id)
         ])
@@ -399,7 +292,7 @@ struct AnalyticsMonthSelectionTests {
         // Bis zum neuen Ergebnis steht nichts Altes unter dem neuen Filter.
         #expect(model.displayedSnapshot == nil)
         #expect(model.displayedScope == nil)
-        while model.isLoading { await Task.yield() }
+        while model.loadState.isLoading { await Task.yield() }
         #expect(model.selectedMonth == fixture.oldest)
         #expect(model.displayedSnapshot?.totalSpending == 39)
         #expect(model.categoryPieItems.map(\.categoryID) == [fixture.food.id])

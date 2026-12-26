@@ -77,61 +77,6 @@ struct SystemCatalogSeederTests {
         #expect(storedByID[alreadyCategorized.id]?.categoryID == ownCategory.id, "Bestehende Kategorie bleibt")
     }
 
-    @Test("Typ-Rückfill leitet Unbekannt aus dem Betragssignal ab, explizite Typen bleiben")
-    func backfillInfersUnknownKinds() async throws {
-        let dependencies = try makeDependencies()
-        let defaults = makeDefaults()
-        let account = try await makeAccount(dependencies)
-
-        var unknownExpense = Transaction(
-            id: UUID(),
-            accountID: account.id,
-            source: .openBanking,
-            externalID: "kind-bf-out",
-            status: .booked,
-            kind: .unknown,
-            amount: Money(amount: -42.50, currency: .eur),
-            bookedAt: Date(),
-            rawDescription: "REWE MARKT 1234",
-            rawMerchantName: "REWE MARKT 1234"
-        )
-        unknownExpense.categoryID = Category.groceries.id
-        var unknownIncome = Transaction(
-            id: UUID(),
-            accountID: account.id,
-            source: .openBanking,
-            externalID: "kind-bf-in",
-            status: .booked,
-            kind: .unknown,
-            amount: Money(amount: 2850, currency: .eur),
-            bookedAt: Date(),
-            rawDescription: "GEHALT AUGUST",
-            rawMerchantName: "Musterfirma GmbH"
-        )
-        unknownIncome.categoryID = Category.income.id
-        let explicitTransfer = Transaction(
-            id: UUID(),
-            accountID: account.id,
-            source: .openBanking,
-            externalID: "kind-bf-transfer",
-            status: .booked,
-            kind: .transfer,
-            amount: Money(amount: 500, currency: .eur),
-            bookedAt: Date(),
-            rawDescription: "Umbuchung Spar",
-            rawMerchantName: "Umbuchung Spar"
-        )
-        try await dependencies.transactionRepository.upsert([unknownExpense, unknownIncome, explicitTransfer])
-
-        await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
-
-        let stored = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        let storedByID = Dictionary(uniqueKeysWithValues: stored.map { ($0.id, $0) })
-        #expect(storedByID[unknownExpense.id]?.kind == .purchase)
-        #expect(storedByID[unknownIncome.id]?.kind == .income)
-        #expect(storedByID[explicitTransfer.id]?.kind == .transfer, "Explizite Typen werden nicht überschrieben")
-    }
-
     @Test("Rückfill normalisiert sichere Eigenüberträge, User-Kategorie gewinnt")
     func backfillStrongTransfersWithoutOverridingUserCategory() async throws {
         let dependencies = try makeDependencies()
@@ -297,49 +242,6 @@ struct SystemCatalogSeederTests {
 
         #expect(try await dependencies.ruleRepository.rule(id: missingRule.id) != nil)
         #expect(dependencies.changeTracker.revision == revisionBefore + 1)
-    }
-
-    @Test("Migration deaktiviert unsichere Legacy-Regeln und installiert signumsichere Regeln")
-    func migratesUnsafeLegacyDescriptionRules() async throws {
-        let dependencies = try makeDependencies()
-        let defaults = makeDefaults()
-        let legacy = CategoryRule(
-            priority: 1,
-            condition: .merchantContains("GEHALT"),
-            categoryID: Category.income.id,
-            origin: .system
-        )
-        try await dependencies.ruleRepository.upsert([legacy])
-
-        await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
-
-        let rules = try await dependencies.ruleRepository.rules()
-        #expect(rules.first { $0.id == legacy.id }?.enabled == false)
-        #expect(rules.contains { $0.condition == .descriptionContainsCredit("GEHALT") && $0.enabled })
-        #expect(rules.contains { $0.condition == .descriptionContainsDebit("MIETE") && $0.enabled })
-    }
-
-    @Test("Migration deaktiviert semantische Legacy-Duplikate")
-    func disablesSemanticLegacyDuplicates() async throws {
-        let dependencies = try makeDependencies()
-        let defaults = makeDefaults()
-        let stable = try #require(
-            CategoryRule.defaultCatalog().first { $0.condition == .merchantContains("REWE") }
-        )
-        let legacy = CategoryRule(
-            id: UUID(),
-            priority: stable.priority,
-            condition: stable.condition,
-            categoryID: stable.categoryID,
-            origin: .system
-        )
-        try await dependencies.ruleRepository.upsert([legacy])
-
-        await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
-
-        let rules = try await dependencies.ruleRepository.rules()
-        #expect(rules.first { $0.id == stable.id }?.enabled == true)
-        #expect(rules.first { $0.id == legacy.id }?.enabled == false)
     }
 }
 

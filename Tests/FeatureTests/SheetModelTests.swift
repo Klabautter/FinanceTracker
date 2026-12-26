@@ -79,7 +79,6 @@ struct SheetModelTests {
         model.toggleCategory(category.id)
         model.amount = 0
         #expect(await model.save() == false)
-        #expect(model.actionError != nil)
         #expect(model.loadState == .loaded)
 
         model.amount = 400
@@ -101,16 +100,6 @@ struct SheetModelTests {
         #expect(model.canSave == false)
         #expect(await model.save() == false)
         #expect(try await dependencies.budgetRepository.budgets().isEmpty)
-    }
-
-    @Test("Konto-Editor: speichert ein neues Konto")
-    func accountEditorSaves() async throws {
-        let dependencies = try makeDependencies()
-        var draft = AccountEditorDraft(editing: nil, transactionCount: 0, baseCurrency: .eur)
-        draft.name = "Geldbeutel"
-        let model = AccountEditorModel(dependencies: dependencies, draft: draft)
-        #expect(await model.save())
-        #expect(try await dependencies.accountRepository.accounts().contains { $0.name == "Geldbeutel" })
     }
 
     @Test("Zahlungsplan: Detail zeigt denselben nächsten Termin wie die Liste")

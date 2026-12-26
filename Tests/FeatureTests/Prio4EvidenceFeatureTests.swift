@@ -8,9 +8,8 @@ import AppKit
 
 @testable import FinanceTracker
 
-/// Prio 4 (Mutationsnachweis): Tests, die die Feature-Fixes R1, R2, T1, T3,
-/// G2 und G3 dort bewachen, wo sie wirken (Model-Aufruf, Routen-Entscheidung
-/// der View, gerenderte Widget-Ansicht), nicht nur deren Helfer.
+/// Prüft R1, R2, T1, T3, G2 und G3 dort, wo sie wirken: im Model-Aufruf, in
+/// der Routen-Entscheidung der View und in der gerenderten Widget-Ansicht.
 @MainActor
 @Suite("Prio4 Evidence: Features")
 struct Prio4EvidenceFeatureTests {
@@ -125,6 +124,13 @@ struct Prio4EvidenceFeatureTests {
         let review = RouteBox(.reviewQueue)
         #expect(TransactionsView.takeOwnedRoute(from: review.binding) == .reviewQueue)
         #expect(review.route == nil)
+
+        let scope = AnalyticsScope(rangeTitle: "Test", query: TransactionQuery(), accountNames: [], categoryNames: [], source: nil)
+        for route in [PaletteRoute.tag(UUID()), .transactionsScope(scope)] {
+            let box = RouteBox(route)
+            #expect(TransactionsView.takeOwnedRoute(from: box.binding) == route)
+            #expect(box.route == nil)
+        }
     }
 
     // MARK: - T1: Veralteter Dashboard-Lauf überschreibt den neueren Monat nicht
@@ -159,27 +165,6 @@ struct Prio4EvidenceFeatureTests {
         var callCount: Int { calls }
     }
 
-    private struct GatedAccountRepository: AccountRepository {
-        let base: any AccountRepository
-        let gate: FirstCallGate
-
-        func accounts() async throws -> [Account] {
-            await gate.enter()
-            return try await base.accounts()
-        }
-        func account(id: UUID) async throws -> Account? { try await base.account(id: id) }
-        func account(providerAccountID: String, connectionID: UUID) async throws -> Account? {
-            try await base.account(providerAccountID: providerAccountID, connectionID: connectionID)
-        }
-        func upsert(_ accounts: [Account]) async throws { try await base.upsert(accounts) }
-        func deleteAll() async throws { try await base.deleteAll() }
-        func deleteAccountWithTransactions(id: UUID) async throws { try await base.deleteAccountWithTransactions(id: id) }
-        func deleteAllDemoAccounts() async throws { try await base.deleteAllDemoAccounts() }
-        func saveReportedBalance(_ balance: ReportedBalance, accountID: UUID) async throws {
-            try await base.saveReportedBalance(balance, accountID: accountID)
-        }
-    }
-
     @Test("T1: Ein Monatswechsel während der Bestandsabfrage gewinnt gegen den älteren Lauf")
     func staleDashboardLoadDoesNotOverwriteNewerMonth() async throws {
         let (store, base) = try makeDependencies()
@@ -198,7 +183,7 @@ struct Prio4EvidenceFeatureTests {
             )
         ])
         let gate = FirstCallGate()
-        let dependencies = replacing(base, accountRepository: GatedAccountRepository(base: base.accountRepository, gate: gate))
+        let dependencies = replacing(base, accountRepository: GatedAccountRepository(base: base.accountRepository, wait: { await gate.enter() }))
         let model = DashboardModel(dependencies: dependencies)
 
         // Lauf 1 (laufender Monat) zeigt die Monatsansicht und hängt dann in

@@ -17,16 +17,14 @@ protocol TransactionRepository: Sendable {
     func recentTransactions(limit: Int) async throws -> [Transaction]
     func transaction(id: UUID) async throws -> Transaction?
     func upsert(_ transactions: [Transaction]) async throws
-    func deleteTransactions(importBatchID: UUID) async throws
     /// Entfernt einzelne Buchungen samt abhängiger Zeilen (atomar).
     func deleteTransactions(ids: Set<UUID>) async throws
     func count() async throws -> Int
     func deleteAll() async throws
 
-    /// WP-UX: Demo-Seed-Transaktionen (Source = demo) entfernen.
     func deleteAllDemoTransactions() async throws
 
-    /// WP13/WP14 (§98/§103): Leichte Review-Projection (globale Kandidaten
+    /// Leichte Review-Projection (globale Kandidaten
     /// ohne Full-Domain-Hydration). Persistente Implementierungen
     /// überschreiben mit einem propertiesToFetch-basierten Pfad; der
     /// Default fällt auf den vollen Load zurück.
@@ -140,10 +138,6 @@ extension TransactionRepository {
     /// Nur persistente Repositories können verwaiste Zeilen haben.
     func purgeOrphanedDependents() async throws -> Int { 0 }
 
-    /// WP13/WP14 (§98/§103): Leichte Review-Projection (globale Kandidaten
-    /// ohne Full-Domain-Hydration). Persistente Implementierungen
-    /// überschreiben mit einem propertiesToFetch-basierten Pfad; der
-    /// Default fällt auf den vollen Load zurück.
     func reviewCandidateTransactions() async throws -> [Transaction] {
         try await transactions(matching: TransactionQuery())
     }
@@ -211,10 +205,8 @@ protocol TransactionCollectionRepository: Sendable {
 protocol TransactionCollectionOverrideRepository: Sendable {
     func overrides(collectionID: UUID) async throws -> [TransactionCollectionOverride]
     func allOverrides() async throws -> [TransactionCollectionOverride]
-    func override(collectionID: UUID, transactionID: UUID) async throws -> TransactionCollectionOverride?
     func upsert(_ overrides: [TransactionCollectionOverride]) async throws
     func delete(collectionID: UUID, transactionID: UUID) async throws
-    func deleteAll(collectionID: UUID) async throws
     func deleteAll() async throws
 }
 
@@ -230,29 +222,22 @@ protocol TransactionSplitRepository: Sendable {
     func deleteAll() async throws
     func splitLines(parentTransactionID: UUID) async throws -> [TransactionSplitLine]
     func splitLines(parentTransactionIDs: Set<UUID>) async throws -> [TransactionSplitLine]
-    func upsert(_ lines: [TransactionSplitLine]) async throws
     func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws
     func deleteAll(parentTransactionID: UUID) async throws
 }
 
-/// P2 Gruppenanteile (Splitwise-light, V12, #27/#11): User-Sidecar zu
-/// Transaktionen: die Transaktion bleibt Provider-Fakt, nur die
-/// Aufteilung ist User-Besitz. Ausgleich erfolgt ausschließlich als
-/// manuelle Transfer-Buchung (kein PIS, #15), neutral für Cashflow (#28).
+/// Gespeicherte Gruppenanteile. Die Funktion dazu gibt es nicht mehr; die
+/// Zeilen bleiben für Backup, Sync und den Wallet-Abgleich erhalten.
 protocol SharedExpenseShareRepository: Sendable {
     func allShares() async throws -> [SharedExpenseShare]
     func shares(transactionID: UUID) async throws -> [SharedExpenseShare]
-    func shares(transactionIDs: Set<UUID>) async throws -> [SharedExpenseShare]
-    func share(id: UUID) async throws -> SharedExpenseShare?
     func upsert(_ shares: [SharedExpenseShare]) async throws
     func delete(id: UUID) async throws
-    func deleteAll(transactionID: UUID) async throws
     func deleteAll() async throws
 }
 
 protocol RecurringCommitmentRepository: Sendable {
     func commitments() async throws -> [RecurringCommitment]
-    func commitment(id: UUID) async throws -> RecurringCommitment?
     func upsert(_ commitments: [RecurringCommitment]) async throws
     func delete(id: UUID) async throws
     func deleteAll() async throws
@@ -265,11 +250,10 @@ protocol RecurringCommitmentRepository: Sendable {
 
 protocol TransactionAttachmentRepository: Sendable {
     func attachments(transactionID: UUID) async throws -> [TransactionAttachment]
-    /// WP29: Alle Attachment-Metadaten (für vollständiges Backup).
     func allAttachments() async throws -> [TransactionAttachment]
     func add(_ attachment: TransactionAttachment) async throws
     func delete(id: UUID) async throws
-    /// WP2 (§14): Alle Attachment-Metadaten entfernen (Dateien orchestriert
+    /// Alle Attachment-Metadaten entfernen (Dateien orchestriert
     /// der Aufrufer, damit Dateisystem + Metadaten konsistent bleiben).
     func deleteAll() async throws
 }
@@ -284,7 +268,6 @@ protocol AccountRepository: Sendable {
     /// Entfernt ein Konto zusammen mit allen seinen Buchungen (atomar).
     func deleteAccountWithTransactions(id: UUID) async throws
 
-    /// WP-UX: Demo-Seed-Konten (Source = demo) entfernen.
     func deleteAllDemoAccounts() async throws
 
     /// Von Bank oder Datei gemeldeten Stand speichern; ein älterer ersetzt
@@ -294,11 +277,9 @@ protocol AccountRepository: Sendable {
 
 protocol CategoryRepository: Sendable {
     func categories() async throws -> [Category]
-    func category(id: UUID) async throws -> Category?
     func upsert(_ categories: [Category]) async throws
     func deleteAll() async throws
 
-    /// WP20/§145: Nutzungsanzahl pro Kategorie, Pushdown, kein Full-Domain-Load.
     func usageCounts() async throws -> [UUID: Int]
 
     /// Löscht eine Kategorie und hängt alle Verweise um: Buchungen,
@@ -310,7 +291,6 @@ protocol CategoryRepository: Sendable {
 
 protocol MerchantRepository: Sendable {
     func merchants() async throws -> [Merchant]
-    func merchant(id: UUID) async throws -> Merchant?
     func upsert(_ merchants: [Merchant]) async throws
     func deleteAll() async throws
     /// Löscht den Händler nur, wenn auf diesem Gerät nichts mehr auf ihn
@@ -321,7 +301,6 @@ protocol MerchantRepository: Sendable {
 
 protocol CategoryRuleRepository: Sendable {
     func rules() async throws -> [CategoryRule]
-    func rule(id: UUID) async throws -> CategoryRule?
     func upsert(_ rules: [CategoryRule]) async throws
     func delete(id: UUID) async throws
 }
@@ -329,35 +308,37 @@ protocol CategoryRuleRepository: Sendable {
 protocol ConnectionRepository: Sendable {
     func connections() async throws -> [Connection]
     func connection(id: UUID) async throws -> Connection?
-    func connection(providerConnectionID: String) async throws -> Connection?
     func upsert(_ connections: [Connection]) async throws
     func delete(id: UUID) async throws
     /// Trennt eine Verbindung atomar: Ihre Konten werden inaktiv und ohne
     /// Verbindung gespeichert und die Verbindung gelöscht, alles in einem
     /// Schreibvorgang (ganz oder gar nicht).
     func disconnect(id: UUID) async throws
-    /// WP2 (§14): Alle Connections entfernen (nicht die Keychain-Credentials).
+    /// Alle Connections entfernen (nicht die Keychain-Credentials).
     func deleteAll() async throws
 }
 
 protocol BudgetRepository: Sendable {
     func budgets() async throws -> [Budget]
-    func budget(id: UUID) async throws -> Budget?
     func upsert(_ budgets: [Budget]) async throws
     func delete(id: UUID) async throws
     func deleteAll() async throws
 
     func amountHistory(budgetID: UUID?) async throws -> [BudgetAmountHistory]
     func upsertAmountHistory(_ entry: BudgetAmountHistory) async throws
+    /// Für den Sync: einen einzelnen Historieneintrag löschen.
+    func deleteAmountHistory(id: UUID) async throws
+    /// Für den Sync: einen empfangenen Historieneintrag geräteübergreifend
+    /// deterministisch mit dem lokalen Eintrag derselben
+    /// `(budgetID, periodStart)` zusammenführen.
+    func mergeRemoteAmountHistory(_ entry: BudgetAmountHistory, remoteContentWins: Bool) async throws
 }
 
 protocol TagRepository: Sendable {
     func tags() async throws -> [Tag]
     func upsert(_ tags: [Tag]) async throws
     func delete(id: UUID) async throws
-    /// WP19: Nutzungsanzahl pro Tag per Join-Row-Pushdown.
     func usageCounts() async throws -> [UUID: Int]
-    /// WP2 (§14): Tag-Join-Rows + Tags entfernen (§15: Joins zuerst).
     func deleteAll() async throws
 }
 

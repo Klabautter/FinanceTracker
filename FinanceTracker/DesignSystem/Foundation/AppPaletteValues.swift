@@ -10,7 +10,7 @@ import UIKit
 /// Die Hex-Werte der Palette, getrennt von den SwiftUI-Farben, damit ein
 /// Test den Kontrast nachrechnen kann (`PaletteContrastTests`). Farben, die
 /// als Text stehen (Beträge, Hinweise), halten auf jeder Fläche WCAG AA
-/// (4,5 : 1), Diagrammlinien 3 : 1 auf Karte und Arbeitsfläche.
+/// (4,5 : 1).
 enum AppPaletteValues {
     struct Pair: Sendable, Equatable {
         let light: UInt32
@@ -30,7 +30,6 @@ enum AppPaletteValues {
     static let warning = Pair(light: 0x935A0C, dark: 0xF2B04D)
     static let chartIncome = Pair(light: 0x57B584, dark: 0x64C793)
     static let chartExpense = Pair(light: 0xE77B7C, dark: 0xF08B8C)
-    static let chartForecast = Pair(light: 0x85858F, dark: 0x76767E)
 
     /// iPhone-Flächen: Seite, angehobene Kleinfläche, Sheet.
     static let calmSurfaces: [(name: String, value: Pair)] = [
@@ -115,8 +114,6 @@ extension Color {
             )
             return UIColor(hex: isDark ? dark : light, alpha: alpha)
         })
-        #else
-        self.init(.sRGB, red: Double((light >> 16) & 0xFF) / 255, green: Double((light >> 8) & 0xFF) / 255, blue: Double(light & 0xFF) / 255, opacity: lightAlpha)
         #endif
     }
 }

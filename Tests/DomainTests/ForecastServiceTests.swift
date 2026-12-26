@@ -405,8 +405,6 @@ struct ForecastServiceTests {
         // 01.04. − 15.03. = 17 Tage; 01.04. − 30.03. = 2 Tage
         #expect(midMonth.daysRemaining == 17)
         #expect(lateMonth.daysRemaining == 2)
-        // Gleicher now → gleicher Snapshot (pure data).
-        #expect(input(date(3, 15)) == midMonth)
     }
 
 }

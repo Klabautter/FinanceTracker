@@ -15,11 +15,10 @@ import Foundation
 enum ConnectionHealth: Equatable, Sendable {
     /// Kein Ablaufdatum bekannt (z. B. lokale/Mock-Verbindung).
     case noConsentInfo
-    case healthy(daysLeft: Int)
+    case healthy
     /// Läuft in `daysLeft` Tagen ab (0...warningDays, inkl. heute).
     case expiring(daysLeft: Int)
-    /// Abgelaufen (`overdueDays` >= 0, 0 = heute abgelaufen).
-    case expired(overdueDays: Int)
+    case expired
     /// Widerrufen oder getrennt, kein Sync möglich, nur Neuverbindung.
     case blocked
 }
@@ -39,14 +38,9 @@ enum SyncFailureKind: String, Equatable, Sendable, CaseIterable {
 
 struct ConnectionHealthEvaluator: Sendable {
     /// T-10d-Banner („Zugang läuft ab“).
-    let consentWarningDays: Int
+    let consentWarningDays = 10
     /// RTS Art. 10: max. 180 Tage ohne SCA.
-    let scaMaxDays: Int
-
-    init(consentWarningDays: Int = 10, scaMaxDays: Int = 180) {
-        self.consentWarningDays = consentWarningDays
-        self.scaMaxDays = scaMaxDays
-    }
+    let scaMaxDays = 180
 
     // MARK: - Gesundheit
 
@@ -136,10 +130,6 @@ struct ConnectionHealthEvaluator: Sendable {
                 return .reauthRequired
             case 404, 410:
                 return .blocked
-            case 408, 429:
-                return .transientRetry
-            case 500...599:
-                return .transientRetry
             default:
                 return .transientRetry
             }
@@ -151,36 +141,30 @@ struct ConnectionHealthEvaluator: Sendable {
     private func consentHealth(expiresAt: Date?, now: Date, calendar: Calendar) -> ConnectionHealth {
         guard let expiresAt else { return .noConsentInfo }
         let days = days(from: now, to: expiresAt, calendar: calendar)
-        if days < 0 { return .expired(overdueDays: -days) }
+        if days < 0 { return .expired }
         if days <= consentWarningDays { return .expiring(daysLeft: days) }
-        return .healthy(daysLeft: days)
+        return .healthy
     }
 
     private func scaHealth(lastSyncAt: Date?, now: Date, calendar: Calendar) -> ConnectionHealth {
         guard let lastSyncAt else { return .noConsentInfo }
         let daysSince = days(from: lastSyncAt, to: now, calendar: calendar)
         let remaining = scaMaxDays - daysSince
-        if remaining < 0 { return .expired(overdueDays: -remaining) }
+        if remaining < 0 { return .expired }
         if remaining <= consentWarningDays { return .expiring(daysLeft: remaining) }
-        return .healthy(daysLeft: remaining)
+        return .healthy
     }
 
     private func combined(_ first: ConnectionHealth, _ second: ConnectionHealth) -> ConnectionHealth {
-        // Blockiert dominiert immer (terminal).
-        if first == .blocked || second == .blocked { return .blocked }
         // Abgelaufen dominiert „läuft ab“ dominiert Rest.
         switch (first, second) {
-        case (.expired(let a), .expired(let b)): return .expired(overdueDays: max(a, b))
-        case (.expired(let a), _): return .expired(overdueDays: a)
-        case (_, .expired(let b)): return .expired(overdueDays: b)
+        case (.expired, _), (_, .expired): return .expired
         case (.expiring(let a), .expiring(let b)): return .expiring(daysLeft: min(a, b))
         case (.expiring(let a), _): return .expiring(daysLeft: a)
         case (_, .expiring(let b)): return .expiring(daysLeft: b)
-        case (.healthy(let a), .healthy(let b)): return .healthy(daysLeft: min(a, b))
-        case (.healthy(let a), .noConsentInfo): return .healthy(daysLeft: a)
-        case (.noConsentInfo, .healthy(let b)): return .healthy(daysLeft: b)
-        case (.noConsentInfo, .noConsentInfo): return .noConsentInfo
         case (.blocked, _), (_, .blocked): return .blocked
+        case (.healthy, _), (_, .healthy): return .healthy
+        case (.noConsentInfo, .noConsentInfo): return .noConsentInfo
         }
     }
 

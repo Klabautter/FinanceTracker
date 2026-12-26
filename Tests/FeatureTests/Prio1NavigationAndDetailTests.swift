@@ -120,18 +120,6 @@ struct Prio1NavigationAndDetailTests {
 
     // MARK: - P1 #4: Routen und Deep-Link-Ziel
 
-    @Test("Transaktionsansicht konsumiert nur eigene Routen")
-    func routeOwnership() {
-        #expect(TransactionsView.ownsRoute(.transaction(UUID())))
-        #expect(TransactionsView.ownsRoute(.tag(UUID())))
-        #expect(TransactionsView.ownsRoute(.reviewQueue))
-        #expect(TransactionsView.ownsRoute(.transactionsMonth(DateInterval(start: Date(), duration: 60))))
-        #expect(!TransactionsView.ownsRoute(.category(UUID())))
-        #expect(!TransactionsView.ownsRoute(.account(UUID())))
-        #expect(!TransactionsView.ownsRoute(.settings))
-        #expect(!TransactionsView.ownsRoute(.section(.overview)))
-    }
-
     /// 305 Buchungen; die älteste liegt nicht auf der ersten Seite (300).
     private func seedBeyondFirstPage(_ dependencies: AppDependencies) async throws -> (Account, Transaction) {
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
@@ -212,10 +200,13 @@ struct Prio1NavigationAndDetailTests {
     func singleTransactionSurvivesRefresh() async throws {
         let dependencies = try makeDependencies()
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
+        try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
         let model = TransactionsModel(dependencies: dependencies)
 
         await model.load(transactionID: oldest.id)
-        #expect(model.transaction(withID: oldest.id) != nil)
+        let loaded = try #require(model.transaction(withID: oldest.id))
+        #expect(model.accountsByID[loaded.accountID]?.name == "Giro")
+        #expect(!model.assignableCategories.isEmpty)
 
         // So ruft der Bearbeiten-Dialog nach dem Speichern auf.
         await model.refresh()
@@ -231,7 +222,7 @@ struct Prio1NavigationAndDetailTests {
         await model.load(transactionID: oldest.id)
         let loaded = try #require(model.transaction(withID: oldest.id))
 
-        await model.deleteManualTransaction(loaded)
+        await model.deleteManualTransactions([loaded])
 
         #expect(model.transaction(withID: oldest.id) == nil)
         #expect(model.wasDeleted(oldest.id))

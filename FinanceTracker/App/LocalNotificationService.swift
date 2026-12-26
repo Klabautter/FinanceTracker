@@ -18,13 +18,8 @@ protocol LocalNotificationScheduling: Sendable {
 
 struct LocalNotificationService: LocalNotificationScheduling, Sendable {
     func requestAuthorization() async -> Bool {
-        #if os(macOS)
-        let options: UNAuthorizationOptions = [.alert, .sound]
-        #else
-        let options: UNAuthorizationOptions = [.alert, .badge, .sound]
-        #endif
         do {
-            return try await UNUserNotificationCenter.current().requestAuthorization(options: options)
+            return try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         } catch {
             return false
         }
@@ -40,12 +35,7 @@ struct LocalNotificationService: LocalNotificationScheduling, Sendable {
             let content = UNMutableNotificationContent()
             content.title = notification.title
             content.body = notification.body
-            #if os(macOS)
             content.sound = .default
-            #else
-            content.sound = .default
-            content.badge = nil
-            #endif
             var trigger: UNNotificationTrigger?
             if let fireDate = notification.fireDate, fireDate > Date() {
                 let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)

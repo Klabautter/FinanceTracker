@@ -142,8 +142,8 @@ struct PocketListItem: Identifiable, Hashable, Sendable {
 
 struct PocketTransactionRow: Identifiable, Hashable, Sendable {
     let transaction: Transaction
-    let accountName: String
-    let categoryName: String
+    let account: String
+    let category: String
     var accountColor: CategoryColorToken = .gray
     var assignedCategory: Category?
     let overrideDecision: TransactionCollectionOverrideDecision?
@@ -151,31 +151,7 @@ struct PocketTransactionRow: Identifiable, Hashable, Sendable {
     var id: UUID { transaction.id }
     var date: Date { transaction.displayDate }
     var merchant: String { transaction.effectiveMerchantName }
-    var account: String { accountName }
-    var category: String { categoryName }
     var amount: Decimal { transaction.amount.amount }
     var isManuallyAdded: Bool { overrideDecision == .include }
     var isExcluded: Bool { overrideDecision == .exclude }
-}
-
-struct PocketCurrencySummaryPresentation: Identifiable, Hashable, Sendable {
-    let currency: CurrencyCode
-    let spending: Decimal
-    let income: Decimal
-    let netCashflow: Decimal
-
-    var id: CurrencyCode { currency }
-
-    static func rows(
-        from summaries: [TransactionCollectionCurrencySummary]
-    ) -> [PocketCurrencySummaryPresentation] {
-        summaries.map {
-            PocketCurrencySummaryPresentation(
-                currency: $0.currency,
-                spending: $0.spending,
-                income: $0.income,
-                netCashflow: $0.netCashflow
-            )
-        }
-    }
 }

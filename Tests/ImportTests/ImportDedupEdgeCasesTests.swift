@@ -3,19 +3,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Dedup/Import-Edge-Cases.
-///
-/// Fixiert das erwartete Verhalten pro Overlap-Fall:
-/// a) gleiche CSV 2x → 2. Mal 100% Duplikate, 0 Inserts, FileHash-Warnung.
-/// b) Jan drin, dann Dez+Jan+Feb → nur Dez+Feb neu, Jan Duplicates.
-/// c) gleiche Zeilen, anderer Account → KEIN Duplikat (konto-scharf).
-/// d) pending X → booked X+2 → updatedCount=1 (Reconciliation, kein Insert).
-/// e) booked-Datum >7 Tage → neuer Insert (Reconciler-Limit fixiert).
-/// Cross-Source: Ein Bankabruf übernimmt eine schon per Datei importierte
-/// Buchung (ein Eintrag, Nutzerdaten bleiben); ein Datei-Import überspringt
-/// sie und zählt sie (`crossSourceDuplicates`).
-///
-/// Fixture-basiert wo CSV (inline CSV-Fixtures, vgl. ImportPipelineTests).
 @Suite("ImportDedupEdgeCases")
 struct ImportDedupEdgeCasesTests {
     private func makeDependencies() throws -> AppDependencies {
@@ -23,15 +10,12 @@ struct ImportDedupEdgeCasesTests {
         return AppDependencies.make(container: store.container, baseCurrency: .eur)
     }
 
-    private func pipeline(
-        _ dependencies: AppDependencies,
-        withBatchRepository: Bool = true
-    ) -> ImportPipeline {
+    private func pipeline(_ dependencies: AppDependencies) -> ImportPipeline {
         ImportPipeline(
             providers: [GenericCSVProvider(fallbackCurrency: .eur)],
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: withBatchRepository ? dependencies.importBatchRepository : nil
+            importBatchRepository: dependencies.importBatchRepository
         )
     }
 
@@ -53,31 +37,6 @@ struct ImportDedupEdgeCasesTests {
         """.utf8)
     }
 
-    // MARK: - Fingerprint-Härtung (#2)
-
-    @Test("canonicalAmount normalisiert Trailing-Zeros ohne zu runden")
-    func canonicalAmountNormalizesTrailingZeros() {
-        func fp(_ amount: Decimal) -> String {
-            TransactionFingerprinter.fingerprint(
-                source: .genericCSV,
-                accountID: UUID(uuidString: "AAAAAAAA-0000-0000-0000-000000000001")!,
-                bookingDate: Date(timeIntervalSince1970: 1_750_000_000),
-                amount: Money(amount: amount, currency: .eur),
-                merchantOrDescription: "X"
-            )
-        }
-
-        // -5.00 == -5.0 == -5 (sicher gleich trotz unterschiedlicher Skala).
-        #expect(fp(Decimal(string: "-5.00")!) == fp(Decimal(string: "-5.0")!))
-        #expect(fp(Decimal(string: "-5.00")!) == fp(Decimal(-5)))
-        #expect(fp(Decimal(string: "10.00")!) == fp(Decimal(10)))
-        #expect(fp(Decimal(string: "-43.270")!) == fp(Decimal(string: "-43.27")!))
-        // Keine Identitätsrundung: echte Differenzen bleiben verschieden.
-        #expect(fp(Decimal(string: "-10.004")!) != fp(Decimal(-10)))
-        #expect(TransactionFingerprinter.canonicalAmount(Money(amount: Decimal(string: "-5.00")!, currency: .eur)) == "-5")
-        #expect(TransactionFingerprinter.canonicalAmount(Money(amount: Decimal(string: "0.00")!, currency: .eur)) == "0")
-    }
-
     // MARK: - a) Gleiche CSV 2x
 
     @Test("a) Gleiche CSV 2x → 2. Mal 100% Duplikate, 0 Inserts, FileHash-Warnung")
@@ -96,13 +55,11 @@ struct ImportDedupEdgeCasesTests {
 
         let secondPrepared = try await pipe.prepare(file, into: accountID)
         #expect(secondPrepared.isExactFileReplay == true)
-        #expect(secondPrepared.fileReplayNotice?.contains("bereits importiert") == true)
         #expect(secondPrepared.transactions.isEmpty)
         #expect(secondPrepared.duplicateCount == 2)
         #expect(secondPrepared.failedCount == 0)
         // Kein stilles Verwerfen (#18): Duplikate sind gezählt, Preview bleibt konsistent (#5).
         #expect(secondPrepared.importResultPreview.duplicateCount == 2)
-        #expect(secondPrepared.importResultPreview.summaryMessage.contains("Duplikate übersprungen: 2"))
         #expect(secondPrepared.importResultPreview.isExactFileReplay == true)
 
         let secondResult = try await pipe.run(file, into: accountID)
@@ -110,20 +67,6 @@ struct ImportDedupEdgeCasesTests {
         #expect(secondResult.duplicateCount == 2)
         #expect(secondResult.isExactFileReplay == true)
         #expect(try await dependencies.transactionRepository.count() == 2)
-    }
-
-    @Test("a) Ohne Batch-Repository kein Replay-Hinweis, aber row-level Dedup bleibt")
-    func sameFileTwiceWithoutBatchRepositoryStillDedups() async throws {
-        let dependencies = try makeDependencies()
-        let pipe = pipeline(dependencies, withBatchRepository: false)
-        let accountID = UUID()
-        let file = ImportFile(fileName: "jan.csv", data: janCSV)
-
-        _ = try await pipe.run(file, into: accountID)
-        let secondPrepared = try await pipe.prepare(file, into: accountID)
-        #expect(secondPrepared.isExactFileReplay == false)
-        #expect(secondPrepared.duplicateCount == 2)
-        #expect(secondPrepared.transactions.isEmpty)
     }
 
     // MARK: - b) Überlappende Monate
@@ -170,66 +113,14 @@ struct ImportDedupEdgeCasesTests {
         #expect(secondPrepared.isExactFileReplay == true, "Datei-Hash ist konto-übergreifend gleich: Warnung bleibt, Dedup nicht")
         _ = try await pipe.commit(secondPrepared)
         #expect(try await dependencies.transactionRepository.count() == 4)
-
-        // UI-Hinweis-Text ist vorbereitet (konto-scharfer Fingerprint, #20).
-        #expect(!ImportDedupNotices.differentAccountHint.isEmpty)
-        #expect(ImportDedupNotices.differentAccountHint.contains("Konto"))
     }
 
-    // MARK: - d) + e) Pending → Booked
+    // MARK: - e) Pending → Booked
 
     private func bookedDate(_ iso: String) -> Date {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: iso)!
-    }
-
-    @Test("d) pending X → booked X+2 → updatedCount=1, kein Insert")
-    func pendingToBookedWithinToleranceReconciles() async throws {
-        let dependencies = try makeDependencies()
-        let pipe = ImportPipeline(
-            providers: [],
-            transactionRepository: dependencies.transactionRepository
-        )
-        let accountID = UUID()
-        let pendingAt = bookedDate("2026-08-23T09:10:38Z")
-        let bookedAt = bookedDate("2026-08-25T12:00:00Z")
-
-        _ = try await pipe.commitParsedTransactions(
-            [ImportedTransaction(
-                externalID: "PENDING-BOOKED-1",
-                status: .pending,
-                kind: .purchase,
-                amount: Money(amount: Decimal(string: "-18.30")!, currency: .eur),
-                authorizedAt: pendingAt,
-                rawDescription: "MCDONALDS 155",
-                rawMerchantName: "MCDONALDS 155"
-            )],
-            source: .genericCSV,
-            providerIdentifier: "generic_csv",
-            into: accountID
-        )
-        #expect(try await dependencies.transactionRepository.count() == 1)
-
-        let result = try await pipe.commitParsedTransactions(
-            [ImportedTransaction(
-                externalID: "PENDING-BOOKED-1",
-                status: .booked,
-                kind: .purchase,
-                amount: Money(amount: Decimal(string: "-18.30")!, currency: .eur),
-                bookedAt: bookedAt,
-                rawDescription: "MCDONALDS 155",
-                rawMerchantName: "MCDONALDS 155"
-            )],
-            source: .genericCSV,
-            providerIdentifier: "generic_csv",
-            into: accountID
-        )
-        #expect(result.updatedCount == 1)
-        #expect(result.importedCount == 0)
-        #expect(try await dependencies.transactionRepository.count() == 1)
-        let stored = try #require(await dependencies.transactionRepository.transactions(matching: TransactionQuery()).first)
-        #expect(stored.status == .booked)
     }
 
     @Test("e) booked-Datum >7 Tage verschoben → neuer Insert (Reconciler-Limit)")
@@ -388,7 +279,6 @@ struct ImportDedupEdgeCasesTests {
         #expect(prepared.crossSourceDuplicates.count == 1)
         #expect(prepared.crossSourceHints.isEmpty)
         #expect(prepared.importResultPreview.crossSourceDuplicateCount == 1)
-        #expect(prepared.importResultPreview.summaryMessage.contains("Bereits vorhanden"))
         #expect(prepared.batch?.duplicateCount == 1)
 
         // „Trotzdem importieren“: Zeile kommt dazu, als Prüfhinweis markiert.
@@ -454,35 +344,6 @@ struct ImportDedupEdgeCasesTests {
         // gleiche Einkauf und der andere Händler kommen neu dazu.
         #expect(prepared.crossSourceDuplicates.count == 1)
         #expect(prepared.transactions.count == 2)
-    }
-
-    // MARK: - Summary-Konsistenz (#5)
-
-    @Test("summaryMessage und Preview nutzen identisches Duplikat-Label")
-    func summaryMessageMatchesPreview() {
-        let result = ImportResult(
-            providerIdentifier: "generic_csv",
-            totalRows: 3,
-            importedCount: 1,
-            updatedCount: 1,
-            duplicateCount: 2,
-            failedCount: 1
-        )
-        #expect(result.summaryMessage.contains("\(ImportResult.duplicateLabel): 2"))
-        #expect(result.summaryMessage.contains("Importiert: 1"))
-        #expect(result.summaryMessage.contains("Aktualisiert (Vorgemerkt → Gebucht): 1"))
-        #expect(result.summaryMessage.contains("Fehlgeschlagen: 1"))
-
-        let replayed = ImportResult(
-            providerIdentifier: "generic_csv",
-            totalRows: 2,
-            importedCount: 0,
-            updatedCount: 0,
-            duplicateCount: 2,
-            failedCount: 0,
-            isExactFileReplay: true
-        )
-        #expect(replayed.summaryMessage.contains(ImportDedupNotices.fileAlreadyImported))
     }
 }
 

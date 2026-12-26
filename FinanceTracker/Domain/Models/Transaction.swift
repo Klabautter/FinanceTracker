@@ -11,11 +11,10 @@ enum TransactionSource: String, Codable, Sendable, CaseIterable {
     case legacyCardExportCSV = "etherFiCashCSV"
     case legacyCardStatementCSV = "metamaskCardCSV"
     case openBanking
-    case blockchain
 
     /// Sichtbare Filter-Auswahl ohne doppelte „Datei-Import"-Altwerte.
     static var filterableCases: [TransactionSource] {
-        [.demo, .manual, .genericCSV, .openBanking, .blockchain]
+        [.demo, .manual, .genericCSV, .openBanking]
     }
 
     /// Alle Quellen, die ein Filter für diese Auswahl einschließt (beim
@@ -35,7 +34,6 @@ enum TransactionSource: String, Codable, Sendable, CaseIterable {
         case .manual: String(localized: "Manuell erfasst")
         case .genericCSV, .legacyCardExportCSV, .legacyCardStatementCSV: String(localized: "Datei-Import")
         case .openBanking: "Open Banking"
-        case .blockchain: "Blockchain"
         }
     }
 }
@@ -257,6 +255,4 @@ struct Transaction: Identifiable, Hashable, Codable, Sendable {
     var amountSortValue: Decimal {
         amount.amount
     }
-
-    var isExpense: Bool { amount.isNegative }
 }

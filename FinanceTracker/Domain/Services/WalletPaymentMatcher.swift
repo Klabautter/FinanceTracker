@@ -74,7 +74,7 @@ enum WalletAccountMatcher {
         return nil
     }
 
-    private static func containsStandaloneDigits(_ digits: String, in text: String) -> Bool {
+    static func containsStandaloneDigits(_ digits: String, in text: String) -> Bool {
         let pattern = #"(?<!\d)"# + NSRegularExpression.escapedPattern(for: digits) + #"(?!\d)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
         return regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
@@ -207,7 +207,8 @@ struct WalletPaymentMatcher: Sendable {
         return best?.candidate
     }
 
-    private struct RankKey: Comparable {
+    /// Rangfolge der Treffer, auch für `PendingBookedReconciler`.
+    struct RankKey: Comparable {
         /// 0 = Händler bestätigt ähnlich, 1 = mindestens einer unbekannt.
         let merchantRank: Int
         let dateDistance: TimeInterval
@@ -251,7 +252,7 @@ struct WalletPaymentMatcher: Sendable {
         }
 
         let merchantRank: Int
-        switch merchantSimilarity(wallet, authoritative) {
+        switch merchantSimilarity(merchantKey(wallet), merchantKey(authoritative)) {
         case .similar:
             merchantRank = 0
         case .unknown:
@@ -302,36 +303,22 @@ struct WalletPaymentMatcher: Sendable {
         case similar, unknown, different
     }
 
-    private func merchantSimilarity(_ lhs: Transaction, _ rhs: Transaction) -> MerchantSimilarity {
-        let left = CategoryRuleEngine.normalizedKey(lhs.rawMerchantName ?? lhs.merchantDisplayName ?? lhs.rawDescription ?? "")
-        let right = CategoryRuleEngine.normalizedKey(rhs.rawMerchantName ?? rhs.merchantDisplayName ?? rhs.rawDescription ?? "")
-        guard !left.isEmpty, !right.isEmpty else { return .unknown }
-        if left.contains(right) || right.contains(left) { return .similar }
-        let rightWords = significantWords(right)
-        let sharesWord = significantWords(left).contains { word in
-            rightWords.contains { $0.hasPrefix(word) || word.hasPrefix($0) }
-        }
-        return sharesWord ? .similar : .different
+    private func merchantKey(_ txn: Transaction) -> String {
+        CategoryRuleEngine.normalizedKey(txn.rawMerchantName ?? txn.merchantDisplayName ?? txn.rawDescription ?? "")
     }
 
-    private func significantWords(_ key: String) -> [String] {
-        key.split(separator: " ")
-            .map(String.init)
-            .filter { $0.count >= 4 && !$0.allSatisfy(\.isNumber) }
+    private func merchantSimilarity(_ left: String, _ right: String) -> MerchantSimilarity {
+        guard !left.isEmpty, !right.isEmpty else { return .unknown }
+        if left.contains(right) || right.contains(left) { return .similar }
+        return CategoryRuleEngine.sharesSignificantWord(left, right) ? .similar : .different
     }
 
     private func merchantsMatchForDuplicate(_ candidate: Transaction, incomingKey: String) -> Bool {
         let candidateKey = CategoryRuleEngine.normalizedKey(
             candidate.rawMerchantName ?? candidate.merchantDisplayName ?? ""
         )
-        if candidateKey == incomingKey { return true }
         // Wenn einer leer ist (z. B. Push ohne Händler, NFC mit Händler) innerhalb 90 s:
         // identisches Konto + identischer Betrag = derselbe Vorgang.
-        if candidateKey.isEmpty || incomingKey.isEmpty { return true }
-        if candidateKey.contains(incomingKey) || incomingKey.contains(candidateKey) { return true }
-        let incomingWords = significantWords(incomingKey)
-        return significantWords(candidateKey).contains { word in
-            incomingWords.contains { $0.hasPrefix(word) || word.hasPrefix($0) }
-        }
+        return merchantSimilarity(candidateKey, incomingKey) != .different
     }
 }

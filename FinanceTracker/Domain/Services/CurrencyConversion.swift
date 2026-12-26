@@ -5,22 +5,15 @@ import Foundation
 ///
 /// Produkt-Entscheid (29.08.2026): Fremdwährungs-Transaktionen werden zum
 /// Referenzkurs in die Basiswährung umgerechnet und in Analytics/Cashflow
-/// mitgezählt. Kurse sind kuratierte statische Richtkurse (1 Einheit → EUR);
-/// die UI weist umgerechnete Summen immer als „Referenzkurs“ aus. Währungen
-/// ohne Referenzkurs bleiben ausgeschlossen und werden gemeldet, keine
-/// stillen Fallback-Werte.
+/// mitgezählt (1 Einheit → EUR; ohne EZB-Kurse gelten statische Richtkurse).
+/// Die UI weist umgerechnete Summen immer als „Referenzkurs“ aus. Währungen
+/// ohne Referenzkurs bleiben ausgeschlossen und werden gemeldet.
 struct CurrencyConverter: Sendable, Equatable {
     /// Calendar date represented by the bundled static reference rates.
     static let referenceEURQuoteDate = Self.referenceDate("2026-08-29")
 
     private static func referenceDate(_ value: String) -> Date {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
-        guard let date = formatter.date(from: value) else {
+        guard let date = DateFormatter.isoDay().date(from: value) else {
             preconditionFailure("Ungültiges Referenzkursdatum")
         }
         return date

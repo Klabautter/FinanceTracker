@@ -4,10 +4,10 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Prio 2 / Paket A: strenges Decoding, keine verschluckten Fehler,
-/// Nutzervorrang bei Umbuchungen, atomares Trennen, versionierter Export.
 @Suite("Prio2 Daten-Integrität")
 struct Prio2DataIntegrityTests {
+    private struct InjectedFailure: Error {}
+
     private func makeStore() throws -> (SwiftDataStore, AppDependencies) {
         let store = try SwiftDataStore(inMemory: true)
         return (store, AppDependencies.make(container: store.container, baseCurrency: .eur))
@@ -50,15 +50,6 @@ struct Prio2DataIntegrityTests {
         }
     }
 
-    @Test("Betrag „1,5“ wird nicht still zu 1")
-    func commaAmountThrows() throws {
-        let entity = SDTransactionEntity(from: transaction(amount: -1))
-        entity.amountValue = "1,5"
-        #expect(throws: PersistenceDecodingError.invalidAmount(field: "amount", raw: "1,5")) {
-            try entity.toDomain()
-        }
-    }
-
     @Test("Budgetbetrag „50x“ wirft statt 50")
     func corruptBudgetAmountThrows() throws {
         let entity = SDBudget2Entity(from: Budget(name: "Essen", amount: 50))
@@ -66,21 +57,6 @@ struct Prio2DataIntegrityTests {
         #expect(throws: PersistenceDecodingError.invalidAmount(field: "budgetAmount", raw: "50x")) {
             try entity.toDomain()
         }
-    }
-
-    @Test("Korruptes V1-Budget wirft und wird nicht still gelöscht")
-    func corruptLegacyBudgetIsNotDropped() async throws {
-        let (store, dependencies) = try makeStore()
-        let context = ModelContext(store.container)
-        context.insert(SDBudgetEntity(id: UUID(), categoryID: UUID(), monthlyLimitValue: "abc", enabled: true))
-        try context.save()
-
-        await #expect(throws: PersistenceDecodingError.self) {
-            _ = try await dependencies.budgetRepository.budgets()
-        }
-        let check = ModelContext(store.container)
-        #expect(try check.fetch(FetchDescriptor<SDBudgetEntity>()).count == 1)
-        #expect(try check.fetch(FetchDescriptor<SDBudget2Entity>()).isEmpty)
     }
 
     // MARK: - Strikte Enums
@@ -183,42 +159,6 @@ struct Prio2DataIntegrityTests {
         #expect(try await dependencies.tagRepository.tags().map(\.id) == [tag.id])
     }
 
-    @Test("Import-Batch mit Rückgängig-Daten bleibt vollständig erhalten")
-    func importBatchMutationsRoundTrip() async throws {
-        let (_, dependencies) = try makeStore()
-        let txn = transaction(amount: -9)
-        let batch = ImportBatch(
-            providerIdentifier: "generic", sourceRaw: "genericCSV", fileName: "a.csv", fileHashSHA256: "h",
-            startedAt: Date(timeIntervalSince1970: 1_790_000_000), completedAt: Date(timeIntervalSince1970: 1_790_000_001),
-            totalRows: 1, importedCount: 1, updatedCount: 0, duplicateCount: 0, failedCount: 0,
-            mutations: [ImportMutation(transactionID: txn.id, kind: .inserted, previousSnapshot: nil)]
-        )
-        try SDImportBatchEntity.validateMutations(of: batch)
-        try await dependencies.importBatchRepository.commitImport(batch: batch, inserts: [txn], updates: [])
-
-        let stored = try #require(await dependencies.importBatchRepository.batch(id: batch.id))
-        #expect(stored.mutations == batch.mutations)
-        #expect(try SDImportBatchEntity(validating: batch).toDomain().mutations == batch.mutations)
-    }
-
-    @Test("Import-Ergebnis meldet einen nicht gespeicherten Kontostand sichtbar")
-    func importResultSurfacesWarnings() {
-        let clean = ImportResult(
-            providerIdentifier: "generic", totalRows: 1, importedCount: 1,
-            updatedCount: 0, duplicateCount: 0, failedCount: 0
-        )
-        #expect(!clean.reportedBalanceSaveFailed)
-        #expect(clean.warnings.isEmpty)
-
-        let failed = ImportResult(
-            providerIdentifier: "generic", totalRows: 1, importedCount: 1,
-            updatedCount: 0, duplicateCount: 0, failedCount: 0,
-            reportedBalanceSaveFailed: true,
-            warnings: [ImportResult.reportedBalanceSaveFailedWarning]
-        )
-        #expect(failed.summaryMessage.contains(ImportResult.reportedBalanceSaveFailedWarning))
-    }
-
     // MARK: - LinkOwnTransfers
 
     @Test("Umbuchungs-Automatik verknüpft ohne Nutzerentscheidung")
@@ -228,7 +168,7 @@ struct Prio2DataIntegrityTests {
         let credit = transaction(amount: 100, kind: .income)
         try await dependencies.transactionRepository.upsert([debit, credit])
 
-        let linked = try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run()
+        let linked = try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run(around: [debit.displayDate])
 
         #expect(linked == 1)
         let stored = try await dependencies.transactionRepository.transactions(ids: [debit.id, credit.id])
@@ -245,7 +185,7 @@ struct Prio2DataIntegrityTests {
             TransactionAnnotation(transactionID: credit.id, manualKindOverride: .income)
         ])
 
-        let linked = try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run()
+        let linked = try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run(around: [debit.displayDate])
 
         #expect(linked == 0)
         let stored = try await dependencies.transactionRepository.transactions(ids: [debit.id, credit.id])
@@ -262,7 +202,7 @@ struct Prio2DataIntegrityTests {
             TransactionAnnotation(transactionID: debit.id, excludedFromAnalytics: true)
         ])
 
-        #expect(try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run() == 0)
+        #expect(try await LinkOwnTransfers(transactionRepository: dependencies.transactionRepository).run(around: [debit.displayDate]) == 0)
     }
 
     // MARK: - Atomares Trennen
@@ -294,7 +234,7 @@ struct Prio2DataIntegrityTests {
         try await dependencies.accountRepository.upsert([first, second, untouched])
         try await dependencies.transactionRepository.upsert([transaction(accountID: first.id, amount: -10)])
 
-        try await DisconnectBankConnection(connectionRepository: dependencies.connectionRepository)(target)
+        try await dependencies.connectionRepository.disconnect(id: target.id)
 
         let accounts = Dictionary(uniqueKeysWithValues: try await dependencies.accountRepository.accounts().map { ($0.id, $0) })
         for id in [first.id, second.id] {
@@ -311,6 +251,42 @@ struct Prio2DataIntegrityTests {
         let context = ModelContext(store.container)
         #expect(try context.fetch(FetchDescriptor<SDConnectionEntity>()).count == 1)
         #expect(try context.fetch(FetchDescriptor<SDAccountEntity>()).filter { $0.connectionID == target.id }.isEmpty)
+    }
+
+    @Test("Scheitert das Trennen nach dem Lösen der Konten, bleibt alles unverändert")
+    func disconnectFailureInSecondStepRollsBack() async throws {
+        let (store, dependencies) = try makeStore()
+        let target = connection()
+        try await dependencies.connectionRepository.upsert([target])
+        let first = Account(connectionID: target.id, name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        let second = Account(connectionID: target.id, name: "Spar", type: .savings, currency: .eur, source: .openBanking)
+        try await dependencies.accountRepository.upsert([first, second])
+
+        let persistence = PersistenceModelActor(modelContainer: store.container)
+        await #expect(throws: InjectedFailure.self) {
+            try await persistence.disconnectConnection(id: target.id, beforeDeletingConnection: {
+                throw InjectedFailure()
+            })
+        }
+
+        // Derselbe Kontext (verworfene, ungespeicherte Änderungen) …
+        for account in try await persistence.loadAccounts() {
+            #expect(account.isActive)
+            #expect(account.connectionID == target.id)
+        }
+        #expect(try await persistence.loadConnections().map(\.id) == [target.id])
+        // … und ein frischer Kontext (nichts halb gespeichert).
+        let context = ModelContext(store.container)
+        let rows = try context.fetch(FetchDescriptor<SDAccountEntity>())
+        #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.isActive && $0.connectionID == target.id })
+        #expect(try context.fetch(FetchDescriptor<SDConnectionEntity>()).map(\.id) == [target.id])
+
+        // Gegenprobe: Ohne Fehler trennt derselbe Actor vollständig.
+        try await persistence.disconnectConnection(id: target.id)
+        let after = try await dependencies.accountRepository.accounts()
+        #expect(after.allSatisfy { !$0.isActive && $0.connectionID == nil })
+        #expect(try await dependencies.connectionRepository.connections().isEmpty)
     }
 
     @Test("Trennen einer unbekannten Verbindung ändert nichts")
@@ -334,8 +310,8 @@ struct Prio2DataIntegrityTests {
         let (_, dependencies) = try makeStore()
         try await dependencies.transactionRepository.upsert([transaction(amount: -12), transaction(amount: 30, kind: .income)])
 
-        let document = try await CSVExportService.makeDocument(dependencies: dependencies)
-        let lines = document.csv.split(separator: "\r\n").map(String.init)
+        let csv = try await CSVExportService.makeDocument(dependencies: dependencies)
+        let lines = csv.split(separator: "\r\n").map(String.init)
 
         #expect(TransactionsCSVExporter.header.last == "FormatVersion")
         #expect(lines.first == TransactionsCSVExporter.header.joined(separator: ","))

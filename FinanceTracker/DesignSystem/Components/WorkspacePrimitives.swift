@@ -6,18 +6,15 @@ import SwiftUI
 struct PageHeader<Accessory: View>: View {
     let title: String
     var subtitle: String?
-    var systemImage: String?
     private let accessory: Accessory
 
     init(
         _ title: String,
         subtitle: String? = nil,
-        systemImage: String? = nil,
         @ViewBuilder accessory: () -> Accessory
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.systemImage = systemImage
         self.accessory = accessory()
     }
 
@@ -66,47 +63,34 @@ struct PageHeader<Accessory: View>: View {
 }
 
 extension PageHeader where Accessory == EmptyView {
-    init(_ title: String, subtitle: String? = nil, systemImage: String? = nil) {
-        self.init(title, subtitle: subtitle, systemImage: systemImage) { EmptyView() }
+    init(_ title: String, subtitle: String? = nil) {
+        self.init(title, subtitle: subtitle) { EmptyView() }
     }
 }
 
 // MARK: - Section card
 
-enum PageSectionChrome {
-    /// Eigenständige Inhaltskarte (Standard).
-    case card
-    /// Nur Überschrift und Inhalt, für Abschnitte innerhalb einer Karte.
-    case plain
-}
-
 /// A section with one clear heading, optional context and an optional action.
 struct PageSection<Content: View, Accessory: View>: View {
     let title: String
     var subtitle: String?
-    var systemImage: String?
-    var chrome: PageSectionChrome
     private let content: Content
     private let accessory: Accessory
 
     init(
         _ title: String,
         subtitle: String? = nil,
-        systemImage: String? = nil,
-        chrome: PageSectionChrome = .card,
         @ViewBuilder content: () -> Content,
         @ViewBuilder accessory: () -> Accessory
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.systemImage = systemImage
-        self.chrome = chrome
         self.content = content()
         self.accessory = accessory()
     }
 
     var body: some View {
-        let stack = VStack(alignment: .leading, spacing: AppLayout.contentSpacing) {
+        VStack(alignment: .leading, spacing: AppLayout.contentSpacing) {
             HStack(alignment: .center, spacing: AppSpacing.m) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -126,11 +110,7 @@ struct PageSection<Content: View, Accessory: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
-
-        switch chrome {
-        case .card: stack.financeCard()
-        case .plain: stack
-        }
+        .financeCard()
     }
 }
 
@@ -138,11 +118,9 @@ extension PageSection where Accessory == EmptyView {
     init(
         _ title: String,
         subtitle: String? = nil,
-        systemImage: String? = nil,
-        chrome: PageSectionChrome = .card,
         @ViewBuilder content: () -> Content
     ) {
-        self.init(title, subtitle: subtitle, systemImage: systemImage, chrome: chrome, content: content) { EmptyView() }
+        self.init(title, subtitle: subtitle, content: content) { EmptyView() }
     }
 }
 
@@ -181,7 +159,6 @@ struct MetricStripItem: Identifiable, Equatable, Sendable {
     var caption: String?
     var tone: AppTone
     var accessibilityValue: String?
-    var systemImage: String?
 
     init(
         id: String? = nil,
@@ -189,8 +166,7 @@ struct MetricStripItem: Identifiable, Equatable, Sendable {
         value: String,
         caption: String? = nil,
         tone: AppTone = .neutral,
-        accessibilityValue: String? = nil,
-        systemImage: String? = nil
+        accessibilityValue: String? = nil
     ) {
         self.id = id ?? label
         self.label = label
@@ -198,14 +174,12 @@ struct MetricStripItem: Identifiable, Equatable, Sendable {
         self.caption = caption
         self.tone = tone
         self.accessibilityValue = accessibilityValue
-        self.systemImage = systemImage
     }
 }
 
 /// Kennzahlen als ruhige Zeile in einer Fläche, getrennt durch Haarlinien.
 struct MetricStrip: View {
     let metrics: [MetricStripItem]
-    var emphasizesFirstMetric = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -214,7 +188,7 @@ struct MetricStrip: View {
                     if index > 0 {
                         Rectangle().fill(AppPalette.hairline).frame(width: 1)
                     }
-                    MetricTile(metric: metric, isEmphasized: emphasizesFirstMetric && index == 0)
+                    MetricTile(metric: metric)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +196,7 @@ struct MetricStrip: View {
 
             pairedRows
         }
-        .appSurface(.groupedContent)
+        .appSurface()
         .accessibilityElement(children: .contain)
     }
 
@@ -242,10 +216,7 @@ struct MetricStrip: View {
                             Rectangle().fill(AppPalette.hairline).frame(width: 1)
                                 .padding(.vertical, MetricTile.verticalPadding)
                         }
-                        MetricTile(
-                            metric: metric,
-                            isEmphasized: emphasizesFirstMetric && rowIndex == 0 && columnIndex == 0
-                        )
+                        MetricTile(metric: metric)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -262,7 +233,6 @@ struct MetricStrip: View {
 
 struct MetricTile: View {
     let metric: MetricStripItem
-    var isEmphasized = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -271,7 +241,7 @@ struct MetricTile: View {
                 .lineLimit(1)
             Text(metric.value)
                 .accessibilityLabel(metric.accessibilityValue ?? metric.value)
-                .font(isEmphasized ? AppTypography.largeMetric : AppTypography.metric)
+                .font(AppTypography.metric)
                 .tracking(-0.3)
                 .monospacedDigit()
                 .foregroundStyle(metric.tone.foregroundColor)
@@ -290,45 +260,25 @@ struct MetricTile: View {
         .accessibilityElement(children: .combine)
     }
 
-    #if os(macOS)
     static let horizontalPadding: CGFloat = 18
     static let verticalPadding: CGFloat = 14
-    #else
-    static let horizontalPadding: CGFloat = 16
-    static let verticalPadding: CGFloat = 14
-    #endif
 }
 
 // MARK: - Building blocks
 
 /// Kreisförmiges Symbol mit getönter Fläche (Kategorien, Konten).
 struct IconTile: View {
-    enum TileShape {
-        case circle
-        /// Abgerundetes Quadrat (Navigationszeilen wie in den Einstellungen).
-        case roundedSquare
-    }
-
     let systemName: String
     var color: Color = .secondary
     var size: CGFloat = 28
-    /// Kräftige Variante: volle Farbe, weißes Symbol.
-    var filled = false
-    var shape: TileShape = .circle
 
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: size * 0.44, weight: .semibold))
             .symbolRenderingMode(.monochrome)
-            .foregroundStyle(filled ? Color.white : color)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
-            .background {
-                let fill = filled ? color : color.opacity(0.15)
-                switch shape {
-                case .circle: Circle().fill(fill)
-                case .roundedSquare: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(fill)
-                }
-            }
+            .background { Circle().fill(color.opacity(0.15)) }
             .accessibilityHidden(true)
     }
 }
@@ -386,7 +336,6 @@ struct FinanceProgressBar: View {
 struct StatusBadge: View {
     let title: String
     var tone: AppTone = .neutral
-    var systemImage: String?
 
     var body: some View {
         HStack(spacing: 5) {
@@ -527,13 +476,8 @@ struct FinanceSearchField: View {
         )
     }
 
-    #if os(iOS)
-    private static let minimumHeight: CGFloat = 38
-    private static let cornerRadius: CGFloat = 12
-    #else
     private static let minimumHeight: CGFloat = 28
     private static let cornerRadius: CGFloat = 7
-    #endif
 }
 
 /// Search and filters share one responsive functional row.
@@ -553,17 +497,6 @@ struct FilterBar<FilterContent: View>: View {
     }
 
     var body: some View {
-        #if os(iOS)
-        // Eine Zeile: Suche füllt die Breite, der Filter steht als Menü
-        // daneben und zeigt nur die aktuelle Auswahl.
-        HStack(spacing: AppSpacing.s) {
-            FinanceSearchField(text: $searchText, prompt: searchPrompt)
-            filterContent
-                .labelsHidden()
-                .fixedSize()
-        }
-        .accessibilityElement(children: .contain)
-        #else
         ViewThatFits(in: .horizontal) {
             HStack(spacing: AppSpacing.m) {
                 filterContent
@@ -580,18 +513,15 @@ struct FilterBar<FilterContent: View>: View {
             }
         }
         .accessibilityElement(children: .contain)
-        #endif
     }
 }
 
 // MARK: - Sheets
 
-/// Kopf für fokussierte Dialoge: Symbolkachel, Titel und Kontext.
+/// Kopf für fokussierte Dialoge: Titel und Kontext.
 struct SheetHeader: View {
     let title: String
     var subtitle: String?
-    var systemImage: String?
-    var color: Color = AppPalette.brand
 
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.m) {
@@ -634,29 +564,24 @@ struct SheetCancelButton: View {
 struct FormSheetScaffold<Content: View, Actions: View>: View {
     let title: String
     var subtitle: String?
-    var systemImage: String?
     private let content: Content
     private let actions: Actions
-    private let showsActions: Bool
 
     init(
         title: String,
         subtitle: String? = nil,
-        systemImage: String? = nil,
         @ViewBuilder content: () -> Content,
         @ViewBuilder actions: () -> Actions
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.systemImage = systemImage
         self.content = content()
         self.actions = actions()
-        self.showsActions = true
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: title, subtitle: subtitle, systemImage: systemImage)
+            SheetHeader(title: title, subtitle: subtitle)
                 .padding(.horizontal, AppSpacing.xl)
                 .padding(.top, AppSpacing.xl)
                 .padding(.bottom, AppSpacing.l)
@@ -666,15 +591,13 @@ struct FormSheetScaffold<Content: View, Actions: View>: View {
                     .padding(.horizontal, AppSpacing.xl)
                     .padding(.bottom, AppSpacing.xl)
             }
-            if showsActions {
-                Divider()
-                HStack(spacing: AppSpacing.s) {
-                    Spacer(minLength: 0)
-                    actions
-                }
-                .padding(AppSpacing.l)
-                .background(AppPalette.card)
+            Divider()
+            HStack(spacing: AppSpacing.s) {
+                Spacer(minLength: 0)
+                actions
             }
+            .padding(AppSpacing.l)
+            .background(AppPalette.card)
         }
         .background(AppPalette.canvas)
         .frame(
@@ -682,22 +605,6 @@ struct FormSheetScaffold<Content: View, Actions: View>: View {
             maxWidth: AppLayout.formSheetMaximumWidth
         )
         .accessibilityElement(children: .contain)
-    }
-}
-
-extension FormSheetScaffold where Actions == EmptyView {
-    init(
-        title: String,
-        subtitle: String? = nil,
-        systemImage: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.systemImage = systemImage
-        self.content = content()
-        self.actions = EmptyView()
-        self.showsActions = false
     }
 }
 

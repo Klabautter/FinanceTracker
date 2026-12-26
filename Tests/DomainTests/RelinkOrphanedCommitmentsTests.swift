@@ -46,7 +46,6 @@ struct RelinkOrphanedCommitmentsTests {
 
         let outcome = try await useCase(dependencies).run()
 
-        #expect(outcome.relinkedCount == 1)
         #expect(outcome.orphanedIDs.isEmpty)
         let stored = try #require(await dependencies.recurringCommitmentRepository.commitment(id: commitment.id))
         #expect(stored.matchingAccountID == remaining.id)
@@ -78,7 +77,6 @@ struct RelinkOrphanedCommitmentsTests {
 
         let outcome = try await useCase(dependencies).run()
 
-        #expect(outcome.relinkedCount == 0)
         #expect(outcome.orphanedIDs == [ambiguous.id, unknown.id])
         #expect(try await dependencies.recurringCommitmentRepository.commitment(id: ambiguous.id)?.merchantKey == key)
     }

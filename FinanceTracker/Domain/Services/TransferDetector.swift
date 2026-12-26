@@ -1,13 +1,9 @@
 import Foundation
 
-struct TransferCandidate: Identifiable, Hashable, Sendable {
+struct TransferCandidate: Hashable, Sendable {
     let debitTransactionID: UUID
     let creditTransactionID: UUID
-    let amount: Decimal
-    let currency: CurrencyCode
     let daysApart: Int
-
-    var id: String { "\(debitTransactionID.uuidString)|\(creditTransactionID.uuidString)" }
 }
 
 struct TransferDetector: Sendable {
@@ -20,8 +16,7 @@ struct TransferDetector: Sendable {
     /// tolerance and at most `maxDaysApart` calendar days away.
     ///
     /// If several credits qualify, the stable tie-break is calendar-day
-    /// distance, credit display date and credit UUID. The old implementation
-    /// specified only the distance; its final choice depended on input order.
+    /// distance, credit display date and credit UUID.
     func detect(
         transactions: [Transaction],
         baseCurrency: CurrencyCode,
@@ -72,7 +67,7 @@ struct TransferDetector: Sendable {
 
         for outflow in outflows {
             let amount = abs(outflow.amount.amount)
-            let debitDay = index.dayNumber(for: outflow.displayDate, calendar: calendar, cache: &dayCache)
+            let debitDay = TransferCreditIndex.dayNumber(for: outflow.displayDate, calendar: calendar, cache: &dayCache)
             guard let match = index.bestMatch(
                 currency: outflow.amount.currency,
                 amount: TransferCredit.units(amount),
@@ -89,8 +84,6 @@ struct TransferDetector: Sendable {
                 TransferCandidate(
                     debitTransactionID: outflow.id,
                     creditTransactionID: match.transactionID,
-                    amount: amount,
-                    currency: outflow.amount.currency,
                     daysApart: match.daysApart
                 )
             )
@@ -135,8 +128,6 @@ fileprivate struct TransferDebit: Sendable {
         let lhsBookedAt = lhs.bookedAt ?? .distantPast
         let rhsBookedAt = rhs.bookedAt ?? .distantPast
         if lhsBookedAt != rhsBookedAt { return lhsBookedAt < rhsBookedAt }
-        // Byteweiser UUID-Vergleich ordnet wie der frühere uuidString-
-        // Vergleich (Hex-Ziffern steigen mit dem Nibble-Wert), ohne Strings.
         return lhs.id < rhs.id
     }
 }
@@ -176,19 +167,18 @@ private struct TransferCreditIndex {
 
     /// Je Währung die Tage; die Währung wird pro Ausgabe einmal gehasht.
     private var buckets: [CurrencyCode: [Int: TransferDayBucket]]
-    /// Kalendertage als fortlaufende Nummern (Tage seit dem frühesten Tag),
+    /// Kalendertage als fortlaufende Nummern (Tage seit dem Referenzdatum),
     /// damit „±n Tage“ eine Addition ist statt einer Kalenderrechnung.
-    private let origin: Date
+    private static let origin = Date(timeIntervalSinceReferenceDate: 0)
 
     init(credits: [TransferCreditInput], calendar: Calendar) {
-        origin = Date(timeIntervalSinceReferenceDate: 0)
         var cache: [Date: Int] = [:]
         var grouped: [Key: [TransferCredit]] = [:]
         grouped.reserveCapacity(credits.count)
         for credit in credits {
             let key = Key(
                 currency: credit.amount.currency,
-                day: Self.dayNumber(for: credit.displayDate, origin: origin, calendar: calendar, cache: &cache)
+                day: Self.dayNumber(for: credit.displayDate, calendar: calendar, cache: &cache)
             )
             grouped[key, default: []].append(TransferCredit(
                 id: credit.id,
@@ -204,13 +194,9 @@ private struct TransferCreditIndex {
         buckets = byCurrency
     }
 
-    func dayNumber(for date: Date, calendar: Calendar, cache: inout [Date: Int]) -> Int {
-        Self.dayNumber(for: date, origin: origin, calendar: calendar, cache: &cache)
-    }
-
     /// Kalendertag-Nummer in der Zeitzone des Kalenders (Sommerzeit-fest:
     /// gezählt werden Kalendertage, nicht 24-Stunden-Blöcke).
-    private static func dayNumber(for date: Date, origin: Date, calendar: Calendar, cache: inout [Date: Int]) -> Int {
+    static func dayNumber(for date: Date, calendar: Calendar, cache: inout [Date: Int]) -> Int {
         let day = calendar.startOfDay(for: date)
         if let cached = cache[day] { return cached }
         let number = calendar.dateComponents([.day], from: calendar.startOfDay(for: origin), to: day).day ?? 0

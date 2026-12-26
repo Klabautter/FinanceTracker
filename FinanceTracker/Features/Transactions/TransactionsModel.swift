@@ -1,18 +1,5 @@
 import Foundation
 
-enum TagFilterMode: String, CaseIterable, Identifiable {
-    case any
-    case all
-
-    var id: String { rawValue }
-    var displayName: String {
-        switch self {
-        case .any: String(localized: "Eines der Tags")
-        case .all: String(localized: "Alle Tags")
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class TransactionsModel {
@@ -44,8 +31,6 @@ final class TransactionsModel {
                 : account.name
         }
     }
-    /// Laden der Liste (AGENTS #37); Speicher-, Lösch- und Eingabefehler
-    /// stehen getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var isLoadingPage = false
     // Setter intern: die Erweiterungen (Händler-Lernen, Sammelaktionen) in
@@ -72,6 +57,7 @@ final class TransactionsModel {
             if oldValue != filterCategoryID, !suppressesFilterReload {
                 // An explicit category replaces the inherited category constraint.
                 inheritedAnalyticsScope = nil
+                reloadAfterFilterChange()
             }
         }
     }
@@ -148,17 +134,10 @@ final class TransactionsModel {
 
     /// Setzt alle Listenfilter zurück und lädt genau einmal neu.
     func resetFilters() {
-        suppressesFilterReload = true
-        filterCategoryID = nil
-        filterTagIDs = []
-        filterAccountID = nil
-        filterStatus = nil
-        filterPeriod = .all
-        suppressesFilterReload = false
+        clearListFiltersWithoutReload()
         filterReloadTask = filterChanged()
     }
-    /// Roadmap #16: ANY (eines der Tags) oder ALL (alle Tags).
-    var tagFilterMode: TagFilterMode = .any {
+    var tagFilterMode: TagMatchMode = .any {
         didSet { if oldValue != tagFilterMode, !filterTagIDs.isEmpty { reloadAfterFilterChange() } }
     }
     private(set) var allTags: [Tag] = []
@@ -294,9 +273,20 @@ final class TransactionsModel {
 
     func reloadCategories() async {
         guard let fetched = try? await dependencies.categoryRepository.categories() else { return }
+        setCategories(fetched)
+    }
+
+    private func setCategories(_ fetched: [Category]) {
         categories = fetched.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         categoriesByID = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
     }
+
+    private func applyMetadata(categories: [Category], accounts: [Account], tags: [Tag]) {
+        setCategories(categories)
+        accountsByID = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        allTags = tags.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     var transactionPendingDeletion: Transaction?
     /// Manuelle Buchungen einer Mehrfachauswahl, die auf die Rückfrage vor
     /// dem Löschen warten (Entf-Taste, Kontextmenü der Auswahl).
@@ -312,7 +302,6 @@ final class TransactionsModel {
     init(dependencies: Dependencies, attachmentsBaseDirectory: URL? = nil) {
         self.dependencies = dependencies
         self.attachmentsBaseDirectory = attachmentsBaseDirectory
-        self.tableSortOrder = [KeyPathComparator(\.displayDate, order: .reverse)]
     }
 
     // MARK: - Single Transaction Context / Pinning
@@ -440,10 +429,14 @@ final class TransactionsModel {
     /// dass jede einzelne Änderung neu lädt.
     private func clearSearchAndFiltersWithoutReload() {
         searchDebounceTask?.cancel()
-        suppressesFilterReload = true
         searchText = ""
         monthFilter = nil
         inheritedAnalyticsScope = nil
+        clearListFiltersWithoutReload()
+    }
+
+    private func clearListFiltersWithoutReload() {
+        suppressesFilterReload = true
         filterCategoryID = nil
         filterTagIDs = []
         filterAccountID = nil
@@ -513,21 +506,7 @@ final class TransactionsModel {
                 hasNoTransactionsAtAll = true
             }
 
-            let fetchedCategories = try await categoriesTask
-            let fetchedAccounts = try await accountsTask
-            allTags = (try await tagsTask).sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-
-            categories = fetchedCategories.sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-            categoriesByID = Dictionary(
-                uniqueKeysWithValues: fetchedCategories.map { ($0.id, $0) }
-            )
-            accountsByID = Dictionary(
-                uniqueKeysWithValues: fetchedAccounts.map { ($0.id, $0) }
-            )
+            applyMetadata(categories: try await categoriesTask, accounts: try await accountsTask, tags: try await tagsTask)
             // Ein geöffnetes Detail bzw. Deep-Link-Ziel bleibt auflösbar,
             // auch wenn es nicht auf der ersten Seite liegt.
             await attachPinnedTransactionIfNeeded()
@@ -561,18 +540,7 @@ final class TransactionsModel {
             }
 
             transactions = try await resolveAnnotations(for: [transaction])
-            let fetchedCategories = try await categoriesTask
-            let fetchedAccounts = try await accountsTask
-            let fetchedTags = try await tagsTask
-
-            categories = fetchedCategories.sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-            categoriesByID = Dictionary(uniqueKeysWithValues: fetchedCategories.map { ($0.id, $0) })
-            accountsByID = Dictionary(uniqueKeysWithValues: fetchedAccounts.map { ($0.id, $0) })
-            allTags = fetchedTags.sorted {
-                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+            applyMetadata(categories: try await categoriesTask, accounts: try await accountsTask, tags: try await tagsTask)
             canLoadMore = false
         } catch {
             transactions = []
@@ -638,7 +606,6 @@ final class TransactionsModel {
         return Task { await self.refresh() }
     }
 
-    /// MacUX-Audit: Monatsfilter setzen (Cashflow-Klick) und zurücknehmen.
     @discardableResult
     func setMonthFilter(_ interval: DateInterval?) -> Task<Void, Never>? {
         guard monthFilter != interval || inheritedAnalyticsScope != nil else { return nil }
@@ -656,13 +623,7 @@ final class TransactionsModel {
         inheritedAnalyticsScope = scope
         monthFilter = scope.query.dateInterval
         searchText = ""
-        suppressesFilterReload = true
-        filterCategoryID = nil
-        filterTagIDs = []
-        filterAccountID = nil
-        filterStatus = nil
-        filterPeriod = .all
-        suppressesFilterReload = false
+        clearListFiltersWithoutReload()
         return filterChanged()
     }
 
@@ -674,11 +635,6 @@ final class TransactionsModel {
     /// WP21: Spaltenkopf-Sortierung läuft als GLOBALE Store-Sortierung,
     /// die geladenen Seiten kommen bereits sortiert, lokale Nachsortierung
     /// entfällt (Sortierung bleibt über Pagination stabil).
-    func resortInPlace() {
-        Task { await applyTableSort() }
-    }
-
-    /// WP21: Awaitable Sortier-Pfad (View nutzt resortInPlace als Task).
     func applyTableSort() async {
         guard let first = tableSortOrder.first else { return }
         let newSort: TransactionSortOrder
@@ -697,7 +653,6 @@ final class TransactionsModel {
         await refresh()
     }
 
-    /// WP21: Mobile-Picker-Sortierung in die Table-SortOrder spiegeln.
     func syncTableFromSort() {
         switch selectedSort {
         case .dateAscending: tableSortOrder = [KeyPathComparator(\.displayDate, order: .forward)]
@@ -744,7 +699,7 @@ final class TransactionsModel {
         // WP19/WP9: Tag-Filter (ANY und ALL) laufen als DB-Pushdown über die
         // Join-Rows, „Alle Tags" ist global korrekt, kein Best-Effort.
         query.tagIDs = filterTagIDs
-        query.tagMatchMode = tagFilterMode == .any ? .any : .all
+        query.tagMatchMode = tagFilterMode
         if let filterAccountID {
             query.accountIDs = [filterAccountID]
         }
@@ -762,14 +717,8 @@ final class TransactionsModel {
         let annotations = try await dependencies.transactionAnnotationRepository.annotations(
             transactionIDs: Set(transactions.map(\.id))
         )
-        for annotation in annotations {
-            manualKindOverrides[annotation.transactionID] = annotation.manualKindOverride
-        }
         return effectiveTransactionResolver.applying(annotations: annotations, to: transactions)
     }
-
-    /// Manuelle Typ-Overrides pro Transaktion (für Detail-UI „Zurücksetzen“).
-    private(set) var manualKindOverrides: [Transaction.ID: TransactionKind] = [:]
 
     /// Undo/Redo (Roadmap #26, AGENTS #31): Die Schritte liegen im
     /// gemeinsamen `UndoService` der App, nicht in diesem Model. So bleiben
@@ -781,7 +730,6 @@ final class TransactionsModel {
     var canRedo: Bool { undoService.canRedo }
 
     /// Namen für Menü-/A11y-Labels („Kategorie rückgängig machen“).
-    /// Keine Business-Logik, nur Stack-Spitze.
     var undoActionName: String? { undoService.undoActionName }
     var redoActionName: String? { undoService.redoActionName }
 
@@ -852,10 +800,8 @@ final class TransactionsModel {
         do {
             if let annotation {
                 try await dependencies.transactionAnnotationRepository.upsert([annotation])
-                manualKindOverrides[transaction.id] = annotation.manualKindOverride
             } else {
                 try await dependencies.transactionAnnotationRepository.delete(transactionID: transaction.id)
-                manualKindOverrides[transaction.id] = nil
             }
             if let index = transactions.firstIndex(where: { $0.id == transaction.id }) {
                 let stored = try await dependencies.transactionRepository.transaction(id: transaction.id) ?? transaction
@@ -866,17 +812,6 @@ final class TransactionsModel {
         } catch {
             actionError = String(localized: "Rückgängig konnte nicht angewendet werden.")
         }
-    }
-
-    func existingAnnotation(for transaction: Transaction) async throws -> TransactionAnnotation? {
-        try await dependencies.transactionAnnotationRepository.annotation(transactionID: transaction.id)
-    }
-
-    func annotation(for transaction: Transaction) async throws -> TransactionAnnotation {
-        if let existing = try await existingAnnotation(for: transaction) {
-            return existing
-        }
-        return TransactionAnnotation.legacyFallback(for: transaction)
     }
 
     // MARK: - Lookups
@@ -890,16 +825,10 @@ final class TransactionsModel {
         return categoriesByID[categoryID]
     }
 
-    func account(for transaction: Transaction) -> Account? {
-        accountsByID[transaction.accountID]
-    }
-
     var parentCategories: [Category] {
         categories.filter { $0.parentID == nil }
     }
 
-    /// WP12: Nur Leaves sind zuweisbar (Parents = aggregation-only).
-    /// Parents ohne Kinder gelten als wählbares Leaf.
     var assignableCategories: [Category] {
         CategoryHierarchy().assignableCategories(in: categories)
     }
@@ -963,91 +892,74 @@ final class TransactionsModel {
 
     // MARK: - Annotation Actions
 
-    func toggleReviewed(_ transaction: Transaction, reviewed: Bool) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
+    /// Gemeinsamer Pfad der Annotation-Aktionen einer Buchung: speichern,
+    /// ein Undo-Schritt, Liste nachziehen. `resolvesStoredRow` löst die Zeile
+    /// aus der gespeicherten Buchung statt aus dem Listenobjekt neu auf.
+    private func updateAnnotation(
+        of transaction: Transaction,
+        undoName: String,
+        failureMessage: String,
+        resolvesStoredRow: Bool = false,
+        mutate: (inout TransactionAnnotation) -> Void
+    ) async {
+        guard self.transaction(withID: transaction.id) != nil else { return }
         do {
-            let previousAnnotation = try await existingAnnotation(for: transaction)
-            var annotation = try await annotation(for: transaction)
-            annotation.reviewed = reviewed
+            let previous = try await dependencies.transactionAnnotationRepository.annotation(transactionID: transaction.id)
+            var base = transaction
+            if resolvesStoredRow, let stored = try await dependencies.transactionRepository.transaction(id: transaction.id) {
+                base = stored
+            }
+            var annotation = previous ?? .legacyFallback(for: transaction)
+            mutate(&annotation)
             annotation.updatedAt = Date()
             try await dependencies.transactionAnnotationRepository.upsert([annotation])
+            let updated = annotation
             pushUndo(
-                name: String(localized: "Prüfstatus"),
+                name: undoName,
                 revert: { [weak self] in
                     guard let self else { return }
-                    await self.restore(annotation: previousAnnotation, transaction: transaction)
+                    await self.restore(annotation: previous, transaction: transaction)
                 },
                 apply: { [weak self] in
                     guard let self else { return }
-                    await self.restore(annotation: annotation, transaction: transaction)
+                    await self.restore(annotation: updated, transaction: transaction)
                 }
             )
-            transactions[index] = effectiveTransactionResolver.applying(annotation: annotation, to: transaction)
+            // Während des Speicherns kann sich die Liste geändert haben.
+            if let index = transactions.firstIndex(where: { $0.id == transaction.id }) {
+                transactions[index] = effectiveTransactionResolver.applying(annotation: updated, to: base)
+            }
             markLocallyChanged()
         } catch {
-            actionError = String(localized: "Der Prüfstatus konnte nicht gespeichert werden.")
+            actionError = failureMessage
             await refresh()
         }
+    }
+
+    func toggleReviewed(_ transaction: Transaction, reviewed: Bool) async {
+        await updateAnnotation(
+            of: transaction,
+            undoName: String(localized: "Prüfstatus"),
+            failureMessage: String(localized: "Der Prüfstatus konnte nicht gespeichert werden.")
+        ) { $0.reviewed = reviewed }
     }
 
     func toggleExcluded(_ transaction: Transaction, excluded: Bool) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
-        do {
-            let previousAnnotation = try await existingAnnotation(for: transaction)
-            var annotation = try await annotation(for: transaction)
-            annotation.excludedFromAnalytics = excluded
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            pushUndo(
-                name: String(localized: "Analyse-Ausschluss"),
-                revert: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: previousAnnotation, transaction: transaction)
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: annotation, transaction: transaction)
-                }
-            )
-            transactions[index] = effectiveTransactionResolver.applying(annotation: annotation, to: transaction)
-            markLocallyChanged()
-        } catch {
-            actionError = String(localized: "Der Analyse-Ausschluss konnte nicht gespeichert werden.")
-            await refresh()
-        }
+        await updateAnnotation(
+            of: transaction,
+            undoName: String(localized: "Analyse-Ausschluss"),
+            failureMessage: String(localized: "Der Analyse-Ausschluss konnte nicht gespeichert werden.")
+        ) { $0.excludedFromAnalytics = excluded }
     }
 
     func updateNote(_ transaction: Transaction, note: String?) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
-        do {
-            let previousAnnotation = try await existingAnnotation(for: transaction)
-            var annotation = try await annotation(for: transaction)
-            annotation.note = note?.isEmpty == true ? nil : note
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            pushUndo(
-                name: String(localized: "Notiz"),
-                revert: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: previousAnnotation, transaction: transaction)
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: annotation, transaction: transaction)
-                }
-            )
-            transactions[index] = effectiveTransactionResolver.applying(annotation: annotation, to: transaction)
-            markLocallyChanged()
-        } catch {
-            actionError = String(localized: "Die Notiz konnte nicht gespeichert werden.")
-            await refresh()
-        }
+        await updateAnnotation(
+            of: transaction,
+            undoName: String(localized: "Notiz"),
+            failureMessage: String(localized: "Die Notiz konnte nicht gespeichert werden.")
+        ) { $0.note = note?.isEmpty == true ? nil : note }
     }
 
-    /// Manual Kind Override (Roadmap #64): User-Entscheidung gewinnt über
-    /// den Detector; nil entfernt den Override und stellt den ursprünglichen
-    /// Typ aus der RAW-Transaktion wieder her (die Annotation speichert ihn
-    /// bewusst nicht, der Provider-Fakt bleibt Quelle der Wahrheit).
     /// Aktive Bargeldkonten für „Bargeldabhebung gutschreiben".
     var cashAccounts: [Account] {
         accountsByID.values
@@ -1078,62 +990,25 @@ final class TransactionsModel {
         }
     }
 
+    /// Manual Kind Override (Roadmap #64): User-Entscheidung gewinnt über
+    /// den Detector; nil entfernt den Override und stellt den ursprünglichen
+    /// Typ aus der RAW-Transaktion wieder her (die Annotation speichert ihn
+    /// bewusst nicht, der Provider-Fakt bleibt Quelle der Wahrheit).
     func setManualKind(_ kind: TransactionKind?, on transaction: Transaction) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
-        do {
-            let previousAnnotation = try await existingAnnotation(for: transaction)
-            let rawTransaction = try await dependencies.transactionRepository.transaction(id: transaction.id) ?? transaction
-            var annotation = try await annotation(for: transaction)
-            annotation.manualKindOverride = kind
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            pushUndo(
-                name: String(localized: "Typ"),
-                revert: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: previousAnnotation, transaction: transaction)
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: annotation, transaction: transaction)
-                }
-            )
-            manualKindOverrides[transaction.id] = kind
-            let base = kind == nil ? rawTransaction : transaction
-            transactions[index] = effectiveTransactionResolver.applying(annotation: annotation, to: base)
-            markLocallyChanged()
-        } catch {
-            actionError = String(localized: "Der Typ konnte nicht gespeichert werden.")
-            await refresh()
-        }
+        await updateAnnotation(
+            of: transaction,
+            undoName: String(localized: "Typ"),
+            failureMessage: String(localized: "Der Typ konnte nicht gespeichert werden."),
+            resolvesStoredRow: kind == nil
+        ) { $0.manualKindOverride = kind }
     }
 
-    /// Setzt die Tag-Zuordnung einer Transaktion vollständig (Roadmap #15).
     func setTags(_ tagIDs: [UUID], on transaction: Transaction) async {
-        guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
-        do {
-            let previousAnnotation = try await existingAnnotation(for: transaction)
-            var annotation = try await annotation(for: transaction)
-            annotation.tagIDs = tagIDs
-            annotation.updatedAt = Date()
-            try await dependencies.transactionAnnotationRepository.upsert([annotation])
-            pushUndo(
-                name: String(localized: "Tags"),
-                revert: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: previousAnnotation, transaction: transaction)
-                },
-                apply: { [weak self] in
-                    guard let self else { return }
-                    await self.restore(annotation: annotation, transaction: transaction)
-                }
-            )
-            transactions[index] = effectiveTransactionResolver.applying(annotation: annotation, to: transaction)
-            markLocallyChanged()
-        } catch {
-            actionError = String(localized: "Die Tags konnten nicht gespeichert werden.")
-            await refresh()
-        }
+        await updateAnnotation(
+            of: transaction,
+            undoName: String(localized: "Tags"),
+            failureMessage: String(localized: "Die Tags konnten nicht gespeichert werden.")
+        ) { $0.tagIDs = tagIDs }
     }
 
     func toggleTag(_ tagID: UUID, on transaction: Transaction) async {

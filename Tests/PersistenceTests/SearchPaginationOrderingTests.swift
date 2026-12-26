@@ -3,10 +3,10 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP10 (§81-82): Search-Pagination ist GLOBAL sortiert: Seite 1 enthält
+/// Search-Pagination ist GLOBAL sortiert: Seite 1 enthält
 /// die global neuesten Treffer, auch wenn der neueste Treffer erst in
 /// einem späten ID-Chunk liegt; Annotation-Notizen bleiben im Suchindex
-/// aktuell (§80).
+/// aktuell.
 @MainActor
 @Suite("SearchPaginationOrdering")
 struct SearchPaginationOrderingTests {
@@ -67,10 +67,10 @@ struct SearchPaginationOrderingTests {
 
         #expect(page1.transactions.count == 300)
         #expect(page1.hasMore)
-        // Global neuester Treffer = Seite 1, Position 1 (§81).
+        // Global neuester Treffer = Seite 1, Position 1.
         #expect(page1.transactions.first?.id == newest.id)
 
-        // Kein Overlap, global absteigend über beide Seiten (§81).
+        // Kein Overlap, global absteigend über beide Seiten.
         let ids1 = Set(page1.transactions.map(\.id))
         let ids2 = Set(page2.transactions.map(\.id))
         #expect(ids1.isDisjoint(with: ids2))
@@ -124,7 +124,7 @@ struct SearchPaginationOrderingTests {
         #expect(dates == dates.sorted(by: >))
     }
 
-    @Test("Annotation-Note wird im Suchindex aktualisiert (§80)")
+    @Test("Annotation-Note wird im Suchindex aktualisiert")
     func annotationNoteIndexed() async throws {
         let dependencies = try makeDependencies()
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)

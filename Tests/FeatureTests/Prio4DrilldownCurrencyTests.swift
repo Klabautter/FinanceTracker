@@ -6,12 +6,6 @@ import Testing
 @MainActor
 @Suite("Prio4 drilldown currencies")
 struct Prio4DrilldownCurrencyTests {
-    struct FixedRates: FXRateProvider {
-        func snapshot() async -> FXRateSnapshot {
-            FXRateSnapshot(eurPerUnit: [.usd: Decimal(string: "0.9")!], source: .live)
-        }
-    }
-
     @Test("Both sheets expose signed base and original shares matching their cards", arguments: [false, true])
     func convertedRows(split: Bool) async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -42,7 +36,7 @@ struct Prio4DrilldownCurrencyTests {
                                   amount: abs(transaction.amount.amount) / 2, categoryID: other.id)]
         } : []
         try await dependencies.transactionRepository.upsert(transactions)
-        try await dependencies.transactionSplitRepository.upsert(lines)
+        try await dependencies.transactionSplitRepository.replaceAll(lines)
         let scope = AnalyticsScope(rangeTitle: "Test",
             query: TransactionQuery(dateInterval: interval, categoryIDs: [category.id]),
             accountNames: [], categoryNames: [], source: nil)
@@ -51,7 +45,7 @@ struct Prio4DrilldownCurrencyTests {
                                            splitLines: lines, categoryIDs: [category.id])
         let card = try #require(snapshot.spendingByCategory.first { $0.categoryID == category.id })
         let merchantCard = try #require(snapshot.spendingByMerchant.first)
-        let categoryModel = CategoryDrilldownModel(categoryID: category.id, dateInterval: interval,
+        let categoryModel = CategoryDrilldownModel(categoryIDs: [category.id], dateInterval: interval,
             currency: .eur, dependencies: dependencies, pageSize: 1)
         await categoryModel.load()
         while categoryModel.canLoadMore { await categoryModel.loadNextPage() }

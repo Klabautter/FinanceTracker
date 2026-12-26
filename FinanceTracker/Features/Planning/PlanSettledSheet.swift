@@ -31,7 +31,7 @@ struct PlanSettledSheet: View {
             .overlay {
                 if days.isEmpty { Text("Keine erledigten Zahlungen").foregroundStyle(.secondary) }
             }
-            .background(AppPalette.plainCanvas)
+            .background(AppPalette.canvas)
             .navigationTitle("Erledigt im \(Date.now.formatted(.dateTime.month(.wide)))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

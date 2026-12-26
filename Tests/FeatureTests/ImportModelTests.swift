@@ -84,12 +84,10 @@ struct ImportModelTests {
         let url = try writeTempCSV("fresh", initialCSV)
         await model.prepareFile(at: url)
 
-        guard case .needsAccount(let suggested) = model.phase else {
+        guard case .needsAccount = model.phase else {
             Issue.record("Expected needsAccount, got \(model.phase)")
             return
         }
-        // Das Konto benennt der Nutzer, aus dem Dateiformat wird kein Name abgeleitet.
-        #expect(suggested.isEmpty)
 
         await model.createAccountAndContinue(named: "Meine Karte")
 
@@ -122,7 +120,6 @@ struct ImportModelTests {
 
         #expect(try await dependencies.transactionRepository.count() == 0)
         #expect(try await dependencies.importBatchRepository.batches().isEmpty)
-        _ = dependencies
     }
 
     @Test("Import, Rücknahme und erneuter Import schreiben die Abhebung nur einmal ins Bargeldkonto")
@@ -147,7 +144,7 @@ struct ImportModelTests {
         await model.prepareFile(at: url)
         await model.confirmImport()
         #expect(try await dependencies.transactionRepository.transactions(matching: cashQuery).map(\.amount.amount) == [100])
-        await model.rollbackLastImport()
+        await model.rollback(batchID: try #require(model.lastCompletedBatchID))
         #expect(try await dependencies.transactionRepository.count() == 0)
         await model.prepareFile(at: url)
         await model.confirmImport()
@@ -249,7 +246,7 @@ struct ImportModelTests {
         }
         #expect(result.importedCount == 0)
         #expect(result.duplicateCount == 2)
-        #expect(!model.canRollbackLastImport, "Ein Ergebnis ohne Batch darf keinen Rollback für einen älteren Import anbieten")
+        #expect(model.lastCompletedBatchID == nil, "Ein Ergebnis ohne Batch darf keinen Rollback für einen älteren Import anbieten")
         #expect(try await dependencies.transactionRepository.count() == 2)
     }
 
@@ -304,12 +301,10 @@ struct ImportModelTests {
             return
         }
         #expect(model.preparedImport?.targetAccountID == preparedAccountID)
-        #expect(model.preparedTargetAccountName == "Kartenkonto")
         #expect(!model.canChangeTargetAccount)
 
         model.selectedAccountID = otherAccount.id
         #expect(model.preparedImport?.targetAccountID == preparedAccountID)
-        #expect(model.preparedTargetAccountName == "Kartenkonto")
 
         await model.confirmImport()
 
@@ -385,6 +380,6 @@ struct ImportModelTests {
             return
         }
         #expect(message.contains("Dateiauswahl"))
-        #expect(!model.canRollbackLastImport)
+        #expect(model.lastCompletedBatchID == nil)
     }
 }

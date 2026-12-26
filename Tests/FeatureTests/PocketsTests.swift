@@ -114,19 +114,6 @@ struct PocketsTests {
         #expect(dependencies.changeTracker.revision == 4)
     }
 
-    @Test("Summenanzeige erzeugt genau eine Zeile pro Währung")
-    func summaryPresentationKeepsCurrenciesSeparate() {
-        let summaries = [
-            TransactionCollectionCurrencySummary(currency: .eur, spending: 40, income: 10),
-            TransactionCollectionCurrencySummary(currency: .usd, spending: 8, income: 0)
-        ]
-
-        let rows = PocketCurrencySummaryPresentation.rows(from: summaries)
-        #expect(rows.count == 2)
-        #expect(rows.first { $0.currency == .eur }?.netCashflow == -30)
-        #expect(rows.first { $0.currency == .usd }?.netCashflow == -8)
-    }
-
     @Test("Mehrere Sammlungen werden gemeinsam geladen und Overrides bleiben isoliert")
     func batchSnapshotsKeepCollectionSemantics() async throws {
         let store = try SwiftDataStore(inMemory: true)

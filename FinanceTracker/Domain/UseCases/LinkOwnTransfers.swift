@@ -33,12 +33,6 @@ struct LinkOwnTransfers: Sendable {
         return try await run(matching: query, calendar: calendar)
     }
 
-    /// Alle Buchungen prüfen (z. B. nach einer Wiederherstellung).
-    @discardableResult
-    func run(calendar: Calendar = .current) async throws -> Int {
-        try await run(matching: TransactionQuery(), calendar: calendar)
-    }
-
     private func run(matching query: TransactionQuery, calendar: Calendar) async throws -> Int {
         let stored = try await transactionRepository.transactions(matching: query)
         // Nutzerentscheidungen haben Vorrang (Regeln 22/27): Eine Buchung mit

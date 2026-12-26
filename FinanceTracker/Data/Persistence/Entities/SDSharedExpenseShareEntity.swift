@@ -79,9 +79,6 @@ extension SDSharedExpenseShareEntity {
         guard let amount = Decimal(string: shareAmountValue) else {
             throw PersistenceDecodingError.invalidAmount(field: "sharedExpenseShareAmount", raw: shareAmountValue)
         }
-        guard amount > 0 else {
-            throw PersistenceDecodingError.invalidAmount(field: "sharedExpenseShareAmount", raw: shareAmountValue)
-        }
         do {
             return try SharedExpenseShare(
                 id: id,

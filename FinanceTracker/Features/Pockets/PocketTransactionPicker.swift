@@ -6,7 +6,6 @@ struct PocketTransactionPicker: View {
     @State private var searchText = ""
     @State private var accountID: UUID?
     @Environment(\.dismiss) private var dismiss
-    @Environment(PrivacyPresentationState.self) private var privacyState
 
     private struct CandidateScope: Hashable {
         let searchText: String
@@ -62,17 +61,6 @@ struct PocketTransactionPicker: View {
                     #if os(iOS)
                     .financeFormStyle()
                     #endif
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if let message = model.candidatesLoadState.failureMessage {
-                            HStack(spacing: AppSpacing.m) {
-                                InlineNotice(message: message, tone: .warning)
-                                Button("Erneut laden") { Task { await model.retryCandidates() } }
-                                    .accessibilityIdentifier("pocket-candidates-reload")
-                            }
-                            .padding(.horizontal, AppSpacing.l)
-                            .padding(.vertical, AppSpacing.s)
-                        }
-                    }
                 }
             }
             .searchable(text: $searchText, prompt: "Händler, Konto oder Kategorie")

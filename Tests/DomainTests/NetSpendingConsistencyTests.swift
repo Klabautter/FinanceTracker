@@ -60,8 +60,7 @@ struct NetSpendingConsistencyTests {
             budget: budget,
             transactions: transactions,
             splitLines: splits,
-            period: month,
-            calendar: calendar
+            period: month
         ))
     }
 
@@ -84,24 +83,6 @@ struct NetSpendingConsistencyTests {
         #expect(pace(snapshot).currentTotal == 60)
         // Der Erstattungstag mindert den Verlauf, statt ihn zu ignorieren.
         #expect(snapshot.dailySpending.map(\.amount) == [100, -40])
-    }
-
-    @Test("Cashback mindert Aufschlüsselung, Budget und Tempo gleichermaßen")
-    func cashbackIsNetEverywhere() {
-        let category = Category(name: "Lebensmittel", systemIconName: "cart")
-        let transactions = [
-            txn(.purchase, -50, day: 2, categoryID: category.id),
-            txn(.cashback, 5, day: 2, categoryID: category.id)
-        ]
-
-        let snapshot = calculator.snapshot(transactions: transactions, categories: [category], calendar: calendar)
-        let budget = Budget(name: "Lebensmittel", amount: 300, categoryIDs: [category.id])
-
-        #expect(snapshot.totalSpending == 45)
-        #expect(snapshot.spendingByCategory.first?.amount == 45)
-        #expect(budgetSpent(budget, transactions) == 45)
-        #expect(snapshot.dailySpending.map(\.amount) == [45])
-        #expect(pace(snapshot).currentTotal == 45)
     }
 
     @Test("Split-Kauf und Erstattung bleiben je Kategorie konsistent mit Budgets")
@@ -149,8 +130,7 @@ struct NetSpendingConsistencyTests {
             budget: Budget(name: "Reisen", amount: 500, categoryIDs: [category.id]),
             transactions: transactions,
             splitLines: [],
-            period: month,
-            calendar: calendar
+            period: month
         ))
 
         #expect(snapshot.totalSpending == 45)

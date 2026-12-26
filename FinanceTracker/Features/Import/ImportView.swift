@@ -2,7 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ImportView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionRepository & HasUndoService & HasUserDefaults
 
     @State private var model: ImportModel
@@ -258,8 +257,8 @@ struct ImportView: View {
                 chooseColumnsButton
                 Button("Andere Datei") { model.reset() }
 
-            case .reviewing(let fileName, let providerName):
-                reviewContent(fileName: fileName, providerName: providerName)
+            case .reviewing(let fileName):
+                reviewContent(fileName: fileName)
 
             case .needsAccount:
                 Text("Für diese Datei gibt es noch kein Konto. Lege eines an, dann geht der Import weiter.")
@@ -324,6 +323,17 @@ struct ImportView: View {
         .padding(.vertical, AppSpacing.s)
     }
 
+    private func issueRows(_ issues: [ImportRowIssue]) -> some View {
+        LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
+            ForEach(issues, id: \.self) { issue in
+                Text(issue.displayMessage)
+                    .font(AppTypography.metadata)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
     private func selectFileButton(title: LocalizedStringKey) -> some View {
         Button {
             showsFileImporter = true
@@ -332,7 +342,6 @@ struct ImportView: View {
         }
         .accessibilityIdentifier("import-choose-file")
         .accessibilityHint("CSV, Excel oder PDF")
-        .disabled(model.isRollingBack)
     }
 
     private var chooseColumnsButton: some View {
@@ -345,7 +354,7 @@ struct ImportView: View {
     }
 
     @ViewBuilder
-    private func reviewContent(fileName: String?, providerName: String) -> some View {
+    private func reviewContent(fileName: String?) -> some View {
         if let prepared = model.preparedImport {
             if let fileName {
                 Label(fileName, systemImage: "doc.text")
@@ -467,14 +476,7 @@ struct ImportView: View {
                     .font(.subheadline.weight(.medium))
 
                     DisclosureGroup("Übersprungene Transaktionen anzeigen") {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(prepared.crossSourceDuplicates, id: \.self) { issue in
-                                Text(issue.displayMessage)
-                                    .font(AppTypography.metadata)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
+                        issueRows(prepared.crossSourceDuplicates)
                     }
 
                     Button("Trotzdem importieren") {
@@ -496,13 +498,7 @@ struct ImportView: View {
                     .accessibilityLabel("Mögliche doppelte Transaktionen aus anderer Quelle zur Prüfung")
 
                     DisclosureGroup("Betroffene Transaktionen anzeigen") {
-                        LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            ForEach(prepared.crossSourceHints, id: \.self) { hint in
-                                Text(hint.displayMessage)
-                                    .font(AppTypography.metadata)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        issueRows(prepared.crossSourceHints)
                     }
                     Button("Bereits vorhandene wieder überspringen") {
                         Task { await model.retryLastFile() }
@@ -519,14 +515,7 @@ struct ImportView: View {
                         .foregroundStyle(AppPalette.warning)
 
                     DisclosureGroup("Alle Zeilenhinweise anzeigen", isExpanded: $showsAllIssues) {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(prepared.issues, id: \.self) { issue in
-                                Text(issue.displayMessage)
-                                    .font(AppTypography.metadata)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
+                        issueRows(prepared.issues)
                     }
                 }
                 .padding(.vertical, 4)
@@ -569,7 +558,7 @@ struct ImportView: View {
                 }
             }
             .primaryActionStyle()
-            .disabled(!prepared.hasChanges || !prepared.canCommit)
+            .disabled(!prepared.canCommit)
             .accessibilityIdentifier("import-confirm")
             .accessibilityLabel(
                 "Import bestätigen: \(prepared.transactions.count) neue Transaktionen und \(prepared.updates.count) Aktualisierungen"
@@ -704,7 +693,6 @@ struct ImportView: View {
                 if result.resolvedPendingCount > 0 {
                     LabeledContent("Vormerkungen zusammengeführt", value: "\(result.resolvedPendingCount)")
                 }
-                // Konsistent mit ImportResult.summaryMessage (#5).
                 LabeledContent(ImportResult.duplicateLabel, value: "\(result.duplicateCount)")
                 if result.failedCount > 0 {
                     LabeledContent("Fehlgeschlagen", value: "\(result.failedCount)")
@@ -722,11 +710,18 @@ struct ImportView: View {
                     )
                     .font(.callout)
                     .foregroundStyle(AppPalette.warning)
-                    .accessibilityLabel(ImportDedupNotices.fileAlreadyImported)
+                }
+                if result.reportedBalanceSaveFailed {
+                    Label(
+                        ImportResult.reportedBalanceSaveFailedWarning,
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(AppPalette.warning)
                 }
 
                 if !model.lastCommittedIssues.isEmpty {
-                    Label(model.lastCommittedIssueCount == 1 ? String(localized: "1 Zeile braucht Aufmerksamkeit") : String(localized: "\(model.lastCommittedIssueCount) Zeilen brauchen Aufmerksamkeit"), systemImage: "exclamationmark.triangle")
+                    Label(model.lastCommittedIssues.count == 1 ? String(localized: "1 Zeile braucht Aufmerksamkeit") : String(localized: "\(model.lastCommittedIssues.count) Zeilen brauchen Aufmerksamkeit"), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(AppPalette.warning)
                     DisclosureGroup("Alle Zeilenhinweise anzeigen", isExpanded: $showsAllIssues) {
                         ForEach(model.lastCommittedIssues, id: \.self) { issue in
@@ -743,7 +738,6 @@ struct ImportView: View {
                     } label: {
                         Label("Diesen Import rückgängig machen", systemImage: "arrow.uturn.backward.circle")
                     }
-                    .disabled(model.isRollingBack)
                     .accessibilityLabel("Zuletzt importierte Transaktionen wieder löschen")
                 }
             }

@@ -144,8 +144,7 @@ struct KeychainStore: Sendable {
         guard upsert(Data(value.utf8), account: account, dataProtection: true) == errSecSuccess else { return }
         // Erst wenn die neue Kopie lesbar ist, den alten Eintrag ausräumen,
         // und zwar nur im klassischen Schlüsselbund.
-        var check = query(account: account, dataProtection: true, returnData: true)
-        check[kSecMatchLimit as String] = kSecMatchLimitOne
+        let check = query(account: account, dataProtection: true, returnData: true)
         var copied: AnyObject?
         guard SecItemCopyMatching(check as CFDictionary, &copied) == errSecSuccess,
               let data = copied as? Data, String(data: data, encoding: .utf8) == value else { return }
@@ -160,15 +159,6 @@ extension KeychainStore {
 
     static var enableBanking: KeychainStore {
         KeychainStore(service: enableBankingCredentialsService)
-    }
-
-    func saveEnableBankingApplicationID(_ value: String) throws { try save(value, account: "application_id") }
-    func saveEnableBankingPrivateKey(_ value: String) throws { try save(value, account: "private_key") }
-    func readEnableBankingApplicationID() -> String? { read(account: "application_id") }
-    func readEnableBankingPrivateKey() -> String? { read(account: "private_key") }
-    func deleteEnableBankingCredentials() {
-        delete(account: "application_id")
-        delete(account: "private_key")
     }
 
     /// Synchronisierter Schlüsselbund für Enable-Banking-Zugangsdaten

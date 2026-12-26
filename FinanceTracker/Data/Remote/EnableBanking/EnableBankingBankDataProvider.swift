@@ -6,19 +6,19 @@ import Security
 /// Flow (Enable Banking Quick Start):
 /// 1. `GET /aspsps?country=…` → Institutsliste
 /// 2. `POST /auth` → Auth-URL; der Nutzer autorisiert in der Bank und
-///    landet auf der Redirect-URL mit `?code=…` (die App lässt die URL
-///    einfügen: nativer Redirect-Fang ist ein späterer Schritt).
+///    landet auf der Redirect-URL mit `?code=…`. Ist der App-Rücksprung
+///    eingetragen, fängt `BankConnectModel.handleIncomingURL` sie ab, sonst
+///    fügt der Nutzer die URL ein.
 /// 3. `POST /sessions {code}` → session_id + Accounts
 /// 4. `GET /sessions/{id}` → Status + Account-UIDs (Sync-Quelle)
 /// 5. `GET /accounts/{uid}/details|transactions` → Daten
 ///
 /// Normalisierung: Vorzeichen über
 /// `credit_debit_indicator` (CRDT/DBIT), Status über den BOOK/PDNG-Enum,
-/// Währung 1:1, externalID stabil aus Account-UID + entry_reference
-/// (entry_reference ist NICHT global eindeutig: #20 Dedup-Anforderung).
+/// Währung 1:1, externalID aus der entry_reference (nur pro Konto
+/// eindeutig, #20), ohne die Account-UID der Sitzung.
 struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProviding {
     let identifier: String = ConnectionProvider.enablebanking.rawValue
-    let displayName: String = "Enable Banking"
 
     private var api: APIClient { APIClient(baseURL: EnableBankingAPI.baseURL, transport: transport) }
 
@@ -82,8 +82,6 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
             return BankInstitution(
                 id: id,
                 name: aspsp.name,
-                bic: nil,
-                transactionTotalDays: aspsp.maximumConsentValidity.map { $0 / 86_400 },
                 logoURL: aspsp.logo.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil }
             )
         }
@@ -123,10 +121,6 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         )
         let decoded = try JSONDecoder().decode(EnableBankingAuthorizeSessionResponse.self, from: data)
         return decoded.sessionId
-    }
-
-    func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) {
-        try await createConnection(institutionID: institutionID, redirectURL: redirectURL, state: UUID().uuidString)
     }
 
     func createConnection(institutionID: String, redirectURL: URL?, state: String) async throws -> (connectionID: String, authorizationURL: URL?) {
@@ -177,7 +171,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         return RemoteConnectionState(
             linkedAccountIDs: decoded.accounts,
             authorization: Self.mapSessionStatus(decoded.status),
-            consentValidUntil: Self.dateTime(fromString: decoded.access?.validUntil)
+            consentValidUntil: EnableBankingDateCodec.parse(decoded.access?.validUntil)
         )
     }
 
@@ -210,29 +204,11 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         }
     }
 
-    /// Angefragte Consent-Dauer in Tagen: möglichst `preferredDays`, nie mehr
-    /// als das Bank-Maximum; ohne bekanntes Maximum `fallbackDays`.
-    static func consentDays(
-        maximumSeconds: Int?,
-        preferredDays: Int = preferredConsentDays,
-        fallbackDays: Int = fallbackConsentDays
-    ) -> Int {
-        guard let maximumSeconds, maximumSeconds > 0 else { return fallbackDays }
-        return max(1, min(preferredDays, maximumSeconds / 86_400))
-    }
-
-    /// RFC3339 mit beliebig vielen Nachkommastellen und Zeitzonen-Offset
-    /// (Enable Banking: "2026-09-30T12:00:00.000000+00:00").
-    static func dateTime(fromString raw: String?) -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        var cleaned = raw
-        if let dot = cleaned.firstIndex(of: "."),
-           let end = cleaned[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" }) {
-            cleaned.removeSubrange(dot..<end)
-        }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: cleaned)
+    /// Angefragte Consent-Dauer in Tagen: möglichst `preferredConsentDays`,
+    /// nie mehr als das Bank-Maximum; ohne bekanntes Maximum `fallbackConsentDays`.
+    static func consentDays(maximumSeconds: Int?) -> Int {
+        guard let maximumSeconds, maximumSeconds > 0 else { return fallbackConsentDays }
+        return max(1, min(preferredConsentDays, maximumSeconds / 86_400))
     }
 
     /// SessionStatus → BankAuthorizationState (Rule 16: provider-spezifische
@@ -259,11 +235,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         }
         var queryItems: [URLQueryItem] = []
         if let dateFrom {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            queryItems.append(URLQueryItem(name: "date_from", value: formatter.string(from: dateFrom)))
+            queryItems.append(URLQueryItem(name: "date_from", value: DateFormatter.isoDay().string(from: dateFrom)))
         }
 
         let endpoint = "/accounts/\(accountID)/transactions"
@@ -286,7 +258,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
             for dto in response.transactions {
                 // Kein Teilimport: fehlerhafte Finanzdaten müssen den Abruf
                 // sichtbar scheitern lassen, statt unbemerkt zu fehlen.
-                guard let transaction = Self.map(transaction: dto, accountUID: accountID) else {
+                guard let transaction = Self.map(transaction: dto) else {
                     let reason = Self.rejectionReason(dto) ?? "unbekannt"
                     BankSyncService.logger.error("Buchung nicht lesbar bei \(BankSyncService.redacted(endpoint), privacy: .private(mask: .hash)): Feld \(reason, privacy: .public)")
                     throw BankProviderError.invalidResponse(endpoint: endpoint)
@@ -375,7 +347,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
 
     // MARK: - Mapping
 
-    static func map(transaction dto: EnableBankingTransaction, accountUID: String) -> RemoteBankTransaction? {
+    static func map(transaction dto: EnableBankingTransaction) -> RemoteBankTransaction? {
         guard rejectionReason(dto) == nil else { return nil }
         let rawAmount = dto.transactionAmount.amount
         let isNegative = rawAmount.hasPrefix("-")
@@ -417,8 +389,8 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
             externalID: externalID,
             state: status,
             amount: Money(amount: signedAmount, currency: CurrencyCode(dto.transactionAmount.currency)),
-            bookingDate: Self.date(fromString: dto.bookingDate),
-            valueDate: Self.date(fromString: dto.valueDate ?? dto.transactionDate),
+            bookingDate: EnableBankingDateCodec.parse(dto.bookingDate),
+            valueDate: EnableBankingDateCodec.parse(dto.valueDate ?? dto.transactionDate),
             creditorName: dto.creditor?.name,
             debtorName: dto.debtor?.name,
             remittanceInformation: remittance ?? counterpartyName,
@@ -454,18 +426,14 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         // mindestens Buchungs- oder Wertstellungsdatum. Sonst landete sie mit
         // dem Abrufzeitpunkt im falschen Monat (Rule 17).
         for (field, raw) in [("booking_date", dto.bookingDate), ("value_date", dto.valueDate), ("transaction_date", dto.transactionDate)] {
-            if let raw, !raw.isEmpty, date(fromString: raw) == nil { return field }
+            if let raw, !raw.isEmpty, EnableBankingDateCodec.parse(raw) == nil { return field }
         }
         if dto.status?.uppercased() == "BOOK",
-           date(fromString: dto.bookingDate) == nil,
-           date(fromString: dto.valueDate ?? dto.transactionDate) == nil {
+           EnableBankingDateCodec.parse(dto.bookingDate) == nil,
+           EnableBankingDateCodec.parse(dto.valueDate ?? dto.transactionDate) == nil {
             return "booking_date (fehlt)"
         }
         return nil
-    }
-
-    static func date(fromString raw: String?) -> Date? {
-        EnableBankingDateCodec.parse(raw)
     }
 
     private static func isCurrencyCode(_ raw: String) -> Bool {

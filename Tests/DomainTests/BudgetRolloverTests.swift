@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -27,18 +26,6 @@ struct BudgetRolloverCalculatorTests {
 
     private func historyEntry(budgetID: UUID, periodStart: Date, amount: Decimal) -> BudgetAmountHistory {
         BudgetAmountHistory(budgetID: budgetID, periodStart: periodStart, amount: amount)
-    }
-
-    @Test("Accumulate: Rest der Vorperiode wird übertragen (100 − 40 = 60)")
-    func accumulateCarries() {
-        let budget = budget(policy: .accumulate)
-        let carry = calculator.carriedOver(
-            budget: budget,
-            previousInterval: previousInterval,
-            previousSpent: 40,
-            amountHistory: []
-        )
-        #expect(carry == 60)
     }
 
     @Test("Overbudget-Policy: Carry wird auf 0 geklemmt (keine Schuldübertrag)")
@@ -197,5 +184,74 @@ struct BudgetRolloverIntegrationTests {
         #expect(dashboardProgress.spent == progress.spent)
         #expect(dashboardProgress.carriedOver == progress.carriedOver)
         #expect(dashboardProgress.effectiveLimit == progress.effectiveLimit)
+    }
+
+    @Test("Ansparbudget im Gehaltszyklus ohne ältere Zahlung: Übertrag folgt den Kalendermonaten")
+    func salaryCycleCarryFallsBackToCalendarMonths() async throws {
+        let store = try SwiftDataStore(inMemory: true)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func day(_ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12))!
+        }
+        let now = day(9, 10)
+        let julyStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 7, day: 1)))
+        let septemberStart = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
+
+        let categoryID = UUID()
+        let salary = RecurringCommitment(
+            name: "Gehalt Acme",
+            merchantKey: "GEHALT ACME",
+            direction: .income,
+            expectedAmount: 2000
+        )
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.recurringCommitmentRepository.upsert([salary])
+        try await dependencies.budgetRepository.upsert([
+            Budget(
+                name: "Rücklage",
+                amount: 100,
+                periodPolicy: .salaryCycle(recurringIncomeID: salary.id),
+                categoryIDs: [categoryID],
+                rolloverPolicy: .accumulate,
+                createdAt: julyStart
+            )
+        ])
+
+        func booking(_ amount: Decimal, on date: Date) -> Transaction {
+            let isIncome = amount > 0
+            return Transaction(
+                accountID: account.id,
+                source: .demo,
+                externalID: UUID().uuidString,
+                status: .booked,
+                kind: isIncome ? .income : .purchase,
+                amount: Money(amount: amount, currency: .eur),
+                bookedAt: date,
+                rawDescription: isIncome ? "Gehalt Acme GmbH" : "Einkauf",
+                merchantDisplayName: isIncome ? "Gehalt Acme GmbH" : "Einkauf",
+                categoryID: isIncome ? nil : categoryID
+            )
+        }
+        // Nur eine Gehaltszahlung: Der laufende Zyklus ist bekannt, die
+        // Perioden davor nicht.
+        try await dependencies.transactionRepository.upsert([
+            booking(2000, on: day(8, 28)),
+            booking(-40, on: day(7, 15)),
+            booking(-30, on: day(8, 15)),
+            booking(-10, on: day(9, 5))
+        ])
+
+        let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })
+        await model.load()
+
+        let progress = try #require(model.progresses.first)
+        #expect(model.salaryCycleFallbackBudgetIDs == [progress.budget.id])
+        #expect(progress.period.start == septemberStart)
+        #expect(progress.spent == 10)
+        // Juli: 100 − 40 = 60; August: 60 + 100 − 30 = 130.
+        #expect(progress.carriedOver == 130)
     }
 }

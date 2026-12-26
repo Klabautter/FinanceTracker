@@ -25,29 +25,7 @@ enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
     case plannedSpending
 
     /// Einfüge-Priorität beim Anwenden empfangener Datensätze (kleiner = zuerst).
-    var applyOrder: Int {
-        switch self {
-        case .account: 0
-        case .category: 1
-        case .merchant: 2
-        case .tag: 3
-        case .connection: 4
-        case .importBatch: 5
-        case .transaction: 6
-        case .annotation: 7
-        case .transactionCollection: 8
-        case .transactionCollectionOverride: 9
-        case .rule: 10
-        case .budget: 11
-        case .budgetAmountHistory: 12
-        case .recurringCommitment: 13
-        case .recurringOccurrence: 14
-        case .splitLine: 15
-        case .sharedExpenseShare: 16
-        case .attachment: 17
-        case .plannedSpending: 18
-        }
-    }
+    var applyOrder: Int { Self.allCases.firstIndex(of: self)! }
 }
 
 /// Stabile, geräteübergreifende Kennung eines Sync-Datensatzes.
@@ -96,23 +74,19 @@ struct SyncRecordEnvelope: Equatable, Codable, Sendable {
     let entityKey: String
     let modifiedAt: Date
     let payload: Data
-    /// Relativer Pfad einer Belegdatei (nur bei `entityKind == .attachment`).
-    let attachmentRelativePath: String?
 
     init(
         formatVersion: Int = Self.currentFormatVersion,
         entityKind: SyncEntityKind,
         entityKey: String,
         modifiedAt: Date,
-        payload: Data,
-        attachmentRelativePath: String? = nil
+        payload: Data
     ) {
         self.formatVersion = formatVersion
         self.entityKind = entityKind
         self.entityKey = entityKey
         self.modifiedAt = modifiedAt
         self.payload = payload
-        self.attachmentRelativePath = attachmentRelativePath
     }
 }
 
@@ -137,10 +111,6 @@ struct SyncSummary: Equatable, Sendable {
     /// Entfernte Datensätze, die in diesem Lauf nicht lesbar waren und
     /// deshalb nicht übernommen wurden (werden beim nächsten Lauf erneut geladen).
     var unreadableRemoteRecords: Int = 0
-
-    var hasChanges: Bool {
-        uploaded > 0 || downloaded > 0 || deletedLocally > 0 || deletedRemotely > 0
-    }
 }
 
 /// Expliziter Sync-Zustand für die Oberfläche (AGENTS #37).

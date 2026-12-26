@@ -26,15 +26,8 @@ enum ImportPreviewPresentation {
         // Kartenauszüge enthalten bisweilen Ort, Kartennummern-Endung und
         // Fremdbetrag im selben Textfeld. Der Betrag steht separat in MoneyText
         // und darf im Modus „Beträge verbergen“ nicht im Titel auftauchen.
-        var name = row.effectiveMerchantName
-        if row.originalAmount != nil {
-            for label in [" Original:", " Location:", " Card ending "] {
-                if let range = name.range(of: label, options: .caseInsensitive) {
-                    name = String(name[..<range.lowerBound])
-                }
-            }
-        }
-        return name
+        let name = row.effectiveMerchantName
+        return row.originalAmount == nil ? name : MerchantNormalizer.removingCardMetadata(from: name)
     }
 
     @concurrent

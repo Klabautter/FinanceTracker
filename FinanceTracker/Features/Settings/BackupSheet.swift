@@ -35,7 +35,7 @@ struct BackupSheet: View {
 
     /// Beim Festlegen: Mindestlänge und gleiche Wiederholung.
     private var problem: String? {
-        isExport && usesPassword ? SettingsModel.backupPasswordProblem(password, repeated: repeated) : nil
+        isExport && usesPassword ? BackupEncryption.passwordProblem(password, repeated: repeated) : nil
     }
 
     private var canConfirm: Bool {

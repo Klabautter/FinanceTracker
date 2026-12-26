@@ -3,13 +3,13 @@ import Testing
 @testable import FinanceTracker
 
 private enum SafetyTestError: Error { case expectedFailure }
-private struct CategorySafetyDependencies: HasCategoryRepository {
+private struct CategorySafetyDependencies: HasCategoryRepository, HasChangeTracker {
     let categoryRepository: any CategoryRepository
+    let changeTracker = DataChangeTracker()
 }
 private actor FailingCategorySafetyRepository: CategoryRepository {
     private(set) var writes = 0
     func categories() throws -> [FinanceTracker.Category] { throw SafetyTestError.expectedFailure }
-    func category(id: UUID) -> FinanceTracker.Category? { nil }
     func upsert(_ categories: [FinanceTracker.Category]) { writes += 1 }
     func deleteAll() {}
     func usageCounts() -> [UUID: Int] { [:] }

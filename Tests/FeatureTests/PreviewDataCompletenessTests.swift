@@ -35,10 +35,9 @@ struct PreviewDataCompletenessTests {
         #expect(snapshot.totalSpending > 0)
         #expect(!snapshot.spendingByCategory.isEmpty)
         #expect(!snapshot.spendingByMerchant.isEmpty)
-        #expect(!model.monthlyPoints.isEmpty)
         #expect(!model.recentTransactions.isEmpty)
         #expect(!model.budgetProgresses.isEmpty, "Budget-Abschnitt bliebe sonst unsichtbar")
-        #expect(model.previousSnapshot != nil, "Ohne Vormonat fehlt die Trendangabe")
+        #expect(model.spendingPace?.previous.isEmpty == false, "Ohne Vormonat fehlt der Vergleich")
     }
 }
 #endif

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 /// Bank-Verbindungs-Flow über Enable Banking (eigene Production-Konten
 /// oder Sandbox). Weitere Anbieter lassen sich über `BankDataProvider` anbinden.
 struct BankConnectView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasEnableBankingCredentialStore & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     let dependencies: Dependencies
@@ -105,7 +104,7 @@ struct BankConnectView: View {
                                 .padding(AppSpacing.l)
                         }
                 } else {
-                    credentialsForm
+                    enableBankingCredentialsForm
                 }
             case .connecting:
                 LoadingStateView(label: String(localized: "Verbindung wird vorbereitet …"), showsLabel: true)
@@ -115,8 +114,8 @@ struct BankConnectView: View {
 
             case .institutions:
                 institutionsList
-            case .codeExchange(let authorizationID, let institutionName, let authURL):
-                codeExchange(authorizationID: authorizationID, institutionName: institutionName, authURL: authURL)
+            case .codeExchange(let institutionName, let authURL):
+                codeExchange(institutionName: institutionName, authURL: authURL)
             case .success(let accountsCreated):
                 successSummary(accountsCreated: accountsCreated)
             case .noAccounts(let institutionName):
@@ -174,20 +173,16 @@ struct BankConnectView: View {
         return String(localized: "Der Schlüssel deiner Enable-Banking-Anwendung wird von diesem Mac entfernt. \(affected), bis du ihn erneut lädst. Konten und Transaktionen bleiben erhalten.")
     }
 
-    // MARK: - Consent-Health (P1, PSD2 read-only)
-
     /// Überschrift je Schritt; die Erfolgsseite trägt ihre eigene.
     private var headerText: (title: String, subtitle: String?)? {
         switch model.phase {
-        case .credentials where model.isLoadingStoredCredentials:
-            (String(localized: "Bankkonto verbinden"), String(localized: "Einmalig: deine eigene Enable-Banking-Anwendung einrichten."))
         case .credentials:
             (String(localized: "Bankkonto verbinden"), String(localized: "Einmalig: deine eigene Enable-Banking-Anwendung einrichten."))
         case .institutions:
             (String(localized: "Bankkonto verbinden"), String(localized: "Wähle deine Bank."))
         case .connecting, .checking, .failed:
             (String(localized: "Bankkonto verbinden"), nil)
-        case .codeExchange(_, let institutionName, _):
+        case .codeExchange(let institutionName, _):
             model.renewalPurpose == .reauthorize
                 ? (String(localized: "\(institutionName) neu autorisieren"), String(localized: "Verlängert den Lesezugriff auf die volle Dauer, die deine Bank erlaubt."))
                 : (String(localized: "\(institutionName) freigeben"), String(localized: "Melde dich bei deiner Bank an und gib den Lesezugriff frei."))
@@ -231,7 +226,7 @@ struct BankConnectView: View {
                 .untitledSection()
             }
             Section {
-                if model.showsConsentBanner, let banner = model.consentBannerMessage {
+                if let banner = model.consentBannerMessage {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Freigabe läuft bald ab").fontWeight(.semibold)
@@ -346,10 +341,6 @@ struct BankConnectView: View {
 
     // MARK: - Credentials
 
-    private var credentialsForm: some View {
-        enableBankingCredentialsForm
-    }
-
     /// Geführte Einrichtung: Anwendung und Konten entstehen im Control Panel
     /// von Enable Banking, die App führt durch die Schritte, lädt den
     /// Schlüssel und prüft danach die Anwendung (`GET /application`).
@@ -366,14 +357,8 @@ struct BankConnectView: View {
                 )
                 copyRow("Als Redirect-URL eintragen", BankConnectModel.setupRedirectURL)
                 copyRow("Optional zusätzlich eintragen (Rücksprung in die App)", EnableBankingProviderFactory.appRedirectURL)
-                if let privacy = BankConnectModel.privacyPolicyURL, let terms = BankConnectModel.termsURL {
-                    copyRow("Als Privacy-URL eintragen", privacy)
-                    copyRow("Als Terms-URL eintragen", terms)
-                } else {
-                    Text("Für Privacy- und Terms-URL verlangt Enable Banking je einen Link: Verlinke die Seiten PRIVACY und TERMS aus dem Repository der App. Als Datenschutz-E-Mail trägst du deine eigene Adresse ein.")
-                        .font(AppTypography.metadata)
-                        .foregroundStyle(.secondary)
-                }
+                copyRow("Als Privacy-URL eintragen", BankConnectModel.privacyPolicyURL)
+                copyRow("Als Terms-URL eintragen", BankConnectModel.termsURL)
                 Text("Nach „Register“ lädt dein Browser den privaten Schlüssel als .pem-Datei herunter. Ihr Dateiname ist die Application ID.")
                     .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
@@ -595,8 +580,6 @@ struct BankConnectView: View {
                 Label(warning, systemImage: "exclamationmark.triangle")
                     .font(AppTypography.metadata)
                     .foregroundStyle(AppPalette.warning)
-            }
-            if ready {
             }
         } else if let message = model.applicationCheckMessage {
             Label(message, systemImage: "exclamationmark.triangle")
@@ -860,7 +843,7 @@ struct BankConnectView: View {
         }
     }
 
-    private func codeExchange(authorizationID: String, institutionName: String, authURL: URL?) -> some View {
+    private func codeExchange(institutionName: String, authURL: URL?) -> some View {
         Form {
             Section {
                 setupStep(

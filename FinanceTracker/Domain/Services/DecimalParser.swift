@@ -68,7 +68,6 @@ enum DecimalParser {
             // Ein Punkt = Dezimaltrenner (SwiftData-Canonical-Form).
         }
 
-        guard !input.isEmpty, input != "-", input != "." else { return nil }
         // Ein Minus nur ganz vorn; „12-3" ist keine Zahl.
         guard !input.dropFirst().contains("-") else { return nil }
         return Decimal(string: input, locale: Locale(identifier: "en_US_POSIX"))

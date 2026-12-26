@@ -50,9 +50,6 @@ _targets_common: &target_common
   INFOPLIST_KEY_CFBundleDisplayName: FinanceTracker
   ENABLE_PREVIEWS: YES
 
-_app_sources: &app_sources
-  - FinanceTracker
-
 _test_sources: &test_sources
   - Tests
 

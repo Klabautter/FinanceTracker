@@ -29,11 +29,6 @@ struct SpendingPace: Hashable, Sendable {
         return previous.last { $0.day <= today }?.cumulative ?? 0
     }
 
-    /// Positiv = mehr ausgegeben als im Vormonat zum selben Zeitpunkt.
-    var deltaToPrevious: Decimal? {
-        previousAtSameDay.map { currentTotal - $0 }
-    }
-
     static func make(
         currentDaily: [DailyTotal],
         currentInterval: DateInterval,

@@ -43,7 +43,7 @@ struct RecurringScheduleService: Sendable {
         calendar: Calendar
     ) -> [Date] {
         var result: [Date] = []
-        var cursor = seedDate(for: commitment, in: interval, calendar: calendar)
+        var cursor: Date? = commitment.nextExpectedDate ?? interval.start
         var steps = 0
 
         while let candidate = cursor, steps < 1_000 {
@@ -100,15 +100,6 @@ struct RecurringScheduleService: Sendable {
         return result.reversed()
     }
 
-    /// Fälligkeit in einem Zeitraum: ob ein Termin im Intervall liegt.
-    func isDue(
-        for commitment: RecurringCommitment,
-        in interval: DateInterval,
-        calendar: Calendar
-    ) -> Bool {
-        !occurrences(for: commitment, in: interval, calendar: calendar).isEmpty
-    }
-
     /// Ob `date` höchstens fünf Tage vor oder nach irgendeinem Termin liegt
     /// (wöchentlich zwei, sonst wäre jeder Tag nah). Ohne geplanten Termin
     /// gibt es nichts zu vergleichen: dann immer.
@@ -136,9 +127,7 @@ struct RecurringScheduleService: Sendable {
         }
     }
 
-    /// Monthly-Equivalent-Divisor für Summen (WP6 nutzt diesen, um z. B.
-    /// yearly → /12 zu normalisieren): monthlyEquivalent = amount ÷ divisor.
-    /// Reine Mathematik, kein Datum.
+    /// monthlyEquivalent = amount ÷ divisor (yearly → ÷12).
     func monthlyEquivalentDivisor(cadence: RecurringCommitment.Cadence) -> Decimal {
         switch cadence {
         case .weekly: Decimal(string: "12.0")! / 52  // ×52/12 pro Monat
@@ -149,52 +138,6 @@ struct RecurringScheduleService: Sendable {
     }
 
     // MARK: - Private
-
-    /// Seed für die Occurrence-Generierung: das früheste bekannte Datum,
-    /// gespeicherte Planung falls im Intervall beginnend, sonst Monatsstart
-    /// zurücksetzen, bis der Cursor vor das Intervall geht.
-    private func seedDate(
-        for commitment: RecurringCommitment,
-        in interval: DateInterval,
-        calendar: Calendar
-    ) -> Date? {
-        // Stored plan ist die stärkste Quelle, sofern sie in die Zukunft
-        // des Intervalls zeigt.
-        if let stored = commitment.nextExpectedDate, stored >= interval.start {
-            return stored
-        }
-
-        // Rückwärts vom Intervallstart zu einem sicheren Seed: wir gehen so
-        // lange einen Turnus zurück, bis der Cursor VOR dem Intervall liegt.
-        let anchor = commitment.nextExpectedDate ?? interval.start
-        var cursor = anchor
-        var steps = 0
-        while let previous = previousDate(before: cursor, cadence: commitment.cadence, calendar: calendar),
-              previous >= interval.start, steps < 1_000 {
-            cursor = previous
-            steps += 1
-        }
-        // Cursor liegt jetzt vor dem Intervallstart oder kann nicht weiter
-        // zurück: er ist der erste Kandidat, der forward-geprüft wird.
-        return cursor
-    }
-
-    private func previousDate(
-        before date: Date,
-        cadence: RecurringCommitment.Cadence,
-        calendar: Calendar
-    ) -> Date? {
-        switch cadence {
-        case .weekly:
-            return calendar.date(byAdding: .weekOfYear, value: -1, to: date)
-        case .monthly:
-            return calendar.date(byAdding: .month, value: -1, to: date)
-        case .quarterly:
-            return calendar.date(byAdding: .month, value: -3, to: date)
-        case .yearly:
-            return calendar.date(byAdding: .year, value: -1, to: date)
-        }
-    }
 
     /// Monats-Add mit stabilen Day-Anchors.
     ///

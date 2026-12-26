@@ -35,7 +35,7 @@ struct CategoryDeletionReferencesTests {
             amount: Money(amount: -30, currency: .eur), bookedAt: Date(), rawDescription: "Einkauf")
         try await dependencies.transactionRepository.upsert([plain, parent])
         let doomedLine = TransactionSplitLine(parentTransactionID: parent.id, amount: 10, categoryID: doomed.id)
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             doomedLine,
             TransactionSplitLine(parentTransactionID: parent.id, amount: 20, categoryID: other.id)
         ])
@@ -111,7 +111,7 @@ struct CategoryDeletionReferencesTests {
 
         // Ein Budget ohne Kategorie hätte eine andere Bedeutung (zählt nichts
         // oder, im Gehaltszyklus, alles): nichts wird still umgedeutet.
-        let message = try #require(fixture.model.deletionBlockedMessage)
+        let message = try #require(fixture.model.deletionBlock?.message)
         #expect(message.contains("Unterhaltung"))
         #expect(fixture.model.actionError == nil)
         #expect(try await fixture.dependencies.categoryRepository.category(id: fixture.doomed.id) != nil)

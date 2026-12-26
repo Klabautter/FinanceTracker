@@ -76,8 +76,7 @@ struct CategoryCreationWhileAssigningTests {
         let insurance = Catalog(name: "Versicherungen", systemIconName: "shield", colorToken: .teal)
         try await dependencies.categoryRepository.upsert([insurance])
 
-        model.requestCategoryCreation(for: entry, scope: .merchant)
-        let request = try #require(model.categoryCreationRequest)
+        let request = model.requestCategoryCreation(for: entry, scope: .merchant)
         await model.categoryCreated(insurance, for: request)
 
         for transaction in transactions {
@@ -95,8 +94,7 @@ struct CategoryCreationWhileAssigningTests {
         let insurance = Catalog(name: "Versicherungen", systemIconName: "shield", colorToken: .teal)
         try await dependencies.categoryRepository.upsert([insurance])
 
-        model.requestCategoryCreation(for: entry)
-        let request = try #require(model.categoryCreationRequest)
+        let request = model.requestCategoryCreation(for: entry)
         await model.categoryCreated(insurance, for: request)
 
         for transaction in transactions {
@@ -107,7 +105,7 @@ struct CategoryCreationWhileAssigningTests {
 
     @Test("Namensvergleich für Dubletten ignoriert Groß-/Kleinschreibung und Umlaut-Punkte")
     func duplicateNameKey() {
-        #expect(CategoryEditorSheet.comparisonKey(" Versicherungen ") == CategoryEditorSheet.comparisonKey("versicherungen"))
-        #expect(CategoryEditorSheet.comparisonKey("Gebühren") == CategoryEditorSheet.comparisonKey("GEBUHREN"))
+        #expect(CategoryEditorModel.comparisonKey(" Versicherungen ") == CategoryEditorModel.comparisonKey("versicherungen"))
+        #expect(CategoryEditorModel.comparisonKey("Gebühren") == CategoryEditorModel.comparisonKey("GEBUHREN"))
     }
 }

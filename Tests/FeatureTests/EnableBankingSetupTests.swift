@@ -8,16 +8,12 @@ import Testing
 @MainActor
 @Suite("EnableBankingSetup")
 struct EnableBankingSetupTests {
-    private struct NoProviderFactory: BankProviderResolving {
-        func makeBankDataProvider() -> any BankDataProvider { MockBankDataProvider() }
-    }
-
     private func makeModel() throws -> BankConnectModel {
         let store = try SwiftDataStore(inMemory: true)
         return BankConnectModel(
             dependencies: AppDependencies.make(container: store.container, baseCurrency: .eur),
             enableBankingCredentialStore: InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
-            providerFactory: NoProviderFactory()
+            providerFactory: StaticProviderFactory(provider: MockBankDataProvider())
         )
     }
 

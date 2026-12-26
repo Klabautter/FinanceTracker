@@ -12,7 +12,7 @@ final class BankConnectModel {
         case connecting
         /// Enable Banking: Redirect-URL mit `?code=` zurück in die App
         /// einfügen (`POST /sessions`).
-        case codeExchange(authorizationID: String, institutionName: String, authURL: URL?)
+        case codeExchange(institutionName: String, authURL: URL?)
         case checking
         case success(accountsCreated: Int)
         /// Freigabe bei der Bank hat geklappt, Enable Banking hat aber keine
@@ -163,9 +163,6 @@ final class BankConnectModel {
     /// Bis wann die Bank den Lesezugriff nach dem Verbinden erlaubt.
     private(set) var consentValidUntil: Date?
 
-    /// Ob gerade ältere Umsätze für eine bestehende Verbindung angefragt werden.
-    var isRequestingOlderTransactions: Bool { renewalPurpose == .olderTransactions }
-
     nonisolated static func historyNotice(requestedStart: Date?, earliestDelivered: Date?) -> String? {
         guard let earliestDelivered else {
             return requestedStart == nil ? nil : String(localized: "Die Bank hat für diesen Zeitraum keine Transaktionen geliefert.")
@@ -205,7 +202,7 @@ final class BankConnectModel {
         renewedLastSync = connection.lastSuccessfulSyncAt
         if purpose == .olderTransactions, historyRange == .bankDefault { historyRange = .oneYear }
         let institution = institutions.first { $0.id == institutionID }
-            ?? BankInstitution(id: institutionID, name: name, bic: nil, transactionTotalDays: nil)
+            ?? BankInstitution(id: institutionID, name: name)
         await startConnection(for: institution)
     }
 
@@ -237,8 +234,8 @@ final class BankConnectModel {
     /// Datenschutz- und Nutzungsbedingungen der App (PRIVACY.md/TERMS.md im
     /// Repository), gleich für alle Installationen, deshalb kann jeder sie
     /// in seiner Enable-Banking-Anwendung eintragen.
-    static let privacyPolicyURL: String? = "https://github.com/Klabautter/FinanceTracker/blob/main/PRIVACY.md"
-    static let termsURL: String? = "https://github.com/Klabautter/FinanceTracker/blob/main/TERMS.md"
+    static let privacyPolicyURL = "https://github.com/Klabautter/FinanceTracker/blob/main/PRIVACY.md"
+    static let termsURL = "https://github.com/Klabautter/FinanceTracker/blob/main/TERMS.md"
 
     /// Muss in der Enable-Banking-Anwendung als Redirect-URL stehen.
     static var setupRedirectURL: String { EnableBankingProviderFactory.defaultRedirectURL }
@@ -581,9 +578,7 @@ final class BankConnectModel {
     /// die Zugangsdaten des Anbieters und andere Banken bleiben unberührt.
     func disconnect(_ connection: Connection) async {
         do {
-            try await DisconnectBankConnection(
-                connectionRepository: dependencies.connectionRepository
-            )(connection)
+            try await dependencies.connectionRepository.disconnect(id: connection.id)
             syncIssues[connection.id] = nil
             syncIssueMessages[connection.id] = nil
             lastSyncNotice = String(localized: "\(connection.displayName) getrennt. Die Konten findest du unter „Getrennte Konten“.")
@@ -607,7 +602,6 @@ final class BankConnectModel {
             pendingConnectionID = result.connectionID
             pendingAuthorizationState = state
             phase = .codeExchange(
-                authorizationID: result.connectionID,
                 institutionName: institution.name,
                 authURL: result.authorizationURL
             )
@@ -677,16 +671,14 @@ final class BankConnectModel {
             let service = BankSyncService(dependencies: dependencies, provider: provider)
             let connection = try await service.connect(
                 institution: institution,
-                providerConnectionID: sessionID,
-                linkedAccountIDs: [],
-                providerRaw: .enablebanking
+                providerConnectionID: sessionID
             )
             let requestedStart = historyRange.startDate(now: Date())
             // Nach einer Erneuerung ab dem letzten Abruf weiter (sieben Tage
             // Überlappung, Dubletten fängt der Abgleich), statt den ganzen
             // Zeitraum der Bank erneut zu laden.
             let resumeStart = requestedStart == nil && renewalPurpose == .reauthorize
-                ? Self.resumeStart(afterLastSync: renewedLastSync)
+                ? BankSyncService.overlapStart(afterLastSync: renewedLastSync)
                 : nil
             // Über den Koordinator: Der automatische Abruf darf die neue
             // Verbindung nicht gleichzeitig abrufen.
@@ -723,11 +715,6 @@ final class BankConnectModel {
             BankSyncService.logger.error("Autorisierung fehlgeschlagen: \(BankSyncService.describe(error), privacy: .public)")
             phase = .failed(Self.authorizationFailureMessage(error))
         }
-    }
-
-    /// Abrufbeginn nach einer Erneuerung: letzter Abruf minus Überlappung.
-    nonisolated static func resumeStart(afterLastSync lastSync: Date?, calendar: Calendar = .current) -> Date? {
-        lastSync.flatMap { calendar.date(byAdding: .day, value: -7, to: $0) }
     }
 
     static func authorizationFailureMessage(_ error: Error) -> String {
@@ -810,8 +797,6 @@ final class BankConnectModel {
     var attentionConnections: [Connection] {
         healthEvaluator.connectionsNeedingAttention(in: connections)
     }
-
-    var showsConsentBanner: Bool { !attentionConnections.isEmpty }
 
     var consentBannerMessage: String? {
         healthEvaluator.bannerMessage(for: attentionConnections)

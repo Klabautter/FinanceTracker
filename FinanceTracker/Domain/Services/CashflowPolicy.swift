@@ -66,16 +66,10 @@ struct CashflowPolicy: Sendable {
     /// `netSpendingContribution(_:)`.
     func countsTowardBreakdowns(_ transaction: Transaction) -> Bool {
         switch transaction.kind {
-        case .purchase, .fee:
-            return transaction.amount.isNegative
-        case .unknown:
+        case .purchase, .fee, .unknown:
             return transaction.amount.isNegative
         case .refund, .cashback, .income, .transfer:
             return false
         }
-    }
-
-    func isRelevantForAnalytics(_ transaction: Transaction, baseCurrency: CurrencyCode) -> Bool {
-        transaction.status.isEffective
     }
 }

@@ -17,11 +17,7 @@ extension CategoryColorToken {
         isOverBudget ? AppPaletteValues.critical : category?.colorToken.values ?? AppPaletteValues.accent
     }
 
-    static func budgetColor(category: Category?) -> Color {
-        Color(budgetValues(category: category))
-    }
-
-    static func budgetBarColor(category: Category?, isOverBudget: Bool) -> Color {
+    static func budgetColor(category: Category?, isOverBudget: Bool = false) -> Color {
         Color(budgetValues(category: category, isOverBudget: isOverBudget))
     }
 

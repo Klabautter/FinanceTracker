@@ -15,27 +15,15 @@ final class PlanFlowUITests: XCTestCase {
         return app
     }
 
-    private func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 5))
-        element.tap()
-    }
-
-    private func capture(_ name: String, _ app: XCUIApplication) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Plan-" + name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
     func testPlanAndSettledBookings() {
         let app = openPlan()
         let suggestions = app.buttons["plan-suggestions"]
         XCTAssertTrue(suggestions.waitForExistence(timeout: 5))
-        capture("Overview", app)
+        capture("Plan-Overview", app)
         tap(app.buttons["plan-settled"])
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'plan-settled-row-'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))
-        capture("Settled", app)
+        capture("Plan-Settled", app)
         tap(first)
         tap(app.navigationBars["Transaktionsdetails"].buttons["Fertig"].firstMatch)
         tap(app.buttons["plan-settled-done"])
@@ -53,7 +41,7 @@ final class PlanFlowUITests: XCTestCase {
         let calculation = app.navigationBars["So wird gerechnet"]
         XCTAssertTrue(calculation.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["plan-calculation-result"].firstMatch.waitForExistence(timeout: 5))
-        capture("Calculation", app)
+        capture("Plan-Calculation", app)
         tap(calculation.buttons["Fertig"].firstMatch)
 
         let original = hero.label
@@ -70,7 +58,7 @@ final class PlanFlowUITests: XCTestCase {
         let updated = expectation(for: NSPredicate(format: "label != %@", original), evaluatedWith: hero)
         wait(for: [updated], timeout: 8)
         XCTAssertTrue(app.buttons["plan-amount"].label.contains("9.999"))
-        capture("OwnAmount", app)
+        capture("Plan-OwnAmount", app)
 
         tap(app.buttons["plan-amount"])
         tap(app.buttons["plan-amount-remove"].firstMatch)
@@ -98,7 +86,7 @@ final class PlanFlowUITests: XCTestCase {
         let updated = expectation(for: NSPredicate(format: "label != %@", original), evaluatedWith: forecast)
         wait(for: [updated], timeout: 8)
         let planned = forecast.label
-        capture("Open", app)
+        capture("Plan-Open", app)
         tap(payment)
         tap(app.navigationBars["Bearbeiten"].buttons["Abbrechen"].firstMatch)
         XCTAssertTrue(forecast.waitForExistence(timeout: 5))
@@ -123,20 +111,20 @@ final class PlanFlowUITests: XCTestCase {
         wait(for: [paused], timeout: 8)
         XCTAssertTrue(hero.label.contains("ausgegeben"), hero.label)
         XCTAssertFalse(app.descendants(matching: .any)["plan-usage-bar"].firstMatch.exists)
-        capture("NoAmount", app)
+        capture("Plan-NoAmount", app)
 
         tap(app.buttons["plan-amount"])
         let field = app.textFields["plan-amount-field"]
         tap(field)
         field.typeText("2500")
-        capture("AmountSheet", app)
+        capture("Plan-AmountSheet", app)
         tap(app.buttons["plan-amount-save"].firstMatch)
         XCTAssertTrue(app.descendants(matching: .any)["plan-usage-bar"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(hero.label.contains("noch frei"), hero.label)
-        capture("OwnAmountWithoutSalary", app)
+        capture("Plan-OwnAmountWithoutSalary", app)
         tap(app.tabBars.buttons["Übersicht"].firstMatch)
         XCTAssertTrue(app.descendants(matching: .any)["home-pace-chart"].firstMatch.waitForExistence(timeout: 5))
-        capture("Home", app)
+        capture("Plan-Home", app)
     }
 
     func testPlanKeepsCurrentMonthDuringDashboardHistory() {
@@ -165,14 +153,14 @@ final class PlanFlowUITests: XCTestCase {
         let forecast = app.buttons["home-forecast-info"]
         XCTAssertFalse(forecast.label.contains("€"))
         XCTAssertFalse(app.buttons["plan-amount"].label.contains("€"))
-        capture("Private", app)
+        capture("Plan-Private", app)
         tap(app.buttons["plan-settled"])
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'plan-settled-row-'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         for row in rows.allElementsBoundByIndex {
             XCTAssertFalse(row.label.contains("€"))
         }
-        capture("PrivateSettled", app)
+        capture("Plan-PrivateSettled", app)
     }
 }
 #endif

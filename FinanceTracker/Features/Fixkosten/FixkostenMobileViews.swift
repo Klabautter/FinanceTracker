@@ -119,9 +119,7 @@ struct RecurringPlanRow: View {
     private var amount: String {
         let value = commitment.expectedAmount
         let magnitude = value < 0 ? -value : value
-        let text = magnitude > 0 && magnitude < 1
-            ? PrivacyAwareMoney.decimalString(magnitude, currency: commitment.currency, privacy: privacyState)
-            : PrivacyAwareMoney.wholeString(magnitude, currency: commitment.currency, privacy: privacyState)
+        let text = SpendingPlanPresentation.money(magnitude, currency: commitment.currency, privacy: privacyState)
         guard !privacyState.hidesAmounts, magnitude != 0 else { return text }
         return (isIncome ? "+" : MoneyFormatter.minusSign) + text
     }
@@ -149,8 +147,6 @@ struct RecurringPlanRow: View {
 /// Ausgeblendete lassen sich zurückholen.
 struct RecurringSuggestionReviewSheet: View {
     let model: FixkostenModel
-    /// Der angetippte Vorschlag steht zuerst; danach folgen die übrigen.
-    var startID: RecurringSeries.ID?
     @Environment(\.dismiss) private var dismiss
     @Environment(PrivacyPresentationState.self) private var privacyState
     @State private var categoryChoice: [String: UUID?] = [:]
@@ -165,7 +161,7 @@ struct RecurringSuggestionReviewSheet: View {
                         InlineNotice(message: actionError, tone: .critical, onDismiss: { model.dismissActionError() })
                     }
                 }
-                if let series = model.suggestions.first(where: { $0.id == startID }) ?? model.suggestions.first {
+                if let series = model.suggestions.first {
                     Section {
                         suggestionCard(series)
                             .listRowInsets(EdgeInsets())

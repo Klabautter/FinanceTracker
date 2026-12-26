@@ -1,6 +1,6 @@
 import Foundation
 
-/// WP29: Minimaler ZIP-Writer (STORED, unkomprimiert) für das
+/// Minimaler ZIP-Writer (STORED, unkomprimiert) für das
 /// `.ftbackup`-Package. Bewusst nur STORED: Kein Kompressionsbedarf im
 /// Export-Pfad, der bestehende `ZipArchiveReader` kann das Archiv lesen.
 enum BackupArchiveWriter {

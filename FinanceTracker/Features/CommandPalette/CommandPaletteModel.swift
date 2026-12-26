@@ -5,7 +5,6 @@ import Foundation
 @MainActor
 @Observable
 final class CommandPaletteModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasFxRateProvider & HasMerchantRepository & HasQuestionInterpreter & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     struct Entry: Identifiable, Hashable {
@@ -123,7 +122,6 @@ final class CommandPaletteModel {
         do {
             var txnQuery = TransactionQuery()
             txnQuery.searchText = needle.lowercased()
-            txnQuery.limit = limit
             let page = try await dependencies.transactionRepository.transactionPage(
                 matching: txnQuery,
                 sort: .dateDescending,

@@ -158,9 +158,9 @@ enum WalletNotificationParser {
         let stripped = remainder
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).union(.symbols))
         if stripped.isEmpty { return true }
-        let normalizedRemainder = compactKey(stripped)
+        let normalizedRemainder = WalletAccountMatcher.compactAlphanumeric(stripped)
         return accountNames.contains { name in
-            let key = compactKey(name)
+            let key = WalletAccountMatcher.compactAlphanumeric(name)
             return !key.isEmpty && (normalizedRemainder == key || normalizedRemainder.contains(key))
         }
     }
@@ -216,17 +216,11 @@ enum WalletNotificationParser {
         if genericTitles.contains(lowered) {
             return nil
         }
-        let compactCandidate = compactKey(trimmed)
-        if accountNames.contains(where: { !compactKey($0).isEmpty && compactKey($0) == compactCandidate }) {
+        let compactCandidate = WalletAccountMatcher.compactAlphanumeric(trimmed)
+        if accountNames.contains(where: { !WalletAccountMatcher.compactAlphanumeric($0).isEmpty && WalletAccountMatcher.compactAlphanumeric($0) == compactCandidate }) {
             return nil
         }
         return trimmed
-    }
-
-    private static func compactKey(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .lowercased()
-            .filter { $0.isLetter || $0.isNumber }
     }
 
     private static func matchesAny(_ patterns: [String], in text: String) -> Bool {

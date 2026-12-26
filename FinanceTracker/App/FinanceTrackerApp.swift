@@ -1,15 +1,11 @@
 import AppIntents
 import SwiftUI
-import os
 
 #if os(macOS)
-/// WP24 (§188, Release-Rehearsal-Befund): Die sandboxed Release-App
-/// präsentiert unter macOS 26 (26.6.1) bei Launch über LaunchServices
-/// kein SwiftUI-Fenster, reproduziert via A/B (Debug unsandboxed: 1
-/// Fenster; Release sandboxed: 0 Fenster, auch über Finder-open). Der
-/// Delegat aktiviert die App und order-front das erste Fenster explizit.
-/// DEBUG präsentiert ohnehin (unsandboxed Entitlements);
-/// der Fix läuft bewusst in ALLEN Konfigurationen.
+/// Die sandboxed Release-App zeigt unter macOS 26 beim Start über
+/// LaunchServices kein SwiftUI-Fenster. Der Delegat aktiviert die App und
+/// holt das erste Fenster nach vorn, bewusst in allen Konfigurationen, auch
+/// wenn Debug (ohne Sandbox) es ohnehin zeigt.
 @MainActor
 final class WindowPresentationAppDelegate: NSObject, NSApplicationDelegate {
     // Der Host von Unit-Tests braucht kein Fenster und darf beim Start
@@ -33,15 +29,7 @@ final class WindowPresentationAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presentMainWindowIfNeeded() {
-        let logger = Logger(subsystem: "de.klabautter.FinanceTracker", category: "WindowPresentation")
         NSApp.activate(ignoringOtherApps: true)
-        var visibleCount = 0
-        var canBecomeMainCount = 0
-        for window in NSApp.windows {
-            if window.isVisible { visibleCount += 1 }
-            if window.canBecomeMain { canBecomeMainCount += 1 }
-        }
-        logger.notice("WindowPresentation check: \(NSApp.windows.count, privacy: .public) windows, visible=\(visibleCount, privacy: .public), canBecomeMain=\(canBecomeMainCount, privacy: .public)")
         #if DEBUG
         if let size = AppLaunchEnvironment.live.visualQAWindowSize,
            let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
@@ -135,7 +123,7 @@ struct FinanceTrackerApp: App {
                             // Reste früherer Import-Rückgängig-Läufe entfernen,
                             // sonst ließen sich Backups nicht wiederherstellen.
                             _ = try? await dependencies.transactionRepository.purgeOrphanedDependents()
-                            // Doppelte nach Neu-Autorisierung zusammenführen (Enable Banking).
+                            // Doppelte Buchungen zusammenführen (Enable Banking).
                             _ = try? await EnableBankingExternalIDMigration(
                                 transactionRepository: dependencies.transactionRepository
                             ).run()
@@ -203,7 +191,7 @@ struct FinanceTrackerApp: App {
                         }
                         .environment(\.syncCloudBeforeRefresh, CloudRefreshAction {
                             guard Self.allowsAutomaticBankSync else { return }
-                            await dependencies.cloudSyncCoordinator.syncIfEnabled(dependencies: dependencies)
+                            await dependencies.cloudSyncCoordinator.syncNow(dependencies: dependencies)
                         })
                         .environment(\.syncBanksBeforeRefresh, CloudRefreshAction {
                             guard Self.allowsAutomaticBankSync else { return }

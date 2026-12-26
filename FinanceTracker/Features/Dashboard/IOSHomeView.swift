@@ -48,7 +48,7 @@ struct IOSHomeView: View {
                         snapshot: snapshot,
                         baseCurrency: model.currency,
                         fxSnapshot: model.fxSnapshot,
-                        fxIsLoading: model.fxIsLoading
+                        fxIsLoading: model.isLoading
                     )
                     .padding(.top, AppSpacing.m)
                 }
@@ -82,7 +82,7 @@ struct IOSHomeView: View {
             guard !Task.isCancelled else { return }
             onBankRefreshStatusShown?()
         }
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
         .sheet(isPresented: $showsForecastDetails) {
             ForecastDetailsSheet(model: model, snapshot: snapshot, includesForecast: false)
         }
@@ -532,12 +532,6 @@ struct IOSHomeView: View {
             .padding(.top, AppSpacing.xxl)
         }
     }
-
-    // MARK: - Bausteine
-
-    private func money(_ value: Decimal, _ currency: CurrencyCode) -> String {
-        PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState)
-    }
 }
 
 /// Rechenweg des Plans und Umrechnungshinweis. Der
@@ -594,7 +588,7 @@ struct ForecastDetailsSheet: View {
                             snapshot: snapshot,
                             baseCurrency: model.currency,
                             fxSnapshot: model.fxSnapshot,
-                            fxIsLoading: model.fxIsLoading
+                            fxIsLoading: model.isLoading
                         )
                         .listRowBackground(Color.clear)
                     }

@@ -4,13 +4,6 @@ import XCTest
 /// Die Demo enthält fünf Konten mit Stand und eine Mastercard nur mit Buchungen.
 @MainActor
 final class AccountsFlowUITests: XCTestCase {
-    private func capture(_ name: String, in app: XCUIApplication) {
-        let image = XCTAttachment(screenshot: app.screenshot())
-        image.name = name
-        image.lifetime = .keepAlways
-        add(image)
-    }
-
     private func openAccounts(hidingAmounts: Bool) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -32,12 +25,12 @@ final class AccountsFlowUITests: XCTestCase {
         XCTAssertEqual(rows.count, 6)
         XCTAssertFalse(card.label.contains("€"))
         XCTAssertTrue(card.isHittable)
-        capture("Konten", in: app)
+        capture("Konten", app)
         let info = app.buttons["accounts-liquidity-info"]
         XCTAssertTrue(info.isHittable)
         info.tap()
         XCTAssertTrue(app.staticTexts["Anteile am Guthaben"].waitForExistence(timeout: 5))
-        capture("Konten-Anteile", in: app)
+        capture("Konten-Anteile", app)
         app.buttons["Fertig"].firstMatch.tap()
         let setBalance = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'account-set-balance-'")).firstMatch
         XCTAssertTrue(setBalance.waitForExistence(timeout: 5))
@@ -58,7 +51,7 @@ final class AccountsFlowUITests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'account-detail-'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 6))
         XCTAssertEqual(rows.count, 6)
-        capture("Konten-verdeckt", in: app)
+        capture("Konten-verdeckt", app)
         for row in rows.allElementsBoundByIndex {
             let description = row.label + (row.value as? String ?? "")
             XCTAssertFalse(description.contains("€") || description.contains("$") || description.contains("%"))

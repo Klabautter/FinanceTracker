@@ -69,7 +69,7 @@ struct PocketEditorSheet: View {
                                     ColorDot(token: model.accountColors[account.id])
                                 }
                             }
-                            // Der Schalter selbst trug keinen Namen.
+                            // Das Label mit Konto und Farbpunkt benennt den Schalter nicht.
                             .accessibilityLabel(account.name)
                         }
                     }
@@ -92,9 +92,6 @@ struct PocketEditorSheet: View {
                 }
             }
             .financeFormStyle()
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCancelButton { dismiss() }

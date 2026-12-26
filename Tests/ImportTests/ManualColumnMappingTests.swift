@@ -47,26 +47,4 @@ struct ManualColumnMappingTests {
         let result = try await pipeline.run(file, into: UUID())
         #expect(result.importedCount == 2)
     }
-
-    @Test("headers(of:) liefert Spalten aus CSV und xlsx")
-    func headersExtraction() async throws {
-        let bundle = Bundle(for: BundleMarker.self)
-        guard let url = bundle.url(forResource: "fixture_card_cashback", withExtension: "xlsx") else {
-            throw ImportError.parsingFailed(stage: "testSetup", reason: "xlsx-Fixture nicht gefunden.")
-        }
-        let data = try Data(contentsOf: url)
-
-        let pipeline = ImportPipeline(
-            providers: [],
-            transactionRepository: (try makeDependencies()).transactionRepository
-        )
-
-        let csvHeaders = pipeline.headers(of: ImportFile(fileName: nil, data: Data("A,B\n1,2\n".utf8)))
-        #expect(csvHeaders == ["A", "B"])
-
-        let xlsxHeaders = pipeline.headers(of: ImportFile(fileName: nil, data: data))
-        #expect(xlsxHeaders?.first == "timestamp")
-    }
-
-    private final class BundleMarker {}
 }

@@ -11,16 +11,11 @@ struct AddTransactionTests {
         return AppDependencies.make(container: store.container, baseCurrency: .eur)
     }
 
-    private func makeModel(_ dependencies: AppDependencies) -> AddTransactionModel {
-        let model = AddTransactionModel(dependencies: dependencies)
-        return model
-    }
-
     @Test("Kategorieauswahl passt zur Art: keine Einkünfte/Umbuchungen bei Ausgaben")
     func categoryOptionsFollowKind() async throws {
         let dependencies = try makeDependencies()
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
-        let model = makeModel(dependencies)
+        let model = AddTransactionModel(dependencies: dependencies)
         await model.load()
 
         model.draft.kind = .expense
@@ -44,7 +39,7 @@ struct AddTransactionTests {
     @Test("Ausgabe wird mit negativem Betrag und source manual gespeichert")
     func saveExpense() async throws {
         let dependencies = try makeDependencies()
-        let model = makeModel(dependencies)
+        let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -101,7 +96,7 @@ struct AddTransactionTests {
     @Test("Einnahme wird mit positivem Betrag und kind income gespeichert")
     func saveIncome() async throws {
         let dependencies = try makeDependencies()
-        let model = makeModel(dependencies)
+        let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -127,7 +122,7 @@ struct AddTransactionTests {
     @Test("Validierung: ungültiger Betrag und fehlender Händler werden abgelehnt")
     func validation() async throws {
         let dependencies = try makeDependencies()
-        let model = makeModel(dependencies)
+        let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -150,10 +145,10 @@ struct AddTransactionTests {
         #expect(count == 0)
     }
 
-    @Test("Tags und Notiz landen in der Annotation (Roadmap #62-Regel)")
+    @Test("Tags und Notiz landen in der Annotation")
     func tagsGoToAnnotation() async throws {
         let dependencies = try makeDependencies()
-        let model = makeModel(dependencies)
+        let model = AddTransactionModel(dependencies: dependencies)
 
         try await dependencies.accountRepository.upsert([
             Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
@@ -191,7 +186,7 @@ struct ManualTransferTests {
         let tag = Tag(name: "Umbuchung", colorToken: .blue)
         try await dependencies.tagRepository.upsert([tag])
         await model.load()
-        let accounts = try #require(await dependencies.accountRepository.accounts())
+        let accounts = try await dependencies.accountRepository.accounts()
         let giro = try #require(accounts.first { $0.name == "Giro" })
         let tagesgeld = try #require(accounts.first { $0.name == "Tagesgeld" })
 

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Teil von `TransactionsModel` (nach Thema aufgeteilt, Roadmap 7.3).
 extension TransactionsModel {
     // MARK: - Kategorie für alle Buchungen eines Händlers
 
@@ -211,14 +210,9 @@ extension TransactionsModel {
     /// Legt die Händler-Regel an und ordnet bislang unkategorisierte
     /// Buchungen des Händlers zu.
     func learnMerchant(from updated: Transaction, categoryID: Category.ID) async throws {
-        let existingRules = try await dependencies.ruleRepository.rules()
-        guard let rule = CategoryRule.makeFromCorrection(
-            transaction: updated,
-            categoryID: categoryID,
-            existingRules: existingRules
-        ) else { return }
+        guard let (rule, existing) = try await merchantRule(for: updated, categoryID: categoryID) else { return }
 
-        if existingRules.first(where: { $0.id == rule.id }) != rule {
+        if existing != rule {
             try await dependencies.ruleRepository.upsert([rule])
         }
         let affectedIDs = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
@@ -230,26 +224,5 @@ extension TransactionsModel {
             transactions[index].updatedAt = Date()
         }
         markLocallyChanged()
-    }
-
-    func createRule(from transaction: Transaction) async -> Bool {
-        guard let categoryID = transaction.categoryID else { return false }
-        guard CategoryHierarchy().isAssignable(categoryID, in: categories) else { return false }
-        do {
-            let existingRules = try await dependencies.ruleRepository.rules()
-            guard let rule = CategoryRule.makeFromCorrection(
-                transaction: transaction,
-                categoryID: categoryID,
-                existingRules: existingRules
-            ) else { return false }
-            if existingRules.first(where: { $0.id == rule.id }) != rule {
-                try await dependencies.ruleRepository.upsert([rule])
-                markLocallyChanged()
-            }
-            return true
-        } catch {
-            actionError = String(localized: "Die Regel konnte nicht gespeichert werden.")
-            return false
-        }
     }
 }

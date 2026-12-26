@@ -58,7 +58,7 @@ struct NotificationSchedulerTests {
             calendar: utcCalendar
         )
         #expect(warning.count == 1)
-        #expect(warning[0].kind == .budgetWarning80)
+        #expect(warning[0].id.hasPrefix("budget-warning-"))
 
         let silent = scheduler.makeNotifications(
             budgetProgresses: [progress(name: "Essen", spent: "79", limit: "100")],
@@ -82,7 +82,7 @@ struct NotificationSchedulerTests {
                 calendar: utcCalendar
             )
             #expect(result.count == 1)
-            #expect(result[0].kind == .budgetExceeded100)
+            #expect(result[0].id.hasPrefix("budget-exceeded-"))
         }
     }
 
@@ -108,7 +108,7 @@ struct NotificationSchedulerTests {
         }
         // Es ist 12 Uhr: Drei Tage vorher um 10 Uhr ist schon vorbei.
         let due = try #require(notices(commitment(name: "Miete", dueInDays: 3)).first)
-        #expect(due.kind == .commitmentDueSoon)
+        #expect(due.id.hasPrefix("commitment-due-"))
         #expect(due.fireDate == nil)
         #expect(due.body.contains("3 Tagen"))
 
@@ -160,7 +160,7 @@ struct NotificationSchedulerTests {
             calendar: utcCalendar
         )
         #expect(result.count == 1)
-        #expect(result[0].kind == .syncIssue)
+        #expect(result[0].id.hasPrefix(NotificationScheduler.syncIssueIDPrefix))
         #expect(result[0].body.contains("ohne deine Zustimmung"))
         #expect(result[0].body.contains("Enable Banking"))
     }
@@ -194,7 +194,7 @@ extension NotificationSchedulerTests {
             calendar.date(from: DateComponents(year: 2027, month: 2, day: 1, hour: 10)),
             calendar.date(from: DateComponents(year: 2027, month: 2, day: 8, hour: 10))
         ])
-        #expect(reminders.allSatisfy { $0.kind == .consentExpiring && $0.id.hasPrefix(NotificationScheduler.consentReminderIDPrefix) })
+        #expect(reminders.allSatisfy { $0.id.hasPrefix(NotificationScheduler.consentReminderIDPrefix) })
 
         // Drei Tage vor Ablauf: nur noch die Erinnerung am Ablauftag.
         let soon = try #require(calendar.date(byAdding: .day, value: 3, to: now))

@@ -226,14 +226,9 @@ struct TransactionRowView: View {
 /// der Normalfall vor der Buchung, kein Problem.
 struct PendingLabel: View {
     var body: some View {
-        #if os(iOS)
         Label("Vorgemerkt", systemImage: "clock")
             .labelStyle(.titleAndIcon)
             .imageScale(.small)
             .foregroundStyle(.secondary)
-        #else
-        Text("Vorgemerkt")
-            .foregroundStyle(AppPalette.warning)
-        #endif
     }
 }

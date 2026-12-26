@@ -52,12 +52,6 @@ struct RecurringOccurrenceResolverTests {
         )
     }
 
-    private func makeOccurrences(
-        _ occurrences: [(RecurringOccurrence, Transaction)]
-    ) -> ([RecurringOccurrence], [Transaction]) {
-        (occurrences.map(\.0), occurrences.map(\.1))
-    }
-
     @Test("Manuelle Occurrence gewinnt gegen Heuristik")
     func manualOccurrenceWins() {
         let now = calendar.startOfDay(for: Date())
@@ -78,31 +72,8 @@ struct RecurringOccurrenceResolverTests {
             calendar: calendar
         )
 
-        #expect(result.isExplicitlyAssigned)
         #expect(result.matchedTransactions.map(\.id) == [explicit.id])
         #expect(result.latestOccurrence == explicit.displayDate)
-    }
-
-    @Test("Manuelle Occurrence überlebt Umbenennung")
-    func manualOccurrenceSurvivesRename() {
-        let now = calendar.startOfDay(for: Date())
-        let period = period(start: now, days: 30)
-
-        var commitment = commitment(name: "Spotify", merchantKey: "SPOTIFY")
-        let explicit = txn(merchant: "SPOTIFY AB", amount: -Decimal(string: "12.99")!, date: now)
-        let occurrence = RecurringOccurrence(commitmentID: commitment.id, transactionID: explicit.id)
-
-        commitment.name = "Musik-Abo" // Display-Name ändert sich, Identity bleibt
-
-        let result = resolver.resolve(
-            commitment: commitment,
-            explicitOccurrences: [occurrence],
-            allTransactions: [explicit],
-            period: period,
-            calendar: calendar
-        )
-        #expect(result.isExplicitlyAssigned)
-        #expect(result.matchedTransactions.count == 1)
     }
 
     @Test("Merchant-Mismatch zählt trotzdem (User choice wins)")
@@ -123,26 +94,6 @@ struct RecurringOccurrenceResolverTests {
             period: period,
             calendar: calendar
         )
-        #expect(result.isExplicitlyAssigned)
-        #expect(result.matchedTransactions.count == 1)
-    }
-
-    @Test("Ohne explizite Zuordnung: heuristischer Fallback bei merchantKey")
-    func heuristicFallbackWithoutExplicit() {
-        let now = calendar.startOfDay(for: Date())
-        let period = period(start: now, days: 30)
-
-        let commitment = commitment(name: "Spotify", merchantKey: "SPOTIFY")
-        let heuristicMatch = txn(merchant: "SPOTIFY AB", amount: -Decimal(string: "10.99")!, date: now)
-
-        let result = resolver.resolve(
-            commitment: commitment,
-            explicitOccurrences: [],
-            allTransactions: [heuristicMatch],
-            period: period,
-            calendar: calendar
-        )
-        #expect(!result.isExplicitlyAssigned)
         #expect(result.matchedTransactions.count == 1)
     }
 
@@ -181,7 +132,6 @@ struct RecurringOccurrenceResolverTests {
             period: period,
             calendar: calendar
         )
-        #expect(!afterRemoval.isExplicitlyAssigned)
         #expect(afterRemoval.matchedTransactions.count == 1)
 
         // Fall 2: ohne merchantKey zählt nur der Betrag; bei anderem Betrag
@@ -194,7 +144,6 @@ struct RecurringOccurrenceResolverTests {
             period: period,
             calendar: calendar
         )
-        #expect(!unassignable.isExplicitlyAssigned)
         #expect(unassignable.matchedTransactions.isEmpty)
     }
 
@@ -224,38 +173,12 @@ struct RecurringOccurrenceResolverTests {
         #expect(result.latestOccurrence == old.displayDate)
     }
 
-    @Test("Persistenz: Occurrence anlegen und entfernen")
-    func occurrencePersistence() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-
-        let commitment = commitment(name: "Spotify", merchantKey: "SPOTIFY")
-        try await dependencies.recurringCommitmentRepository.upsert([commitment])
-
-        let transaction = txn(
-            merchant: "SPOTIFY AB",
-            amount: -Decimal(string: "12.99")!,
-            date: Date()
-        )
-        try await dependencies.transactionRepository.upsert([transaction])
-
-        let occurrence = RecurringOccurrence(commitmentID: commitment.id, transactionID: transaction.id)
-        try await dependencies.recurringCommitmentRepository.addOccurrence(occurrence)
-
-        #expect(try await dependencies.recurringCommitmentRepository.allOccurrences().count == 1)
-        #expect(try await dependencies.recurringCommitmentRepository.occurrences(commitmentID: commitment.id).count == 1)
-
-        try await dependencies.recurringCommitmentRepository.removeOccurrence(id: occurrence.id)
-        #expect(try await dependencies.recurringCommitmentRepository.allOccurrences().isEmpty)
-        #expect(try await dependencies.transactionRepository.count() == 1) // Transaktion bleibt
-    }
-
     @Test("FixkostenModel: manuelle Zuordnung bestimmt den Paid-Status im Haupt-Screen")
     func modelHonorsExplicitOccurrence() async throws {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
 
-        // Commitment OHNE merchantKey: Heuristik kann nie matchen
+        // Commitment OHNE merchantKey und mit abweichendem Betrag:
         // nur die manuelle Zuordnung macht es bezahlt.
         let manual = commitment(name: "Vereinsbeitrag", merchantKey: nil)
         try await dependencies.recurringCommitmentRepository.upsert([manual])
@@ -269,14 +192,14 @@ struct RecurringOccurrenceResolverTests {
 
         let model = FixkostenModel(dependencies: dependencies)
         await model.load()
-        #expect(model.paidTransactionCounts[manual.id] == 0) // noch offen
+        #expect(model.currentPeriodResolutions[manual.id]?.paidCount == 0) // noch offen
 
         try await dependencies.recurringCommitmentRepository.addOccurrence(
             RecurringOccurrence(commitmentID: manual.id, transactionID: transaction.id)
         )
         await model.load()
-        #expect(model.paidTransactionCounts[manual.id] == 1)
-        #expect(model.explicitOccurrenceCounts[manual.id] == 1)
+        #expect(model.currentPeriodResolutions[manual.id]?.paidCount == 1)
+        #expect(model.currentPeriodResolutions[manual.id]?.scheduled.contains { $0.matchOrigin == .explicitUserAssignment } == true)
         #expect(model.latestOccurrenceDates[manual.id] != nil)
         #expect(model.openTotal == 0) // nothing open anymore
     }

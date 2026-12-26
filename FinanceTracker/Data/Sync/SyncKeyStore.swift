@@ -1,5 +1,16 @@
 import Foundation
 
+extension SyncKeyStoring {
+    func loadOrCreateMasterKey() throws -> Data {
+        if let existing = try readMasterKey() {
+            return existing
+        }
+        let generated = SyncEncryption.generateMasterKey()
+        try saveMasterKey(generated)
+        return generated
+    }
+}
+
 /// Speichert den 256-Bit-E2EE-Sync-Schlüssel im iCloud-Schlüsselbund.
 ///
 /// Sicherheitsregel: Bei einem Lese-Fehler (z. B. gesperrter Schlüsselbund)
@@ -10,15 +21,6 @@ struct KeychainSyncKeyStore: SyncKeyStoring {
 
     init(keychain: KeychainStore = .syncMasterKey) {
         self.keychain = keychain
-    }
-
-    func loadOrCreateMasterKey() throws -> Data {
-        if let existing = try readMasterKey() {
-            return existing
-        }
-        let generated = SyncEncryption.generateMasterKey()
-        try saveMasterKey(generated)
-        return generated
     }
 
     func readMasterKey() throws -> Data? {
@@ -46,10 +48,6 @@ struct KeychainSyncKeyStore: SyncKeyStoring {
             throw SyncKeyStoreError.keychainUnavailable(status)
         }
     }
-
-    func deleteMasterKey() {
-        keychain.delete(account: Self.keyAccount)
-    }
 }
 
 /// Flüchtiger Key-Store für Tests und isolierte Läufe (ohne Schlüsselbund).
@@ -60,15 +58,6 @@ final class InMemorySyncKeyStore: SyncKeyStoring, @unchecked Sendable {
 
     init(masterKey: Data? = nil) {
         self.key = masterKey
-    }
-
-    func loadOrCreateMasterKey() throws -> Data {
-        if let existing = try readMasterKey() {
-            return existing
-        }
-        let generated = SyncEncryption.generateMasterKey()
-        try saveMasterKey(generated)
-        return generated
     }
 
     func readMasterKey() throws -> Data? {
@@ -84,12 +73,6 @@ final class InMemorySyncKeyStore: SyncKeyStoring, @unchecked Sendable {
         }
         lock.withLock {
             self.key = key
-        }
-    }
-
-    func deleteMasterKey() {
-        lock.withLock {
-            key = nil
         }
     }
 }

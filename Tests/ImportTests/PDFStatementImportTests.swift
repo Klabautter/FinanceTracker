@@ -164,7 +164,7 @@ struct PDFStatementImportTests {
         let file = ImportFile(fileName: "auszug.pdf", data: Self.statement)
         #expect(PDFStatementConverter.isPDF(file.data))
 
-        let normalized = try ImportPipeline.withNormalizedSpreadsheet(file)
+        let normalized = try StatementSource(file).normalized
         let provider = GenericCSVProvider(fallbackCurrency: .eur)
         #expect(try await provider.canHandle(normalized))
 
@@ -211,17 +211,27 @@ struct PDFStatementImportTests {
         ]])
     }
 
-    @Test("Kontostand aus dem Kopf eines PDF-Auszugs wird beim Import übernommen")
-    func importsHeaderBalance() async throws {
+    private func makePipeline(
+        account: Account, baseCurrency: CurrencyCode = .eur
+    ) async throws -> (AppDependencies, ImportPipeline) {
         let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        let account = Account(name: "Tagesgeld", type: .savings, currency: .eur, source: .csvImport)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: baseCurrency)
         try await dependencies.accountRepository.upsert([account])
-        let pipeline = ImportPipeline(
+        return (dependencies, ImportPipeline(
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
+            ruleRepository: dependencies.ruleRepository,
+            importBatchRepository: dependencies.importBatchRepository,
+            merchantRepository: dependencies.merchantRepository,
+            categoryRepository: dependencies.categoryRepository,
             accountRepository: dependencies.accountRepository
-        )
+        ))
+    }
+
+    @Test("Kontostand aus dem Kopf eines PDF-Auszugs wird beim Import übernommen")
+    func importsHeaderBalance() async throws {
+        let account = Account(name: "Tagesgeld", type: .savings, currency: .eur, source: .csvImport)
+        let (dependencies, pipeline) = try await makePipeline(account: account)
         let prepared = try await pipeline.prepare(ImportFile(fileName: "auszug.pdf", data: Self.savingsStatement), into: account.id)
         #expect(prepared.transactions.map(\.amount.amount) == [Decimal(string: "4.20")!])
         #expect(prepared.transactions.first?.kind == .income)
@@ -261,16 +271,8 @@ struct PDFStatementImportTests {
     @Test("Stand aus Bilanz-Kästen in Fremdwährung: nur der Stand wird übernommen und umgerechnet")
     @MainActor
     func boxedBalanceOnly() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let account = Account(name: "Karte", type: .creditCard, currency: .eur, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let (dependencies, pipeline) = try await makePipeline(account: account)
         let prepared = try await pipeline.prepare(ImportFile(fileName: "statement.pdf", data: Self.boxedStatement), into: account.id)
         #expect(prepared.reportedBalance?.amount == Money(amount: Decimal(string: "812.40")!, currency: .usd))
         #expect(prepared.reportedBalanceIsNew)
@@ -310,7 +312,7 @@ struct PDFStatementImportTests {
             Word(text: "Kiosk", minX: 47, maxX: 70, midY: 72, height: 10),
             Word(text: "-4,90", minX: 109, maxX: 135, midY: 72, height: 10)
         ]
-        let table = try CSVReader.parse(PDFStatementConverter.csvText(fromPages: [page]))
+        let table = try CSVDocument(parsing: PDFStatementConverter.csvText(fromPages: [page]))
         #expect(table.records.count == 1)
         #expect(table.records.first?.contains("-4,90") == true)
     }
@@ -321,7 +323,7 @@ struct PDFStatementImportTests {
         #expect(throws: ImportError.unsupportedFormat(
             reason: "Im PDF wurde keine Transaktionstabelle mit Datum und Betrag gefunden."
         )) {
-            try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "brief.pdf", data: data))
+            try StatementSource(ImportFile(fileName: "brief.pdf", data: data)).normalized
         }
     }
 
@@ -369,18 +371,6 @@ struct PDFStatementImportTests {
             )
         })
         #expect(fingerprints.count == 2)
-
-        // Ohne Kontostand bleibt der bisherige Fingerprint unverändert.
-        let first = result.transactions[0]
-        #expect(
-            TransactionFingerprinter.fingerprint(
-                source: .genericCSV, accountID: accountID, bookingDate: first.bookedAt,
-                amount: first.amount, merchantOrDescription: first.rawDescription
-            ) == TransactionFingerprinter.fingerprint(
-                source: .genericCSV, accountID: accountID, bookingDate: first.bookedAt,
-                amount: first.amount, merchantOrDescription: first.rawDescription, balanceAfter: nil
-            )
-        )
     }
 
     /// Synthetischer Krypto-Kartenauszug:
@@ -445,25 +435,10 @@ struct PDFStatementImportTests {
     @Test("Krypto-Kartenauszug wird ohne manuelle Spaltenzuordnung erkannt")
     @MainActor
     func autoDetectsCryptoCardStatementPDF() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let account = Account(name: "Krypto-Karte", type: .cryptoCard, currency: .usd, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let (_, pipeline) = try await makePipeline(account: account)
 
         let file = ImportFile(fileName: "card-statement.pdf", data: Self.cryptoCardStatement)
-        let detected = try await pipeline.detectProvider(for: file)
-        #expect(detected != nil)
-
         let prepared = try await pipeline.prepare(file, into: account.id)
         #expect(prepared.issues.isEmpty)
         #expect(prepared.reportedBalance == nil)
@@ -531,7 +506,7 @@ struct PDFStatementImportTests {
             Text(string: "987,95 €", x: cols.balance, top: 300)
         ]
         let pdf = Self.makePDF(pages: [pageOne], fontSize: 9)
-        let normalized = try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "Kontoauszug.pdf", data: pdf))
+        let normalized = try StatementSource(ImportFile(fileName: "Kontoauszug.pdf", data: pdf)).normalized
         let result = try await GenericCSVProvider(fallbackCurrency: .eur).parse(normalized)
         #expect(result.issues.isEmpty)
         #expect(result.totalRows == 3)
@@ -558,7 +533,7 @@ struct PDFStatementImportTests {
         ]
 
         let pdf = Self.makePDF(pages: [pageOne, pageTwoWithoutHeader, pageThreeAppendix])
-        let normalized = try ImportPipeline.withNormalizedSpreadsheet(ImportFile(fileName: "fortsetzung.pdf", data: pdf))
+        let normalized = try StatementSource(ImportFile(fileName: "fortsetzung.pdf", data: pdf)).normalized
         let result = try await GenericCSVProvider(fallbackCurrency: .eur).parse(normalized)
         #expect(result.issues.isEmpty)
         #expect(result.totalRows == 3)
@@ -618,14 +593,8 @@ extension PDFStatementImportTests {
             }
             return Self.makePDF(pages: [values], fontSize: 8)
         }
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let account = Account(name: "Test", type: .checking, currency: .eur, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-        let pipeline = ImportPipeline(providers: dependencies.importProviders,
-                                      transactionRepository: dependencies.transactionRepository,
-                                      importBatchRepository: dependencies.importBatchRepository,
-                                      accountRepository: dependencies.accountRepository)
+        let (dependencies, pipeline) = try await makePipeline(account: account)
         let prepared = try await pipeline.prepare(ImportFile(fileName: "Stimmig.pdf", data: pdf(ending: "177,75")), into: account.id)
         #expect(prepared.pages.map(\.status) == [.verifiedBalance])
         #expect(prepared.pages.first?.rowCount == 2)
@@ -874,14 +843,8 @@ extension PDFStatementImportTests {
     @Test("Konto- und Kartenauszug ergänzen sich in beiden Reihenfolgen genau einmal", arguments: [false, true])
     @MainActor
     func overlappingCardAndAccountStatements(cardFirst: Bool) async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .usd)
         let account = Account(name: "Example", type: .cryptoCard, currency: .usd, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-        let pipeline = ImportPipeline(providers: dependencies.importProviders,
-                                      transactionRepository: dependencies.transactionRepository,
-                                      importBatchRepository: dependencies.importBatchRepository,
-                                      accountRepository: dependencies.accountRepository)
+        let (dependencies, pipeline) = try await makePipeline(account: account, baseCurrency: .usd)
         for cardOnly in [cardFirst, !cardFirst] {
             let file = ImportFile(fileName: cardOnly ? "card.pdf" : "account.pdf", data: Self.activityPDF(cardOnly: cardOnly))
             var prepared = try await pipeline.prepare(file, into: account.id)
@@ -896,14 +859,8 @@ extension PDFStatementImportTests {
     @Test("Karten-CSV und Abrechnung mit ausgewiesenem Originalbetrag", arguments: [false, true])
     @MainActor
     func originalMoneyOverlap(pdfFirst: Bool) async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .usd)
         let account = Account(name: "Example", type: .cryptoCard, currency: .usd, source: .csvImport)
-        try await dependencies.accountRepository.upsert([account])
-        let pipeline = ImportPipeline(providers: dependencies.importProviders,
-                                      transactionRepository: dependencies.transactionRepository,
-                                      importBatchRepository: dependencies.importBatchRepository,
-                                      accountRepository: dependencies.accountRepository)
+        let (dependencies, pipeline) = try await makePipeline(account: account, baseCurrency: .usd)
         let pdf = ImportFile(fileName: "card.pdf", data: Self.activityPDF(cardOnly: true))
         let csv = ImportFile(fileName: "purchases.csv", data: Data("""
         Date,Type,Description,Amount,Currency,Original Amount,Original Currency,Card,Status

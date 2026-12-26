@@ -49,22 +49,10 @@ final class SDImportBatchEntity {
 }
 
 extension SDImportBatchEntity {
-    /// Prüft vor dem Schreiben, dass Rückgängig-Daten und Zeilengründe
-    /// kodierbar sind. Still als `nil` gespeichert wäre der Import später
-    /// nicht mehr rückgängig zu machen (§18/§23). Alle Schreibpfade (Commit,
-    /// Upsert, Restore) rufen das vor `init(from:)`/`update(from:)` auf.
-    static func validateMutations(of batch: ImportBatch) throws {
-        _ = try ImportBatchPayload.encode(mutations: batch.mutations, rowIssues: batch.rowIssues)
-    }
-
-    /// Wirft bei nicht kodierbaren Rückgängig-Daten statt sie zu verwerfen.
-    convenience init(validating batch: ImportBatch) throws {
-        try Self.validateMutations(of: batch)
-        self.init(from: batch)
-    }
-
-    convenience init(from batch: ImportBatch) {
-        self.init(
+    /// Wirft bei nicht kodierbaren Rückgängig-Daten: Still als `nil` gespeichert
+    /// wäre der Import später nicht mehr rückgängig zu machen (Regeln 18/23).
+    convenience init(from batch: ImportBatch) throws {
+        try self.init(
             id: batch.id,
             providerIdentifier: batch.providerIdentifier,
             sourceRaw: batch.sourceRaw,
@@ -77,11 +65,11 @@ extension SDImportBatchEntity {
             updatedCount: batch.updatedCount,
             duplicateCount: batch.duplicateCount,
             failedCount: batch.failedCount,
-            mutationsJSON: Self.encodeValidatedPayload(mutations: batch.mutations, rowIssues: batch.rowIssues)
+            mutationsJSON: ImportBatchPayload.encode(mutations: batch.mutations, rowIssues: batch.rowIssues)
         )
     }
 
-    func update(from batch: ImportBatch) {
+    func update(from batch: ImportBatch) throws {
         // Ein Datensatz von einem Gerät älterer Version kennt die
         // Zeilengründe nicht. Er darf die hier gespeicherten nicht löschen,
         // solange er denselben Import (gleiche Fehlerzahl) beschreibt.
@@ -90,6 +78,7 @@ extension SDImportBatchEntity {
            let stored = try? ImportBatchPayload.decode(mutationsJSON) {
             rowIssues = stored.rowIssues
         }
+        mutationsJSON = try ImportBatchPayload.encode(mutations: batch.mutations, rowIssues: rowIssues)
         providerIdentifier = batch.providerIdentifier
         sourceRaw = batch.sourceRaw
         fileName = batch.fileName
@@ -101,7 +90,6 @@ extension SDImportBatchEntity {
         updatedCount = batch.updatedCount
         duplicateCount = batch.duplicateCount
         failedCount = batch.failedCount
-        mutationsJSON = Self.encodeValidatedPayload(mutations: batch.mutations, rowIssues: rowIssues)
     }
 
     /// Unlesbare Rückgängig-Daten werfen, statt als „nichts rückgängig zu
@@ -129,21 +117,6 @@ extension SDImportBatchEntity {
     /// Nur die Rückgängig-Daten (für den Rollback).
     func decodedMutations() throws -> [ImportMutation] {
         try ImportBatchPayload.decode(mutationsJSON).mutations
-    }
-
-    /// JSON-Kodierung ist deterministisch: nach `validateMutations(of:)`
-    /// kann sie hier nicht mehr scheitern. Ein ungeprüfter Aufrufer mit
-    /// unkodierbaren Daten fällt im Debug-Build sofort auf.
-    private static func encodeValidatedPayload(
-        mutations: [ImportMutation],
-        rowIssues: [ImportBatchRowIssue]
-    ) -> Data? {
-        do {
-            return try ImportBatchPayload.encode(mutations: mutations, rowIssues: rowIssues)
-        } catch {
-            assertionFailure("ImportBatch-Mutationen ohne validateMutations(of:) geschrieben")
-            return nil
-        }
     }
 }
 

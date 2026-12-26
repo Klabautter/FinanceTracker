@@ -14,18 +14,6 @@ final class AnalyticsFlowUITests: XCTestCase {
         return app
     }
 
-    private func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 6))
-        element.tap()
-    }
-
-    private func capture(_ name: String, _ app: XCUIApplication) {
-        let image = XCTAttachment(screenshot: app.screenshot())
-        image.name = name
-        image.lifetime = .keepAlways
-        add(image)
-    }
-
     func testMonthAndFilterSurviveBookingsAndDetail() throws {
         let app = openAnalysis(hidden: false)
         defer { app.terminate() }

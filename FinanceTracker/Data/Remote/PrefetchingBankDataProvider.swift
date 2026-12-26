@@ -59,7 +59,6 @@ final class PrefetchingBankDataProvider: BankDataProvider {
     }
 
     var identifier: String { base.identifier }
-    var displayName: String { base.displayName }
 
     func connectionStatus(connectionID: String) async throws -> RemoteConnectionState {
         guard connectionID == providerConnectionID else {
@@ -77,10 +76,6 @@ final class PrefetchingBankDataProvider: BankDataProvider {
 
     func institutions(country: String) async throws -> [BankInstitution] {
         try await base.institutions(country: country)
-    }
-
-    func createConnection(institutionID: String, redirectURL: URL?) async throws -> (connectionID: String, authorizationURL: URL?) {
-        try await base.createConnection(institutionID: institutionID, redirectURL: redirectURL)
     }
 
     func createConnection(institutionID: String, redirectURL: URL?, state: String) async throws -> (connectionID: String, authorizationURL: URL?) {

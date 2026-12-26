@@ -27,22 +27,6 @@ enum ChartAccessibility {
         let spending = MoneyFormatter.decimalString(totalSpending, currency: currency)
         return range + " " + String(localized: "Einnahmen \(income), Ausgaben \(spending).")
     }
-
-    static func categoryBreakdownSummary(
-        items: [CategoryTotal],
-        currency: CurrencyCode,
-        amountsHidden: Bool = false
-    ) -> String {
-        guard !items.isEmpty else { return String(localized: "Keine Kategorien-Ausgaben vorhanden.") }
-        guard !amountsHidden else {
-            let names = items.prefix(5).map(\.name).joined(separator: ", ")
-            return String(localized: "Ausgaben nach Kategorie. Top: \(names). Beträge verborgen.")
-        }
-        let top = items.prefix(5)
-            .map { "\($0.name): \(MoneyFormatter.decimalString($0.amount, currency: currency))" }
-            .joined(separator: ", ")
-        return String(localized: "Ausgaben nach Kategorie. Top: \(top).")
-    }
 }
 
 extension View {

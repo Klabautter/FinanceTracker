@@ -18,7 +18,9 @@ accounts. There is no central service behind the app.
 - **Read-only.** The app cannot initiate payments or change anything at your
   bank.
 - **Your keys stay with you.** The Enable Banking key is stored in the macOS
-  keychain of your Mac.
+  keychain of your Mac. If you turn on iCloud Sync, it is also shared with your
+  other Apple devices through iCloud Keychain, which Apple encrypts end to end;
+  you can turn this off in Settings.
 - **Exchange rates.** The app downloads public reference rates from the
   European Central Bank; no personal data is sent.
 - **Updates.** Once a day the app downloads the public update feed
@@ -63,7 +65,10 @@ zentralen Dienst hinter der App gibt es nicht.
   Banking verarbeitet diese Daten als lizenzierter Kontoinformationsdienst nach
   eigenen Bedingungen.
 - **Nur Lesezugriff.** Die App kann keine Zahlungen auslösen.
-- **Dein Schlüssel bleibt bei dir:** im Schlüsselbund deines Macs.
+- **Dein Schlüssel bleibt bei dir:** im Schlüsselbund deines Macs. Mit
+  aktiviertem iCloud-Sync wird er zusätzlich über den Ende-zu-Ende-
+  verschlüsselten iCloud-Schlüsselbund mit deinen anderen Geräten geteilt; das
+  lässt sich in den Einstellungen abschalten.
 - **Wechselkurse** kommen als öffentliche Referenzkurse von der EZB, ohne
   personenbezogene Daten.
 - **Updates:** Einmal täglich lädt die App die öffentliche Update-Liste

@@ -8,7 +8,6 @@ struct AccountEditorSheet: View {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasChangeTracker
 
-    let dependencies: Dependencies
     let editing: Account?
     let onSaved: () -> Void
 
@@ -21,7 +20,6 @@ struct AccountEditorSheet: View {
         transactionCount: Int = 0,
         onSaved: @escaping () -> Void
     ) {
-        self.dependencies = dependencies
         self.editing = editing
         self.onSaved = onSaved
         _model = State(initialValue: AccountEditorModel(

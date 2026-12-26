@@ -87,9 +87,6 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
     func save(applicationID: String, privateKeyPEM: String) throws {
         let stored = Stored(applicationID: applicationID, privateKeyPEM: privateKeyPEM)
         try write(stored)
-        // Frühere Einzeleinträge entfallen.
-        keychain.delete(account: "application_id")
-        keychain.delete(account: "private_key")
         lock.withLock {
             cached = stored
             hasLoaded = true
@@ -101,7 +98,6 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
 
     func deleteAll() {
         keychain.delete(account: Self.combinedAccount)
-        keychain.deleteEnableBankingCredentials()
         cloudKeychain.delete(account: Self.combinedAccount)
         lock.withLock {
             cached = nil
@@ -143,27 +139,16 @@ final class KeychainEnableBankingCredentialStore: EnableBankingCredentialStoring
         switch keychain.readResult(account: Self.combinedAccount) {
         case .found(let json):
             hasLoaded = true
-            if let stored = try? JSONDecoder().decode(Stored.self, from: Data(json.utf8)) {
-                cached = stored
-                return stored
-            }
+            cached = try? JSONDecoder().decode(Stored.self, from: Data(json.utf8))
+            return cached
         case .failed:
             // Vorübergehend nicht lesbar (z. B. gesperrt): nicht als „kein
             // Schlüssel" merken, beim nächsten Zugriff erneut versuchen.
             return nil
         case .notFound:
             hasLoaded = true
+            return nil
         }
-        // Bestand aus zwei Einzeleinträgen: einmalig zusammenlegen.
-        guard let applicationID = keychain.readEnableBankingApplicationID(),
-              let privateKey = keychain.readEnableBankingPrivateKey() else { return nil }
-        let stored = Stored(applicationID: applicationID, privateKeyPEM: privateKey)
-        if (try? write(stored)) != nil {
-            keychain.delete(account: "application_id")
-            keychain.delete(account: "private_key")
-        }
-        cached = stored
-        return stored
     }
 
     private func write(_ stored: Stored) throws {

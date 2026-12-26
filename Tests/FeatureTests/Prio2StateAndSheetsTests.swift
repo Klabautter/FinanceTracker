@@ -71,18 +71,15 @@ struct Prio2StateAndSheetsTests {
         let dependencies = try makeDependencies()
         let model = DashboardModel(dependencies: dependencies)
         #expect(model.loadState == .idle)
-        #expect(!model.hasLoaded)
 
         await model.load()
         let afterFirst = model.loadGeneration
         #expect(afterFirst == 1)
         #expect(model.loadState == .loaded)
-        #expect(model.hasLoaded)
 
         await model.load()
         #expect(model.loadGeneration == afterFirst + 1)
         #expect(model.loadState == .loaded)
-        #expect(!model.fxIsLoading)
     }
 
     @Test("Übersicht: Erststart ist geladener Inhalt, Daten bleiben bei Fehlern sichtbar")
@@ -137,7 +134,6 @@ struct Prio2StateAndSheetsTests {
         #expect(model.candidatesLoadState == .failed(String(localized: "Verfügbare Transaktionen konnten nicht geladen werden.")))
         #expect(model.actionError == nil)
         #expect(model.loadState == .loaded)
-        #expect(!model.isLoadingCandidates)
         if case .failed = model.candidatesScreenState {} else {
             Issue.record("Kandidaten-Picker muss den Ladefehler zeigen, nicht den Leerzustand")
         }
@@ -226,8 +222,6 @@ struct Prio2StateAndSheetsTests {
         #expect(AnalyticsSheet.filters.id == "filters")
         #expect(AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id == "merchant-REWE")
         #expect(AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id
-            == AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id)
-        #expect(AnalyticsSheet.merchantDetail(name: "REWE", scope: scope).id
             != AnalyticsSheet.merchantDetail(name: "Aldi", scope: scope).id)
     }
 
@@ -264,52 +258,12 @@ struct Prio2StateAndSheetsTests {
 }
 
 /// Liest normal, nur Seiten (Kandidaten-Suche) schlagen fehl.
-private struct PageFailingTransactionRepository: TransactionRepository {
+private struct PageFailingTransactionRepository: ForwardingTransactionRepository {
     struct PageFailed: Error {}
 
     let base: TransactionRepository
 
     func transactionPage(matching query: TransactionQuery, sort: TransactionSortOrder, offset: Int, limit: Int) async throws -> TransactionPage {
         throw PageFailed()
-    }
-
-    func transactions(matching query: TransactionQuery) async throws -> [Transaction] {
-        try await base.transactions(matching: query)
-    }
-
-    func transactions(accountID: UUID, source: TransactionSource) async throws -> [Transaction] {
-        try await base.transactions(accountID: accountID, source: source)
-    }
-
-    func recentTransactions(limit: Int) async throws -> [Transaction] {
-        try await base.recentTransactions(limit: limit)
-    }
-
-    func transaction(id: UUID) async throws -> Transaction? {
-        try await base.transaction(id: id)
-    }
-
-    func upsert(_ transactions: [Transaction]) async throws {
-        try await base.upsert(transactions)
-    }
-
-    func deleteTransactions(importBatchID: UUID) async throws {
-        try await base.deleteTransactions(importBatchID: importBatchID)
-    }
-
-    func deleteTransactions(ids: Set<UUID>) async throws {
-        try await base.deleteTransactions(ids: ids)
-    }
-
-    func count() async throws -> Int {
-        try await base.count()
-    }
-
-    func deleteAllDemoTransactions() async throws {
-        try await base.deleteAllDemoTransactions()
-    }
-
-    func deleteAll() async throws {
-        try await base.deleteAll()
     }
 }

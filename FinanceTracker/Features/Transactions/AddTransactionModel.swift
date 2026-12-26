@@ -4,7 +4,6 @@ import Foundation
 @MainActor
 @Observable
 final class AddTransactionModel {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     enum EntryKind: String, CaseIterable, Identifiable {
@@ -122,8 +121,6 @@ final class AddTransactionModel {
         }
     }
     private(set) var tags: [Tag] = []
-    /// Laden der Stammdaten (AGENTS #37); Eingabe- und Speicherfehler
-    /// stehen getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var isSaving = false
     private(set) var actionError: String?
@@ -198,11 +195,7 @@ final class AddTransactionModel {
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             let all = try await categoriesTask
             // Leaf-only (Roadmap #43): nur zuweisbare Kategorien anbieten.
-            leafCategories = all
-                .filter { category in
-                    !all.contains { $0.parentID == category.id }
-                }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            leafCategories = CategoryHierarchy().assignableCategories(in: all)
             tags = try await tagsTask
             compiledRules = CategoryRuleEngine().compile(
                 try await dependencies.ruleRepository.rules(),

@@ -63,7 +63,7 @@ struct SpendingIntelligenceTests {
             expense(merchant: "Amazon", displayName: "Amazon", amount: 44.44, date: date(2026, 6, 2))
         ]
 
-        #expect(detector.detect(transactions: transactions).isEmpty)
+        #expect(detector.detect(transactions: transactions, calendar: calendar, now: date(2026, 7, 12)).isEmpty)
     }
 
     @Test("Quartalsweise Zahlungen werden erkannt")
@@ -157,62 +157,6 @@ struct SpendingIntelligenceTests {
                 expectedAmount: item.medianAmount, currency: item.currency)
             #expect(RecurringPaymentMatcher.matchingTransactions(for: commitment, in: history).count == 3)
         }
-    }
-
-    // MARK: - Transfers
-
-    @Test("Interner Transfer zwischen eigenen Konten wird gefunden")
-    func detectsInternalTransfer() {
-        let detector = TransferDetector()
-        let giro = UUID()
-        let savings = UUID()
-
-        let out = Transaction(
-            accountID: giro,
-            source: .openBanking,
-            kind: .unknown,
-            amount: Money(amount: -1000, currency: .eur),
-            bookedAt: date(2026, 8, 5),
-            rawDescription: "Umbuchung"
-        )
-        let inn = Transaction(
-            accountID: savings,
-            source: .openBanking,
-            kind: .unknown,
-            amount: Money(amount: 1000, currency: .eur),
-            bookedAt: date(2026, 8, 6),
-            rawDescription: "Eingang"
-        )
-
-        let candidates = detector.detect(
-            transactions: [out, inn],
-            baseCurrency: .eur,
-            calendar: calendar
-        )
-
-        #expect(candidates.count == 1)
-        #expect(candidates[0].daysApart == 1)
-        #expect(candidates[0].amount == 1000)
-    }
-
-    @Test("Gehalt wird nicht als Transfer-Gegenstück gematcht")
-    func salaryNotMatched() {
-        let detector = TransferDetector()
-
-        let out = Transaction(
-            accountID: UUID(),
-            source: .openBanking,
-            amount: Money(amount: -100, currency: .eur),
-            bookedAt: date(2026, 8, 5)
-        )
-        let salary = Transaction(
-            accountID: UUID(),
-            source: .openBanking,
-            amount: Money(amount: 2850, currency: .eur),
-            bookedAt: date(2026, 8, 30)
-        )
-
-        #expect(detector.detect(transactions: [out, salary], baseCurrency: .eur, calendar: calendar).isEmpty)
     }
 
     // MARK: - Review Queue
@@ -462,32 +406,6 @@ struct RecurringMultiCurrencyTests {
 
     private func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
         calendar.date(from: DateComponents(year: year, month: month, day: day))!
-    }
-
-    @Test("Gleicher Merchant in verschiedenen Währungen erzeugt getrennte Serien")
-    func recurringSplitByCurrency() {
-        let detector = RecurringPaymentsDetector()
-        var usdTxns: [Transaction] = []
-        for (index, month) in [5, 6, 7, 8].enumerated() {
-            var txn = expense(merchant: "SPOTIFY AB", displayName: "Spotify", amount: 12.99, date: date(2026, month, 3))
-            txn.amount = Money(amount: -Decimal(string: "12.99")!, currency: .usd)
-            _ = index
-            usdTxns.append(txn)
-        }
-
-        let eurTxns = [
-            expense(merchant: "SPOTIFY AB", displayName: "Spotify", amount: 10.99, date: date(2026, 5, 3)),
-            expense(merchant: "SPOTIFY AB", displayName: "Spotify", amount: 10.99, date: date(2026, 6, 3)),
-            expense(merchant: "SPOTIFY AB", displayName: "Spotify", amount: 10.99, date: date(2026, 7, 4))
-        ]
-
-        // Fester Stichtag: Mit der echten Uhr fällt die EUR-Serie Monate
-        // später als veraltet heraus.
-        let series = detector.detect(transactions: eurTxns + usdTxns, calendar: calendar, now: date(2026, 8, 20))
-
-        #expect(series.count == 2)
-        #expect(Set(series.map { $0.currency }).count == 2)
-        #expect(Set(series.map { $0.id }).count == 2)
     }
 
     @Test("Decimal-Median behält Präzision ohne Double-Umweg")

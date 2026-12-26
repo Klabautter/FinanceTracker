@@ -2,7 +2,6 @@ import Foundation
 import os
 
 struct BankSyncResult: Sendable {
-    let connectionID: UUID
     let accountsSynced: Int
     let importedCount: Int
     let updatedCount: Int
@@ -33,21 +32,17 @@ struct BankSyncService: Sendable {
 
     func connect(
         institution: BankInstitution,
-        providerConnectionID: String,
-        linkedAccountIDs: [String],
-        providerRaw: ConnectionProvider = .enablebanking,
-        consentDays: Int? = nil,
-        consentExpiresAt: Date? = nil
+        providerConnectionID: String
     ) async throws -> Connection {
         let now = Date()
         let connection = Connection(
             id: UUID(),
             userID: Connection.localUserID,
-            provider: providerRaw,
+            provider: .enablebanking,
             providerConnectionID: providerConnectionID,
             institutionID: institution.id,
             status: .active,
-            consentExpiresAt: consentExpiresAt ?? consentDays.flatMap { Calendar.current.date(byAdding: .day, value: $0, to: now) },
+            consentExpiresAt: nil,
             lastSuccessfulSyncAt: nil,
             createdAt: now,
             updatedAt: now,
@@ -192,9 +187,12 @@ struct BankSyncService: Sendable {
     /// ersten Abruf `nil` (Standard der Bank). Auch der Vorabruf des
     /// Sammelabrufs fragt damit genau diesen Zeitraum an.
     static func fetchStart(for connection: Connection, historyStart: Date?, calendar: Calendar = .current) -> Date? {
-        historyStart ?? connection.lastSuccessfulSyncAt.flatMap {
-            calendar.date(byAdding: .day, value: -7, to: $0)
-        }
+        historyStart ?? overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar)
+    }
+
+    /// Letzter erfolgreicher Abruf minus sieben Tage Überlappung.
+    static func overlapStart(afterLastSync lastSync: Date?, calendar: Calendar = .current) -> Date? {
+        lastSync.flatMap { calendar.date(byAdding: .day, value: -7, to: $0) }
     }
 
     /// - Parameter historyStart: Ausdrücklich angefragter Beginn der Umsätze
@@ -225,44 +223,32 @@ struct BankSyncService: Sendable {
             categoryRepository: dependencies.categoryRepository
         )
 
-        var totalImported = 0
-        var totalUpdated = 0
-        var totalDuplicates = 0
-        var syncedAccounts = 0
-
         // Fetch-Loop + Mapping + Commit laufen im Hintergrund
-        // (Task.detached). Alle Captures sind Sendable (Connection,
-        // ImportPipeline, Provider; AppDependencies ist vom Compiler geprüft
+        // (Task.detached). Alle Captures sind Sendable (self, Connection,
+        // ImportPipeline; AppDependencies ist vom Compiler geprüft
         // Sendable, der changeTracker ist MainActor-gebunden).
         // UI-relevante Updates (changeTracker, Connection-Upsert) bleiben
         // außerhalb bzw. hüpfen auf den MainActor.
-        let backgroundDependencies = dependencies
-        let backgroundProvider = provider
-        let connectionSnapshot = connection
         let calendar = Calendar.current
-        let totals = try await Task.detached(priority: .userInitiated) {
+        let (result, syncedAccountIDs) = try await Task.detached(priority: .userInitiated) {
             var imported = 0
             var updated = 0
             var duplicates = 0
             var synced = 0
             var syncedAccountIDs: [UUID] = []
             var earliest: Date?
-            let backgroundService = BankSyncService(
-                dependencies: backgroundDependencies,
-                provider: backgroundProvider
-            )
             for remoteAccountID in state.linkedAccountIDs {
-                let overlapStart = Self.fetchStart(for: connectionSnapshot, historyStart: historyStart, calendar: calendar)
+                let overlapStart = Self.fetchStart(for: connection, historyStart: historyStart, calendar: calendar)
                 let data: RemoteBankAccountData
                 let fetchedAt: Date
                 do {
-                    data = try await backgroundProvider.fetchAccountData(accountID: remoteAccountID, dateFrom: overlapStart)
+                    data = try await provider.fetchAccountData(accountID: remoteAccountID, dateFrom: overlapStart)
                     fetchedAt = Date()
                 } catch {
-                    Self.logger.error("Sync \(Self.short(connectionSnapshot.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) Abruf fehlgeschlagen: \(Self.describe(error), privacy: .public)")
+                    Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) Abruf fehlgeschlagen: \(Self.describe(error), privacy: .public)")
                     throw error
                 }
-                Self.logger.info("Sync \(Self.short(connectionSnapshot.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(data.account.currency.rawValue, privacy: .public), \(data.transactions.count, privacy: .public) Umsätze ab \(overlapStart.map { AppDateFormatter.day($0) } ?? "Anfang", privacy: .public)")
+                Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(data.account.currency.rawValue, privacy: .public), \(data.transactions.count, privacy: .public) Umsätze ab \(overlapStart.map { AppDateFormatter.day($0) } ?? "Anfang", privacy: .public)")
 
                 guard !data.account.id.isEmpty else {
                     throw ImportError.parsingFailed(stage: "bankSync", reason: String(localized: "Konto \(remoteAccountID) lieferte keine Details."))
@@ -271,16 +257,16 @@ struct BankSyncService: Sendable {
                 // Konten heißen nach ihrer Bank („DKB"), bei mehreren Konten
                 // derselben Verbindung mit IBAN-Ende. Ohne Banknamen wie bisher
                 // der Kontoinhaber, sonst das Kennungs-Ende.
-                let bankName = connectionSnapshot.institutionName
-                    ?? connectionSnapshot.institutionID.flatMap { backgroundProvider.institutionDisplayName(forInstitutionID: $0) }
+                let bankName = connection.institutionName
+                    ?? connection.institutionID.flatMap { provider.institutionDisplayName(forInstitutionID: $0) }
                 let fallbackName = Self.defaultAccountName(
                     bankName: bankName,
                     remote: data.account,
                     sharesConnection: state.linkedAccountIDs.count > 1
                 )
-                let account = try await backgroundService.ensureBankAccount(
+                let account = try await ensureBankAccount(
                     remote: data.account,
-                    connection: connectionSnapshot,
+                    connection: connection,
                     fallbackName: fallbackName,
                     alreadySyncedAccountIDs: Set(syncedAccountIDs)
                 )
@@ -288,15 +274,15 @@ struct BankSyncService: Sendable {
                 if let accountEarliest = data.transactions.compactMap(\.bookingDate).min() {
                     earliest = min(earliest ?? accountEarliest, accountEarliest)
                 }
-                if backgroundProvider.identifier == ConnectionProvider.enablebanking.rawValue {
-                    // Alte, sitzungsgebundene Buchungs-IDs vor dem Abgleich
-                    // umstellen: nur im Zeitraum dieser Antwort, denn nur dort
-                    // kann der Abgleich auf sie treffen. Den ganzen Bestand
-                    // stellt der Lauf beim App-Start um.
+                if provider.identifier == ConnectionProvider.enablebanking.rawValue {
+                    // Doppelte derselben Bank-ID vor dem Abgleich zusammenführen:
+                    // nur im Zeitraum dieser Antwort, denn nur dort kann der
+                    // Abgleich auf sie treffen. Den ganzen Bestand prüft der
+                    // Lauf beim App-Start.
                     let reportedDates = data.transactions.compactMap { $0.bookingDate ?? $0.valueDate }
                     if let first = reportedDates.min(), let last = reportedDates.max() {
                         try await EnableBankingExternalIDMigration(
-                            transactionRepository: backgroundDependencies.transactionRepository
+                            transactionRepository: dependencies.transactionRepository
                         ).run(
                             accountID: account.id,
                             within: DateInterval(
@@ -311,7 +297,7 @@ struct BankSyncService: Sendable {
                 // (Rule 17). Enable Banking weist solche Zeilen schon beim
                 // Lesen ab; diese Prüfung gilt für jeden Provider.
                 if data.transactions.contains(where: { $0.state == .booked && $0.bookingDate == nil && $0.valueDate == nil }) {
-                    Self.logger.error("Sync \(Self.short(connectionSnapshot.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) gebuchter Umsatz ohne Datum, Abruf verworfen")
+                    Self.logger.error("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) gebuchter Umsatz ohne Datum, Abruf verworfen")
                     throw BankProviderError.invalidResponse(endpoint: "/transactions (booking_date fehlt)")
                 }
                 let ownerNames = [data.account.ownerName].compactMap { $0 }.filter { !$0.isEmpty }
@@ -353,20 +339,20 @@ struct BankSyncService: Sendable {
                 let result = try await pipeline.commitParsedTransactions(
                     importedTxns,
                     source: .openBanking,
-                    providerIdentifier: backgroundProvider.identifier,
+                    providerIdentifier: provider.identifier,
                     into: account.id,
                     // Die Antwort ist ab dem angefragten Beginn vollständig:
                     // Vormerkungen, die darin fehlen, gibt es nicht mehr.
                     pendingCompleteSince: overlapStart ?? .distantPast
                 )
                 if result.cancelledPendingCount > 0 {
-                    Self.logger.info("Sync \(Self.short(connectionSnapshot.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(result.cancelledPendingCount, privacy: .public) Vormerkungen storniert (nicht mehr gemeldet)")
+                    Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Konto …\(remoteAccountID.suffix(4), privacy: .private(mask: .hash)) \(result.cancelledPendingCount, privacy: .public) Vormerkungen storniert (nicht mehr gemeldet)")
                 }
 
-                try await backgroundService.classifyEarlierTransfers(accountID: account.id, ownerNames: ownerNames)
+                try await classifyEarlierTransfers(accountID: account.id, ownerNames: ownerNames)
                 if let balance = data.balance, balance.currency == account.currency {
                     // Nicht fatal: Die Umsätze sind schon gespeichert.
-                    try? await backgroundDependencies.accountRepository.saveReportedBalance(
+                    try? await dependencies.accountRepository.saveReportedBalance(
                         ReportedBalance(amount: balance, asOf: fetchedAt, source: .bank),
                         accountID: account.id
                     )
@@ -378,12 +364,17 @@ struct BankSyncService: Sendable {
                 synced += 1
                 syncedAccountIDs.append(account.id)
             }
-            return (imported, updated, duplicates, synced, syncedAccountIDs, earliest)
+            return (
+                BankSyncResult(
+                    accountsSynced: synced,
+                    importedCount: imported,
+                    updatedCount: updated,
+                    duplicateCount: duplicates,
+                    earliestBookingDate: earliest
+                ),
+                syncedAccountIDs
+            )
         }.value
-        totalImported = totals.0
-        totalUpdated = totals.1
-        totalDuplicates = totals.2
-        syncedAccounts = totals.3
 
         // Aktuellen Stand lesen und nur die Felder des Abrufs setzen: Wurde
         // die Verbindung währenddessen getrennt, legt der Abruf sie nicht
@@ -391,14 +382,7 @@ struct BankSyncService: Sendable {
         guard var updatedConnection = try await dependencies.connectionRepository.connection(id: connection.id) else {
             await MainActor.run { dependencies.changeTracker.markChanged() }
             Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)): Verbindung inzwischen getrennt, Stand nicht gespeichert")
-            return BankSyncResult(
-                connectionID: connection.id,
-                accountsSynced: syncedAccounts,
-                importedCount: totalImported,
-                updatedCount: totalUpdated,
-                duplicateCount: totalDuplicates,
-                earliestBookingDate: totals.5
-            )
+            return result
         }
         updatedConnection.status = .active
         // Verbindungen von vor der Namensspeicherung bekommen ihren Banknamen.
@@ -413,20 +397,11 @@ struct BankSyncService: Sendable {
             updatedConnection.consentExpiresAt = validUntil
         }
         try await dependencies.connectionRepository.upsert([updatedConnection])
-        await mirrorCashWithdrawals(accountIDs: totals.4, since: connection.lastSuccessfulSyncAt.flatMap {
-            calendar.date(byAdding: .day, value: -7, to: $0)
-        })
+        await mirrorCashWithdrawals(accountIDs: syncedAccountIDs, since: Self.overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar))
         await MainActor.run { dependencies.changeTracker.markChanged() }
-        Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)) fertig: \(syncedAccounts, privacy: .public) Konten, \(totalImported, privacy: .public) neu, \(totalUpdated, privacy: .public) aktualisiert, \(totalDuplicates, privacy: .public) Duplikate")
+        Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)) fertig: \(result.accountsSynced, privacy: .public) Konten, \(result.importedCount, privacy: .public) neu, \(result.updatedCount, privacy: .public) aktualisiert, \(result.duplicateCount, privacy: .public) Duplikate")
 
-        return BankSyncResult(
-            connectionID: connection.id,
-            accountsSynced: syncedAccounts,
-            importedCount: totalImported,
-            updatedCount: totalUpdated,
-            duplicateCount: totalDuplicates,
-            earliestBookingDate: totals.5
-        )
+        return result
     }
 
     /// Ältere, noch offene Belastungen nachträglich einordnen: Umbuchungen

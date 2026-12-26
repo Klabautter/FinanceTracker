@@ -4,91 +4,7 @@ import Testing
 
 @testable import FinanceTracker
 
-// Relay und Geräte-Transport sind bewusst Kopien der privaten Helfer aus
-// `CloudSyncPipelineTests.swift`, damit diese Datei unabhängig bleibt.
-
-/// Private CloudKit-Datenbank im Speicher; sieht nur verschlüsselte Datensätze.
-private actor ConvergenceRelay {
-    private var records: [SyncRecordID: EncryptedSyncRecord] = [:]
-    private var tombstones: [SyncRecordID: Date] = [:]
-
-    var recordIDs: Set<SyncRecordID> { Set(records.keys) }
-
-    func fetch(excluding alreadySeen: inout [SyncRecordID: Date]) -> CloudSyncFetchResult {
-        var saves: [EncryptedSyncRecord] = []
-        var deletions: [SyncRecordID] = []
-        for (id, record) in records where alreadySeen[id] != record.modifiedAt {
-            saves.append(record)
-            alreadySeen[id] = record.modifiedAt
-        }
-        for (id, deletedAt) in tombstones where alreadySeen[id] != deletedAt {
-            deletions.append(id)
-            alreadySeen[id] = deletedAt
-        }
-        return CloudSyncFetchResult(savedRecords: saves, deletedRecordIDs: deletions)
-    }
-
-    func push(
-        saves: [EncryptedSyncRecord],
-        deletions: [SyncRecordID],
-        alreadySeen: inout [SyncRecordID: Date]
-    ) -> CloudSyncPushResult {
-        var savedIDs: [SyncRecordID] = []
-        var deletedIDs: [SyncRecordID] = []
-        var conflicts: [EncryptedSyncRecord] = []
-        for record in saves {
-            if let existing = records[record.recordID],
-               let seen = alreadySeen[record.recordID],
-               existing.modifiedAt != seen {
-                conflicts.append(existing)
-                alreadySeen[record.recordID] = existing.modifiedAt
-                continue
-            }
-            records[record.recordID] = record
-            tombstones.removeValue(forKey: record.recordID)
-            alreadySeen[record.recordID] = record.modifiedAt
-            savedIDs.append(record.recordID)
-        }
-        let now = Date()
-        for id in deletions {
-            records.removeValue(forKey: id)
-            tombstones[id] = now
-            alreadySeen[id] = now
-            deletedIDs.append(id)
-        }
-        return CloudSyncPushResult(savedRecordIDs: savedIDs, deletedRecordIDs: deletedIDs, serverConflicts: conflicts)
-    }
-}
-
-private actor ConvergenceDeviceTransport: CloudSyncTransporting {
-    private let relay: ConvergenceRelay
-    private var seenByDevice: [SyncRecordID: Date] = [:]
-
-    init(relay: ConvergenceRelay) {
-        self.relay = relay
-    }
-
-    func checkAvailability() async -> CloudSyncAvailability { .available }
-
-    func fetchChanges() async throws -> CloudSyncFetchResult {
-        var seen = seenByDevice
-        let result = await relay.fetch(excluding: &seen)
-        seenByDevice = seen
-        return result
-    }
-
-    func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
-        var seen = seenByDevice
-        let result = await relay.push(saves: saves, deletions: deletions, alreadySeen: &seen)
-        seenByDevice = seen
-        return result
-    }
-
-    func stop() async {}
-}
-
 private struct ConvergenceDevice {
-    let store: SwiftDataStore
     let dependencies: AppDependencies
     let engine: CloudSyncEngine
     let attachmentsDir: URL
@@ -99,12 +15,12 @@ private struct ConvergenceDevice {
 struct Prio5SyncConvergenceTests {
     private let calendar = Calendar(identifier: .gregorian)
 
-    private func makeDevice(relay: ConvergenceRelay, keyStore: InMemorySyncKeyStore) throws -> ConvergenceDevice {
+    private func makeDevice(relay: InMemoryCloudRelay, keyStore: InMemorySyncKeyStore) throws -> ConvergenceDevice {
         let store = try SwiftDataStore(inMemory: true)
         let attachmentsDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ft-prio5-sync-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
-        let transport = ConvergenceDeviceTransport(relay: relay)
+        let transport = RelayDeviceTransport(relay: relay)
         let stateStore = SyncStateStore.inMemory()
         let coordinator = CloudSyncCoordinator(stateStore: stateStore, keyStore: keyStore, transport: transport)
         let dependencies = AppDependencies.make(
@@ -120,7 +36,7 @@ struct Prio5SyncConvergenceTests {
             transport: transport,
             attachmentsDirectoryURL: attachmentsDir
         )
-        return ConvergenceDevice(store: store, dependencies: dependencies, engine: engine, attachmentsDir: attachmentsDir)
+        return ConvergenceDevice(dependencies: dependencies, engine: engine, attachmentsDir: attachmentsDir)
     }
 
     private func cleanUp(_ devices: ConvergenceDevice...) {
@@ -172,7 +88,7 @@ struct Prio5SyncConvergenceTests {
 
     @Test("Auf A gelöschter Händler ohne Verweise verschwindet auf B und bleibt auf beiden Geräten weg")
     func unreferencedMerchantDeletionPropagates() async throws {
-        let relay = ConvergenceRelay()
+        let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let a = try makeDevice(relay: relay, keyStore: keyStore)
         let b = try makeDevice(relay: relay, keyStore: keyStore)
@@ -203,7 +119,7 @@ struct Prio5SyncConvergenceTests {
 
     @Test("Auf A gelöschter, auf B noch referenzierter Händler bleibt deterministisch auf beiden Geräten")
     func referencedMerchantSurvivesOnBothDevices() async throws {
-        let relay = ConvergenceRelay()
+        let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let a = try makeDevice(relay: relay, keyStore: keyStore)
         let b = try makeDevice(relay: relay, keyStore: keyStore)
@@ -255,7 +171,7 @@ struct Prio5SyncConvergenceTests {
 
     @Test("Vollständige Löschung auf A (Transaktion, Regel, Wiederkehrend, Händler) kommt sauber auf B an")
     func fullWipePropagatesChildrenBeforeMerchant() async throws {
-        let relay = ConvergenceRelay()
+        let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let a = try makeDevice(relay: relay, keyStore: keyStore)
         let b = try makeDevice(relay: relay, keyStore: keyStore)
@@ -368,7 +284,7 @@ struct Prio5SyncConvergenceTests {
         arguments: [true, false]
     )
     func concurrentAmountHistoryConverges(smallerIDOnA: Bool) async throws {
-        let relay = ConvergenceRelay()
+        let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let a = try makeDevice(relay: relay, keyStore: keyStore)
         let b = try makeDevice(relay: relay, keyStore: keyStore)
@@ -415,7 +331,7 @@ struct Prio5SyncConvergenceTests {
 
     @Test("Betrags- und Währungsänderung auf einem Gerät kommt auf dem anderen an")
     func amountHistoryCurrencyChangeArrives() async throws {
-        let relay = ConvergenceRelay()
+        let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let a = try makeDevice(relay: relay, keyStore: keyStore)
         let b = try makeDevice(relay: relay, keyStore: keyStore)
@@ -463,7 +379,7 @@ struct Prio5SyncConvergenceTests {
         }
 
         // Empfangener Sync-Eintrag mit ungültiger Währung.
-        let merger = try #require(deps.budgetRepository as? any BudgetAmountHistorySyncMerging)
+        let merger = deps.budgetRepository
         await #expect(throws: PersistenceDecodingError.self) {
             try await merger.mergeRemoteAmountHistory(
                 BudgetAmountHistory(budgetID: budget.id, periodStart: period, amount: 1, currency: CurrencyCode("")),

@@ -89,7 +89,6 @@ struct IOSScreenGalleryRenderTests {
             ("02-transactions", AnyView(NavigationStack { TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)) })),
             ("03-analytics", AnyView(NavigationStack { AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)) }.environment(\.prefersProminentNavigationTitle, true))),
             ("04-accounts", AnyView(NavigationStack { AccountsView(dependencies: dependencies, pendingRoute: .constant(nil)) })),
-            ("05-budgets", AnyView(NavigationStack { BudgetsView(dependencies: dependencies) })),
             ("06-recurring", AnyView(NavigationStack { FixkostenView(dependencies: dependencies) })),
             ("07-pockets", AnyView(NavigationStack { PocketsView(dependencies: dependencies) })),
             ("08-categories", AnyView(NavigationStack { CategoriesView(dependencies: dependencies) })),

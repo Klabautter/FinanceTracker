@@ -10,12 +10,31 @@ struct ImportRollbackAndAtomicityTests {
         return AppDependencies.make(container: store.container, baseCurrency: .eur)
     }
 
-    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
+    private struct FailingImportBatchRepository: ImportBatchRepository {
+        struct InjectedError: Error {}
+        let base: any ImportBatchRepository
+
+        func batches() async throws -> [ImportBatch] { try await base.batches() }
+        func latestBatch() async throws -> ImportBatch? { try await base.latestBatch() }
+        func batch(id: UUID) async throws -> ImportBatch? { try await base.batch(id: id) }
+        func upsert(_ batches: [ImportBatch]) async throws { try await base.upsert(batches) }
+        func delete(id: UUID) async throws { try await base.delete(id: id) }
+        func deleteAll() async throws { try await base.deleteAll() }
+        func commitImport(batch: ImportBatch, inserts: [Transaction], updates: [Transaction]) async throws {
+            throw InjectedError()
+        }
+        func rollbackImportBatch(id: UUID) async throws { try await base.rollbackImportBatch(id: id) }
+    }
+
+    private func makePipeline(
+        _ dependencies: AppDependencies,
+        importBatchRepository: (any ImportBatchRepository)? = nil
+    ) -> ImportPipeline {
         ImportPipeline(
             providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
             ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository
+            importBatchRepository: importBatchRepository ?? dependencies.importBatchRepository
         )
     }
 
@@ -97,29 +116,21 @@ struct ImportRollbackAndAtomicityTests {
     @Test("Fehlgeschlagener Commit hinterlässt keinen Teilzustand")
     func failedCommitIsAtomic() async throws {
         let dependencies = try makeDependencies()
-        let pipeline = makePipeline(dependencies)
+        let pipeline = makePipeline(
+            dependencies,
+            importBatchRepository: FailingImportBatchRepository(base: dependencies.importBatchRepository)
+        )
         let accountID = UUID()
 
         let file = ImportFile(fileName: nil, data: Data(pendingThenClearedCSV.replacingOccurrences(of: "%STATUS%", with: "PENDING").utf8))
         let prepared = try await pipeline.prepare(file, into: accountID)
         #expect(prepared.transactions.count == 1)
 
-        #if DEBUG
-        let batchRepo = dependencies.importBatchRepository as? LocalImportBatchRepository
-        try #require(batchRepo != nil)
-        struct InjectedError: Error {}
-        batchRepo?._testInjectCommitFailure(InjectedError())
-
-        do {
+        await #expect(throws: FailingImportBatchRepository.InjectedError.self) {
             _ = try await pipeline.commit(prepared)
-            Issue.record("Expected injected commit failure")
-        } catch is InjectedError {
         }
 
         #expect(try await dependencies.transactionRepository.count() == 0)
         #expect(try await dependencies.importBatchRepository.batches().isEmpty)
-        #else
-        _ = prepared
-        #endif
     }
 }

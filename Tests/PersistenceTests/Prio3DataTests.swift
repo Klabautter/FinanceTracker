@@ -4,9 +4,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Prio 3 (Konsistenz-Audit, Data): Tag-Löschung in Budgets, Datum der
-/// Kontobewegungen, Sync-Löschung der Budget-Historie, unvollständige
-/// CloudKit-Datensätze.
 @Suite("Prio3 Daten-Konsistenz")
 struct Prio3DataTests {
     private func makeStore() throws -> (SwiftDataStore, AppDependencies) {

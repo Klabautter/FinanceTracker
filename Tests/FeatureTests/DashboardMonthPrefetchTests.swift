@@ -52,8 +52,7 @@ struct DashboardMonthPrefetchTests {
 
         #expect(prefetching.snapshot != nil)
         #expect(prefetching.snapshot == fresh.snapshot)
-        #expect(prefetching.previousSnapshot == fresh.previousSnapshot)
-        #expect(prefetching.monthlyPoints == fresh.monthlyPoints)
+        #expect(prefetching.spendingPace == fresh.spendingPace)
         #expect(prefetching.dashboardInterval == fresh.dashboardInterval)
     }
 

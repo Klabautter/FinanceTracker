@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// Command Palette (Roadmap #158–160, ⌘K): schnelle Suche + Navigation.
+#if os(macOS)
 struct CommandPaletteView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = CommandPaletteModel.Dependencies
 
     let dependencies: Dependencies
     let reviewCount: Int?
-    /// Wird bei Auswahl einer Sektion gerufen (Navigation im Root).
-    /// WP24: Typed Deep-Link-Route (Transaktion/Konto/Kategorie/Tag mit ID).
+    /// Wird bei jeder Auswahl mit dem exakten Ziel gerufen.
     let onSelect: (PaletteRoute) -> Void
 
     @State private var model: CommandPaletteModel?
@@ -25,7 +23,6 @@ struct CommandPaletteView: View {
     @Environment(PrivacyPresentationState.self) private var privacyState
 
     var body: some View {
-        #if os(macOS)
         // Eigener Kopf statt NavigationStack + `.searchable`: Dessen Chrome
         // setzt das Suchfeld in macOS-Sheets klein in die Titelleiste, über
         // den Titel. Die Palette ist ein Suchfeld mit Ergebnissen darunter.
@@ -60,23 +57,6 @@ struct CommandPaletteView: View {
             .background(AppPalette.canvas)
         )
         .frame(width: 520, height: 480)
-        #else
-        withLifecycle(
-            NavigationStack {
-                resultsList
-                    .navigationTitle("Suchen")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            SheetCancelButton { dismiss() }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-            .searchable(text: $query, prompt: "Suchen")
-            .focused($searchFocused)
-        )
-        #endif
     }
 
     private var resultsList: some View {
@@ -145,8 +125,7 @@ struct CommandPaletteView: View {
 
                 // Bei einer Frage kommt die Antwort einen Moment später: bis
                 // dahin nicht „Keine Treffer" aufblitzen lassen.
-                if completedSearchQuery == query, allResultCount == 0, questionAnswer == nil,
-                   !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if completedSearchQuery == query, allResultCount == 0, questionAnswer == nil {
                     Text("Keine Treffer für „\(query)“.")
                         .foregroundStyle(.secondary)
                 }
@@ -154,7 +133,7 @@ struct CommandPaletteView: View {
         }
     }
 
-    /// Debounced Transaktionssuche und Erstladung, für beide Plattformen.
+    /// Debounced Transaktionssuche und Erstladung.
     private func withLifecycle(_ content: some View) -> some View {
         content
             .onChange(of: query) { _, newValue in
@@ -183,10 +162,6 @@ struct CommandPaletteView: View {
                 await paletteModel.loadStaticEntries()
                 searchFocused = true
             }
-    }
-
-    private var staticSections: [CommandPaletteModel.Entry] {
-        model?.sectionEntries() ?? []
     }
 
     private var navigationEntries: [CommandPaletteModel.Entry] {
@@ -241,7 +216,6 @@ struct CommandPaletteView: View {
         case .settings:
             onSelect(.settings)
         case .transaction(let txn):
-            // WP24: Exaktes Deep-Link-Ziel statt nur Sektionswechsel.
             onSelect(.transaction(txn.id))
         case .account(let account):
             onSelect(.account(account.id))
@@ -306,3 +280,4 @@ struct CommandPaletteView: View {
         }
     }
 }
+#endif

@@ -106,12 +106,6 @@ struct Account: Identifiable, Hashable, Codable, Sendable {
         self.isHiddenInList = isHiddenInList
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case id, connectionID, institutionID, name, type, currency, maskedIdentifier, ibanLast4
-        case providerAccountID, source, isActive, openingBalance, openingBalanceDate, reportedBalance
-        case excludedFromTotal, isHiddenInList
-    }
-
     /// Ältere Backups kennen die Einstellung nicht: dann zählt das Konto mit.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

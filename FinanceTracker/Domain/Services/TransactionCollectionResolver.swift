@@ -19,11 +19,12 @@ struct TransactionCollectionResolver: Sendable {
     }
 }
 
-struct TransactionCollectionCurrencySummary: Sendable, Hashable {
+struct TransactionCollectionCurrencySummary: Identifiable, Sendable, Hashable {
     let currency: CurrencyCode
     let spending: Decimal
     let income: Decimal
 
+    var id: CurrencyCode { currency }
     var netCashflow: Decimal { income - spending }
 }
 
@@ -41,7 +42,7 @@ struct TransactionCollectionSummaryCalculator: Sendable {
 
         for transaction in transactions {
             guard !policy.isExcluded(transaction),
-                  policy.isRelevantForAnalytics(transaction, baseCurrency: transaction.amount.currency) else {
+                  transaction.status.isEffective else {
                 continue
             }
 

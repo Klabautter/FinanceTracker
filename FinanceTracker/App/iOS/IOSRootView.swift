@@ -7,7 +7,6 @@ struct IOSRootView: View {
     /// Optional: Vorschauen und Tests bauen den Root ohne Eingangsfach.
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
     @State private var pendingImportFile: ImportFileInbox.PendingFile?
-    @State private var pendingRoute: PaletteRoute?
     @State private var selectedTab: RootTab = .overview
     @State private var overviewPath: [OverviewRoute] = []
     /// Ein Model für Übersicht und Plan: Die Übersicht zeigt, was war, der
@@ -56,7 +55,7 @@ struct IOSRootView: View {
 
             Tab("Transaktionen", systemImage: "list.bullet.rectangle", value: RootTab.transactions) {
                 NavigationStack {
-                    tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: $pendingRoute))
+                    tabRoot(TransactionsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
@@ -68,7 +67,7 @@ struct IOSRootView: View {
 
             Tab("Analyse", systemImage: "chart.pie", value: RootTab.analytics) {
                 NavigationStack {
-                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: $pendingRoute))
+                    tabRoot(AnalyticsView(dependencies: dependencies, pendingRoute: .constant(nil)))
                 }
             }
 
@@ -115,7 +114,7 @@ struct IOSRootView: View {
     /// große Titel der Hauptbereiche.
     private func tabRoot<Content: View>(_ content: Content) -> some View {
         content
-            .background(AppPalette.plainCanvas.ignoresSafeArea())
+            .background(AppPalette.canvas.ignoresSafeArea())
             .environment(\.prefersProminentNavigationTitle, true)
     }
 }

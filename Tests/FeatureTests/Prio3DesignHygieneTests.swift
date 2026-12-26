@@ -1,12 +1,10 @@
 import Foundation
-import SwiftUI
 import Testing
 
 @testable import FinanceTracker
 
 /// Priorität 3 des Konsistenz-Audits: Löschweg für Oberkategorien,
-/// einheitliche Fehlerbenennung, gemeinsame Chip-Flächen und Beträge im
-/// Kurzbefehl wie in der App.
+/// einheitliche Fehlerbenennung und Beträge im Kurzbefehl wie in der App.
 @MainActor
 @Suite("Prio3DesignHygiene")
 struct Prio3DesignHygieneTests {
@@ -74,18 +72,7 @@ struct Prio3DesignHygieneTests {
         model.draft.name = "Geldbeutel"
         #expect(await model.save())
         #expect(model.actionError == nil)
-    }
-
-    // MARK: - Chip-Flächen
-
-    @Test("Chip-Flächen: neutral leiser als Spur, getönt am kräftigsten")
-    func chipFillTokens() {
-        #expect(AppFill.subtleOpacity < AppFill.trackOpacity)
-        #expect(AppFill.trackOpacity < AppFill.tintedOpacity)
-        #expect(AppFill.tintedOpacity <= 0.2)
-        #expect(AppFill.subtle == Color.primary.opacity(AppFill.subtleOpacity))
-        #expect(AppFill.track == Color.primary.opacity(AppFill.trackOpacity))
-        #expect(AppFill.tinted(Color.red) == Color.red.opacity(AppFill.tintedOpacity))
+        #expect(try await dependencies.accountRepository.accounts().contains { $0.name == "Geldbeutel" })
     }
 
     // MARK: - Kurzbefehl

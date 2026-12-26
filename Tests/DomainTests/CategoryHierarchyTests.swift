@@ -3,7 +3,6 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP12: Leaf-only Assignability + Parent-Filter-Expansion.
 @Suite("CategoryHierarchy")
 struct CategoryHierarchyTests {
 
@@ -25,10 +24,6 @@ struct CategoryHierarchyTests {
 
     private static let fixtureParent = UUID() // Lebensmittel
 
-    private var parentCategory: Category {
-        fixture.first { $0.name == "Lebensmittel" }!
-    }
-
     @Test("Parent ist nicht zuweisbar, Leaves schon")
     func assignability() {
         let categories = fixture
@@ -37,15 +32,6 @@ struct CategoryHierarchyTests {
 
         #expect(!hierarchy.isAssignable(parent.id, in: categories))
         #expect(hierarchy.isAssignable(leaf.id, in: categories))
-    }
-
-    @Test("Parent ohne Kinder verhält sich als wählbares Leaf")
-    func childlessParentAssignable() {
-        let categories = fixture
-        let household = categories.first { $0.name == "Haushalt" }!
-        let rent = categories.first { $0.name == "Miete" }!
-        #expect(hierarchy.isAssignable(household.id, in: categories))
-        #expect(hierarchy.isAssignable(rent.id, in: categories))
     }
 
     @Test("assignableCategories enthält keine Parents mit Kindern")

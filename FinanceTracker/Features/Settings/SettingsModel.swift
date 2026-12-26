@@ -41,18 +41,13 @@ final class SettingsModel {
             // Buchungen doppelt oder gar nicht, wenn der Abruf dazwischen schreibt.
             let dependencies = dependencies
             let csv = try await dependencies.bankSyncCoordinator.runExclusively {
-                try await CSVExportService.makeDocument(dependencies: dependencies).csv
+                try await CSVExportService.makeDocument(dependencies: dependencies)
             }
             return TransactionsCSVDocument(csv: csv)
         } catch {
             dataMessage = String(localized: "Export konnte nicht erstellt werden.")
             return nil
         }
-    }
-
-    /// Was an einem neuen Backup-Passwort nicht stimmt; `nil`, wenn es passt.
-    static func backupPasswordProblem(_ password: String, repeated: String) -> String? {
-        BackupEncryption.passwordProblem(password, repeated: repeated)
     }
 
     /// - Parameter password: Mit Passwort wird das fertige Archiv
@@ -78,6 +73,19 @@ final class SettingsModel {
         } catch { dataMessage = String(localized: "Backup konnte nicht erstellt werden: \(error.localizedDescription)"); return nil }
     }
 
+    /// Vollständige Sicherheitskopie neben dem Anhangsordner.
+    private static func writeSafetyBackup(prefix: String, dependencies: Dependencies) async throws -> URL {
+        let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
+        let target = try AttachmentService.defaultBaseDirectory().deletingLastPathComponent()
+            .appendingPathComponent("RestoreSafety", isDirectory: true)
+            .appendingPathComponent("\(prefix)\(UUID().uuidString).ftbackup")
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: target, options: .atomic)
+        }.value
+        return target
+    }
+
     /// Löscht alle Finanzdaten dieses Macs. Vorher entsteht automatisch eine
     /// vollständige Sicherheitskopie; ohne sie wird nichts gelöscht. Der
     /// Bank-Schlüssel im Schlüsselbund bleibt (eigene Aktion unter Konten).
@@ -89,14 +97,7 @@ final class SettingsModel {
         do {
             let dependencies = dependencies
             let target = try await dependencies.bankSyncCoordinator.runExclusively {
-                let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
-                let target = try AttachmentService.defaultBaseDirectory().deletingLastPathComponent()
-                    .appendingPathComponent("RestoreSafety", isDirectory: true)
-                    .appendingPathComponent("FinanceTracker-vor-Loeschen-\(UUID().uuidString).ftbackup")
-                try await Task.detached(priority: .userInitiated) {
-                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try data.write(to: target, options: .atomic)
-                }.value
+                let target = try await Self.writeSafetyBackup(prefix: "FinanceTracker-vor-Loeschen-", dependencies: dependencies)
                 try await dependencies.cloudSyncCoordinator.disconnectBeforeReset(dependencies: dependencies)
                 try await LocalDataResetService(dependencies: dependencies).wipe()
                 return target
@@ -181,16 +182,8 @@ final class SettingsModel {
             // wiederhergestellten Bestand.
             let dependencies = dependencies
             try await dependencies.bankSyncCoordinator.runExclusively {
-                let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
+                safetyURL = try await Self.writeSafetyBackup(prefix: "FinanceTracker-", dependencies: dependencies)
                 let attachments = try AttachmentService.defaultBaseDirectory()
-                let target = attachments.deletingLastPathComponent()
-                    .appendingPathComponent("RestoreSafety", isDirectory: true)
-                    .appendingPathComponent("FinanceTracker-\(UUID().uuidString).ftbackup")
-                try await Task.detached(priority: .userInitiated) {
-                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try data.write(to: target, options: .atomic)
-                }.value
-                safetyURL = target
                 try await service.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
             dependencies.undoService.removeAll()
@@ -216,8 +209,6 @@ final class SettingsModel {
 
     // MARK: - Wechselkurse (EZB, #19/#35)
 
-    /// FX-Status für UI-Debug (Quelle live/cache/fallback + Stand).
-    /// Laden blockiert nie: Bei Fehlern gilt der statische Fallback.
     private(set) var fxSnapshot: FXRateSnapshot?
     private(set) var fxIsLoading = false
 

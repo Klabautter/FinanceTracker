@@ -22,10 +22,6 @@ enum PDFStatementConverter {
         data.count > magic.count && Array(data.prefix(magic.count)) == magic
     }
 
-    static func csvText(from data: Data) throws -> String {
-        try extract(from: data).csvText
-    }
-
     static func extract(from data: Data, progress: StatementSource.Progress = { _ in }) throws -> ExtractedStatement {
         guard let document = PDFDocument(data: data), !document.isLocked else { throw PDFStatementError.unreadable }
         var pages: [[Word]] = []
@@ -121,26 +117,6 @@ enum PDFStatementConverter {
             return !raster
         }, nil)
         return raster
-    }
-
-    /// Textzeilen aller Seiten in Lesereihenfolge (für Angaben außerhalb
-    /// der Umsatztabelle, z. B. den Kontostand im Kopf). Leer, wenn das PDF
-    /// keinen Text hat.
-    static func textLines(from data: Data) -> [String] {
-        guard let document = PDFDocument(data: data), !document.isLocked else { return [] }
-        var pages: [[Word]] = []
-        for index in 0..<document.pageCount {
-            guard let page = document.page(at: index) else { continue }
-            pages.append(words(on: page))
-        }
-        return textLines(fromPages: pages)
-    }
-
-    static func textLines(fromPages pages: [[Word]]) -> [String] {
-        pages.flatMap { page in
-            let pageLines = lines(of: page)
-            return pageLines.map { $0.map(\.text).joined(separator: " ") } + stackedLines(pageLines)
-        }
     }
 
     /// Kästen wie „Closing balance" mit Betrag und Datum darunter werden zu
@@ -595,9 +571,9 @@ enum PDFStatementConverter {
                 // untereinander und wird von oben nach unten gelesen.
                 if let dateIndex = table.names.firstIndex(of: table.mapping.dateColumn) {
                     let dates = lines(of: cellWords[dateIndex])
-                    if let first = dates.first, isDate(first.map(\.text).joined(separator: " ")) {
+                    if let first = dates.first, CSVDateParser.isDate(first.map(\.text).joined(separator: " ")) {
                         cellWords[dateIndex] = first
-                    } else if dates.count >= 2 && isDate(dates.prefix(2).flatMap { $0 }.map(\.text).joined(separator: " ")) {
+                    } else if dates.count >= 2 && CSVDateParser.isDate(dates.prefix(2).flatMap { $0 }.map(\.text).joined(separator: " ")) {
                         cellWords[dateIndex] = dates.prefix(2).flatMap { $0 }
                     } else {
                         cellWords[dateIndex] = dates.flatMap { $0 }
@@ -608,7 +584,7 @@ enum PDFStatementConverter {
                 // übernehmen. Mehrere Daten bleiben ein sichtbarer Zeilenfehler.
                 if table.mapping.fallbackIsValueDate, let column = table.mapping.fallbackDateColumn,
                    let index = table.names.firstIndex(of: column) {
-                    let candidates = lines(of: cellWords[index]).filter { isDate($0.map(\.text).joined(separator: " ")) }
+                    let candidates = lines(of: cellWords[index]).filter { CSVDateParser.isDate($0.map(\.text).joined(separator: " ")) }
                     if candidates.count == 1 { cellWords[index] = candidates[0] }
                 }
                 var cells = cellWords.map { withoutNullArtifact($0.map(\.text).joined(separator: " ")) }
@@ -623,7 +599,7 @@ enum PDFStatementConverter {
                         cells[i] = previousDate
                         reports[page.pageIndex].lowConfidence = true
                     }
-                    previousDate = isDate(cells[i]) ? cells[i] : nil
+                    previousDate = CSVDateParser.isDate(cells[i]) ? cells[i] : nil
                 }
                 if let debit = table.mapping.debitColumn.flatMap(table.names.firstIndex(of:)),
                    let credit = table.mapping.creditColumn.flatMap(table.names.firstIndex(of:)) {
@@ -702,7 +678,7 @@ enum PDFStatementConverter {
                    columns[1].minX - columns[0].maxX > 6 * line[0].height {
                     let starts = lines.lazy.filter { $0[0].midY > line[0].midY }.prefix(15).compactMap { row -> Double? in
                         guard row.count >= 3, abs(row[0].minX - columns[0].minX) < line[0].height,
-                              isDate(row[0].text) || isShortSlashDate(row[0].text),
+                              CSVDateParser.isDate(row[0].text) || isShortSlashDate(row[0].text),
                               row[1].minX > row[0].maxX, row[1].minX < columns[1].minX - line[0].height * 3,
                               row[1].text.contains(where: \.isLetter) else { return nil }
                         return row[1].minX
@@ -732,7 +708,7 @@ enum PDFStatementConverter {
         var matches: [(date: Word, text: Word, amount: Word)] = []
         for line in lines {
             let cells = merged(line)
-            guard cells.count >= 3, let first = cells.first, isDate(first.text),
+            guard cells.count >= 3, let first = cells.first, CSVDateParser.isDate(first.text),
                   let last = cells.last, CSVMoneyParser.parse(last.text) != nil,
                   last.text.contains(where: { "+-−.,€£$".contains($0) }),
                   !cells.dropFirst().dropLast().contains(where: { CSVMoneyParser.parse($0.text) != nil }),
@@ -780,13 +756,9 @@ enum PDFStatementConverter {
         return min(a, b) >= 1 && min(a, b) <= 12 && max(a, b) <= 31
     }
 
-    private static func isDate(_ text: String) -> Bool {
-        CSVDateParser.parse(text) != nil || (text.contains("/") && CSVDateParser.parse(text, monthFirst: true) != nil)
-    }
-
     private static func isSummary(_ line: [Word]) -> Bool {
         var words = line
-        if let first = words.first, isDate(first.text) { words.removeFirst() }
+        if let first = words.first, CSVDateParser.isDate(first.text) { words.removeFirst() }
         let key = CSVDetection.comparisonKey(words.prefix(6).map(\.text).joined(separator: " "))
         return ["saldovortrag", "kontostand am", "kontostand in", "anfangssaldo", "endsaldo", "alter saldo", "neuer saldo",
                 "ubertrag", "seitenubertrag", "zwischensumme", "summe soll", "summe haben", "gesamtbetrag",
@@ -827,7 +799,7 @@ enum PDFStatementConverter {
                 if amountColumns.contains(column) { fields[column, default: []].append(word) }
             }
             let dateText = date.joined(separator: " ")
-            let dated = !dateText.isEmpty && (isDate(dateText) || StatementPeriod.shortDate(dateText) != nil)
+            let dated = !dateText.isEmpty && (CSVDateParser.isDate(dateText) || StatementPeriod.shortDate(dateText) != nil)
             guard dated || !fields.isEmpty else { continue }
             let monetary = fields.values.first { words in
                 let raw = words.map(\.text).joined(separator: " ")

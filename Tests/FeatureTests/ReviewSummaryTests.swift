@@ -58,7 +58,7 @@ struct ReviewSummaryTests {
         transactions.append(txn(accountID: account.id, merchant: "Geprüft B", daysAgo: 300, reviewed: true))
         try await dependencies.transactionRepository.upsert(transactions)
 
-        // Gleicher Pfad wie DashboardModel: leichte Projection + Summary.
+        // Leichte Projection + Zählregeln des Accumulators.
         let lightRows = try await dependencies.transactionRepository.reviewCandidateTransactions()
         #expect(lightRows.count == 7)
 
@@ -124,7 +124,7 @@ struct ReviewSummaryTests {
         ))
         try await dependencies.transactionRepository.upsert(transactions)
 
-        // Dashboard-Pfad.
+        // Zählregeln des Accumulators.
         let lightRows = try await dependencies.transactionRepository.reviewCandidateTransactions()
         let summary = ReviewQueueBuilder().buildSummary(
             transactions: lightRows,
@@ -170,5 +170,26 @@ struct ReviewSummaryTests {
         #expect(row.reviewed == true)
         #expect(row.amount.currency == .usd)
         #expect(row.effectiveMerchantName == "Test Händler")
+    }
+}
+
+extension ReviewQueueBuilder {
+    /// Zählt eine fertige Liste mit dem Accumulator, den auch die Übersicht nutzt.
+    func buildSummary(
+        transactions: [Transaction],
+        baseCurrency: CurrencyCode,
+        accountCurrencies: [UUID: CurrencyCode] = [:],
+        converter: CurrencyConverter? = nil,
+        calendar: Calendar = .current,
+        now: Date = Date()
+    ) -> ReviewSummary {
+        var accumulator = ReviewSummaryAccumulator(
+            baseCurrency: baseCurrency,
+            accountCurrencies: accountCurrencies,
+            converter: converter,
+            now: now
+        )
+        for transaction in transactions { accumulator.add(transaction) }
+        return accumulator.summary(calendar: calendar)
     }
 }

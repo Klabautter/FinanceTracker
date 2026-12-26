@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 // `FileDocument`-Wrapper für Export und Backup (Settings → Daten). Sie
 // liegen bewusst im Features-Layer: Data liefert nur reine Werte
-// (`TransactionsCSVExport`, Backup-`Data`) und importiert kein SwiftUI.
+// (CSV-`String`, Backup-`Data`) und importiert kein SwiftUI.
 //
 // Lesen schlägt bei fehlendem oder unlesbarem Inhalt fehl, statt still ein
 // leeres Dokument zu liefern (Regel 17).
@@ -12,7 +12,6 @@ import UniformTypeIdentifiers
 /// CSV-Export der Buchungen.
 struct TransactionsCSVDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.commaSeparatedText] }
-    static var writableContentTypes: [UTType] { [.commaSeparatedText] }
 
     var csv: String
 
@@ -33,7 +32,6 @@ struct TransactionsCSVDocument: FileDocument {
     }
 }
 
-/// WP29: `.ftbackup`-Export.
 struct BackupPackageDocument: FileDocument {
     static var readableContentTypes: [UTType] {
         [.init(exportedAs: "de.klabautter.ftbackup")]

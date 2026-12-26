@@ -8,12 +8,12 @@ import Foundation
 /// aus. Danach räumt sie den Ordner weg und beendet sich. Kein Bankabruf,
 /// keine Änderung am echten Store.
 struct AppSmokeTest: Sendable {
-    let resultURL: URL
+    let root: URL
 
     static var current: AppSmokeTest? {
         guard AppDataDirectory.smokeTestName() != nil,
               let root = AppDataDirectory.isolatedRoot() else { return nil }
-        return AppSmokeTest(resultURL: root.appendingPathComponent("smoke-result.txt"))
+        return AppSmokeTest(root: root)
     }
 
     @MainActor
@@ -56,11 +56,9 @@ struct AppSmokeTest: Sendable {
     }
 
     /// Das Ergebnis geht auf die Standardausgabe (das Skript liest sie über
-    /// `open --stdout`) und zusätzlich in eine Datei im Testordner. Der
-    /// Weg über die Standardausgabe braucht keinen Zugriff des Terminals auf
-    /// den Container der App, den macOS für andere Programme sperren kann.
+    /// `open --stdout`). Das braucht keinen Zugriff des Terminals auf den
+    /// Container der App, den macOS für andere Programme sperren kann.
     private func write(_ line: String) {
-        try? Data((line + "\n").utf8).write(to: resultURL, options: .atomic)
         print("\(Self.resultPrefix)\(line)")
         fflush(stdout)
     }
@@ -98,7 +96,6 @@ struct AppSmokeTest: Sendable {
     /// räumt ohnehin zuerst auf).
     func removeIsolatedStore() {
         let fileManager = FileManager.default
-        let root = resultURL.deletingLastPathComponent()
         try? fileManager.removeItem(at: root)
         // Den gemeinsamen Oberordner nur entfernen, wenn kein anderer Lauf ihn nutzt.
         let parent = root.deletingLastPathComponent()

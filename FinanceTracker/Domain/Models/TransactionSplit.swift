@@ -28,28 +28,10 @@ struct TransactionSplitLine: Identifiable, Hashable, Codable, Sendable {
 enum TransactionSplitValidator {
     /// Roadmap #69: Summe der Split-Beträge muss exakt dem Betrags-Betrag
     /// der Parent-Transaktion entsprechen (Decimal-Arithmetik).
-    static func validate(lines: [TransactionSplitLine], parent: Transaction) -> TransactionSplitValidationResult {
-        let parentMagnitude = abs(parent.amount.amount)
-
-        for line in lines {
-            guard line.amount > 0 else {
-                return .invalid(String(localized: "Split-Beträge müssen größer als 0 sein."))
-            }
-        }
-
-        let sum = lines.reduce(into: Decimal(0)) { partial, line in
-            partial += line.amount
-        }
-        guard sum == parentMagnitude else {
-            return .invalid(String(localized: "Die Split-Beträge (|\(sum.description)|) ergeben nicht den Transaktionsbetrag (|\(parentMagnitude.description)|)."))
-        }
-        return .valid
+    static func isValid(lines: [TransactionSplitLine], parent: Transaction) -> Bool {
+        lines.allSatisfy { $0.amount > 0 }
+            && lines.reduce(Decimal(0)) { $0 + $1.amount } == abs(parent.amount.amount)
     }
-}
-
-enum TransactionSplitValidationResult: Equatable {
-    case valid
-    case invalid(String)
 }
 
 /// Category selection follows split attribution; a split replaces its parent's category.

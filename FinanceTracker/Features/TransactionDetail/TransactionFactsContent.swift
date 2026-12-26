@@ -17,12 +17,12 @@ struct TransactionFactsContent: View {
 
     var onAssignCategory: (UUID?, Bool) -> Void
     /// Öffnet die Neuanlage einer Kategorie für diese Buchung.
-    var onCreateCategory: (() -> Void)? = nil
+    var onCreateCategory: () -> Void
     var onToggleTag: (UUID) -> Void
     var onToggleReviewed: (Bool) -> Void
     var onToggleExcluded: (Bool) -> Void
-    /// Speichert die Notiz (leer = entfernen). Ohne Callback nur Anzeige.
-    var onUpdateNote: ((String?) -> Void)? = nil
+    /// Speichert die Notiz (leer = entfernen).
+    var onUpdateNote: (String?) -> Void
     /// Zusatz direkt unter der Kategorie-Zeile, z. B. die Rückfrage, ob eine
     /// Änderung für alle Buchungen des Händlers gelten soll.
     var categoryFooter: AnyView?
@@ -84,21 +84,10 @@ struct TransactionFactsContent: View {
                 }
             }
 
-            if let onUpdateNote {
-                factsCard {
-                    TransactionNoteEditor(note: txn.note, onCommit: onUpdateNote)
-                        .id(txn.id)
-                        .padding(.vertical, 6)
-                }
-            } else if let note = txn.note, !note.isEmpty {
-                factsCard {
-                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                        Text("Notiz").eyebrowStyle()
-                        Text(note)
-                            .font(.callout)
-                    }
+            factsCard {
+                TransactionNoteEditor(note: txn.note, onCommit: onUpdateNote)
+                    .id(txn.id)
                     .padding(.vertical, 6)
-                }
             }
 
             factsCard {
@@ -259,7 +248,7 @@ struct TransactionFactsContent: View {
         #endif
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .appSurface(.groupedContent, cornerRadius: AppRadius.card)
+        .appSurface()
     }
 
     /// iPhone: Zeilen gliedert der Abstand, wie auf allen Seiten.
@@ -295,9 +284,7 @@ struct TransactionFactsContent: View {
             Button("Ohne Kategorie") {
                 onAssignCategory(nil, false)
             }
-            if let onCreateCategory {
-                Button("Neue Kategorie …", action: onCreateCategory)
-            }
+            Button("Neue Kategorie …", action: onCreateCategory)
             Divider()
             ForEach(assignableCategories) { category in
                 Button {
@@ -398,12 +385,6 @@ struct TransactionFactsContent: View {
                     Text("Noch keine Tags")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 6) {
-                        ForEach(allTags.filter { assignedTagIDs.contains($0.id) }) { tag in
-                            TagChip(tag: tag)
-                        }
-                    }
                 }
             } else {
                 FlowLayout(spacing: 6) {

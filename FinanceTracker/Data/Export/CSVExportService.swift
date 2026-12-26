@@ -1,12 +1,5 @@
 import Foundation
 
-/// Fertiger CSV-Export (reiner Wert, ohne SwiftUI). Der `FileDocument`-
-/// Wrapper `TransactionsCSVDocument` liegt im Features-Layer
-/// (`Features/Settings/ExportFileDocuments.swift`).
-struct TransactionsCSVExport: Sendable, Equatable {
-    let csv: String
-}
-
 /// Baut den Export aus allen lokalen Daten (Roadmap #150).
 /// WP30: Die Aufbereitung (CSV/String-Bau) läuft OFF-MAIN, der MainActor
 /// sieht nur den Start der Repository-Loads und das Ergebnis-Dokument.
@@ -29,7 +22,7 @@ enum CSVExportService {
     /// Batch-Größe für den Streaming-Export (DB-Paging).
     static let exportPageSize = 1000
 
-    static func makeDocument(dependencies: Dependencies) async throws -> TransactionsCSVExport {
+    static func makeDocument(dependencies: Dependencies) async throws -> String {
         async let accountsTask = dependencies.accountRepository.accounts()
         async let categoriesTask = dependencies.categoryRepository.categories()
         async let tagsTask = dependencies.tagRepository.tags()
@@ -38,14 +31,12 @@ enum CSVExportService {
         let categories = try await categoriesTask
         let tags = try await tagsTask
         let input = TransactionsCSVExporter.Input(
-            transactions: [],
             accounts: accounts,
             categories: categories,
             tags: tags
         )
 
-        let csv = try await buildCSVStreaming(dependencies: dependencies, input: input)
-        return TransactionsCSVExport(csv: csv)
+        return try await buildCSVStreaming(dependencies: dependencies, input: input)
     }
 
     /// Batched CSV-Aufbau: Pages sind global nach displayDate sortiert
@@ -86,9 +77,6 @@ enum CSVExportService {
     }
 
     static func defaultFileName(now: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return "FinanceTracker-Export-\(formatter.string(from: now)).csv"
+        "FinanceTracker-Export-\(TransactionsCSVExporter.dayFormatter().string(from: now)).csv"
     }
 }

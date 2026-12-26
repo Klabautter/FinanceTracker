@@ -1,4 +1,7 @@
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 
 /// Geteilter Launch-Helper für UI-Tests.
 ///
@@ -30,6 +33,28 @@ enum UITestLaunch {
             return XCUIApplication(bundleIdentifier: bundleID)
         }
         return XCUIApplication(url: URL(fileURLWithPath: path))
+    }
+
+    /// Die installierte App (echte Daten) teilt die App-Kennung: nie
+    /// beenden, sondern klar abbrechen. Nur Debug-Instanzen beenden.
+    @MainActor
+    static func quitDebugInstances() {
+        func running() -> [NSRunningApplication] {
+            NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == bundleID }
+        }
+        func isInstalled(_ app: NSRunningApplication) -> Bool {
+            app.bundleURL?.path.hasPrefix("/Applications/") == true
+        }
+        if running().contains(where: isInstalled) {
+            XCTFail("Die installierte FinanceTracker-App läuft. Bitte zuerst beenden, dann die UI-Tests starten.")
+        }
+        for app in running() where !isInstalled(app) {
+            app.forceTerminate()
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, !running().isEmpty {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
     }
 
     /// Zeilen der Seitenleiste wählt unter macOS 27 nur ein echter Klick,
@@ -125,3 +150,20 @@ enum UITestLaunch {
         )
     }
 }
+
+#if os(iOS)
+@MainActor
+extension XCTestCase {
+    func tap(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 6))
+        element.tap()
+    }
+
+    func capture(_ name: String, _ app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+}
+#endif

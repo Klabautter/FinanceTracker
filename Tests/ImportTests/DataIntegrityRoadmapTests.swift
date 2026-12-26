@@ -3,7 +3,7 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Absicherung der Datenfehler aus dem Review vom 16.11.2026: Import-Rückgängig
+/// Absicherung gegen Datenfehler: Import-Rückgängig
 /// räumt vollständig auf, Backups sind immer wiederherstellbar, mehrdeutige
 /// Beträge werden nicht geraten, gebuchte Umsätze bekommen nie das Abrufdatum
 /// und manuelle Zahlungspläne werden nicht doppelt gezählt.
@@ -38,24 +38,13 @@ struct DataIntegrityRoadmapTests {
         _ = try await makePipeline(dependencies).run(ImportFile(fileName: nil, data: Data(csv.utf8)), into: account.id)
 
         let imported = try #require(await dependencies.transactionRepository.transactions(matching: TransactionQuery()).first)
-        try await dependencies.transactionAnnotationRepository.upsert([
-            TransactionAnnotation(transactionID: imported.id, note: "Geprüft", reviewed: true)
-        ])
-        try await dependencies.transactionSplitRepository.upsert([
-            TransactionSplitLine(parentTransactionID: imported.id, amount: Decimal(string: "33.08")!)
-        ])
-        try await dependencies.transactionAttachmentRepository.add(
-            TransactionAttachment(transactionID: imported.id, fileName: "b.pdf", mimeType: "application/pdf", localRelativePath: "b.pdf")
-        )
+        try await attachDependents(to: imported, dependencies)
 
         let batch = try #require(await dependencies.importBatchRepository.batches().first)
         try await dependencies.importBatchRepository.rollbackImportBatch(id: batch.id)
 
         #expect(try await dependencies.transactionRepository.transactions(matching: TransactionQuery()).isEmpty)
-        #expect(try await dependencies.transactionAnnotationRepository.annotations().isEmpty)
-        #expect(try await dependencies.transactionSplitRepository.allSplitLines().isEmpty)
-        #expect(try await dependencies.transactionAttachmentRepository.allAttachments().isEmpty)
-        // Vorher lehnte die Wiederherstellung dieses Backup ab.
+        try await expectNoDependents(dependencies)
         let backup = try await BackupService.makeBackup(dependencies: dependencies)
         try BackupRestoreService.validate(backup)
     }
@@ -65,7 +54,7 @@ struct DataIntegrityRoadmapTests {
         try await dependencies.transactionAnnotationRepository.upsert([
             TransactionAnnotation(transactionID: transaction.id, note: "Geprüft", reviewed: true)
         ])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: transaction.id, amount: abs(transaction.amount.amount))
         ])
         try await dependencies.transactionAttachmentRepository.add(
@@ -122,7 +111,7 @@ struct DataIntegrityRoadmapTests {
             startedAt: Date(timeIntervalSince1970: 1_790_000_000), completedAt: Date(timeIntervalSince1970: 1_790_000_001),
             totalRows: 1, importedCount: 1, updatedCount: 0, duplicateCount: 0, failedCount: 0
         )
-        let entity = SDImportBatchEntity(from: batch)
+        let entity = try SDImportBatchEntity(from: batch)
         #expect(try entity.toDomain().mutations.isEmpty)
         entity.mutationsJSON = Data("kein json".utf8)
         #expect(throws: PersistenceDecodingError.invalidJSON(field: "ImportBatch.mutationsJSON")) { try entity.toDomain() }
@@ -138,7 +127,7 @@ struct DataIntegrityRoadmapTests {
         try await dependencies.transactionAnnotationRepository.upsert([
             TransactionAnnotation(transactionID: missingTransaction, note: "Rest")
         ])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: missingTransaction, amount: 5)
         ])
 
@@ -410,13 +399,6 @@ struct DataIntegrityRoadmapTests {
         #expect(rows[1][1] == "Monitor 27\"")
     }
 
-    @Test("CSV: nicht geschlossenes Anführungszeichen ist ein Fehler, keine verschluckten Zeilen")
-    func unterminatedQuoteThrows() {
-        #expect(throws: CSVReadError.self) {
-            try CSVReader.parseRows("Datum;Text;Betrag\n01.10.2026;\"offen;-1,00\n02.10.2026;B;-2,00")
-        }
-    }
-
     @Test("Kontostand: unlesbarer Betrag wirft statt die Zeile zu überspringen")
     func balanceRejectsCorruptRow() async throws {
         let dependencies = try makeDependencies()
@@ -432,21 +414,8 @@ struct DataIntegrityRoadmapTests {
 }
 
 /// Liefert feste Bewegungszeilen, alles andere vom echten Repository.
-private struct BrokenMovementRepository: TransactionRepository {
+private struct BrokenMovementRepository: ForwardingTransactionRepository {
     let base: any TransactionRepository
     let rows: [AccountMovementRow]
-    func transactionPage(matching query: TransactionQuery, sort: TransactionSortOrder, offset: Int, limit: Int) async throws -> TransactionPage {
-        try await base.transactionPage(matching: query, sort: sort, offset: offset, limit: limit)
-    }
-    func transactions(matching query: TransactionQuery) async throws -> [Transaction] { try await base.transactions(matching: query) }
-    func transactions(accountID: UUID, source: TransactionSource) async throws -> [Transaction] { try await base.transactions(accountID: accountID, source: source) }
-    func recentTransactions(limit: Int) async throws -> [Transaction] { try await base.recentTransactions(limit: limit) }
-    func transaction(id: UUID) async throws -> Transaction? { try await base.transaction(id: id) }
-    func upsert(_ transactions: [Transaction]) async throws { try await base.upsert(transactions) }
-    func deleteTransactions(importBatchID: UUID) async throws { try await base.deleteTransactions(importBatchID: importBatchID) }
-    func deleteTransactions(ids: Set<UUID>) async throws { try await base.deleteTransactions(ids: ids) }
-    func count() async throws -> Int { try await base.count() }
-    func deleteAll() async throws { try await base.deleteAll() }
-    func deleteAllDemoTransactions() async throws { try await base.deleteAllDemoTransactions() }
     func accountMovementRows() async throws -> [AccountMovementRow] { rows }
 }

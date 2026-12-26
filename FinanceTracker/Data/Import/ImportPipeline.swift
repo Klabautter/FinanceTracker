@@ -34,8 +34,6 @@ struct ImportResult: Sendable, Equatable {
     /// fatal (die Buchungen sind gespeichert), aber sichtbar statt still
     /// verschluckt (§18).
     var reportedBalanceSaveFailed: Bool = false
-    /// Nicht-fatale Hinweise zum Import, für die Zusammenfassung.
-    var warnings: [String] = []
 
     /// UI-Label für Duplikate, bewusst identisch mit der ImportView-Preview
     /// („Duplikate übersprungen: N"), damit Summary + Preview konsistent bleiben (#5).
@@ -43,36 +41,6 @@ struct ImportResult: Sendable, Equatable {
 
     static var reportedBalanceSaveFailedWarning: String {
         String(localized: "Kontostand aus der Datei konnte nicht gespeichert werden")
-    }
-
-    var summaryMessage: String {
-        var parts = [String(localized: "Importiert: \(importedCount)")]
-        if updatedCount > cancelledPendingCount {
-            parts.append(String(localized: "Aktualisiert (Vorgemerkt → Gebucht): \(updatedCount - cancelledPendingCount)"))
-        }
-        if cancelledPendingCount > 0 {
-            parts.append(String(localized: "Vormerkungen storniert: \(cancelledPendingCount)"))
-        }
-        if resolvedPendingCount > 0 {
-            parts.append(String(localized: "Vormerkungen zusammengeführt: \(resolvedPendingCount)"))
-        }
-        if duplicateCount > 0 {
-            parts.append("\(Self.duplicateLabel): \(duplicateCount)")
-        }
-        if failedCount > 0 {
-            parts.append(String(localized: "Fehlgeschlagen: \(failedCount)"))
-        }
-        if crossSourceDuplicateCount > 0 {
-            parts.append(String(localized: "Bereits vorhanden (andere Quelle): \(crossSourceDuplicateCount)"))
-        }
-        if crossSourceHintCount > 0 {
-            parts.append(String(localized: "Prüfhinweise (andere Quelle): \(crossSourceHintCount)"))
-        }
-        if isExactFileReplay {
-            parts.append(ImportDedupNotices.fileAlreadyImported)
-        }
-        parts.append(contentsOf: warnings)
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -83,11 +51,6 @@ enum ImportDedupNotices: Sendable {
     static var fileAlreadyImported: String { String(localized: "Datei wurde bereits importiert") }
     static var fileReplayDetail: String {
         String(localized: "Datei wurde bereits importiert. Zeilen werden erneut als Duplikate geprüft, es wird nichts doppelt gezählt.")
-    }
-    /// Konto-scharfer Fingerprint: gleiche Zeilen auf einem
-    /// anderen Konto sind bewusst KEINE Duplikate.
-    static var differentAccountHint: String {
-        String(localized: "Gleiche Zeilen auf einem anderen Konto werden bewusst nicht als Duplikate gewertet (konto-scharfer Fingerprint aus Konto, Quelle, Währung und Betrag/Text).")
     }
 }
 
@@ -205,10 +168,6 @@ struct PreparedImport: Sendable, Equatable {
         !transactions.isEmpty || !updates.isEmpty || reportedBalanceIsNew
     }
 
-    var fileReplayNotice: String? {
-        isExactFileReplay ? ImportDedupNotices.fileReplayDetail : nil
-    }
-
     var importResultPreview: ImportResult {
         let dates = (transactions + updates).map(\.displayDate)
         return ImportResult(
@@ -258,10 +217,9 @@ struct ImportPipeline: Sendable {
 
     func run(
         _ file: ImportFile,
-        into accountID: UUID,
-        preferredProviderIdentifier: String? = nil
+        into accountID: UUID
     ) async throws -> ImportResult {
-        let prepared = try await prepare(file, into: accountID, preferredProviderIdentifier: preferredProviderIdentifier)
+        let prepared = try await prepare(file, into: accountID)
         return try await commit(prepared)
     }
 
@@ -339,26 +297,7 @@ struct ImportPipeline: Sendable {
                 existingByFingerprint[fp] = txn
             }
         }
-        let existingExternalIDs = Set(existing.compactMap { txn -> ExternalTransactionKey? in
-            guard let externalID = txn.externalID else { return nil }
-            return Self.externalKey(
-                accountID: txn.accountID,
-                source: txn.source,
-                currency: txn.amount.currency,
-                externalID: externalID
-            )
-        })
-        var existingByExternalKey: [ExternalTransactionKey: Transaction] = [:]
-        for txn in existing {
-            guard let externalID = txn.externalID else { continue }
-            let key = Self.externalKey(
-                accountID: txn.accountID,
-                source: txn.source,
-                currency: txn.amount.currency,
-                externalID: externalID
-            )
-            if existingByExternalKey[key] == nil { existingByExternalKey[key] = txn }
-        }
+        var existingByExternalKey = Self.transactionsByExternalKey(existing)
         // Vom Abruf stornierte Vormerkungen bleiben Ziel einer späteren Buchung.
         let pendingCandidates = existing.filter {
             $0.status == .pending || (tracksPending && $0.status == .cancelled)
@@ -374,12 +313,7 @@ struct ImportPipeline: Sendable {
         let walletMatcher = WalletPaymentMatcher()
         var crossSourceCandidates = accountWideExisting.filter { $0.source != source }
 
-        let rules: [CategoryRule]
-        if let ruleRepository {
-            rules = try await ruleRepository.rules()
-        } else {
-            rules = []
-        }
+        let rules = try await ruleRepository?.rules() ?? []
         let assignableCategoryIDs = try await loadAssignableCategoryIDs()
         let compiledCategoryRules = CategoryRuleEngine().compile(
             rules,
@@ -448,11 +382,7 @@ struct ImportPipeline: Sendable {
                 // Die Bank meldet eine vom Abruf stornierte Vormerkung wieder.
                 let revivesCancelled = tracksPending && exact.status == .cancelled
                 if isFirstReport, booksPending || revivesCancelled {
-                    mutations.append(ImportMutation(
-                        transactionID: exact.id,
-                        kind: .updated,
-                        previousSnapshot: TransactionSnapshot(transaction: exact)
-                    ))
+                    mutations.append(.update(of: exact))
                     updates.append(Self.merged(target: exact, with: draft))
                     availableCandidates.removeAll { $0.id == exact.id }
                 } else {
@@ -462,13 +392,13 @@ struct ImportPipeline: Sendable {
             }
 
             if let externalID = imported.externalID {
-                let key = Self.externalKey(
+                let key = ExternalTransactionKey(
                     accountID: accountID,
                     source: source,
                     currency: imported.amount.currency,
                     externalID: externalID
                 )
-                if existingExternalIDs.contains(key) || !seenExternalKeys.insert(key).inserted {
+                if existingByExternalKey[key] != nil || !seenExternalKeys.insert(key).inserted {
                     let storedWithSameID = existingByExternalKey[key]
                     let isFirstReport = storedWithSameID.map { reportedExistingIDs.insert($0.id).inserted } ?? false
                     if let stored = storedWithSameID, isFirstReport, draft.status != .pending,
@@ -477,11 +407,7 @@ struct ImportPipeline: Sendable {
                         // Dieselbe Bank-Kennung, jetzt gebucht: Die Vormerkung
                         // wird zur Buchung und übernimmt deren Betrag (Trinkgeld,
                         // Tankstelle, Fremdwährung), auch wenn er abweicht.
-                        mutations.append(ImportMutation(
-                            transactionID: stored.id,
-                            kind: .updated,
-                            previousSnapshot: TransactionSnapshot(transaction: stored)
-                        ))
+                        mutations.append(.update(of: stored))
                         let booked = Self.booked(target: stored, with: draft)
                         updates.append(booked)
                         existingByExternalKey[key] = booked
@@ -492,20 +418,12 @@ struct ImportPipeline: Sendable {
                         includingCancelled: tracksPending
                     ) {
                         reportedExistingIDs.insert(target.id)
-                        mutations.append(ImportMutation(
-                            transactionID: target.id,
-                            kind: .updated,
-                            previousSnapshot: TransactionSnapshot(transaction: target)
-                        ))
+                        mutations.append(.update(of: target))
                         updates.append(Self.merged(target: target, with: draft))
                         availableCandidates.removeAll { $0.id == target.id }
                     } else if let existingTransaction = existingByExternalKey[key],
                               let refreshed = Self.refreshedCounterparty(target: existingTransaction, with: draft) {
-                        mutations.append(ImportMutation(
-                            transactionID: existingTransaction.id,
-                            kind: .updated,
-                            previousSnapshot: TransactionSnapshot(transaction: existingTransaction)
-                        ))
+                        mutations.append(.update(of: existingTransaction))
                         updates.append(refreshed)
                         existingByExternalKey[key] = refreshed
                     } else {
@@ -526,11 +444,7 @@ struct ImportPipeline: Sendable {
                 includingCancelled: tracksPending
             ) {
                 reportedExistingIDs.insert(target.id)
-                mutations.append(ImportMutation(
-                    transactionID: target.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: target)
-                ))
+                mutations.append(.update(of: target))
                 updates.append(Self.merged(target: target, with: draft))
                 availableCandidates.removeAll { $0.id == target.id }
                 continue
@@ -538,11 +452,7 @@ struct ImportPipeline: Sendable {
 
             if let walletPending = walletMatcher.matchWalletPending(for: draft, among: crossSourceCandidates) {
                 crossSourceCandidates.removeAll { $0.id == walletPending.id }
-                mutations.append(ImportMutation(
-                    transactionID: walletPending.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: walletPending)
-                ))
+                mutations.append(.update(of: walletPending))
                 updates.append(Self.adoptedByBank(target: walletPending, with: draft))
                 continue
             }
@@ -555,11 +465,7 @@ struct ImportPipeline: Sendable {
                     duplicateCount += 1
                     continue
                 }
-                mutations.append(ImportMutation(
-                    transactionID: fileTransaction.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: fileTransaction)
-                ))
+                mutations.append(.update(of: fileTransaction))
                 updates.append(Self.adoptedByBank(target: fileTransaction, with: draft))
                 continue
             }
@@ -577,11 +483,7 @@ struct ImportPipeline: Sendable {
             for stale in existing where stale.status == .pending
                 && !reportedExistingIDs.contains(stale.id)
                 && stale.displayDate >= pendingCompleteSince {
-                mutations.append(ImportMutation(
-                    transactionID: stale.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: stale)
-                ))
+                mutations.append(.update(of: stale))
                 var cancelled = stale
                 cancelled.status = .cancelled
                 cancelled.updatedAt = now
@@ -622,20 +524,7 @@ struct ImportPipeline: Sendable {
         return try await commit(prepared)
     }
 
-    /// Dedup/Import-Edge-Cases:
-    /// - a) Gleiche Datei 2x → 2. Mal `duplicateCount == totalRows`, 0 Inserts,
-    ///   `isExactFileReplay == true` (FileHash-Frühwarnung), trotzdem row-level
-    ///   Dedup (kein Doppelzählen, kein stilles Verwerfen: Row Issues zählen).
-    /// - b) Jan drin, dann Dez+Jan+Feb → nur Dez+Feb neu, Jan Duplicates
-    ///   (row-level Fingerprint, kein FileHash-Block).
-    /// - c) Gleiche Zeilen, anderer Account → KEIN Duplikat (accountID im
-    ///   Fingerprint, #20); UI-Text via `ImportDedupNotices.differentAccountHint`.
-    /// - d) pending (authorizedAt X) → booked (bookedAt X+2, gleicher
-    ///   Betrag/Händler) → `updatedCount == 1` via `PendingBookedReconciler`
-    ///   (±0.01, ±7 Tage, Merchant-Ähnlichkeit), kein Insert (Reconciliation,
-    ///   nicht bloß Deduplication, #21).
-    /// - e) booked-Datum >7 Tage verschoben → KEIN Reconcile (Reconciler-Limit),
-    ///   neuer Insert; Limit ist per Test fixiert.
+    /// Bereitet eine Datei für die Vorschau auf, ohne etwas zu speichern.
     /// - Cross-Source (dieselbe Buchung schon aus anderer Quelle auf dem Konto,
     ///   z. B. PDF-Auszug vs. CSV-Export): wird übersprungen und als
     ///   `crossSourceDuplicates` gezählt und angezeigt (#18: nicht still).
@@ -643,23 +532,21 @@ struct ImportPipeline: Sendable {
     func prepare(
         _ file: ImportFile,
         into accountID: UUID,
-        preferredProviderIdentifier: String? = nil,
         importCrossSourceDuplicates: Bool = false
     ) async throws -> PreparedImport {
-        try await prepare(StatementSource(file), into: accountID, preferredProviderIdentifier: preferredProviderIdentifier,
+        try await prepare(StatementSource(file), into: accountID,
                           importCrossSourceDuplicates: importCrossSourceDuplicates)
     }
 
     func prepare(
         _ input: StatementSource,
         into accountID: UUID,
-        preferredProviderIdentifier: String? = nil,
         importCrossSourceDuplicates: Bool = false,
         progress: StatementSource.Progress = { _ in }
     ) async throws -> PreparedImport {
         let file = input.original
         let normalizedFile = input.normalized
-        guard let provider = try await detectProvider(for: input, preferred: preferredProviderIdentifier) else {
+        guard let provider = try await detectProvider(for: input) else {
             throw ImportError.unsupportedFormat(reason: String(localized: "Kein passender Import-Provider gefunden."))
         }
         try Task.checkCancellation()
@@ -687,31 +574,13 @@ struct ImportPipeline: Sendable {
             },
             uniquingKeysWith: { first, _ in first }
         )
-        var existingByExternalKey: [ExternalTransactionKey: Transaction] = [:]
-        for txn in existing {
-            guard let externalID = txn.externalID else { continue }
-            let key = Self.externalKey(
-                accountID: txn.accountID,
-                source: txn.source,
-                currency: txn.amount.currency,
-                externalID: externalID
-            )
-            if existingByExternalKey[key] == nil { existingByExternalKey[key] = txn }
-        }
+        let existingByExternalKey = Self.transactionsByExternalKey(existing)
         var reportedExistingIDs = Set<UUID>()
-        let pendingCandidates = existing.filter {
-            $0.status == .pending && $0.accountID == accountID && $0.source == source
-        }
 
         var knownMerchants = MerchantKeyIndex(try await merchantRepository?.merchants() ?? [])
         var merchantUpserts: [Merchant.ID: Merchant] = [:]
 
-        let rules: [CategoryRule]
-        if let ruleRepository {
-            rules = try await ruleRepository.rules()
-        } else {
-            rules = []
-        }
+        let rules = try await ruleRepository?.rules() ?? []
         let assignableCategoryIDs = try await loadAssignableCategoryIDs()
         let compiledCategoryRules = CategoryRuleEngine().compile(
             rules,
@@ -727,7 +596,7 @@ struct ImportPipeline: Sendable {
         var crossSourceDuplicates: [ImportRowIssue] = []
         var duplicateCount = parseResult.repeatedRowCount
         let reconciler = PendingBookedReconciler()
-        var availablePendingCandidates = pendingCandidates
+        var availablePendingCandidates = existing.filter { $0.status == .pending }
 
         // Dieselbe Buchung aus einer anderen Quelle oder einem anderen
         // Dateiformat (Bankabruf, PDF-Auszug vs. CSV-Export) auf demselben
@@ -784,7 +653,7 @@ struct ImportPipeline: Sendable {
                 balanceAfter: imported.balanceAfter
             )
             let externalKey = transactionID.map {
-                Self.externalKey(accountID: accountID, source: source, currency: imported.amount.currency, externalID: $0)
+                ExternalTransactionKey(accountID: accountID, source: source, currency: imported.amount.currency, externalID: $0)
             }
             // Dieselbe Kennung auf einer anderen Karte ist keine Bestätigung
             // derselben Zahlung und wird nicht still zusammengeführt.
@@ -814,8 +683,7 @@ struct ImportPipeline: Sendable {
                 if let collision = existingByFingerprint[fingerprint], collision.id != corrected.id {
                     throw ImportError.unsupportedFormat(reason: String(localized: "Das korrigierte Buchungsdatum passt zu einer weiteren Transaktion. Bitte prüfe den Auszug."))
                 }
-                mutations.append(ImportMutation(transactionID: corrected.id, kind: .updated,
-                                                previousSnapshot: TransactionSnapshot(transaction: corrected)))
+                mutations.append(.update(of: corrected))
                 corrected.bookedAt = imported.bookedAt
                 corrected.valueDate = imported.valueDate
                 corrected.sourceFingerprint = fingerprint
@@ -851,7 +719,7 @@ struct ImportPipeline: Sendable {
 
             let sameCardReference: Transaction? = {
                 guard currentFormat == .pdf, let reference = draft.externalID, UUID(uuidString: reference) != nil,
-                      let prior = existingByExternalKey[Self.externalKey(accountID: accountID, source: source,
+                      let prior = existingByExternalKey[ExternalTransactionKey(accountID: accountID, source: source,
                           currency: draft.amount.currency, externalID: reference)],
                       !reportedExistingIDs.contains(prior.id),
                       CardStatementMatcher.sameCardReference(draft, prior) else { return nil }
@@ -866,11 +734,7 @@ struct ImportPipeline: Sendable {
                     throw ImportError.unsupportedFormat(reason: String(localized: "Die Transaktions-ID einer gespeicherten Zahlung steht für einen widersprüchlichen Betrag. Prüfe die ID-Spalte und das Zielkonto."))
                 }
                 if isFirstReport, settles || reverses {
-                    mutations.append(ImportMutation(
-                        transactionID: stored.id,
-                        kind: .updated,
-                        previousSnapshot: TransactionSnapshot(transaction: stored)
-                    ))
+                    mutations.append(.update(of: stored))
                     updates.append(Self.booked(target: stored, with: draft))
                     availablePendingCandidates.removeAll { $0.id == stored.id }
                 } else {
@@ -892,11 +756,7 @@ struct ImportPipeline: Sendable {
             if let target = reconciler.findTarget(for: draft, among: availablePendingCandidates,
                                                   requireCompatibleIDs: parseResult.hasStableTransactionIDs) {
                 reportedExistingIDs.insert(target.id)
-                mutations.append(ImportMutation(
-                    transactionID: target.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: target)
-                ))
+                mutations.append(.update(of: target))
                 updates.append(Self.merged(target: target, with: draft))
                 availablePendingCandidates.removeAll { $0.id == target.id }
                 crossSourceCandidates.removeAll { $0.id == target.id }
@@ -905,11 +765,7 @@ struct ImportPipeline: Sendable {
 
             if let walletPending = walletMatcher.matchWalletPending(for: draft, among: crossSourceCandidates) {
                 crossSourceCandidates.removeAll { $0.id == walletPending.id }
-                mutations.append(ImportMutation(
-                    transactionID: walletPending.id,
-                    kind: .updated,
-                    previousSnapshot: TransactionSnapshot(transaction: walletPending)
-                ))
+                mutations.append(.update(of: walletPending))
                 updates.append(Self.adoptedByBank(target: walletPending, with: draft))
                 continue
             }
@@ -924,11 +780,7 @@ struct ImportPipeline: Sendable {
                 // Vorgemerkt vorhanden, jetzt gebucht: Reconciliation statt
                 // Überspringen, sonst bliebe die Buchung ausstehend (#21).
                 if existing.status == .pending && draft.status != .pending {
-                    mutations.append(ImportMutation(
-                        transactionID: existing.id,
-                        kind: .updated,
-                        previousSnapshot: TransactionSnapshot(transaction: existing)
-                    ))
+                    mutations.append(.update(of: existing))
                     var booked = Self.merged(target: existing, with: draft)
                     if existing.source == .openBanking {
                         // Ab jetzt eine Buchung aus der Datei: Der nächste
@@ -966,15 +818,7 @@ struct ImportPipeline: Sendable {
                 foreignFileCurrency = currency
             }
         }
-        var emptinessQuery = TransactionQuery()
-        emptinessQuery.accountIDs = [accountID]
-        var targetAccountIsEmpty = false
-        if foreignFileCurrency != nil {
-            // Eine Zeile genügt für „leer oder nicht".
-            targetAccountIsEmpty = try await transactionRepository.transactionPage(
-                matching: emptinessQuery, sort: .dateDescending, offset: 0, limit: 1
-            ).transactions.isEmpty
-        }
+        let targetAccountIsEmpty = foreignFileCurrency != nil && accountWideExisting.isEmpty
         let accountCurrency = targetAccount?.currency ?? (provider as? GenericCSVProvider)?.fallbackCurrency ?? .eur
         let candidateBalance = targetAccount.flatMap { account in
             StatementBalanceExtractor.closingBalance(in: input.lines, currency: account.currency)
@@ -987,7 +831,6 @@ struct ImportPipeline: Sendable {
         let untrusted = !parseResult.issues.isEmpty
             || input.pages.contains { $0.paginationMismatch || $0.status == .unreadable }
             || reconciliation.contains { $0.needsReview && $0.currency == candidateBalance?.amount.currency }
-            || !parseResult.issues.isEmpty
         let reportedBalance = untrusted ? nil : candidateBalance
         let issues = parseResult.issues.map { issue -> ImportRowIssue in
             guard let page = input.pages.first(where: { page in
@@ -1092,7 +935,6 @@ struct ImportPipeline: Sendable {
             adopted.authorizedAt = target.authorizedAt ?? draft.authorizedAt
         }
         if draft.rawMerchantName != nil { adopted.rawMerchantName = draft.rawMerchantName }
-        if draft.valueDate != nil { adopted.valueDate = draft.valueDate }
         if draft.paymentMethod != nil { adopted.paymentMethod = draft.paymentMethod }
         return adopted
     }
@@ -1117,8 +959,7 @@ struct ImportPipeline: Sendable {
         if let bookedAt = draft.bookedAt { updated.bookedAt = bookedAt }
         if let authorizedAt = draft.authorizedAt { updated.authorizedAt = authorizedAt }
         if let valueDate = draft.valueDate { updated.valueDate = valueDate }
-        if draft.kind != .unknown && target.kind == .unknown { updated.kind = draft.kind }
-        else if target.kind == .unknown { updated.kind = draft.kind }
+        if target.kind == .unknown { updated.kind = draft.kind }
         updated.sourceFingerprint = draft.sourceFingerprint
         if let merchantID = draft.merchantID { updated.merchantID = merchantID }
         if draft.rawDescription != nil { updated.rawDescription = draft.rawDescription }
@@ -1165,7 +1006,7 @@ struct ImportPipeline: Sendable {
         if merchantRepository != nil {
             let resolution = MerchantNormalizer().resolve(
                 rawDescriptor: underlyingMerchant ?? rawDescriptor,
-                index: &knownMerchants
+                index: knownMerchants
             )
             draft.merchantDisplayName = resolution.displayName
             draft.merchantID = resolution.merchantID
@@ -1214,10 +1055,7 @@ struct ImportPipeline: Sendable {
         }
 
         if var batch = prepared.batch, let importBatchRepository {
-            batch.importedCount = prepared.transactions.count
-            batch.updatedCount = prepared.updates.count
             batch.completedAt = Date()
-            batch.mutations = prepared.mutations
 
             try await importBatchRepository.commitImport(
                 batch: batch,
@@ -1233,9 +1071,7 @@ struct ImportPipeline: Sendable {
         // reicht als Suchfenster.
         try await LinkOwnTransfers(transactionRepository: transactionRepository)
             .run(around: (prepared.transactions + prepared.updates).map(\.displayDate))
-        var savedBalance: ReportedBalance?
-        var reportedBalanceSaveFailed = false
-        var warnings: [String] = []
+        var result = prepared.importResultPreview
         if let balance = prepared.reportedBalance, let accountRepository {
             // Nicht fatal: Die Buchungen sind schon gespeichert. Ein älterer
             // Auszug ersetzt keinen neueren Stand. Ein Fehler wird aber
@@ -1243,38 +1079,16 @@ struct ImportPipeline: Sendable {
             do {
                 try await accountRepository.saveReportedBalance(balance, accountID: prepared.targetAccountID)
                 if prepared.reportedBalanceIsNew {
-                    savedBalance = balance
+                    result.savedBalance = balance
                 }
             } catch {
-                reportedBalanceSaveFailed = true
-                warnings.append(ImportResult.reportedBalanceSaveFailedWarning)
+                result.reportedBalanceSaveFailed = true
             }
         }
 
-        let committedDates = (prepared.transactions + prepared.updates).map(\.displayDate)
-        return ImportResult(
-            providerIdentifier: prepared.providerIdentifier,
-            totalRows: prepared.totalRows,
-            importedCount: prepared.transactions.count,
-            updatedCount: prepared.updates.count,
-            duplicateCount: prepared.duplicateCount,
-            failedCount: prepared.failedCount,
-            isExactFileReplay: prepared.isExactFileReplay,
-            crossSourceHintCount: prepared.crossSourceHints.count,
-            crossSourceDuplicateCount: prepared.crossSourceDuplicates.count,
-            savedBalance: savedBalance,
-            cancelledPendingCount: prepared.cancelledPendingCount,
-            resolvedPendingCount: prepared.resolvedPendingCount,
-            earliestTransactionDate: committedDates.min(),
-            latestTransactionDate: committedDates.max(),
-            reportedBalanceSaveFailed: reportedBalanceSaveFailed,
-            warnings: warnings
-        )
+        return result
     }
 
-    /// Baut den source-agnostischen Index für Cross-Source-Hinweise:
-    /// gleicher Account/Tag/Betrag/Währung/Text, aber andere Quelle.
-    /// Gleiche Quelle wird ausgeschlossen (das ist exakter Dedup, kein Hinweis).
     private static func crossSourceIssue(rowIndex: Int, existing: Transaction) -> ImportRowIssue {
         ImportRowIssue(
             rowIndex: rowIndex,
@@ -1316,30 +1130,21 @@ struct ImportPipeline: Sendable {
         )
     }
 
-    private static func externalKey(
-        accountID: UUID,
-        source: TransactionSource,
-        currency: CurrencyCode,
-        externalID: String
-    ) -> ExternalTransactionKey {
-        ExternalTransactionKey(
-            accountID: accountID,
-            source: source,
-            currency: currency,
-            externalID: externalID
+    /// Bei gleicher Kennung gilt die erste Zeile.
+    private static func transactionsByExternalKey(_ transactions: [Transaction]) -> [ExternalTransactionKey: Transaction] {
+        Dictionary(
+            transactions.compactMap { txn in
+                txn.externalID.map {
+                    (ExternalTransactionKey(accountID: txn.accountID, source: txn.source,
+                                            currency: txn.amount.currency, externalID: $0), txn)
+                }
+            },
+            uniquingKeysWith: { first, _ in first }
         )
     }
 
     func detectProvider(
-        for file: ImportFile,
-        preferred preferredIdentifier: String? = nil
-    ) async throws -> (any ImportProvider)? {
-        try await detectProvider(for: StatementSource(file), preferred: preferredIdentifier)
-    }
-
-    func detectProvider(
-        for input: StatementSource,
-        preferred preferredIdentifier: String? = nil
+        for input: StatementSource
     ) async throws -> (any ImportProvider)? {
         func matches(_ provider: any ImportProvider) async throws -> Bool {
             if let generic = provider as? GenericCSVProvider {
@@ -1347,28 +1152,9 @@ struct ImportPipeline: Sendable {
             }
             return try await provider.canHandle(input.normalized)
         }
-        if let preferredIdentifier, let preferred = providers.first(where: { $0.identifier == preferredIdentifier }) {
-            if try await matches(preferred) { return preferred }
-            throw ImportError.unsupportedFormat(
-                reason: String(localized: "Die Datei entspricht nicht dem Format von \(preferred.displayName).")
-            )
-        }
         for provider in providers {
             if try await matches(provider) { return provider }
         }
         return nil
-    }
-
-    static func withNormalizedSpreadsheet(_ file: ImportFile) throws -> ImportFile {
-        try StatementSource(file).normalized
-    }
-
-    func headers(of file: ImportFile) -> [String]? {
-        guard let normalizedFile = try? Self.withNormalizedSpreadsheet(file),
-              let document = try? CSVReader.parse(normalizedFile.data),
-              !document.headers.isEmpty else {
-            return nil
-        }
-        return document.headers
     }
 }

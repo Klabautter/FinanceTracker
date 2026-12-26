@@ -1,15 +1,5 @@
 import Foundation
 
-/// Art einer lokal geplanten Mitteilung (lesend, opt-in, kein Hintergrund-
-/// Sync der Bank ohne Consent).
-enum LocalNotificationKind: String, Sendable, Hashable, CaseIterable {
-    case budgetWarning80
-    case budgetExceeded100
-    case commitmentDueSoon
-    case syncIssue
-    case consentExpiring
-}
-
 /// Rein berechnete, noch nicht übermittelte Mitteilung. Die Übermittlung
 /// (`UNUserNotificationCenter`) liegt an der App-Grenze
 /// (`App/LocalNotificationService`), hier entsteht nur Inhalt + stabile ID.
@@ -17,7 +7,6 @@ enum LocalNotificationKind: String, Sendable, Hashable, CaseIterable {
 /// Zu jedem Anlass gibt es einen Hinweis.
 struct PendingLocalNotification: Sendable, Hashable, Identifiable {
     let id: String
-    let kind: LocalNotificationKind
     let title: String
     let body: String
     /// Zustellzeitpunkt; `nil` = sofort.
@@ -29,11 +18,6 @@ struct PendingLocalNotification: Sendable, Hashable, Identifiable {
 struct NotificationSyncIssue: Sendable, Hashable {
     let connectionID: UUID
     let providerDisplayName: String
-
-    init(connectionID: UUID, providerDisplayName: String) {
-        self.connectionID = connectionID
-        self.providerDisplayName = providerDisplayName
-    }
 }
 
 /// Reine, testbare Scheduler-Regeln (Sendable, kein Singleton):
@@ -46,13 +30,8 @@ struct NotificationSyncIssue: Sendable, Hashable {
 ///   kein Hintergrund-Sync stattfindet (#15 read-only).
 struct NotificationScheduler: Sendable {
     /// Warnschwelle als Decimal (kein Double für Geld-/Schwellenlogik).
-    var budgetWarningFraction: Decimal
-    var commitmentDueWithinDays: Int
-
-    init(budgetWarningFraction: Decimal = Decimal(string: "0.8")!, commitmentDueWithinDays: Int = 3) {
-        self.budgetWarningFraction = budgetWarningFraction
-        self.commitmentDueWithinDays = commitmentDueWithinDays
-    }
+    var budgetWarningFraction = Decimal(string: "0.8")!
+    var commitmentDueWithinDays = 3
 
     func makeNotifications(
         budgetProgresses: [BudgetProgress],
@@ -80,7 +59,6 @@ struct NotificationScheduler: Sendable {
             if progress.spent >= limit {
                 result.append(PendingLocalNotification(
                     id: "budget-exceeded-\(occasion)",
-                    kind: .budgetExceeded100,
                     title: String(localized: "Budget überschritten"),
                     body: String(localized: "„\(name)“ hat das Limit erreicht.")
                 ))
@@ -88,7 +66,6 @@ struct NotificationScheduler: Sendable {
                 let percent = warningPercentLabel
                 result.append(PendingLocalNotification(
                     id: "budget-warning-\(occasion)",
-                    kind: .budgetWarning80,
                     title: String(localized: "Budget fast ausgeschöpft"),
                     body: String(localized: "„\(name)“ ist zu \(percent) ausgeschöpft.")
                 ))
@@ -127,7 +104,6 @@ struct NotificationScheduler: Sendable {
             }
             return PendingLocalNotification(
                 id: "commitment-due-\(commitment.id.uuidString)-\(dayKey(due, calendar: calendar))",
-                kind: .commitmentDueSoon,
                 title: title,
                 body: body,
                 fireDate: fireDate
@@ -141,7 +117,7 @@ struct NotificationScheduler: Sendable {
 
     /// Terminierte Erinnerungen vor dem Ablauf der Bank-Zustimmung: sieben
     /// Tage vorher und am Ablauftag, jeweils um 10 Uhr. Nur künftige
-    /// Termine; ein bereits abgelaufener Zugang läuft über `syncIssue`.
+    /// Termine; ein bereits abgelaufener Zugang läuft über `syncIssues`.
     func consentReminders(
         for connections: [Connection],
         now: Date = Date(),
@@ -161,7 +137,6 @@ struct NotificationScheduler: Sendable {
                       fireDate > now, fireDate < expiry || candidate.days == 0 else { return nil }
                 return PendingLocalNotification(
                     id: "\(Self.consentReminderIDPrefix)\(connection.id.uuidString)-\(dayKey(expiry, calendar: calendar))-\(candidate.days)",
-                    kind: .consentExpiring,
                     title: String(localized: "Bankzugang läuft ab"),
                     body: candidate.body,
                     fireDate: fireDate
@@ -179,7 +154,6 @@ struct NotificationScheduler: Sendable {
     private func syncNotification(for issue: NotificationSyncIssue) -> PendingLocalNotification {
         PendingLocalNotification(
             id: "\(Self.syncIssueIDPrefix)\(issue.connectionID.uuidString)",
-            kind: .syncIssue,
             title: String(localized: "Bank-Sync braucht Aufmerksamkeit"),
             body: String(localized: "„\(issue.providerDisplayName)“ konnte nicht synchronisiert werden. Öffne die App und erneuere den Zugang: ohne deine Zustimmung findet kein Hintergrund-Sync statt.")
         )

@@ -2,11 +2,6 @@ import Foundation
 
 /// Vollständiges Backup (Roadmap #151–153 / WP29): versioniert, ohne
 /// Secrets. Die Wiederherstellung übernimmt BackupRestoreService.
-///
-/// P2 Gruppenanteile (#27/#34): `sharedExpenseShares` ist ein optionales
-/// Feld-Append auf V4, kein Versionsbump nötig, V4-Dateien ohne den Key
-/// bleiben lesbar (`decodeIfPresent` → []). Anteile enthalten nur
-/// Nutzer-Labels/Beträge, keine Secrets (#34).
 struct FinanceTrackerBackup: Codable, Sendable {
     /// V4: P2 Sparziele (Budget.targetAmount/targetDate). V3: Transaction
     /// Collections + Overrides. V4+Shares: optionales
@@ -39,51 +34,9 @@ struct FinanceTrackerBackup: Codable, Sendable {
     /// Connections nur als Metadaten (ohne Secrets: die liegen in der
     /// Keychain, Roadmap #151/#186).
     let connections: [Connection]
+}
 
-    init(
-        formatVersion: Int,
-        exportedAt: Date,
-        accounts: [Account],
-        transactions: [Transaction],
-        annotations: [TransactionAnnotation],
-        transactionCollections: [TransactionCollection],
-        transactionCollectionOverrides: [TransactionCollectionOverride],
-        categories: [Category],
-        rules: [CategoryRule],
-        tags: [Tag],
-        budgets: [Budget],
-        budgetAmountHistory: [BudgetAmountHistory],
-        recurringCommitments: [RecurringCommitment],
-        recurringOccurrences: [RecurringOccurrence],
-        splitLines: [TransactionSplitLine],
-        importBatches: [ImportBatch],
-        sharedExpenseShares: [SharedExpenseShare] = [],
-        attachments: [TransactionAttachment],
-        connections: [Connection],
-        merchants: [Merchant] = []
-    ) {
-        self.formatVersion = formatVersion
-        self.exportedAt = exportedAt
-        self.accounts = accounts
-        self.transactions = transactions
-        self.annotations = annotations
-        self.transactionCollections = transactionCollections
-        self.transactionCollectionOverrides = transactionCollectionOverrides
-        self.categories = categories
-        self.merchants = merchants
-        self.rules = rules
-        self.tags = tags
-        self.budgets = budgets
-        self.budgetAmountHistory = budgetAmountHistory
-        self.recurringCommitments = recurringCommitments
-        self.recurringOccurrences = recurringOccurrences
-        self.splitLines = splitLines
-        self.importBatches = importBatches
-        self.sharedExpenseShares = sharedExpenseShares
-        self.attachments = attachments
-        self.connections = connections
-    }
-
+extension FinanceTrackerBackup {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let sourceVersion = try container.decode(Int.self, forKey: .formatVersion)
@@ -145,30 +98,24 @@ struct FinanceTrackerBackup: Codable, Sendable {
     }
 }
 
-/// WP29: Ein Attachment-Inhalt im Backup-Package.
 struct BackupAttachmentFile: Sendable {
     let relativePath: String
     let data: Data
 }
 
 enum BackupError: Error, Equatable, LocalizedError {
-    case encodingFailed(String)
     case invalidRestore(String)
     case unsupportedFormatVersion(Int)
     case attachmentFileMissing(String)
     /// WP17 (§123): Gesamtgröße der Belege überschreitet die Policy-Grenze,
     /// kontrollierter Fehler statt OOM-Risiko.
     case attachmentBudgetExceeded(totalBytes: Int, limitBytes: Int)
-    case orphanedCollectionOverride(collectionID: UUID)
-    case orphanedTransactionOverride(transactionID: UUID)
     var errorDescription: String? {
         switch self {
-        case .encodingFailed(let reason), .invalidRestore(let reason): reason
+        case .invalidRestore(let reason): reason
         case .unsupportedFormatVersion(let version): String(localized: "Backup-Version \(version) wird nicht unterstützt.")
         case .attachmentFileMissing(let path): String(localized: "Belegdatei fehlt: \(path).")
         case .attachmentBudgetExceeded(let bytes, let limit): String(localized: "Belege sind zu groß (\(bytes / 1024 / 1024) MB; Grenze \(limit / 1024 / 1024) MB).")
-        case .orphanedCollectionOverride: String(localized: "Sammlungszuordnung ohne zugehörige Sammlung.")
-        case .orphanedTransactionOverride: String(localized: "Sammlungszuordnung ohne zugehörige Transaktion.")
         }
     }
 
@@ -177,16 +124,9 @@ enum BackupError: Error, Equatable, LocalizedError {
 /// WP30: Backup-Aufbau läuft OFF-MAIN (Repository-Loads sind actor-
 /// gekapselt, Encoding/Package-Bau detached). MainActor sieht nur den
 /// UI-Progress.
-///
-/// P2 Streaming: Transaktionen werden batched über `transactionPage`
-/// geladen (DB-Paging statt Voll-Hydration). Domain-API unverändert:
-/// nur der Export-Pfad nutzt Paging. Kleine Tabellen laden weiter direkt.
 enum BackupService {
     /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
-
-    /// Batch-Größe für den Transaktions-Paging-Pfad.
-    static let transactionPageSize = 1000
 
     /// - Parameter validate: Nur Tests schalten die Prüfung ab, um gezielt
     ///   ungültige Backups für die Restore-Prüfung zu bauen.
@@ -208,21 +148,18 @@ enum BackupService {
         async let batchesTask = dependencies.importBatchRepository.batches()
         async let connectionsTask = dependencies.connectionRepository.connections()
         async let attachmentsTask = dependencies.transactionAttachmentRepository.allAttachments()
-
-        // Batched Transaktions-Load (kein loadAllTransactions).
-        let transactions = try await pagedAllTransactions(
-            repository: dependencies.transactionRepository
-        )
+        async let transactionsTask = dependencies.transactionRepository.transactions(matching: TransactionQuery())
 
         let backup = FinanceTrackerBackup(
             formatVersion: FinanceTrackerBackup.formatVersion,
             exportedAt: Date(),
             accounts: try await accountsTask,
-            transactions: transactions,
+            transactions: try await transactionsTask,
             annotations: try await annotationsTask,
             transactionCollections: try await collectionsTask,
             transactionCollectionOverrides: try await overridesTask,
             categories: try await categoriesTask,
+            merchants: try await merchantsTask,
             rules: try await rulesTask,
             tags: try await tagsTask,
             budgets: try await budgetsTask,
@@ -240,8 +177,7 @@ enum BackupService {
                 var exported = connection
                 exported.providerConnectionID = nil
                 return exported
-            },
-            merchants: try await merchantsTask
+            }
         )
         // Dieselbe Prüfung wie beim Wiederherstellen: ein Backup, das sich
         // nicht wiederherstellen ließe, wird gar nicht erst geschrieben.
@@ -251,40 +187,6 @@ enum BackupService {
             throw BackupExportError.notRestorable(reason: error.localizedDescription)
         }
         return backup
-    }
-
-    /// Batched Voll-Load über existierendes Paging (fetchOffset/fetchLimit).
-    /// Reihenfolge: Store-Sortierung (dateDescending); für das Backup
-    /// irrelevant (Decode bewahrt keine Ordnungsgarantie), Vollständigkeit
-    /// zählt. Kein API-Bruch: nutzt nur die bestehende Domain-Methode.
-    nonisolated static func pagedAllTransactions(
-        repository: any TransactionRepository,
-        pageSize: Int = BackupService.transactionPageSize
-    ) async throws -> [Transaction] {
-        var all: [Transaction] = []
-        var seen = Set<UUID>()
-        var offset = 0
-        while true {
-            let page = try await repository.transactionPage(
-                matching: TransactionQuery(),
-                sort: .dateDescending,
-                offset: offset,
-                limit: pageSize
-            )
-            for transaction in page.transactions where seen.insert(transaction.id).inserted {
-                all.append(transaction)
-            }
-            if !page.hasMore || page.transactions.isEmpty { break }
-            offset += page.transactions.count
-        }
-        // Ändert sich der Bestand während des Pagings (z. B. Bankabruf),
-        // können Zeilen über Seitengrenzen rutschen. Dann einmal komplett
-        // laden statt ein lückenhaftes Backup zu schreiben.
-        let total = try await repository.transactions(matching: TransactionQuery())
-        if total.count != all.count || Set(total.map(\.id)) != seen {
-            return total
-        }
-        return all
     }
 
     /// WP29 (§201): Vollständiges Backup als `.ftbackup`-Package (ZIP) mit
@@ -324,11 +226,9 @@ enum BackupService {
             }.value
         }
 
-        // WP30: Datei-IO off-main, Attachment-Bytes parallel lesen; eine
-        // fehlende Datei schlägt kontrolliert fehl (§17/§18).
         let baseDirectory = try attachmentsBaseDirectory ?? AttachmentService.defaultBaseDirectory()
 
-        // WP17 (§123): Gesamtgröße VOR dem RAM-Load bestimmen.
+        // Gesamtgröße VOR dem RAM-Load bestimmen.
         let totalBytes = try await Task.detached(priority: .userInitiated) {
             try Self.totalAttachmentBytes(
                 attachments: backup.attachments,
@@ -345,8 +245,6 @@ enum BackupService {
         let attachmentFiles: [BackupAttachmentFile] = try await Task.detached(priority: .userInitiated) {
             let service = AttachmentService(attachmentsBaseDirectory: baseDirectory)
             return try backup.attachments.map { attachment in
-                // WP30: IO-Fehler werden auf den kontrollierten Domain-Fehler
-                // gemappt (§17/§18, nicht still schlucken, nicht durchlassen).
                 let data: Data
                 do {
                     data = try service.data(forRelativePath: attachment.localRelativePath)
@@ -414,11 +312,7 @@ enum BackupService {
         attachmentFiles: [BackupAttachmentFile],
         appVersion: String
     ) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-
-        let dataJSON = try encoder.encode(backup)
+        let dataJSON = try encode(backup)
 
         struct Manifest: Codable {
             let formatVersion: Int
@@ -432,7 +326,7 @@ enum BackupService {
             exportedAt: backup.exportedAt,
             attachmentCount: attachmentFiles.count
         )
-        let manifestJSON = try encoder.encode(manifest)
+        let manifestJSON = try encode(manifest)
 
         var entries: [BackupArchiveWriter.Entry] = [
             .init(name: "manifest.json", data: manifestJSON),
@@ -447,52 +341,17 @@ enum BackupService {
         return try BackupArchiveWriter.archive(entries: entries)
     }
 
-    nonisolated static func encode(_ backup: FinanceTrackerBackup) throws -> Data {
+    nonisolated static func encode(_ value: some Encodable) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(backup)
+        return try encoder.encode(value)
     }
 
     nonisolated static func decode(_ data: Data) throws -> FinanceTrackerBackup {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(FinanceTrackerBackup.self, from: data)
-        guard backup.formatVersion == FinanceTrackerBackup.formatVersion else {
-            throw BackupError.unsupportedFormatVersion(backup.formatVersion)
-        }
-        return backup
-    }
-
-    /// Liest den versionierten Datenbestand aus einem `.ftbackup`-Archiv.
-    /// Persistentes Restore bleibt eine separate Orchestrierung; hier werden
-    /// Archiv und Datenmodell strikt validiert und ältere Formate migriert.
-    nonisolated static func decodePackage(_ data: Data) throws -> FinanceTrackerBackup {
-        let archive = try ZipArchiveReader(data: data, maxArchiveBytes: BackupRestoreService.maxArchiveBytes, maxEntryBytes: BackupRestoreService.maxArchiveBytes, verifyChecksums: true)
-        return try decode(archive.extractEntry("data.json"))
-    }
-
-    /// Importiert ausschließlich Transaction Collections und Overrides als
-    /// Merge. Ein vollständiges Backup-Restore bleibt eine eigene Operation.
-    nonisolated static func importTransactionCollections(
-        from backup: FinanceTrackerBackup,
-        dependencies: Dependencies
-    ) async throws {
-        let collectionIDs = Set(backup.transactionCollections.map(\.id))
-        let transactionIDs = Set(backup.transactions.map(\.id))
-        for override in backup.transactionCollectionOverrides {
-            guard collectionIDs.contains(override.collectionID) else {
-                throw BackupError.orphanedCollectionOverride(collectionID: override.collectionID)
-            }
-            guard transactionIDs.contains(override.transactionID) else {
-                throw BackupError.orphanedTransactionOverride(transactionID: override.transactionID)
-            }
-        }
-
-        try await dependencies.transactionCollectionRepository.upsert(backup.transactionCollections)
-        try await dependencies.transactionCollectionOverrideRepository.upsert(
-            backup.transactionCollectionOverrides
-        )
+        return try decoder.decode(FinanceTrackerBackup.self, from: data)
     }
 
     private static var appVersion: String {

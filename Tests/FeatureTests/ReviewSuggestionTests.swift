@@ -46,42 +46,6 @@ struct ReviewSuggestionTests {
         return (dependencies, food)
     }
 
-    @Test("Offene Händler-Buchungen bekommen einen Vorschlag")
-    func suggestionsAppear() async throws {
-        let (dependencies, food) = try await seed()
-        let model = ReviewQueueModel(dependencies: dependencies)
-        await model.load()
-
-        #expect(model.entries(for: .categorize).count == 2)
-        #expect(model.suggestions.count == 2)
-        for entry in model.entries(for: .categorize) {
-            let suggestion = try #require(model.suggestionCategory(for: entry))
-            #expect(suggestion.0.id == food.id)
-            #expect(suggestion.1 == 3)
-        }
-        #expect(model.suggestedCategorizeEntries.count == 2)
-    }
-
-    @Test("Alle Vorschläge übernehmen mit Händler-Scope räumt ab und merkt die Regel")
-    func acceptAllClearsAndRemembers() async throws {
-        let (dependencies, food) = try await seed()
-        let model = ReviewQueueModel(dependencies: dependencies)
-        await model.load()
-        #expect(model.suggestedCategorizeEntries.count == 2)
-
-        await model.acceptAllSuggestions(scope: .merchant)
-
-        #expect(model.entries(for: .categorize).isEmpty)
-        let rules = try await dependencies.ruleRepository.rules()
-        #expect(rules.contains { $0.origin == .user && $0.categoryID == food.id })
-
-        var query = TransactionQuery()
-        query.searchText = "REWE"
-        let stored = try await dependencies.transactionRepository.transactions(matching: query)
-        #expect(stored.count == 5)
-        #expect(stored.allSatisfy { $0.categoryID == food.id })
-    }
-
     @Test("Standard: Einzelner Vorschlag gilt nur für diese Buchung, ohne Regel")
     func acceptSingleOnlyTouchesTransaction() async throws {
         let (dependencies, food) = try await seed()

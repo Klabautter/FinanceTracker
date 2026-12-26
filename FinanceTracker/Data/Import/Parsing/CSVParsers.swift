@@ -1,7 +1,6 @@
 import Foundation
 
 enum CSVDateParser {
-    private static let posix = Locale(identifier: "en_US_POSIX")
     private static let utc = TimeZone(identifier: "UTC")
 
     private static let formatterBox = DateFormatterBox()
@@ -61,6 +60,11 @@ enum CSVDateParser {
             return date
         }
         return parseWithMonthName(value)
+    }
+
+    /// Tag zuerst oder, mit Schrägstrich, auch Monat zuerst.
+    static func isDate(_ text: String) -> Bool {
+        parse(text) != nil || (text.contains("/") && parse(text, monthFirst: true) != nil)
     }
 
     struct Order: Sendable {
@@ -399,31 +403,21 @@ final class DateFormatterBox: @unchecked Sendable {
 
     init() {
         let formats = [
-            "dd.MM.yyyy",
             "dd.MM.yyyy HH:mm",
             "dd.MM.yyyy HH:mm:ss",
-            "yyyy-MM-dd",
             "yyyy-MM-dd HH:mm",
             "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd HH:mm:ss 'UTC'",
             "yyyy-MM-dd HH:mm:ss 'GMT'",
-            "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "d/M/yyyy HH:mm:ss",
+            "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss", "d/M/yyyy HH:mm:ss",
             "yyyyMMdd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "dd-MM-yyyy HH:mm:ss",
-            "dd.MM.yy",
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd'T'HH:mm:ss.SSS",
-            "dd.MM.yyyy, HH:mm",
-            "dd-MM-yyyy",
-            "yyyy/MM/dd",
-            // Tag und Monat ohne führende Null („1.9.2026").
-            "d.M.yyyy",
-            "d.M.yy",
-            "d/M/yyyy"
+            "dd.MM.yyyy, HH:mm"
         ]
         dateFormatters = Self.makeFormatters(formats)
         monthFirstFormatters = Self.makeFormatters([
-            "MM/dd/yyyy", "M/d/yyyy", "MM/dd/yy", "M/d/yy",
-            "MM/dd/yyyy HH:mm", "MM/dd/yyyy HH:mm:ss", "MM-dd-yyyy"
+            "MM/dd/yyyy HH:mm", "MM/dd/yyyy HH:mm:ss"
         ])
 
         iso8601 = ISO8601DateFormatter()
@@ -441,20 +435,7 @@ final class DateFormatterBox: @unchecked Sendable {
             formatter.locale = posix
             formatter.timeZone = utc
             formatter.isLenient = false
-            if format.contains("yy") && !format.contains("yyyy") {
-                formatter.twoDigitStartDate = Self.referenceDate
-            }
             return formatter
         }
     }
-
-    private static let referenceDate: Date = {
-        var components = DateComponents()
-        components.year = 2000
-        components.month = 1
-        components.day = 1
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 0)
-    }()
 }

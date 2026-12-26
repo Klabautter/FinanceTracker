@@ -51,10 +51,6 @@ private struct FailingSplitRepository: TransactionSplitRepository {
         throw InjectedRepositoryFailure.read
     }
 
-    func upsert(_ lines: [TransactionSplitLine]) async throws {
-        try await base.upsert(lines)
-    }
-
     func replaceAll(parentTransactionID: UUID, with lines: [TransactionSplitLine]) async throws {
         try await base.replaceAll(parentTransactionID: parentTransactionID, with: lines)
     }
@@ -69,8 +65,7 @@ private struct FailingSplitRepository: TransactionSplitRepository {
 struct AnalyticsDataQualityTests {
     @Test("Analytics meldet Split-Read-Fehler statt einer unvollständigen Summe")
     func analyticsSplitReadFailureDoesNotProduceSnapshot() async throws {
-        let (store, baseDependencies) = try await populatedDependencies()
-        _ = store
+        let baseDependencies = try await populatedDependencies()
         let dependencies = replacing(
             baseDependencies,
             splitRepository: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
@@ -82,13 +77,12 @@ struct AnalyticsDataQualityTests {
         #expect(model.loadState.failureMessage != nil)
         #expect(model.snapshot == nil)
         #expect(model.previousSnapshot == nil)
-        #expect(model.isLoading == false)
+        #expect(model.loadState.isLoading == false)
     }
 
     @Test("Analytics meldet Annotation-Read-Fehler statt Rohdaten als gültig auszugeben")
     func analyticsAnnotationReadFailureDoesNotProduceSnapshot() async throws {
-        let (store, baseDependencies) = try await populatedDependencies()
-        _ = store
+        let baseDependencies = try await populatedDependencies()
         let dependencies = replacing(
             baseDependencies,
             annotationRepository: FailingAnnotationRepository(base: baseDependencies.transactionAnnotationRepository)
@@ -99,13 +93,12 @@ struct AnalyticsDataQualityTests {
 
         #expect(model.loadState.failureMessage != nil)
         #expect(model.snapshot == nil)
-        #expect(model.isLoading == false)
+        #expect(model.loadState.isLoading == false)
     }
 
     @Test("Dashboard meldet Split-Read-Fehler statt einer falschen Nullsumme")
     func dashboardSplitReadFailureDoesNotProduceSnapshot() async throws {
-        let (store, baseDependencies) = try await populatedDependencies()
-        _ = store
+        let baseDependencies = try await populatedDependencies()
         let dependencies = replacing(
             baseDependencies,
             splitRepository: FailingSplitRepository(base: baseDependencies.transactionSplitRepository)
@@ -116,10 +109,10 @@ struct AnalyticsDataQualityTests {
 
         #expect(model.loadState.failureMessage != nil)
         #expect(model.snapshot == nil)
-        #expect(model.isLoading == false)
+        #expect(model.loadState.isLoading == false)
     }
 
-    private func populatedDependencies() async throws -> (SwiftDataStore, AppDependencies) {
+    private func populatedDependencies() async throws -> AppDependencies {
         let store = try SwiftDataStore(inMemory: true)
         let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
@@ -134,7 +127,7 @@ struct AnalyticsDataQualityTests {
             rawDescription: "Fehlertest"
         )
         try await dependencies.transactionRepository.upsert([transaction])
-        return (store, dependencies)
+        return dependencies
     }
 
     private func replacing(

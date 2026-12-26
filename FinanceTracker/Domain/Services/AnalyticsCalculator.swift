@@ -180,16 +180,6 @@ struct AnalyticsCalculator: Sendable {
         return result
     }
 
-    /// Parent IDs represented by a category breakdown, with the same FX,
-    /// status and split semantics as the overview.
-    func transactionIDsContributing(
-        to categoryIDs: Set<UUID?>,
-        transactions: [Transaction],
-        splitLines: [TransactionSplitLine] = []
-    ) -> Set<UUID> {
-        Set(spendingRowsContributing(to: categoryIDs, transactions: transactions, splitLines: splitLines).map(\.id))
-    }
-
     /// Display-ready net spending rows in base currency. Split shares retain
     /// their exact portion; refunds and cashback deduct from purchases.
     func spendingRowsContributing(
@@ -280,7 +270,7 @@ struct AnalyticsCalculator: Sendable {
         )
         let conversion = convertingToBase(relevantTransactions(scoped))
         let relevant = conversion.transactions
-        let breakdownSource = expandingSplits(
+        let expenses = expandingSplits(
             relevant,
             splitLines: splitLines,
             ratesByTransactionID: conversion.ratesByTransactionID
@@ -315,8 +305,6 @@ struct AnalyticsCalculator: Sendable {
                 break
             }
         }
-
-        let expenses = breakdownSource
 
         let namesByID = Dictionary(
             categories.map { ($0.id, $0.name) },

@@ -1,12 +1,10 @@
 
 *.dSYM
-*.dSYM.zip
 *.ipa
 *.xcuserstate
 *.zip
 .DS_Store
 .build/
-Archiv.zip
 DerivedData/
 FinanceTracker.xcodeproj/
 build/
@@ -26,3 +24,4 @@ Tests/Fixtures/universal/
 Tests/ImportTests/BalanceStatementTextTests.swift
 Tests/ImportTests/StatementControlTests.swift
 Tests/ImportTests/UniversalStatementTests.swift
+__pycache__/

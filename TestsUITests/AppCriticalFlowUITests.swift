@@ -1,20 +1,14 @@
 import XCTest
-import AppKit
 
 /// Kritische Navigation-Flows mit strikten Assertions.
 ///
-/// Regel (Roadmap WP2): Pflicht-UI darf nicht still übersprungen werden.
-/// Normale Flows lesen den Live-Store mit der eingerichteten
-/// Enable-Banking-Mock-Verbindung. Nur künstliche Zustände sind isoliert:
+/// Pflicht-UI darf nicht still übersprungen werden. Direkt aus Xcode
+/// gestartet lesen die Flows den Live-Store mit der eingerichteten
+/// Enable-Banking-Mock-Verbindung; über `Scripts/mac-ui-tests.sh` laufen sie
+/// mit der isolierten Screenshot-Demo. Künstliche Zustände sind immer isoliert:
 /// - `-ui-testing-empty` → garantiert leere Datenbank
 /// - `-ui-testing-error-storage` → simulierter Storage-Fehler
-///
-/// Wichtig: Der Debug-Build läuft ohne App Sandbox (siehe project.yml).
-/// Der Start erfolgt über LaunchServices, direkte Binary-Launches erhalten
-/// unter macOS 26 nicht zuverlässig ein SwiftUI-Fenster.
 final class AppCriticalFlowUITests: XCTestCase {
-
-    private static let bundleID = UITestLaunch.bundleID
 
     private var app: XCUIApplication!
 
@@ -34,51 +28,10 @@ final class AppCriticalFlowUITests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// Scroll-Wheel-Event an Bildschirmkoordinate (zuverlässiger Scroll).
-    private func scrollWheel(at point: CGPoint, lines: Int) {
-        for _ in 0..<max(1, lines / 3) {
-            let event = CGEvent(
-                scrollWheelEvent2Source: nil,
-                units: .line,
-                wheelCount: 1,
-                wheel1: Int32(-3),
-                wheel2: 0,
-                wheel3: 0
-            )
-            event?.location = point
-            event?.post(tap: .cghidEventTap)
-            usleep(120_000)
-        }
-    }
-
-    /// Startet die App über den nativen XCUITest-Launch.
-    ///
-    /// Der Debug-Build läuft ohne App Sandbox (siehe project.yml), sodass der
-    /// Standard-Launch unter macOS 26 ein SwiftUI-Fenster präsentiert.
-    /// `launchArguments` übergibt die deterministischen Launch-States
-    /// zuverlässig an den App-Prozess, im Gegensatz zu `open --args` +
-    /// Attach, bei dem LaunchServices eine Instanz ohne Arguments starten
-    /// kann (Race zwischen forceTerminate und open).
     @MainActor
     @discardableResult
     private func launchApp(arguments: [String] = []) -> XCUIApplication {
-        // Die installierte App (echte Daten) teilt die App-Kennung: nie
-        // beenden, sondern klar abbrechen. Nur Debug-Instanzen beenden.
-        let installedIsRunning = NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier == Self.bundleID && $0.bundleURL?.path.hasPrefix("/Applications/") == true
-        }
-        if installedIsRunning {
-            XCTFail("Die installierte FinanceTracker-App läuft. Bitte zuerst beenden, dann die UI-Tests starten.")
-        }
-        for running in NSWorkspace.shared.runningApplications
-        where running.bundleIdentifier == Self.bundleID && running.bundleURL?.path.hasPrefix("/Applications/") != true {
-            running.forceTerminate()
-        }
-        let killDeadline = Date().addingTimeInterval(10)
-        while Date() < killDeadline,
-              NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == Self.bundleID }) {
-            Thread.sleep(forTimeInterval: 0.2)
-        }
+        UITestLaunch.quitDebugInstances()
 
         let app = UITestLaunch.application()
         app.launchArguments = arguments
@@ -105,12 +58,6 @@ final class AppCriticalFlowUITests: XCTestCase {
             return
         }
         UITestLaunch.selectSidebarItem(item, in: app)
-    }
-
-    /// Verwaltungsseiten sind direkte Ziele in der Sidebar.
-    @MainActor
-    private func openManagementSection(_ app: XCUIApplication, _ title: String) {
-        openSection(app, title == "Kategorien" ? "Kategorien & Regeln" : title)
     }
 
     @MainActor
@@ -189,22 +136,6 @@ final class AppCriticalFlowUITests: XCTestCase {
     // MARK: - Add Data Source Flows
 
     @MainActor
-    func testAddDataSourceSheetShowsCompleteSourcePicker() {
-        let app = launchApp()
-        openSection(app, "Konten & Verbindungen")
-
-        openAddDataSourceSheet(app)
-
-        // Konsolidierter Picker: Kartenexporte laufen über die
-        // Auto-Erkennung von „Datei importieren", es gibt keine eigenen
-        // Provider-Einträge.
-        assertExists(app.buttons["data-source-bank"], "Eintrag Bankkonto")
-        assertExists(app.buttons["data-source-file"], "Eintrag CSV/Excel")
-
-        closeAddDataSourceSheet(app)
-    }
-
-    @MainActor
     func testAddDataSourceBankFlowNavigatesForwardAndBack() {
         let app = launchApp()
         openSection(app, "Konten & Verbindungen")
@@ -234,52 +165,20 @@ final class AppCriticalFlowUITests: XCTestCase {
         closeAddDataSourceSheet(app)
     }
 
-    @MainActor
-    func testAddDataSourceCSVFlowOpensAndCloses() {
-        let app = launchApp()
-        openSection(app, "Konten & Verbindungen")
-
-        openAddDataSourceSheet(app)
-        tapButton(app, "data-source-file")
-
-        assertExists(
-            app.buttons["import-choose-file"],
-            "Import-Bildschirm mit Datei-Auswahl"
-        )
-        closeAddDataSourceSheetViaDone(app)
-    }
-
     // MARK: - Transactions
 
     @MainActor
-    func testTransactionsDetailAndBack() {
+    func testTransactionDetailOpens() {
         let app = launchApp()
         openSection(app, "Transaktionen")
 
-        // macOS 26 exponiert SwiftUI-Table-Zeilen nicht als tableRows
-        // wir klicken per Koordinate auf den Händler-Text der ersten Zeile
-        // (sichere Spalte ohne Menü/Pill-Interaktion).
+        // macOS 26 exponiert SwiftUI-Table-Zeilen nicht als tableRows:
+        // Doppelklick per Koordinate auf den Händler-Text der ersten Zeile.
         let merchantText = firstTransactionRowAnchor(app)
-        guard merchantText.waitForExistence(timeout: 20) else {
-            XCTFail("Keine Tabellenzeile (Händler-Text) gefunden. Elementbaum:\n\(app.debugDescription.prefix(15000))")
-            return
-        }
-        let rowFrame = merchantText.frame
-        guard rowFrame.midX.isFinite, rowFrame.midY.isFinite, !rowFrame.isEmpty else {
-            XCTFail("Händler-Text liefert keinen gültigen Frame.")
-            return
-        }
-        let winFrameTxn = app.windows.firstMatch.frame
-        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: rowFrame.midX - winFrameTxn.minX, dy: rowFrame.midY - winFrameTxn.minY))
-            .doubleClick()
+        assertExists(merchantText, "Händler-Text der ersten Tabellenzeile", timeout: 20)
+        merchantText.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
 
-        // macOS zeigt das Detail im Inspector (Doppelklick → Detail rechts).
-        let detailSection = app.descendants(matching: .any)["transaction-detail-content"].firstMatch
-        guard detailSection.waitForExistence(timeout: 10) else {
-            XCTFail("Transaction Detail im Inspector nicht gefunden. Elementbaum:\n\(app.debugDescription.prefix(15000))")
-            return
-        }
+        assertExists(app.descendants(matching: .any)["transaction-detail-content"].firstMatch, "Transaktionsdetail im Inspector", timeout: 10)
     }
 
     // MARK: - Dashboard
@@ -352,7 +251,7 @@ final class AppCriticalFlowUITests: XCTestCase {
     @MainActor
     func testCategoriesScreenLoads() {
         let app = launchApp()
-        openManagementSection(app, "Kategorien")
+        openSection(app, "Kategorien & Regeln")
 
         assertExists(app.descendants(matching: .any)["screen-ready-categories"].firstMatch, "Kategorien", timeout: 20)
 
@@ -389,7 +288,7 @@ final class AppCriticalFlowUITests: XCTestCase {
             )
         }
 
-        openManagementSection(app, "Kategorien")
+        openSection(app, "Kategorien & Regeln")
         assertExists(
             app.descendants(matching: .any)["screen-ready-categories"].firstMatch,
             "Kategorien & Regeln",
@@ -425,13 +324,6 @@ final class AppCriticalFlowUITests: XCTestCase {
         let cancelButton = app.buttons["Abbrechen"].firstMatch
         assertExists(cancelButton, "Abbrechen im Add-Data-Source-Sheet")
         cancelButton.click()
-    }
-
-    @MainActor
-    private func closeAddDataSourceSheetViaDone(_ app: XCUIApplication) {
-        let doneButton = app.buttons["import-close"].firstMatch
-        assertExists(doneButton, "Schließen im Import-Flow")
-        doneButton.click()
     }
 
     @MainActor

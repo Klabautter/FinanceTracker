@@ -33,7 +33,7 @@ struct TransactionSplitEditingTests {
         let kept = TransactionSplitLine(parentTransactionID: transaction.id, amount: 60, note: "Alt")
         let removed = TransactionSplitLine(parentTransactionID: transaction.id, amount: 40, note: "Weg")
         try await dependencies.transactionRepository.upsert([transaction])
-        try await dependencies.transactionSplitRepository.upsert([kept, removed])
+        try await dependencies.transactionSplitRepository.replaceAll([kept, removed])
 
         let updatedKept = TransactionSplitLine(id: kept.id, parentTransactionID: transaction.id, amount: 70, note: "Neu")
         let added = TransactionSplitLine(parentTransactionID: transaction.id, amount: 30, note: "Dazu")

@@ -1,17 +1,11 @@
 import Foundation
 
-/// WP8: EINZIGE Periodenquelle für Budgets.
+/// EINZIGE Periodenquelle für Budgets (Übersicht, Detail, Projektion).
 ///
-/// Unterstützt `calendarMonth(startDay:)` und `salaryCycle(incomeID:)`.
-/// Consumer: Budget Overview (BudgetsModel), Budget Detail, Projection,
-/// alle nutzen denselben Resolver statt lokaler Monats-Mathe.
-///
-/// Fehler-Semantik (§71): Ein Salary-Cycle-Budget ohne auffindbares
-/// Income-Commitment oder mit weniger als zwei Zahlungen wirft einen
-/// kontrollierten Domain-Error, kein stiller Kalendermonat-Fallback im
-/// Resolver. Produktpolicy (dokumentiert): BudgetsModel rechnet solche
-/// Budgets im Kalendermonat weiter, damit die Übersicht keine Daten
-/// verliert; der Zustand ist über `salaryCycleUnavailable` sichtbar.
+/// Ein Salary-Cycle-Budget ohne auffindbares Income-Commitment oder ohne
+/// Zahlung wirft einen kontrollierten Domain-Error, kein stiller Fallback im
+/// Resolver. `LoadBudgetProgresses` rechnet solche Budgets im Kalendermonat
+/// weiter und meldet sie über `salaryCycleFallbackBudgetIDs`.
 enum BudgetPeriodResolverError: Error, Equatable {
     case missingSalaryCommitment(incomeID: UUID)
     case insufficientSalaryHistory(incomeID: UUID)
@@ -43,32 +37,6 @@ struct BudgetPeriodResolver: Sendable {
                 transactions: transactions
             )
         }
-    }
-
-    /// Direkt vorheriges Intervall derselben Policy.
-    func previousInterval(
-        for budget: Budget,
-        containing date: Date,
-        calendar: Calendar,
-        recurringCommitments: [RecurringCommitment] = [],
-        transactions: [Transaction] = []
-    ) throws -> DateInterval {
-        let current = try interval(
-            for: budget,
-            containing: date,
-            calendar: calendar,
-            recurringCommitments: recurringCommitments,
-            transactions: transactions
-        )
-        // Einen Tag vor dem aktuellen Intervallbeginn → das Vor-Intervall.
-        let before = current.start.addingTimeInterval(-1)
-        return try interval(
-            for: budget,
-            containing: before,
-            calendar: calendar,
-            recurringCommitments: recurringCommitments,
-            transactions: transactions
-        )
     }
 
     /// Verstrichene Tage (inkl. heute) und Gesamtdauer des Intervalls.

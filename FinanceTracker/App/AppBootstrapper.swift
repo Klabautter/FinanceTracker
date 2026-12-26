@@ -7,11 +7,6 @@ enum AppBootstrapError: Error {
     case storageUnavailable
 }
 
-/// Simulierter Storage-Fehler für den Launch State `-ui-testing-error-storage`.
-enum AppBootstrapSimulatedError: Error {
-    case simulatedStorageFailure
-}
-
 @MainActor
 @Observable
 final class AppBootstrapper {
@@ -30,7 +25,7 @@ final class AppBootstrapper {
 
     init(factory: @escaping @Sendable () throws -> AppDependencies = {
         if AppLaunchEnvironment.live.isUITestingStorageErrorMode {
-            throw AppBootstrapSimulatedError.simulatedStorageFailure
+            throw AppBootstrapError.storageUnavailable
         }
         return try AppDependencies.live()
     }) {

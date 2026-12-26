@@ -5,13 +5,13 @@ import Testing
 
 @Suite("TrustExport")
 struct TrustExportTests {
-    @Test("CSV: Header, Reihenfolge, Escaping von Komma/Quotes/Newline")
+    @Test("CSV: Escaping von Komma/Quotes/Newline")
     func csvEscapingAndContent() {
         let account = Account(name: "Giro \"Premium\", Plus", type: .checking, currency: .eur, source: .demo)
         let category = Category(name: "Lebensmittel", systemIconName: "cart")
         let tag = Tag(name: "Urlaub, 2026", colorToken: .blue)
 
-        var txn = Transaction(
+        let txn = Transaction(
             accountID: account.id,
             source: .demo,
             externalID: "csv-1",
@@ -30,18 +30,11 @@ struct TrustExportTests {
         )
 
         let exporter = TransactionsCSVExporter(input: .init(
-            transactions: [txn],
             accounts: [account],
             categories: [category],
             tags: [tag]
         ))
-        let csv = exporter.makeCSV(transactions: [txn])
-
-        // Header
-        #expect(csv.hasPrefix(TransactionsCSVExporter.header.joined(separator: ",")))
-
-        // Zeilenende CRLF (RFC 4180)
-        #expect(csv.contains("\r\n"))
+        let csv = exporter.csvRow(for: txn, isoFormatter: TransactionsCSVExporter.dayFormatter())
 
         // Escaping: Komma/Quote/Zeilenumbuch im Merchant → gequotetes Feld
         #expect(csv.contains("\"REWE, \"\"Sonderangebot\"\"\nZeile 2\""))
@@ -58,7 +51,7 @@ struct TrustExportTests {
 
     @Test("Backup: Roundtrip encode/decode erhält alle Daten, Version erzwungen")
     func backupRoundtrip() async throws {
-        let dependencies = try await {
+        let dependencies = try {
             let store = try SwiftDataStore(inMemory: true)
             return AppDependencies.make(container: store.container, baseCurrency: .eur)
         }()
@@ -99,7 +92,7 @@ struct TrustExportTests {
         let data = try BackupService.encode(backup)
         let decoded = try BackupService.decode(data)
 
-        #expect(decoded.formatVersion == FinanceTrackerBackup.formatVersion) // WP29: v2
+        #expect(decoded.formatVersion == FinanceTrackerBackup.formatVersion)
         #expect(decoded.transactions.count == 1)
         #expect(decoded.transactions.first?.externalID == "bk-1")
         #expect(decoded.accounts.first?.name == "Giro")

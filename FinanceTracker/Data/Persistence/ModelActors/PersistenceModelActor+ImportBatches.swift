@@ -1,7 +1,6 @@
 import Foundation
 @preconcurrency import SwiftData
 
-/// Teil von `PersistenceModelActor` (nach Thema aufgeteilt, Roadmap 7.3).
 extension PersistenceModelActor {
     func commitImportBatch(
         batch: ImportBatch,
@@ -37,9 +36,9 @@ extension PersistenceModelActor {
                 predicate: #Predicate { $0.id == batchID }
             )
             if let existingBatch = try modelContext.fetch(batchDescriptor).first {
-                existingBatch.update(from: batch)
+                try existingBatch.update(from: batch)
             } else {
-                modelContext.insert(SDImportBatchEntity(from: batch))
+                modelContext.insert(try SDImportBatchEntity(from: batch))
             }
 
             // Transaktionen, Suchindex, Tag-Join-Index und ImportBatch sind

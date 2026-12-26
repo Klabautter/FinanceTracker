@@ -81,6 +81,8 @@ struct TransactionCollectionTests {
         #expect(summaries.count == 2)
         #expect(summaries.first { $0.currency == .eur }?.spending == 15)
         #expect(summaries.first { $0.currency == .usd }?.spending == 7)
+        #expect(summaries.first { $0.currency == .eur }?.netCashflow == -15)
+        #expect(TransactionCollectionCurrencySummary(currency: .eur, spending: 40, income: 10).netCashflow == -30)
     }
 
     private func transaction(

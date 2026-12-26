@@ -85,7 +85,7 @@ struct DemoDataCoverageTests {
         let imported = data.transactions.filter { $0.importBatchID == batch.id }
         #expect(Set(imported.map(\.id)) == Set(batch.mutations.map(\.transactionID)))
         #expect(imported.count == batch.importedCount)
-        try SDImportBatchEntity.validateMutations(of: batch)
+        _ = try SDImportBatchEntity(from: batch)
     }
 
     @Test("Konten: getrenntes Konto mit Transaktionen und ein löschbares importiertes Konto")

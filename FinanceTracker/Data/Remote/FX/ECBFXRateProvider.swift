@@ -159,12 +159,7 @@ struct ECBFXRateProvider: FXRateProvider, Sendable {
             throw ECBFXError.missingQuoteDate
         }
         let dateString = String(text[dateRange])
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.isLenient = false
+        let formatter = DateFormatter.isoDay()
         guard let quoteDate = formatter.date(from: dateString), formatter.string(from: quoteDate) == dateString else {
             throw ECBFXError.invalidQuoteDate
         }
@@ -228,11 +223,7 @@ struct ECBFXRateProvider: FXRateProvider, Sendable {
             eurPerUnit: rates,
             quoteDate: payload.quoteDate,
             fetchedAt: payload.fetchedAt,
-            source: .cache,
-            isStale: !isFresh(
-                FXRateSnapshot(eurPerUnit: rates, quoteDate: payload.quoteDate, fetchedAt: payload.fetchedAt, source: .cache),
-                at: now()
-            )
+            source: .cache
         )
     }
 

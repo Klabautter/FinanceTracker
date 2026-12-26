@@ -23,11 +23,6 @@ struct AppLaunchEnvironment: Sendable {
     let arguments: [String]
     let configuration: BuildConfiguration
 
-    init(arguments: [String], configuration: BuildConfiguration) {
-        self.arguments = arguments
-        self.configuration = configuration
-    }
-
     static var live: AppLaunchEnvironment {
         #if DEBUG
         AppLaunchEnvironment(arguments: ProcessInfo.processInfo.arguments, configuration: .debug)
@@ -101,10 +96,6 @@ struct AppLaunchEnvironment: Sendable {
             .appendingPathComponent("FinanceTracker.store")
     }
 
-    /// Ob beim Start automatisch Demo-Daten geseedet werden dürfen.
-    ///
-    /// Release-Installationen starten leer; nur explizite UI-Test-Flags
-    /// können das Verhalten in beiden Konfigurationen überschreiben.
     /// Visuelle QA (WP36): Fensterrahmen über `-ui-testing-window 980x620`.
     var visualQAWindowSize: CGSize? {
         guard let index = arguments.firstIndex(of: "-ui-testing-window"),

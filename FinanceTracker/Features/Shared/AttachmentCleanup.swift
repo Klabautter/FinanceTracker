@@ -97,15 +97,4 @@ enum AttachmentCleanup {
         }.value
         return attachments.count
     }
-
-    /// Compatibility for the transaction bulk-action caller (no enclosing DB mutation).
-    @MainActor
-    @discardableResult
-    static func removeAttachments(
-        of transactionIDs: Set<UUID>,
-        dependencies: Dependencies,
-        baseDirectory: URL? = nil
-    ) async throws -> Int {
-        try await withAttachmentCleanup(of: transactionIDs, dependencies: dependencies, baseDirectory: baseDirectory) {}
-    }
 }

@@ -137,7 +137,6 @@ struct ColorDot: View {
 /// Textlink in Markenfarbe mit Pfeil („4 Vorschläge prüfen ›“).
 struct PlainLinkLabel: View {
     let title: String
-    var color: Color = AppPalette.brand
 
     var body: some View {
         HStack(spacing: 4) {
@@ -146,10 +145,11 @@ struct PlainLinkLabel: View {
                 .font(AppTypography.sectionSubtitle.weight(.semibold))
         }
         .font(.body.weight(.medium))
-        .foregroundStyle(color)
+        .foregroundStyle(AppPalette.brand)
     }
 }
 
+#if os(iOS)
 /// Die große Zahl einer Seite, bei Bedarf mit Nachkommastellen.
 /// Das Währungszeichen steht kleiner neben der Zahl.
 struct HeroAmountText: View {
@@ -159,25 +159,15 @@ struct HeroAmountText: View {
     var showsFraction = false
     @Environment(PrivacyPresentationState.self) private var privacyState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(iOS)
     @ScaledMetric(relativeTo: .largeTitle) var displaySize: CGFloat = 60
     @ScaledMetric(relativeTo: .title2) var currencySize: CGFloat = 32
-    #endif
 
     private var metricFont: Font {
-        #if os(iOS)
         .system(size: displaySize, weight: .bold)
-        #else
-        AppTypography.displayMetric
-        #endif
     }
 
     private var currencyFont: Font {
-        #if os(iOS)
         .system(size: currencySize, weight: .semibold)
-        #else
-        AppTypography.displayCurrency
-        #endif
     }
 
     var body: some View {
@@ -210,6 +200,7 @@ struct HeroAmountText: View {
         .accessibilityLabel(PrivacyAwareMoney.accessibilityLabel(value, currency: currency, privacy: privacyState))
     }
 }
+#endif
 
 /// Kopf einer Detailseite auf dem iPhone (Wiederkehrendes, Sammlung): wie
 /// die Köpfe der Leseseiten eine leise Zeile, darunter groß und linksbündig

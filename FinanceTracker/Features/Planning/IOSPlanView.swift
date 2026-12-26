@@ -157,14 +157,14 @@ struct IOSPlanView: View {
                             message: "",
                             systemImage: "chart.bar"
                         )
-                        .background(AppPalette.plainCanvas.ignoresSafeArea())
+                        .background(AppPalette.canvas.ignoresSafeArea())
                     }
                 case .recurring:
                     FixkostenView(dependencies: dependencies)
-                        .background(AppPalette.plainCanvas.ignoresSafeArea())
+                        .background(AppPalette.canvas.ignoresSafeArea())
                 case .pockets(let collectionID):
                     PocketsView(dependencies: dependencies, openCollectionID: collectionID)
-                        .background(AppPalette.plainCanvas.ignoresSafeArea())
+                        .background(AppPalette.canvas.ignoresSafeArea())
                 }
             }
     }
@@ -199,7 +199,7 @@ struct IOSPlanView: View {
                         hero(plan)
                             .padding(.top, AppSpacing.s)
                             .padding(.bottom, AppSpacing.l)
-                    } else if !dashboard.isLoading, dashboard.hasLoaded, !budgets.progresses.isEmpty {
+                    } else if !dashboard.isLoading, dashboard.loadState != .idle, !budgets.progresses.isEmpty {
                         BudgetsHeadline(model: budgets)
                             .padding(.top, AppSpacing.s)
                             .padding(.bottom, AppSpacing.l)
@@ -212,7 +212,7 @@ struct IOSPlanView: View {
                 .padding(.bottom, AppSpacing.xl)
             }
             .syncRefreshable { await loadAll() }
-            .background(AppPalette.plainCanvas)
+            .background(AppPalette.canvas)
         }
     }
 
@@ -335,7 +335,7 @@ struct IOSPlanView: View {
                 let rows = BudgetOverviewPresentation.attentionOrder(budgets.progresses.map { BudgetOverviewRow($0) })
                 ForEach(rows) { row in
                     NavigationLink(value: Route.budget(row.id)) {
-                        BudgetPlanRow(row: row, category: budgets.leadCategory(for: row.progress), compact: true)
+                        BudgetPlanRow(row: row, category: budgets.leadCategory(for: row.progress))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("budget-row-\(row.name)")
@@ -434,7 +434,7 @@ struct IOSPlanView: View {
         if schedule.dueCount == 0 {
             status = String(localized: "\(month): nichts fällig")
         } else if recurring.openTotal > 0 {
-            status = String(localized: "\(month) · \(money(recurring.openTotal, currency: recurring.currency)) offen")
+            status = String(localized: "\(month) · \(SpendingPlanPresentation.money(recurring.openTotal, currency: recurring.currency, privacy: privacyState)) offen")
         } else {
             // Z. B. ein noch ausstehender Eingang oder eine Fremdwährung.
             status = month
@@ -532,13 +532,6 @@ struct IOSPlanView: View {
                 }
             }
         }
-    }
-
-    private func money(_ value: Decimal, currency: CurrencyCode) -> String {
-        if value != 0 && abs(value) < 1 {
-            return PrivacyAwareMoney.decimalString(value, currency: currency, privacy: privacyState)
-        }
-        return PrivacyAwareMoney.wholeString(value, currency: currency, privacy: privacyState)
     }
 }
 #endif

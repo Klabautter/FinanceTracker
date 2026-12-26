@@ -3,8 +3,7 @@ import SwiftUI
 /// Rule Builder V1 (Roadmap #55–57): verständliche Bedingungen, Ziel-
 /// Kategorie, Live-Preview über Pushdown-Query, keine nackten Prioritäten.
 struct RuleBuilderSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasCategoryRepository & HasRuleRepository & HasTransactionRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker & HasRuleRepository & HasTransactionRepository
 
     let dependencies: Dependencies
     let onSaved: () -> Void
@@ -117,7 +116,6 @@ struct RuleBuilderSheet: View {
 @MainActor
 @Observable
 final class RuleBuilderModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasCategoryRepository & HasRuleRepository & HasTransactionRepository
 
     enum ConditionType: String, CaseIterable, Identifiable {

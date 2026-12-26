@@ -3,7 +3,6 @@ import Foundation
 struct MerchantResolution: Sendable, Equatable {
     let displayName: String
     let merchantID: UUID?
-    let newMerchant: Merchant?
     let merchantToUpsert: Merchant?
 }
 
@@ -44,8 +43,6 @@ struct MerchantNormalizer: Sendable {
         Rule(keywords: ["SHOKZ"], canonicalName: "Shokz")
     ]
 
-    private let rules: [Rule]
-
     static let maxFallbackWords = 4
 
     static let legalFormTokens: Set<String> = [
@@ -61,41 +58,35 @@ struct MerchantNormalizer: Sendable {
             .filter { $0.isLetter }
     }
 
-    init(rules: [Rule] = MerchantNormalizer.builtinRules) {
-        self.rules = rules
-    }
-
-    func normalizedKey(_ input: String) -> String {
-        CategoryRuleEngine.normalizedKey(input)
+    /// Kartenauszüge hängen Metadaten („Location: …", „Original: …", „Card ending …")
+    /// direkt an die Beschreibung an. Als Händlername zählt nur der Teil davor.
+    static func removingCardMetadata(from text: String) -> String {
+        var name = text
+        for marker in ["Location:", "Original:", "Card ending"] {
+            if let range = name.range(of: marker, options: .caseInsensitive) {
+                let prefix = name[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty { name = prefix }
+            }
+        }
+        return name
     }
 
     func canonicalDisplayName(from rawDescriptor: String?) -> String? {
         guard var cleaned = rawDescriptor?.trimmingCharacters(in: .whitespacesAndNewlines),
               !cleaned.isEmpty else { return nil }
 
-        let key = normalizedKey(cleaned)
+        let key = CategoryRuleEngine.normalizedKey(cleaned)
         guard !key.isEmpty else { return nil }
 
-        for rule in rules {
+        for rule in Self.builtinRules {
             for keyword in rule.keywords {
-                if CategoryRuleEngine.containsTokenSequence(key, normalizedKey(keyword)) {
+                if CategoryRuleEngine.containsTokenSequence(key, CategoryRuleEngine.normalizedKey(keyword)) {
                     return rule.canonicalName
                 }
             }
         }
 
-        // Kartenauszüge hängen Metadaten („Location: …", „Original: …", „Card ending …")
-        // direkt an die Beschreibung an. Für den Fallback-Händlernamen zählt nur der
-        // Teil davor.
-        let metadataMarkers = ["Location:", "Original:", "Card ending"]
-        for marker in metadataMarkers {
-            if let range = cleaned.range(of: marker, options: [.caseInsensitive]) {
-                let prefix = String(cleaned[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !prefix.isEmpty {
-                    cleaned = prefix
-                }
-            }
-        }
+        cleaned = Self.removingCardMetadata(from: cleaned)
 
         let tokens = cleaned
             .components(separatedBy: CharacterSet.whitespacesAndNewlines)
@@ -114,20 +105,12 @@ struct MerchantNormalizer: Sendable {
         return cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : cleaned
     }
 
-    func resolve(
-        rawDescriptor: String?,
-        knownMerchants: [Merchant]
-    ) -> MerchantResolution {
-        var index = MerchantKeyIndex(knownMerchants)
-        return resolve(rawDescriptor: rawDescriptor, index: &index)
-    }
-
-    /// Wie oben, aber mit vorberechneten Händler-Schlüsseln: Beim Import
+    /// Mit vorberechneten Händler-Schlüsseln: Beim Import
     /// wird nicht für jede Zeile jeder Händlername neu normalisiert. Neue
     /// oder ergänzte Händler trägt der Aufrufer per `index.upsert` nach.
     func resolve(
         rawDescriptor: String?,
-        index: inout MerchantKeyIndex
+        index: MerchantKeyIndex
     ) -> MerchantResolution {
         guard let rawDescriptor,
               let displayName = canonicalDisplayName(from: rawDescriptor) else {
@@ -135,13 +118,12 @@ struct MerchantNormalizer: Sendable {
             return MerchantResolution(
                 displayName: (fallback?.isEmpty == false) ? fallback! : "Unbekannt",
                 merchantID: nil,
-                newMerchant: nil,
                 merchantToUpsert: nil
             )
         }
 
-        let descriptorKey = normalizedKey(rawDescriptor)
-        let displayKey = normalizedKey(displayName)
+        let descriptorKey = CategoryRuleEngine.normalizedKey(rawDescriptor)
+        let displayKey = CategoryRuleEngine.normalizedKey(displayName)
 
         for entry in index.entries {
             let merchant = entry.merchant
@@ -158,7 +140,6 @@ struct MerchantNormalizer: Sendable {
                     return MerchantResolution(
                         displayName: merchant.displayName,
                         merchantID: merchant.id,
-                        newMerchant: nil,
                         merchantToUpsert: alreadyKnown ? nil : updatedMerchant
                     )
                 }
@@ -171,7 +152,6 @@ struct MerchantNormalizer: Sendable {
         return MerchantResolution(
             displayName: displayName,
             merchantID: newMerchant.id,
-            newMerchant: newMerchant,
             merchantToUpsert: newMerchant
         )
     }
@@ -192,8 +172,6 @@ struct MerchantKeyIndex: Sendable {
         entries = merchants.map(Self.entry)
         positions = Dictionary(merchants.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
-
-    var merchants: [Merchant] { entries.map(\.merchant) }
 
     /// Ergänzt einen neuen oder ersetzt einen bekannten Händler.
     mutating func upsert(_ merchant: Merchant) {

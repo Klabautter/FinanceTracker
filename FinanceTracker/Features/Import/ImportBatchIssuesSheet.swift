@@ -46,7 +46,6 @@ struct ImportBatchIssuesSheet: View {
         model.issueDetailBatch.flatMap { $0.id == batchID ? $0 : nil }
     }
 
-    /// AGENTS #37: Spinner, Fehlerseite, Leerzustand oder Inhalt über `ScreenState`.
     @ViewBuilder
     private var content: some View {
         switch ScreenState(load: model.issueDetailLoadState, hasContent: batch != nil) {

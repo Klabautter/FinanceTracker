@@ -10,21 +10,6 @@ struct SyncLocalRecord: Sendable {
     let attachmentRelativePath: String?
 }
 
-/// Ein entfernter Datensatz ließ sich lokal nicht einspielen.
-enum SyncApplyError: LocalizedError, Equatable, Sendable {
-    case deletionUnsupported(kind: String)
-    case applyUnsupported(kind: String)
-
-    var errorDescription: String? {
-        switch self {
-        case .deletionUnsupported:
-            String(localized: "Eine Löschung aus iCloud konnte auf diesem Gerät nicht übernommen werden.")
-        case .applyUnsupported:
-            String(localized: "Eine Änderung aus iCloud konnte auf diesem Gerät nicht übernommen werden.")
-        }
-    }
-}
-
 /// Inhalt des Planbetrag-Datensatzes; ohne `amount` wurde er entfernt.
 private struct PlannedSpendingPayload: Codable {
     let amount: Money?
@@ -214,8 +199,7 @@ struct SyncRecordMapper: Sendable {
             entityKind: record.id.entityKind,
             entityKey: record.id.entityKey,
             modifiedAt: modifiedAt,
-            payload: record.canonicalJSON,
-            attachmentRelativePath: record.attachmentRelativePath
+            payload: record.canonicalJSON
         )
         let envelopeData = try Self.makeEncoder().encode(envelope)
         let encryptedPayload = try SyncEncryption.seal(
@@ -414,9 +398,6 @@ struct SyncRecordMapper: Sendable {
         localSnapshot: [SyncRecordID: SyncLocalRecord],
         syncedHashes: [String: String]
     ) async throws {
-        guard let merger = dependencies.budgetRepository as? any BudgetAmountHistorySyncMerging else {
-            throw SyncApplyError.applyUnsupported(kind: SyncEntityKind.budgetAmountHistory.rawValue)
-        }
         let localCounterparts = try await dependencies.budgetRepository.amountHistory(budgetID: entry.budgetID)
             .filter { $0.periodStart == entry.periodStart && $0.id != entry.id }
         let remoteContentWins = localCounterparts.allSatisfy { counterpart in
@@ -431,7 +412,7 @@ struct SyncRecordMapper: Sendable {
                 lastSyncedHash: syncedHashes[counterpartID.recordName]
             )
         }
-        try await merger.mergeRemoteAmountHistory(entry, remoteContentWins: remoteContentWins)
+        try await dependencies.budgetRepository.mergeRemoteAmountHistory(entry, remoteContentWins: remoteContentWins)
     }
 
     /// Wendet eine entfernte Löschung an.
@@ -488,12 +469,7 @@ struct SyncRecordMapper: Sendable {
             try await dependencies.budgetRepository.delete(id: id)
         case .budgetAmountHistory:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
-            // Keine stille Auslassung: Ohne Lösch-Fähigkeit bricht der Sync
-            // sichtbar ab, statt den Eintrag lokal stehen zu lassen.
-            guard let repository = dependencies.budgetRepository as? any BudgetAmountHistoryDeleting else {
-                throw SyncApplyError.deletionUnsupported(kind: recordID.entityKind.rawValue)
-            }
-            try await repository.deleteAmountHistory(id: id)
+            try await dependencies.budgetRepository.deleteAmountHistory(id: id)
         case .recurringCommitment:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }
             try await dependencies.recurringCommitmentRepository.delete(id: id)
@@ -524,6 +500,8 @@ struct SyncRecordMapper: Sendable {
         return true
     }
 
+    private static let transactionPageSize = 1000
+
     private func pagedAllTransactions() async throws -> [Transaction] {
         var result: [Transaction] = []
         var offset = 0
@@ -532,7 +510,7 @@ struct SyncRecordMapper: Sendable {
                 matching: TransactionQuery(),
                 sort: .dateDescending,
                 offset: offset,
-                limit: BackupService.transactionPageSize
+                limit: Self.transactionPageSize
             )
             result.append(contentsOf: page.transactions)
             if !page.hasMore || page.transactions.isEmpty { break }

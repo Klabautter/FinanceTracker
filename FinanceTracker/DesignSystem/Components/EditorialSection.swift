@@ -26,7 +26,6 @@ struct LabeledMetric: View {
     let label: String
     let value: String
     var valueColor: Color = .primary
-    var caption: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -40,11 +39,6 @@ struct LabeledMetric: View {
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            if let caption {
-                Text(caption)
-                    .font(AppTypography.compactMetadata)
-                    .foregroundStyle(.secondary)
-            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -65,8 +59,6 @@ struct PlanningSummaryHero: View {
     let title: String
     let value: String
     let caption: String
-    let systemImage: String
-    var valueColor: Color = .primary
     var progress: Double?
     let metrics: [PlanningSummaryMetric]
     var notice: String?
@@ -92,11 +84,7 @@ struct PlanningSummaryHero: View {
                 InlineNotice(message: notice, tone: .warning)
             }
         }
-        #if os(macOS)
         .financeCard(padding: 22)
-        #else
-        .financeCard(padding: AppLayout.cardPadding)
-        #endif
         .accessibilityElement(children: .contain)
     }
 
@@ -108,7 +96,6 @@ struct PlanningSummaryHero: View {
                 .font(AppTypography.heroMetric)
                 .tracking(-0.8)
                 .monospacedDigit()
-                .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.64)
 

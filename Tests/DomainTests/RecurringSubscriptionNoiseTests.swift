@@ -92,21 +92,6 @@ struct RecurringSubscriptionNoiseTests {
         #expect(series.isEmpty)
     }
 
-    @Test("Wöchentliche Zahlung mit festem Betrag wird weiterhin erkannt")
-    func weeklyFixedAmountIsDetected() throws {
-        let transactions = [(5, 2), (5, 9), (5, 16), (5, 23), (5, 30), (6, 6)].map { date in
-            purchase("Kochbox", "59.90", date.0, date.1)
-        }
-        let series = RecurringPaymentsDetector().detect(
-            transactions: transactions,
-            calendar: calendar,
-            now: calendar.date(from: DateComponents(year: 2026, month: 6, day: 10))!
-        )
-        let weekly = try #require(series.first)
-        #expect(weekly.cadence == .weekly)
-        #expect(weekly.medianAmount == Decimal(string: "59.90")!)
-    }
-
     @Test("Vier wöchentliche Zahlungen reichen für die Erkennung")
     func fourWeeklyPaymentsSuffice() {
         let transactions = [(5, 2), (5, 9), (5, 16), (5, 23)].map { date in

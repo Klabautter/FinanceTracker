@@ -17,7 +17,6 @@ enum BudgetPeriodFormSelection {
 /// Budget 2.0 Form (Roadmap #109): Name, Icon, Betrag, Multi-Kategorien,
 /// Rollover.
 struct AddBudgetSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository
 
     let dependencies: Dependencies
@@ -181,12 +180,10 @@ struct AddBudgetSheet: View {
 @MainActor
 @Observable
 final class AddBudgetModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository
 
     var name = ""
     var iconInput = "chart.pie"
-    /// WP4 (§28): Typed Decimal statt Display-String als Edit-State.
     var amount: Decimal?
     var selectedCategoryIDs: Set<UUID> = []
     var rolloverAccumulate = false
@@ -295,22 +292,9 @@ final class AddBudgetModel {
     /// `true`, wenn das Budget gespeichert wurde.
     func save() async -> Bool {
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        // §38: Ungültige/leere Eingabe → sichtbarer Fehler, Save blockiert,
-        // Sheet bleibt offen. Kein stiller Fallback.
-        guard let amount, amount > 0 else {
-            actionError = String(localized: "Bitte einen gültigen positiven Betrag eingeben.")
-            return false
-        }
-        guard !selectedCategoryIDs.isEmpty else {
-            actionError = String(localized: "Bitte mindestens eine Kategorie auswählen.")
-            return false
-        }
-        // Ein gewählter Gehaltszyklus ist ohne konkretes Einkommen ungültig.
-        // Er darf niemals still als Kalendermonat gespeichert werden.
-        guard let periodPolicy = selectedPeriodPolicy else {
-            actionError = String(localized: "Bitte ein wiederkehrendes Einkommen für den Gehaltszyklus auswählen.")
-            return false
-        }
+        // Ein Gehaltszyklus ohne konkretes Einkommen darf niemals still als
+        // Kalendermonat gespeichert werden.
+        guard canSave, let amount, let periodPolicy = selectedPeriodPolicy else { return false }
 
         let edit = BudgetFormEdit(
             name: trimmedName,

@@ -100,8 +100,9 @@ struct FrozenSchemaTests {
         guard let out = ProcessInfo.processInfo.environment["FT_FIXTURE_OUT"], !out.isEmpty else { return }
         let directory = URL(fileURLWithPath: out, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let version = FinanceTrackerMigrationPlan.schemas.count
-        let models = FinanceTrackerMigrationPlan.schemas.last!.models
+        let current = FinanceTrackerMigrationPlan.schemas.last!
+        let version = current.versionIdentifier.major
+        let models = current.models
         try Self.shape(of: models).write(
             to: directory.appendingPathComponent("schema-v\(version).txt"),
             atomically: true,

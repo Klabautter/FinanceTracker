@@ -1,7 +1,6 @@
 import Foundation
 
 struct BudgetProgressLoadResult: Sendable {
-    let budgets: [Budget]
     let commitments: [RecurringCommitment]
     let progresses: [BudgetProgress]
     let fxSnapshot: FXRateSnapshot?
@@ -55,7 +54,6 @@ struct LoadBudgetProgresses: Sendable {
 
         guard !budgets.isEmpty else {
             return BudgetProgressLoadResult(
-                budgets: [],
                 commitments: commitments,
                 progresses: [],
                 fxSnapshot: preferredFXSnapshot,
@@ -95,7 +93,7 @@ struct LoadBudgetProgresses: Sendable {
 
         var currentIntervals: [UUID: DateInterval] = [:]
         var fallbackBudgetIDs = Set<UUID>()
-        for budget in budgets {
+        func resolveCurrentInterval(for budget: Budget) throws {
             do {
                 currentIntervals[budget.id] = try periodResolver.interval(
                     for: budget,
@@ -114,6 +112,9 @@ struct LoadBudgetProgresses: Sendable {
                 fallbackBudgetIDs.insert(budget.id)
             }
         }
+        for budget in budgets {
+            try resolveCurrentInterval(for: budget)
+        }
 
         let requiredEnd = currentIntervals.values.map(\.end).max() ?? initialQueryEnd
         if requiredEnd > initialQueryEnd {
@@ -125,22 +126,7 @@ struct LoadBudgetProgresses: Sendable {
             // An actual salary date inside the projected interval may have
             // replaced the schedule boundary after the expanded read.
             for budget in budgets where budget.isSalaryCycle && !fallbackBudgetIDs.contains(budget.id) {
-                do {
-                    currentIntervals[budget.id] = try periodResolver.interval(
-                        for: budget,
-                        containing: now,
-                        calendar: calendar,
-                        recurringCommitments: commitments,
-                        transactions: effectiveTransactions
-                    )
-                } catch {
-                    currentIntervals[budget.id] = periodResolver.calendarMonthInterval(
-                        startDay: 1,
-                        containing: now,
-                        calendar: calendar
-                    )
-                    fallbackBudgetIDs.insert(budget.id)
-                }
+                try resolveCurrentInterval(for: budget)
             }
         }
 
@@ -171,36 +157,39 @@ struct LoadBudgetProgresses: Sendable {
 
             var carry: Decimal = 0
             var excludedCurrencies = Set<CurrencyCode>()
+            func accumulateCarry(forceCalendarMonths: Bool = false) throws {
+                let priorIntervals = try priorIntervals(
+                    for: budget,
+                    before: interval.start,
+                    anchor: anchor,
+                    calendar: calendar,
+                    commitments: commitments,
+                    transactions: effectiveTransactions,
+                    forceCalendarMonths: forceCalendarMonths
+                )
+                for priorInterval in priorIntervals {
+                    let periodTransactions = effectiveTransactions.filter {
+                        $0.displayDate >= anchor && priorInterval.containsHalfOpen($0.displayDate)
+                    }
+                    let contributionResult = contributionCalculator.result(
+                        budget: budget,
+                        transactions: periodTransactions,
+                        splitLines: splitLines,
+                        period: priorInterval
+                    )
+                    excludedCurrencies.formUnion(contributionResult.excludedCurrencies)
+                    carry = rolloverCalculator.carriedOver(
+                        budget: budget,
+                        previousInterval: priorInterval,
+                        previousSpent: contributionCalculator.total(contributionResult.contributions),
+                        incomingCarry: carry,
+                        amountHistory: historyForBudget
+                    )
+                }
+            }
             if budget.rolloverPolicy == .accumulate {
                 do {
-                    let priorIntervals = try priorIntervals(
-                        for: budget,
-                        before: interval.start,
-                        anchor: anchor,
-                        calendar: calendar,
-                        commitments: commitments,
-                        transactions: effectiveTransactions
-                    )
-                    for priorInterval in priorIntervals {
-                        let periodTransactions = effectiveTransactions.filter {
-                            $0.displayDate >= anchor && priorInterval.containsHalfOpen($0.displayDate)
-                        }
-                        let contributionResult = contributionCalculator.result(
-                            budget: budget,
-                            transactions: periodTransactions,
-                            splitLines: splitLines,
-                            period: priorInterval,
-                            calendar: calendar
-                        )
-                        excludedCurrencies.formUnion(contributionResult.excludedCurrencies)
-                        carry = rolloverCalculator.carriedOver(
-                            budget: budget,
-                            previousInterval: priorInterval,
-                            previousSpent: contributionCalculator.total(contributionResult.contributions),
-                            incomingCarry: carry,
-                            amountHistory: historyForBudget
-                        )
-                    }
+                    try accumulateCarry()
                 } catch is BudgetPeriodResolverError where budget.isSalaryCycle {
                     // Salary-cycle accumulation must not mix salary and
                     // calendar periods. Fall back the entire budget to
@@ -212,35 +201,7 @@ struct LoadBudgetProgresses: Sendable {
                         calendar: calendar
                     )
                     carry = 0
-                    let priorIntervals = try priorIntervals(
-                        for: budget,
-                        before: interval.start,
-                        anchor: anchor,
-                        calendar: calendar,
-                        commitments: commitments,
-                        transactions: effectiveTransactions,
-                        forceCalendarMonths: true
-                    )
-                    for priorInterval in priorIntervals {
-                        let periodTransactions = effectiveTransactions.filter {
-                            $0.displayDate >= anchor && priorInterval.containsHalfOpen($0.displayDate)
-                        }
-                        let contributionResult = contributionCalculator.result(
-                            budget: budget,
-                            transactions: periodTransactions,
-                            splitLines: splitLines,
-                            period: priorInterval,
-                            calendar: calendar
-                        )
-                        excludedCurrencies.formUnion(contributionResult.excludedCurrencies)
-                        carry = rolloverCalculator.carriedOver(
-                            budget: budget,
-                            previousInterval: priorInterval,
-                            previousSpent: contributionCalculator.total(contributionResult.contributions),
-                            incomingCarry: carry,
-                            amountHistory: historyForBudget
-                        )
-                    }
+                    try accumulateCarry(forceCalendarMonths: true)
                 }
             }
 
@@ -254,8 +215,7 @@ struct LoadBudgetProgresses: Sendable {
                 budget: budget,
                 transactions: periodTransactions,
                 splitLines: splitLines,
-                period: interval,
-                calendar: calendar
+                period: interval
             )
             excludedCurrencies.formUnion(currentResult.excludedCurrencies)
             let limitOverride = historyForBudget
@@ -280,7 +240,6 @@ struct LoadBudgetProgresses: Sendable {
         }
 
         return BudgetProgressLoadResult(
-            budgets: budgets,
             commitments: commitments,
             progresses: progresses,
             fxSnapshot: resolvedFX,
@@ -312,7 +271,7 @@ struct LoadBudgetProgresses: Sendable {
         calendar: Calendar,
         commitments: [RecurringCommitment],
         transactions: [Transaction],
-        forceCalendarMonths: Bool = false
+        forceCalendarMonths: Bool
     ) throws -> [DateInterval] {
         var cursor = currentStart
         var intervals: [DateInterval] = []

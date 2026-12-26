@@ -11,8 +11,6 @@ struct CategoryPieSlice: Identifiable, Equatable {
 
 /// Donut-Pie der Ausgaben je Kategorie (Produkt-Wunsch 29.08.2026) mit
 /// Hover-Tooltip: exakter Betrag + Anteil in Prozent pro Segment.
-/// Die Geometrie-Auflösung (Winkel → Segment) ist als reine statische
-/// Funktion getestet (`sliceIndex(atAngleDegrees:fractions:)`).
 struct CategoryPieChart: View {
     let slices: [CategoryPieSlice]
     let currency: CurrencyCode
@@ -72,7 +70,7 @@ struct CategoryPieChart: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let location):
-                            updateHover(at: location, plotFrame: frame, containerSize: geometry.size)
+                            updateHover(at: location, plotFrame: frame)
                         case .ended:
                             hoveredIndex = nil
                         }
@@ -99,7 +97,7 @@ struct CategoryPieChart: View {
 
     // MARK: - Hover
 
-    private func updateHover(at location: CGPoint, plotFrame: CGRect, containerSize: CGSize) {
+    private func updateHover(at location: CGPoint, plotFrame: CGRect) {
         let center = CGPoint(x: plotFrame.midX, y: plotFrame.midY)
         let dx = Double(location.x - center.x)
         let dy = Double(location.y - center.y)
@@ -163,20 +161,7 @@ struct CategoryPieChart: View {
     }
 
     private func percentText(_ amount: Decimal) -> String {
-        let total = totalAmount
-        guard total > 0 else { return "0 %" }
-        let percent = (amount / total) * Decimal(100)
-        let rounded = NSDecimalNumber(decimal: percent).rounding(accordingToBehavior:
-            NSDecimalNumberHandler(
-                roundingMode: .plain,
-                scale: 0,
-                raiseOnExactness: false,
-                raiseOnOverflow: false,
-                raiseOnUnderflow: false,
-                raiseOnDivideByZero: false
-            )
-        ).intValue
-        return "\(rounded) %"
+        "\(SpendingShare.percent(amount, total: totalAmount)) %"
     }
 
     private var accessibilitySummary: String {

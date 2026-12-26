@@ -5,23 +5,6 @@ import Testing
 
 @Suite("GroupExpense")
 struct GroupExpenseTests {
-    private func share(
-        paidBy: String = "Alex",
-        owedBy: String = "Mara",
-        amount: Decimal = 30,
-        currency: CurrencyCode = .eur,
-        settled: Bool = false
-    ) throws -> SharedExpenseShare {
-        try SharedExpenseShare(
-            transactionID: UUID(),
-            paidBy: paidBy,
-            owedBy: owedBy,
-            shareAmount: amount,
-            shareCurrency: currency,
-            settled: settled
-        )
-    }
-
     @Test("Validierung: leere Teilnehmer und Null-Anteile abgelehnt")
     func validation() {
         #expect(throws: GroupExpenseValidationError.self) {

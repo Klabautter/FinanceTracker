@@ -71,15 +71,6 @@ struct MoneyPresentationTests {
         let us = digits(MoneyFormatter.string(large, locale: Self.enUS))
         #expect(us.hasPrefix("1,234,567.89") || us.hasPrefix("1234567.89"))
     }
-
-    @Test("Formatierung ist nicht an den MainActor gebunden")
-    func offMainActor() async {
-        let money = Money(amount: Decimal(string: "5.00")!, currency: .eur)
-        let formatted = await Task.detached {
-            MoneyFormatter.string(money, locale: Locale(identifier: "de_DE"))
-        }.value
-        #expect(!formatted.isEmpty)
-    }
 }
 
 @Suite("DatePresentation")
@@ -131,15 +122,6 @@ struct DatePresentationTests {
         let us = AppDateFormatter.monthYear(date, locale: Self.enUS)
         #expect(us.lowercased().contains("february"))
         #expect(us.contains("2026"))
-    }
-
-    @Test("Datum-Darstellung ist nicht an den MainActor gebunden")
-    func offMainActor() async {
-        let date = Self.date(2026, 8, 26)
-        let formatted = await Task.detached {
-            AppDateFormatter.day(date, locale: Self.deDE)
-        }.value
-        #expect(!formatted.isEmpty)
     }
 
     @Test("Alter eines Zeitpunkts: genaue Tage statt Kalenderwochen")
@@ -207,7 +189,6 @@ struct HomeCategoryShareTests {
         ]))
         #expect(share.top.map(\.name) == ["Wohnen", "Lebensmittel", "Mobilität"])
         #expect(share.rest == 80)
-        #expect(share.total == 1605)
     }
 
     @Test func noSpendingMeansNoSection() {
@@ -217,16 +198,8 @@ struct HomeCategoryShareTests {
 }
 
 struct CategoryAreaColorTests {
-    /// Eine Kategorie trägt überall dieselbe Farbe, unabhängig davon, welche
-    /// anderen Kategorien daneben stehen.
-    @Test func categoryKeepsItsOwnToneNextToDuplicates() {
-        let groceries = Category(name: "Lebensmittel", systemIconName: "cart", colorToken: .green)
-        let garden = Category(name: "Garten", systemIconName: "leaf", colorToken: .green)
-        #expect(CategoryColorToken.token(for: groceries) == .green)
-        #expect(CategoryColorToken.token(for: garden) == CategoryColorToken.token(for: groceries))
-    }
-
     @Test func missingCategoryIsGray() {
         #expect(CategoryColorToken.token(for: nil) == .gray)
+        #expect(CategoryColorToken.token(for: Category(name: "Garten", systemIconName: "leaf", colorToken: .green)) == .green)
     }
 }

@@ -16,7 +16,7 @@ struct FinanceIntentsTests {
         let model = DashboardModel(dependencies: dependencies)
         await model.load()
         #expect(summary.spending == model.snapshot?.totalSpending)
-        #expect(summary.available == model.plan?.free)
+        #expect(summary.plan?.free == model.plan?.free)
         #expect(summary.spending > 0)
     }
 

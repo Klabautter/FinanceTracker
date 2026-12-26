@@ -48,21 +48,15 @@ final class InMemoryAppPreferences: AppPreferences, @unchecked Sendable {
     private let lock = NSLock()
     private var cashTarget: UUID?
     private var automaticBankSync: Bool
-    private var iCloudSync: Bool
-    private var iCloudBankCredentialsSync: Bool
+    private var iCloudSync = false
+    private var iCloudBankCredentialsSync = true
     private var spendingChange: PlannedSpendingChange?
 
     init(
-        cashWithdrawalTargetAccountID: UUID? = nil,
         automaticBankSyncEnabled: Bool = true,
-        iCloudSyncEnabled: Bool = false,
-        iCloudBankCredentialsSyncEnabled: Bool = true,
         plannedSpending: Money? = nil
     ) {
-        cashTarget = cashWithdrawalTargetAccountID
         automaticBankSync = automaticBankSyncEnabled
-        iCloudSync = iCloudSyncEnabled
-        iCloudBankCredentialsSync = iCloudBankCredentialsSyncEnabled
         spendingChange = plannedSpending.map { PlannedSpendingChange(amount: $0, changedAt: Date()) }
     }
 

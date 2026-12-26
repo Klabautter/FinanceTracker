@@ -21,7 +21,6 @@ struct AccountSummary: Identifiable, Hashable, Sendable {
 }
 
 struct AccountBalances: Sendable {
-    let accounts: [Account]
     /// Aktive Konten, nach Namen sortiert.
     let active: [AccountSummary]
     /// Deaktivierte Konten (nach „Verbindung trennen"), meiste Buchungen
@@ -113,7 +112,7 @@ struct LoadAccountBalances: Sendable {
         let inactive = accounts.filter { !$0.isActive }
             .map { summary($0, withBalance: false) }
             .sorted { $0.transactionCount > $1.transactionCount }
-        return AccountBalances(accounts: accounts, active: active, inactive: inactive)
+        return AccountBalances(active: active, inactive: inactive)
     }
 }
 

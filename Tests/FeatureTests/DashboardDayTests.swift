@@ -7,12 +7,6 @@ import Testing
 @MainActor
 @Suite("Tagesauswahl der Übersicht")
 struct DashboardDayTests {
-    private struct Rates: FXRateProvider {
-        func snapshot() async -> FXRateSnapshot {
-            FXRateSnapshot(eurPerUnit: [.usd: Decimal(9) / 10], source: .live)
-        }
-    }
-
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Europe/Vienna")!
@@ -25,7 +19,7 @@ struct DashboardDayTests {
 
     private func makeModel(_ now: Date) throws -> (DashboardModel, AppDependencies) {
         let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, fxRateProvider: Rates())
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, fxRateProvider: FixedRates())
         return (DashboardModel(dependencies: dependencies, calendar: calendar, now: { now }), dependencies)
     }
 
@@ -53,7 +47,7 @@ struct DashboardDayTests {
         try await dependencies.transactionRepository.upsert([
             split, purchase, refund, excluded, transfer, missing, income, cancelled, earlier, next
         ])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: split.id, amount: 12),
             TransactionSplitLine(parentTransactionID: split.id, amount: 8)
         ])

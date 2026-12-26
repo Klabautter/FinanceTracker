@@ -18,10 +18,8 @@ enum SyncKeyStoreError: LocalizedError, Equatable, Sendable {
 /// Wichtig: Bei einem Lese-Fehler darf niemals still ein neuer Schlüssel
 /// erzeugt werden, da bestehende Cloud-Daten sonst unlesbar würden.
 protocol SyncKeyStoring: Sendable {
-    func loadOrCreateMasterKey() throws -> Data
     func readMasterKey() throws -> Data?
     func saveMasterKey(_ key: Data) throws
-    func deleteMasterKey()
 }
 
 /// Ergebnis eines Fetch-Schritts vom Cloud-Transport.

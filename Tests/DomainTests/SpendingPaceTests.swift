@@ -46,7 +46,6 @@ struct SpendingPaceTests {
         #expect(pace.previous.last?.cumulative == 110)
         // Vormonat bis zum 4.: 30
         #expect(pace.previousAtSameDay == 30)
-        #expect(pace.deltaToPrevious == 120)
         #expect(pace.daysInCurrentMonth == 30)
     }
 
@@ -61,7 +60,6 @@ struct SpendingPaceTests {
             calendar: calendar
         )
         #expect(pace.previousAtSameDay == 80)
-        #expect(pace.deltaToPrevious == -60)
     }
 
     @Test("Ohne Vormonat gibt es keinen Vergleich")
@@ -75,7 +73,7 @@ struct SpendingPaceTests {
             calendar: calendar
         )
         #expect(pace.previous.isEmpty)
-        #expect(pace.deltaToPrevious == nil)
+        #expect(pace.previousAtSameDay == nil)
         #expect(pace.currentTotal == 0)
     }
 }

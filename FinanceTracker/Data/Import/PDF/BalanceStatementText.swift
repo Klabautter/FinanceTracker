@@ -107,11 +107,7 @@ enum BalanceStatementText {
             throw failure(String(localized: "Mehrere Kontoübersichten passen zum laufenden Saldo. Die Richtung der Transaktionen ist unklar."))
         }
 
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.calendar = Calendar(identifier: .gregorian)
-        dateFormatter.timeZone = TimeZone(identifier: "UTC")
-        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let dateFormatter = DateFormatter.isoDay()
         let body = zip(entries, signed).map { entry, amount -> [String] in
             var row = [dateFormatter.string(from: entry.date)]
             if hasType { row.append(entry.type) }

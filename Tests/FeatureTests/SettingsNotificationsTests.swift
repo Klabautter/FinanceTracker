@@ -89,7 +89,7 @@ struct SettingsNotificationsTests {
         let service = MockNotificationService(granted: true)
         let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
         try await refresher.refresh(now: now)
-        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetWarning80])
+        #expect(await service.scheduledBatches.last?.map { $0.id.hasPrefix("budget-warning-") } == [true])
 
         // Jede weitere Änderung prüft neu, meldet dieselbe Warnung aber nicht noch einmal.
         try await refresher.refresh(now: now.addingTimeInterval(3600))
@@ -104,9 +104,9 @@ struct SettingsNotificationsTests {
                         bookedAt: calendar.date(from: DateComponents(year: 2026, month: 9, day: 20)), categoryID: categoryID)
         ])
         try await refresher.refresh(now: now.addingTimeInterval(7200))
-        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetExceeded100])
+        #expect(await service.scheduledBatches.last?.map { $0.id.hasPrefix("budget-exceeded-") } == [true])
         try await refresher.refresh(now: try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 21))))
-        #expect(await service.scheduledBatches.last?.map(\.kind) == [.budgetWarning80])
+        #expect(await service.scheduledBatches.last?.map { $0.id.hasPrefix("budget-warning-") } == [true])
 
         // Ausgeschaltet passiert nichts.
         let count = await service.scheduledBatches.count
@@ -177,19 +177,19 @@ struct SettingsNotificationsTests {
         let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
         let now = Date()
         let id = UUID()
-        func kinds(status: ConnectionStatus) async throws -> [LocalNotificationKind]? {
+        func areSyncIssues(status: ConnectionStatus) async throws -> [Bool]? {
             try await dependencies.connectionRepository.upsert([Connection(
                 id: id, userID: UUID(), provider: .enablebanking, providerConnectionID: "s", institutionID: "DE|Testbank",
                 status: status, consentExpiresAt: nil, lastSuccessfulSyncAt: now, createdAt: now, updatedAt: now
             )])
             try await refresher.refresh(now: now)
-            return await service.scheduledBatches.last?.map(\.kind)
+            return await service.scheduledBatches.last?.map { $0.id.hasPrefix(NotificationScheduler.syncIssueIDPrefix) }
         }
-        #expect(try await kinds(status: .revoked) == [.syncIssue])
-        #expect(try await kinds(status: .revoked) == [])
-        #expect(try await kinds(status: .active) == [])
-        #expect(try await kinds(status: .revoked) == [.syncIssue])
-        #expect(try await kinds(status: .disconnected) == [])
+        #expect(try await areSyncIssues(status: .revoked) == [true])
+        #expect(try await areSyncIssues(status: .revoked) == [])
+        #expect(try await areSyncIssues(status: .active) == [])
+        #expect(try await areSyncIssues(status: .revoked) == [true])
+        #expect(try await areSyncIssues(status: .disconnected) == [])
     }
 
     @Test("Budgetstart am 31. beginnt im Februar am letzten Tag")

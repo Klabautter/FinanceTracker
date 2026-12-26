@@ -1,13 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Schlanke Bewegungszeile für Konto-Aggregationen (ohne vollständige
-/// Transaction-Hydratation).
 @ModelActor
 actor PersistenceModelActor {
-    /// WP19: Einmal-Prozess-Gate für den Join-Row-Backfill.
-    var tagJoinBackfillDone = false
-
     func loadTransactions(intervalStart: Date, intervalEnd: Date) throws -> [Transaction] {
         var descriptor = FetchDescriptor<SDTransactionEntity>()
         descriptor.predicate = #Predicate { entity in
@@ -30,7 +25,7 @@ actor PersistenceModelActor {
         return try rows.map { try $0.toDomain() }
     }
 
-    /// MacUX-Automatisierung: Batch-Ladung nach IDs (ID-Pushdown).
+    /// Batch-Ladung nach IDs (ID-Pushdown).
     func loadTransactions(ids: Set<UUID>) throws -> [Transaction] {
         guard !ids.isEmpty else { return [] }
         let descriptor = FetchDescriptor<SDTransactionEntity>(
@@ -67,51 +62,9 @@ actor PersistenceModelActor {
                 row.updatedAt = Date()
                 changedIDs.insert(row.id)
             }
-            if context.hasChanges {
-                try context.save()
-            }
+            try context.saveIfNeeded()
         }
         return changedIDs
-    }
-    func loadTransactionsByAccount(
-        intervalStart: Date,
-        intervalEnd: Date,
-        accountID: UUID,
-        sourceRaw: String?
-    ) throws -> [Transaction] {
-        if let sourceRaw {
-            return try loadTransactionsByAccountAndSource(
-                intervalStart: intervalStart,
-                intervalEnd: intervalEnd,
-                accountID: accountID,
-                sourceRaw: sourceRaw
-            )
-        }
-        var descriptor = FetchDescriptor<SDTransactionEntity>()
-        descriptor.predicate = #Predicate { entity in
-            entity.accountID == accountID
-                && entity.effectiveDateValue != nil && entity.effectiveDateValue! >= intervalStart
-                && entity.effectiveDateValue! < intervalEnd
-        }
-        let rows = try modelContext.fetch(descriptor)
-        return try rows.map { try $0.toDomain() }
-    }
-
-    func loadTransactionsByAccountAndSource(
-        intervalStart: Date,
-        intervalEnd: Date,
-        accountID: UUID,
-        sourceRaw: String
-    ) throws -> [Transaction] {
-        var descriptor = FetchDescriptor<SDTransactionEntity>()
-        descriptor.predicate = #Predicate { entity in
-            entity.accountID == accountID
-                && entity.sourceRaw == sourceRaw
-                && entity.effectiveDateValue != nil && entity.effectiveDateValue! >= intervalStart
-                && entity.effectiveDateValue! < intervalEnd
-        }
-        let rows = try modelContext.fetch(descriptor)
-        return try rows.map { try $0.toDomain() }
     }
 
     func loadTransactionsByAccounts(
@@ -233,30 +186,6 @@ actor PersistenceModelActor {
         try modelContext.save()
     }
 
-    func loadCategory(id: UUID) throws -> Category? {
-        var descriptor = FetchDescriptor<SDCategoryEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first?.toDomain()
-    }
-
-    func loadMerchant(id: UUID) throws -> Merchant? {
-        var descriptor = FetchDescriptor<SDMerchantEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first?.toDomain()
-    }
-
-    func loadRule(id: UUID) throws -> CategoryRule? {
-        var descriptor = FetchDescriptor<SDRuleEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        descriptor.fetchLimit = 1
-        return try modelContext.fetch(descriptor).first?.toDomain()
-    }
-
     func loadConnection(id: UUID) throws -> Connection? {
         var descriptor = FetchDescriptor<SDConnectionEntity>(
             predicate: #Predicate { $0.id == id }
@@ -265,27 +194,7 @@ actor PersistenceModelActor {
         return try modelContext.fetch(descriptor).first?.toDomain()
     }
 
-    func loadBudget(id: UUID) throws -> Budget? {
-        var descriptor = FetchDescriptor<SDBudget2Entity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        descriptor.fetchLimit = 1
-        guard var budget = try modelContext.fetch(descriptor).first?.toDomain() else {
-            return nil
-        }
-        // P2 Sparziel-Sidecar joinen.
-        var goalDescriptor = FetchDescriptor<SDBudgetGoalEntity>(
-            predicate: #Predicate { $0.budgetID == id }
-        )
-        goalDescriptor.fetchLimit = 1
-        if let goal = try modelContext.fetch(goalDescriptor).first {
-            budget.targetAmount = try goal.targetAmount()
-            budget.targetDate = goal.targetDate
-        }
-        return budget
-    }
-
-    /// WP20/§145: Category-Usage-Counts ohne Domain-Hydratation,
+    /// Category-Usage-Counts ohne Domain-Hydratation,
     /// nur die categoryID-Spalte lesen und in-memory zählen.
     func loadCategoryUsageCounts() throws -> [UUID: Int] {
         var descriptor = FetchDescriptor<SDTransactionEntity>()
@@ -328,11 +237,9 @@ actor PersistenceModelActor {
         return try rows.map { try $0.toDomain() }
     }
 
-    /// Gezielter Bestand für den Abgleich eines Bankabrufs (Roadmap 3.3):
+    /// Gezielter Bestand für den Abgleich eines Bankabrufs:
     /// Datumsfenster über den Index Konto + Datum, gemeldete Bank-IDs über
     /// den Index der externen ID, offene Vormerkungen über ihren Zustand.
-    /// Zeilen ohne Sortierdatum (nur vor dem Nachtragen beim Start möglich)
-    /// kommen immer mit, damit das Fenster keine Buchung übersieht.
     func loadReconciliationCandidates(
         accountID: UUID,
         window: DateInterval?,
@@ -354,7 +261,6 @@ actor PersistenceModelActor {
                     && entity.effectiveDateValue! < end
             })
         }
-        try collect(#Predicate { $0.accountID == accountID && $0.effectiveDateValue == nil })
         for chunkStart in stride(from: 0, to: externalIDs.count, by: 500) {
             let chunk = Array(externalIDs[chunkStart..<min(chunkStart + 500, externalIDs.count)])
             try collect(#Predicate { entity in
@@ -398,7 +304,7 @@ actor PersistenceModelActor {
         return try entity.toDomain()
     }
 
-    /// Schlanke Konto-Bewegungszeilen (Roadmap #179): Nur die für Netto-
+    /// Schlanke Konto-Bewegungszeilen: Nur die für Netto-
     /// Bewegungen nötigen Felder werden hydratisiert, kein vollständiges
     /// Transaction-Mapping pro Zeile.
     func loadAccountMovementRows() throws -> [AccountMovementRow] {
@@ -440,32 +346,7 @@ actor PersistenceModelActor {
         try BackupRestoreService.validate(backup)
         modelContext.autosaveEnabled = false
         do {
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDCategoryEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDMerchantEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDRuleEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDImportBatchEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDConnectionEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionAnnotationEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTagEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDBudgetEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDBudget2Entity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionSplitLineEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDRecurringCommitmentEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDRecurringOccurrenceEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDBudgetAmountHistoryEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionAttachmentEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionTagEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionSearchEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionCollectionEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDTransactionCollectionOverrideEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDBudgetGoalEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDSharedExpenseShareEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountOpeningBalanceEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountReportedBalanceEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountSettingsEntity>()) { modelContext.delete(row) }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountVisibilityEntity>()) { modelContext.delete(row) }
+            for model in FinanceTrackerMigrationPlan.currentModels { try deleteAllRows(model) }
             for row in backup.accounts {
                 modelContext.insert(SDAccountEntity(from: row))
                 if row.excludedFromTotal {
@@ -487,7 +368,7 @@ actor PersistenceModelActor {
             for row in backup.annotations { modelContext.insert(SDTransactionAnnotationEntity(from: row)) }
             for row in backup.rules { modelContext.insert(SDRuleEntity(from: row)) }
             for row in backup.tags { modelContext.insert(SDTagEntity(from: row)) }
-            for row in backup.importBatches { modelContext.insert(try SDImportBatchEntity(validating: row)) }
+            for row in backup.importBatches { modelContext.insert(try SDImportBatchEntity(from: row)) }
             for row in backup.connections { modelContext.insert(SDConnectionEntity(from: row)) }
             for row in backup.budgets { modelContext.insert(SDBudget2Entity(from: row)) }
             for row in backup.budgetAmountHistory { modelContext.insert(SDBudgetAmountHistoryEntity(from: row)) }
@@ -514,6 +395,26 @@ actor PersistenceModelActor {
         }
     }
 
+    private func deleteAllRows<T: PersistentModel>(_ model: T.Type) throws {
+        for row in try modelContext.fetch(FetchDescriptor<T>()) { modelContext.delete(row) }
+    }
+
+    /// Löscht zeilenweise im Kontext, damit `rollback()` alles zurückholt
+    /// (anders als `delete(model:where:)`). Speichert NICHT.
+    func deleteRows<T: PersistentModel>(_ predicate: Predicate<T>) throws {
+        for row in try modelContext.fetch(FetchDescriptor<T>(predicate: predicate)) {
+            modelContext.delete(row)
+        }
+    }
+
+    /// Alle 1:1-Nebentabellen eines Kontos. Speichert NICHT.
+    private func deleteAccountSidecars(accountIDs: [UUID]) throws {
+        try deleteRows(#Predicate<SDAccountOpeningBalanceEntity> { accountIDs.contains($0.accountID) })
+        try deleteRows(#Predicate<SDAccountReportedBalanceEntity> { accountIDs.contains($0.accountID) })
+        try deleteRows(#Predicate<SDAccountSettingsEntity> { accountIDs.contains($0.accountID) })
+        try deleteRows(#Predicate<SDAccountVisibilityEntity> { accountIDs.contains($0.accountID) })
+    }
+
     func upsertTransactions(_ transactions: [Transaction]) throws {
         guard !transactions.isEmpty else { return }
 
@@ -537,7 +438,7 @@ actor PersistenceModelActor {
                 }
             }
 
-            // WP19/WP38: Transaktionen und ihre abgeleiteten Indizes werden
+            // Transaktionen und ihre abgeleiteten Indizes werden
             // aus denselben Domain-Werten und in demselben Save geschrieben.
             // Die Index-Bestände werden dabei je Tabelle einmalig gebündelt
             // geladen, unabhängig von der Batch-Größe.
@@ -635,34 +536,11 @@ actor PersistenceModelActor {
     /// bzw. Rollback gemeinsam mit den Parent-Zeilen.
     func deleteDerivedTransactionIndexes(transactionIDs: Set<UUID>) throws {
         guard !transactionIDs.isEmpty else { return }
-        let searchDescriptor = FetchDescriptor<SDTransactionSearchEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )
-        for row in try modelContext.fetch(searchDescriptor) {
-            modelContext.delete(row)
-        }
-        let tagDescriptor = FetchDescriptor<SDTransactionTagEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )
-        for row in try modelContext.fetch(tagDescriptor) {
-            modelContext.delete(row)
-        }
+        try deleteRows(#Predicate<SDTransactionSearchEntity> { transactionIDs.contains($0.transactionID) })
+        try deleteRows(#Predicate<SDTransactionTagEntity> { transactionIDs.contains($0.transactionID) })
     }
 
-    /// WP38: Suchindex-Zeile einer Transaktion aktualisieren (idempotent).
-    /// Fetch-Fehler werden weitergereicht statt doppelte Zeilen anzulegen.
-    func syncSearchRow(transactionID: UUID, text: String) throws {
-        let descriptor = FetchDescriptor<SDTransactionSearchEntity>(
-            predicate: #Predicate { $0.transactionID == transactionID }
-        )
-        if let existing = try modelContext.fetch(descriptor).first {
-            existing.searchableText = text
-        } else {
-            modelContext.insert(SDTransactionSearchEntity(transactionID: transactionID, searchableText: text))
-        }
-    }
-
-    /// WP38: Backfill on first use, Bestands-Transaktionen ohne Suchzeile
+    /// Backfill on first use, Bestands-Transaktionen ohne Suchzeile
     /// nachziehen (idempotent, einmal pro Prozess).
     func ensureSearchIndexBackfill() throws {
         guard !searchIndexBackfillDone else { return }
@@ -690,12 +568,9 @@ actor PersistenceModelActor {
         // Bestehende Annotation-Notizen sind Teil der effektiven Suche und
         // müssen auch beim Legacy-Backfill Vorrang vor Transaction-Facts haben.
         try syncDerivedTransactionIndexes(for: missingTransactions)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP38: SQL-Pushdown-Suche auf dem nicht-optionalen Index.
     func loadTransactionIDs(searchableNeedle: String) throws -> Set<UUID> {
         let descriptor = FetchDescriptor<SDTransactionSearchEntity>(
             predicate: #Predicate { $0.searchableText.contains(searchableNeedle) }
@@ -704,72 +579,49 @@ actor PersistenceModelActor {
     }
 
     func deleteAllBudgets() throws {
-        // WP2 (§14): Budget-History gehört zum Budget-Scope.
+        // Budget-History gehört zum Budget-Scope.
         try modelContext.delete(model: SDBudgetAmountHistoryEntity.self)
-        // P2: Sparziel-Sidecar gehört zum Budget-Scope.
+        // Sparziel-Sidecar gehört zum Budget-Scope.
         try modelContext.delete(model: SDBudgetGoalEntity.self)
         try modelContext.delete(model: SDBudgetEntity.self)
         try modelContext.delete(model: SDBudget2Entity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP2 (§14): Attachments, nur Metadaten; Dateien löscht der Aufrufer
-    /// über AttachmentService (Dateisystem + Metadaten konsistent, §15).
+    /// Attachments, nur Metadaten; Dateien löscht der Aufrufer
+    /// über AttachmentService (Dateisystem + Metadaten konsistent).
     func deleteAllTransactionAttachments() throws {
         try modelContext.delete(model: SDTransactionAttachmentEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP2 (§14): Import-Batches vollständig entfernen.
     func deleteAllImportBatches() throws {
         try modelContext.delete(model: SDImportBatchEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP2 (§14): Connections entfernen (KEINE Keychain-Credentials, §16).
+    /// Connections entfernen (KEINE Keychain-Credentials).
     func deleteAllConnections() throws {
         try modelContext.delete(model: SDConnectionEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP2 (§14): Tag-Join-Rows VOR den Tags löschen (§15).
+    /// Tag-Join-Rows VOR den Tags löschen.
     func deleteAllTags() throws {
         try modelContext.delete(model: SDTransactionTagEntity.self)
         try modelContext.delete(model: SDTagEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-    }
-
-    /// WP2 (§14): Abgeleiteter Suchindex, gehört zum Transaction-Scope.
-    func deleteAllSearchIndex() throws {
-        try modelContext.delete(model: SDTransactionSearchEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllRecurringCommitments() throws {
         try modelContext.delete(model: SDRecurringOccurrenceEntity.self)
         try modelContext.delete(model: SDRecurringCommitmentEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllSplitLines() throws {
         try modelContext.delete(model: SDTransactionSplitLineEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadBudgetAmountHistory(budgetID: UUID?) throws -> [BudgetAmountHistory] {
@@ -799,9 +651,7 @@ actor PersistenceModelActor {
         } else {
             modelContext.insert(SDBudgetAmountHistoryEntity(from: entry))
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// Sync: führt einen empfangenen Eintrag mit dem lokalen Eintrag derselben
@@ -852,9 +702,7 @@ actor PersistenceModelActor {
                 createdAt: Date()
             ))
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     private func budgetAmountHistoryRows(budgetID: UUID, periodStart: Date) throws -> [SDBudgetAmountHistoryEntity] {
@@ -870,15 +718,8 @@ actor PersistenceModelActor {
 
     /// Entfernt einen Historieneintrag (Sync: entfernte Löschung).
     func deleteBudgetAmountHistory(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDBudgetAmountHistoryEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for row in try modelContext.fetch(descriptor) {
-            modelContext.delete(row)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try deleteRows(#Predicate<SDBudgetAmountHistoryEntity> { $0.id == id })
+        try modelContext.saveIfNeeded()
     }
 
     func loadTransactionAttachments(transactionID: UUID) throws -> [TransactionAttachment] {
@@ -890,7 +731,6 @@ actor PersistenceModelActor {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// WP29: Alle Attachment-Metadaten (Backup).
     func loadAllTransactionAttachments() throws -> [TransactionAttachment] {
         try modelContext.fetch(FetchDescriptor<SDTransactionAttachmentEntity>()).map { $0.toDomain() }
     }
@@ -904,21 +744,12 @@ actor PersistenceModelActor {
             localRelativePath: attachment.localRelativePath,
             createdAt: attachment.createdAt
         ))
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteTransactionAttachment(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDTransactionAttachmentEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try deleteRows(#Predicate<SDTransactionAttachmentEntity> { $0.id == id })
+        try modelContext.saveIfNeeded()
     }
 
     func countTransactions() throws -> Int {
@@ -938,9 +769,7 @@ actor PersistenceModelActor {
         try modelContext.delete(model: SDTransactionCollectionOverrideEntity.self)
         try modelContext.delete(model: SDRecurringOccurrenceEntity.self)
         try modelContext.delete(model: SDTransactionAttachmentEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadTransactionAnnotations(transactionIDs: Set<UUID>) throws -> [TransactionAnnotation] {
@@ -1068,9 +897,7 @@ actor PersistenceModelActor {
             try upsertSettings(for: account)
             try upsertVisibility(for: account)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// V15-Sidecar: nur Konten mit abweichender Einstellung haben eine Zeile.
@@ -1139,12 +966,10 @@ actor PersistenceModelActor {
         try modelContext.delete(model: SDAccountReportedBalanceEntity.self)
         try modelContext.delete(model: SDAccountSettingsEntity.self)
         try modelContext.delete(model: SDAccountVisibilityEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
-    /// WP-UX: Nur Demo-Seed-Rows (Source = demo) entfernen, echte
+    /// Nur Demo-Seed-Rows (Source = demo) entfernen, echte
     /// openBanking/manual-Daten bleiben.
     func deleteAllDemoTransactions() throws {
         do {
@@ -1172,31 +997,8 @@ actor PersistenceModelActor {
                 predicate: #Predicate { $0.accountID == accountID }
             ))
             try deleteTransactionRowsWithDependents(transactions)
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountOpeningBalanceEntity>(
-                predicate: #Predicate { $0.accountID == accountID }
-            )) {
-                modelContext.delete(row)
-            }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountReportedBalanceEntity>(
-                predicate: #Predicate { $0.accountID == accountID }
-            )) {
-                modelContext.delete(row)
-            }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountSettingsEntity>(
-                predicate: #Predicate { $0.accountID == accountID }
-            )) {
-                modelContext.delete(row)
-            }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountVisibilityEntity>(
-                predicate: #Predicate { $0.accountID == accountID }
-            )) {
-                modelContext.delete(row)
-            }
-            for row in try modelContext.fetch(FetchDescriptor<SDAccountEntity>(
-                predicate: #Predicate { $0.id == accountID }
-            )) {
-                modelContext.delete(row)
-            }
+            try deleteAccountSidecars(accountIDs: [accountID])
+            try deleteRows(#Predicate<SDAccountEntity> { $0.id == accountID })
             try modelContext.save()
         } catch {
             modelContext.rollback()
@@ -1228,53 +1030,11 @@ actor PersistenceModelActor {
         guard !transactionIDs.isEmpty else { return }
         try deleteDerivedTransactionIndexes(transactionIDs: transactionIDs)
         try deleteSharedExpenseShareRows(transactionIDs: transactionIDs)
-        for row in try modelContext.fetch(FetchDescriptor<SDTransactionAnnotationEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )) {
-            modelContext.delete(row)
-        }
-        for row in try modelContext.fetch(FetchDescriptor<SDTransactionSplitLineEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.parentTransactionID) }
-        )) {
-            modelContext.delete(row)
-        }
-        for row in try modelContext.fetch(FetchDescriptor<SDTransactionCollectionOverrideEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )) {
-            modelContext.delete(row)
-        }
-        for row in try modelContext.fetch(FetchDescriptor<SDRecurringOccurrenceEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )) {
-            modelContext.delete(row)
-        }
-        for row in try modelContext.fetch(FetchDescriptor<SDTransactionAttachmentEntity>(
-            predicate: #Predicate { transactionIDs.contains($0.transactionID) }
-        )) {
-            modelContext.delete(row)
-        }
-    }
-
-    /// Datumsabfragen nutzen den Index auf `effectiveDateValue` und lassen
-    /// Zeilen ohne Wert deshalb aus. Jede Schreibstelle setzt ihn (Anzeige-
-    /// datum, notfalls Anlagezeit); ältere Zeilen ohne Wert holt dieser
-    /// Schritt beim Start nach. Liefert die Anzahl ergänzter Zeilen.
-    func backfillMissingSortDates() throws -> Int {
-        let descriptor = FetchDescriptor<SDTransactionEntity>(
-            predicate: #Predicate { $0.effectiveDateValue == nil }
-        )
-        let rows = try modelContext.fetch(descriptor)
-        guard !rows.isEmpty else { return 0 }
-        for row in rows {
-            row.effectiveDateValue = row.bookedAt ?? row.authorizedAt ?? row.valueDate ?? row.createdAt
-        }
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
-        return rows.count
+        try deleteRows(#Predicate<SDTransactionAnnotationEntity> { transactionIDs.contains($0.transactionID) })
+        try deleteRows(#Predicate<SDTransactionSplitLineEntity> { transactionIDs.contains($0.parentTransactionID) })
+        try deleteRows(#Predicate<SDTransactionCollectionOverrideEntity> { transactionIDs.contains($0.transactionID) })
+        try deleteRows(#Predicate<SDRecurringOccurrenceEntity> { transactionIDs.contains($0.transactionID) })
+        try deleteRows(#Predicate<SDTransactionAttachmentEntity> { transactionIDs.contains($0.transactionID) })
     }
 
     /// Einmalige Reparatur: Zeilen, deren Buchung fehlt (frühere Lücken im
@@ -1371,34 +1131,9 @@ actor PersistenceModelActor {
             modelContext.delete(row)
         }
         if !deletedIDs.isEmpty {
-            let openings = FetchDescriptor<SDAccountOpeningBalanceEntity>(
-                predicate: #Predicate { deletedIDs.contains($0.accountID) }
-            )
-            for row in try modelContext.fetch(openings) {
-                modelContext.delete(row)
-            }
-            let reported = FetchDescriptor<SDAccountReportedBalanceEntity>(
-                predicate: #Predicate { deletedIDs.contains($0.accountID) }
-            )
-            for row in try modelContext.fetch(reported) {
-                modelContext.delete(row)
-            }
-            let settings = FetchDescriptor<SDAccountSettingsEntity>(
-                predicate: #Predicate { deletedIDs.contains($0.accountID) }
-            )
-            for row in try modelContext.fetch(settings) {
-                modelContext.delete(row)
-            }
-            let visibility = FetchDescriptor<SDAccountVisibilityEntity>(
-                predicate: #Predicate { deletedIDs.contains($0.accountID) }
-            )
-            for row in try modelContext.fetch(visibility) {
-                modelContext.delete(row)
-            }
+            try deleteAccountSidecars(accountIDs: deletedIDs)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadCategories() throws -> [Category] {
@@ -1418,16 +1153,12 @@ actor PersistenceModelActor {
                 modelContext.insert(SDCategoryEntity(from: category))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteAllCategories() throws {
         try modelContext.delete(model: SDCategoryEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadMerchants() throws -> [Merchant] {
@@ -1447,9 +1178,7 @@ actor PersistenceModelActor {
                 modelContext.insert(SDMerchantEntity(from: merchant))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     /// Löscht einen Händler nur, wenn auf diesem Gerät nichts mehr auf ihn
@@ -1464,9 +1193,7 @@ actor PersistenceModelActor {
         for row in rows {
             modelContext.delete(row)
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
         return true
     }
 
@@ -1501,9 +1228,7 @@ actor PersistenceModelActor {
 
     func deleteAllMerchants() throws {
         try modelContext.delete(model: SDMerchantEntity.self)
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func loadRules() throws -> [CategoryRule] {
@@ -1523,35 +1248,12 @@ actor PersistenceModelActor {
                 modelContext.insert(SDRuleEntity(from: rule))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try modelContext.saveIfNeeded()
     }
 
     func deleteRule(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDRuleEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-    }
-
-    func deleteTransactions(importBatchID: UUID) throws {
-        do {
-            let descriptor = FetchDescriptor<SDTransactionEntity>(
-                predicate: #Predicate { $0.importBatchID == importBatchID }
-            )
-            let rows = try modelContext.fetch(descriptor)
-            try deleteTransactionRowsWithDependents(rows)
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
+        try deleteRows(#Predicate<SDRuleEntity> { $0.id == id })
+        try modelContext.saveIfNeeded()
     }
 
     func loadImportBatches() throws -> [ImportBatch] {
@@ -1559,7 +1261,7 @@ actor PersistenceModelActor {
         return try rows.map { try $0.toDomain() }
     }
 
-    /// WP14: Nur der letzte Import, kein Full-Fetch für den Dashboard-Hinweis.
+    /// Nur der letzte Import, kein Full-Fetch für den Dashboard-Hinweis.
     func loadLatestImportBatch() throws -> ImportBatch? {
         var descriptor = FetchDescriptor<SDImportBatchEntity>(
             sortBy: [SortDescriptor(\.completedAt, order: .reverse)]
@@ -1569,23 +1271,22 @@ actor PersistenceModelActor {
     }
 
     func upsertImportBatches(_ batches: [ImportBatch]) throws {
-        // Erst alle Rückgängig-Daten prüfen, dann schreiben (kein Teil-Upsert).
-        for batch in batches {
-            try SDImportBatchEntity.validateMutations(of: batch)
-        }
-        for batch in batches {
-            let id = batch.id
-            let descriptor = FetchDescriptor<SDImportBatchEntity>(
-                predicate: #Predicate { $0.id == id }
-            )
-            if let existing = try modelContext.fetch(descriptor).first {
-                existing.update(from: batch)
-            } else {
-                modelContext.insert(SDImportBatchEntity(from: batch))
+        do {
+            for batch in batches {
+                let id = batch.id
+                let descriptor = FetchDescriptor<SDImportBatchEntity>(
+                    predicate: #Predicate { $0.id == id }
+                )
+                if let existing = try modelContext.fetch(descriptor).first {
+                    try existing.update(from: batch)
+                } else {
+                    modelContext.insert(try SDImportBatchEntity(from: batch))
+                }
             }
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
+            try modelContext.saveIfNeeded()
+        } catch {
+            modelContext.rollback()
+            throw error
         }
     }
 
@@ -1606,28 +1307,12 @@ actor PersistenceModelActor {
                 modelContext.insert(SDConnectionEntity(from: connection))
             }
         }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
-    }
-
-    func loadConnection(providerConnectionID: String) throws -> Connection? {
-        let descriptor = FetchDescriptor<SDConnectionEntity>(
-            predicate: #Predicate { $0.providerConnectionID == providerConnectionID }
-        )
-        return try modelContext.fetch(descriptor).first?.toDomain()
+        try modelContext.saveIfNeeded()
     }
 
     func deleteConnection(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDConnectionEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try deleteRows(#Predicate<SDConnectionEntity> { $0.id == id })
+        try modelContext.saveIfNeeded()
     }
 
     /// Trennt eine Bankverbindung atomar: Konten lösen (inaktiv, ohne
@@ -1657,9 +1342,7 @@ actor PersistenceModelActor {
             for entity in try modelContext.fetch(connectionDescriptor) {
                 modelContext.delete(entity)
             }
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
+            try modelContext.saveIfNeeded()
         } catch {
             modelContext.rollback()
             throw error
@@ -1667,15 +1350,13 @@ actor PersistenceModelActor {
     }
 
     func deleteImportBatch(id: UUID) throws {
-        let descriptor = FetchDescriptor<SDImportBatchEntity>(
-            predicate: #Predicate { $0.id == id }
-        )
-        for entity in try modelContext.fetch(descriptor) {
-            modelContext.delete(entity)
-        }
-        if modelContext.hasChanges {
-            try modelContext.save()
-        }
+        try deleteRows(#Predicate<SDImportBatchEntity> { $0.id == id })
+        try modelContext.saveIfNeeded()
     }
+}
 
+extension ModelContext {
+    func saveIfNeeded() throws {
+        if hasChanges { try save() }
+    }
 }

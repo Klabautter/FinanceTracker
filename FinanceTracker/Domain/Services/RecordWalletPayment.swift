@@ -65,24 +65,6 @@ struct RecordWalletPayment: Sendable {
     let importBatchRepository: any ImportBatchRepository
     let gate: WalletPaymentGate
 
-    init(
-        accountRepository: any AccountRepository,
-        transactionRepository: any TransactionRepository,
-        categoryRepository: any CategoryRepository,
-        ruleRepository: any CategoryRuleRepository,
-        merchantRepository: any MerchantRepository,
-        importBatchRepository: any ImportBatchRepository,
-        gate: WalletPaymentGate = WalletPaymentGate()
-    ) {
-        self.accountRepository = accountRepository
-        self.transactionRepository = transactionRepository
-        self.categoryRepository = categoryRepository
-        self.ruleRepository = ruleRepository
-        self.merchantRepository = merchantRepository
-        self.importBatchRepository = importBatchRepository
-        self.gate = gate
-    }
-
     struct Input: Sendable {
         let accountID: UUID?
         let amountText: String?
@@ -268,8 +250,8 @@ struct RecordWalletPayment: Sendable {
         // Händler inkl. bekannter Aliasse auflösen (vermeidet doppelte Händler).
         var merchantToUpsert: Merchant?
         if let rawMerchant {
-            var merchantIndex = MerchantKeyIndex(try await merchantRepository.merchants())
-            let resolution = MerchantNormalizer().resolve(rawDescriptor: rawMerchant, index: &merchantIndex)
+            let merchantIndex = MerchantKeyIndex(try await merchantRepository.merchants())
+            let resolution = MerchantNormalizer().resolve(rawDescriptor: rawMerchant, index: merchantIndex)
             draft.merchantID = resolution.merchantID
             draft.merchantDisplayName = resolution.displayName
             merchantToUpsert = resolution.merchantToUpsert
@@ -322,27 +304,11 @@ struct RecordWalletPayment: Sendable {
 ///   nicht automatisch gelöscht.
 struct ReconcileWalletPayments: Sendable {
     let transactionRepository: any TransactionRepository
-    let annotationRepository: (any TransactionAnnotationRepository)?
-    let splitRepository: (any TransactionSplitRepository)?
-    let attachmentRepository: (any TransactionAttachmentRepository)?
-    let sharedExpenseShareRepository: (any SharedExpenseShareRepository)?
-    let collectionOverrideRepository: (any TransactionCollectionOverrideRepository)?
-
-    init(
-        transactionRepository: any TransactionRepository,
-        annotationRepository: (any TransactionAnnotationRepository)? = nil,
-        splitRepository: (any TransactionSplitRepository)? = nil,
-        attachmentRepository: (any TransactionAttachmentRepository)? = nil,
-        sharedExpenseShareRepository: (any SharedExpenseShareRepository)? = nil,
-        collectionOverrideRepository: (any TransactionCollectionOverrideRepository)? = nil
-    ) {
-        self.transactionRepository = transactionRepository
-        self.annotationRepository = annotationRepository
-        self.splitRepository = splitRepository
-        self.attachmentRepository = attachmentRepository
-        self.sharedExpenseShareRepository = sharedExpenseShareRepository
-        self.collectionOverrideRepository = collectionOverrideRepository
-    }
+    let annotationRepository: any TransactionAnnotationRepository
+    let splitRepository: any TransactionSplitRepository
+    let attachmentRepository: any TransactionAttachmentRepository
+    let sharedExpenseShareRepository: any SharedExpenseShareRepository
+    let collectionOverrideRepository: any TransactionCollectionOverrideRepository
 
     @discardableResult
     func run() async throws -> Int {
@@ -471,46 +437,17 @@ struct ReconcileWalletPayments: Sendable {
     }
 
     private func userDependentsSummary(for transactionID: UUID) async throws -> UserDependentsSummary {
-        let hasSplits: Bool
-        if let splitRepository {
-            hasSplits = !(try await splitRepository.splitLines(parentTransactionID: transactionID)).isEmpty
-        } else {
-            hasSplits = false
-        }
-
-        let hasAttachments: Bool
-        if let attachmentRepository {
-            hasAttachments = !(try await attachmentRepository.attachments(transactionID: transactionID)).isEmpty
-        } else {
-            hasAttachments = false
-        }
-
-        let hasShares: Bool
-        if let sharedExpenseShareRepository {
-            hasShares = !(try await sharedExpenseShareRepository.shares(transactionID: transactionID)).isEmpty
-        } else {
-            hasShares = false
-        }
-
-        let hasOverrides: Bool
-        if let collectionOverrideRepository {
-            hasOverrides = try await collectionOverrideRepository.allOverrides()
+        UserDependentsSummary(
+            hasSplits: !(try await splitRepository.splitLines(parentTransactionID: transactionID)).isEmpty,
+            hasAttachments: !(try await attachmentRepository.attachments(transactionID: transactionID)).isEmpty,
+            hasShares: !(try await sharedExpenseShareRepository.shares(transactionID: transactionID)).isEmpty,
+            hasCollectionOverrides: try await collectionOverrideRepository.allOverrides()
                 .contains { $0.transactionID == transactionID }
-        } else {
-            hasOverrides = false
-        }
-
-        return UserDependentsSummary(
-            hasSplits: hasSplits,
-            hasAttachments: hasAttachments,
-            hasShares: hasShares,
-            hasCollectionOverrides: hasOverrides
         )
     }
 
     private func mergeMissingAnnotation(from sourceID: UUID, into targetID: UUID, now: Date) async throws {
-        guard let annotationRepository,
-              let sourceAnnotation = try await annotationRepository.annotation(transactionID: sourceID) else {
+        guard let sourceAnnotation = try await annotationRepository.annotation(transactionID: sourceID) else {
             return
         }
         var targetAnnotation = try await annotationRepository.annotation(transactionID: targetID)

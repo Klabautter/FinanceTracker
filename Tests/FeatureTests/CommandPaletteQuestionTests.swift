@@ -94,7 +94,7 @@ struct CommandPaletteQuestionTests {
         // 100 € als Lebensmittel gebucht, aufgeteilt in 70 Lebensmittel + 30 Restaurants.
         let split = purchase(-100, category: .groceries, accountID: account.id)
         try await dependencies.transactionRepository.upsert([split])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(parentTransactionID: split.id, amount: 70, categoryID: Category.groceries.id),
             TransactionSplitLine(parentTransactionID: split.id, amount: 30, categoryID: Category.restaurants.id)
         ])

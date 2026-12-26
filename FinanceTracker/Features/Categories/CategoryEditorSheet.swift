@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct CategoryEditorSheet: View {
-    let dependencies: any HasCategoryRepository
     /// Existierende Kategorie = Bearbeiten, nil = Neu anlegen.
     let editing: Category?
     let onSaved: () -> Void
@@ -16,14 +15,13 @@ struct CategoryEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(
-        dependencies: any HasCategoryRepository,
+        dependencies: any HasCategoryRepository & HasChangeTracker,
         editing: Category?,
         onSaved: @escaping () -> Void,
         onCreated: ((Category) -> Void)? = nil,
         suggestedName: String? = nil,
         suggestedParentID: UUID? = nil
     ) {
-        self.dependencies = dependencies
         self.editing = editing
         self.onSaved = onSaved
         self.onCreated = onCreated
@@ -48,7 +46,6 @@ struct CategoryEditorSheet: View {
                         Section {
                             LabeledTextField(title: String(localized: "Name"), example: String(localized: "z. B. Lebensmittel"), text: $model.name)
                                 .onSubmit { save() }
-                            // WP13: Kuratierter Picker statt roher SF-Symbol-Eingabe.
                             LabeledContent("Symbol") {
                                 FinanceIconPicker(selection: $model.iconInput)
                             }
@@ -125,18 +122,13 @@ struct CategoryEditorSheet: View {
             dismiss()
         }
     }
-
-    nonisolated static func comparisonKey(_ name: String) -> String {
-        CategoryEditorModel.comparisonKey(name)
-    }
 }
 
 /// Zustand, Laden und Speichern des Kategorie-Editors (Rule 1).
 @MainActor
 @Observable
 final class CategoryEditorModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
-    typealias Dependencies = any HasCategoryRepository
+    typealias Dependencies = any HasCategoryRepository & HasChangeTracker
 
     private let dependencies: Dependencies
     private let editing: Category?
@@ -206,7 +198,6 @@ final class CategoryEditorModel {
         guard canSave else { return nil }
         if hasChildren(editing?.id), parentID != nil { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
         // Keine zweite Kategorie gleichen Namens, sonst wächst die Liste mit
         // Dubletten, die Analyse und Budgets zerteilen.
         guard !existingNames.contains(Self.comparisonKey(trimmed)) else {
@@ -222,6 +213,7 @@ final class CategoryEditorModel {
         )
         do {
             try await dependencies.categoryRepository.upsert([category])
+            dependencies.changeTracker.markChanged()
             actionError = nil
             return category
         } catch {

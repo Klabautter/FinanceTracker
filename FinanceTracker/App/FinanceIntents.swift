@@ -29,8 +29,6 @@ struct MonthSummary: Sendable {
         MoneyFormatter.decimalString(value, currency: currency, locale: locale)
     }
 
-    var available: Decimal? { plan?.free }
-
     /// Antwort auf „Wie viel ist noch frei?".
     @MainActor
     var availableText: String {

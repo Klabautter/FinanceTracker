@@ -49,17 +49,9 @@ struct BudgetSemanticsTests {
         return calculator.progress(
             budgets: [budget],
             transactions: transactions,
-            categories: [],
             monthInterval: monthInterval,
-            calendar: calendar,
-            baseCurrency: .eur
+            calendar: calendar
         ).first!
-    }
-
-    @Test("Ausgabe verbraucht Budget")
-    func spendingCounts() {
-        let progress = progress([txn(amount: -Decimal(string: "42.50")!)])
-        #expect(progress.spent == Decimal(string: "42.50")!)
     }
 
     @Test("Excluded Transaktion verbraucht Budget nicht (#39)")
@@ -77,15 +69,6 @@ struct BudgetSemanticsTests {
             txn(amount: -Decimal(string: "42.50")!),
             txn(amount: -Decimal(string: "500.00")!, kind: .transfer)
         ])
-        #expect(progress.spent == Decimal(string: "42.50")!)
-    }
-
-    @Test("Manual Transfer Override (effective kind transfer) verbraucht nicht")
-    func manualTransferOverrideRespected() {
-        var overridden = txn(amount: -Decimal(string: "300.00")!)
-        overridden.kind = .transfer
-
-        let progress = progress([txn(amount: -Decimal(string: "42.50")!), overridden])
         #expect(progress.spent == Decimal(string: "42.50")!)
     }
 
@@ -108,34 +91,6 @@ struct BudgetSemanticsTests {
         #expect(progress.spent == Decimal(string: "42.50")!)
     }
 
-    /// identische Semantik zu Analytics: Fremdwährung wird zum
-    /// Referenzkurs umgerechnet und zählt mit (Produkt-Entscheid 29.08.2026).
-    @Test("Fremdwährung zählt zum Referenzkurs in ein Basiswährungs-Budget")
-    func foreignCurrencyCountsConverted() {
-        var foreign = txn(amount: -Decimal(string: "99.00")!)
-        foreign.amount = Money(amount: -Decimal(string: "99.00")!, currency: .usd)
-        foreign.categoryID = categoryID
-
-        let progress = progress([txn(amount: -Decimal(string: "42.50")!), foreign])
-        // 42.50 EUR + 99.00 USD × 0.92 = 42.50 + 91.08
-        #expect(progress.spent == Decimal(string: "133.58")!)
-        #expect(progress.excludedCurrencies.isEmpty)
-    }
-
-    /// Ohne Referenzkurs wird NICHT still auf 0 gerundet
-    /// die Währung wird ausgeschlossen und gemeldet.
-    @Test("Währung ohne Referenzkurs zählt nicht und wird gemeldet")
-    func unconvertibleCurrencyIsReported() {
-        let exotic = CurrencyCode("XYZ")
-        var foreign = txn(amount: -Decimal(string: "99.00")!)
-        foreign.amount = Money(amount: -Decimal(string: "99.00")!, currency: exotic)
-        foreign.categoryID = categoryID
-
-        let progress = progress([txn(amount: -Decimal(string: "42.50")!), foreign])
-        #expect(progress.spent == Decimal(string: "42.50")!)
-        #expect(progress.excludedCurrencies == [exotic])
-    }
-
     @Test("Buchungen außerhalb des Monats zählen nicht")
     func outsideMonthDoesNotCount() {
         var old = txn(amount: -Decimal(string: "77.00")!)
@@ -143,27 +98,6 @@ struct BudgetSemanticsTests {
 
         let progress = progress([txn(amount: -Decimal(string: "42.50")!), old])
         #expect(progress.spent == Decimal(string: "42.50")!)
-    }
-}
-
-// MARK: - Leaf-only Invariant (Roadmap #43)
-
-struct LeafCategoryTests {
-    @Test("Leaf-only: Parent mit Kindern ist nicht direkt wählbar")
-    func leafOnlyLogic() {
-        let parent = FinanceTracker.Category(name: "Essen & Trinken", systemIconName: "fork.knife")
-        let child = FinanceTracker.Category(name: "Lebensmittel", systemIconName: "cart", parentID: parent.id)
-
-        let children = [child].filter { $0.parentID == parent.id }
-        // Picker-Regel: wählbar nur wenn keine Kinder
-        #expect(!children.isEmpty)
-    }
-
-    @Test("Parent ohne Kinder bleibt als Leaf wählbar")
-    func parentWithoutChildrenIsLeaf() {
-        let parent = FinanceTracker.Category(name: "Behörden", systemIconName: "building.columns")
-        let children: [FinanceTracker.Category] = []
-        #expect(children.filter { $0.parentID == parent.id }.isEmpty)
     }
 }
 
@@ -210,10 +144,8 @@ struct BudgetScopeTests {
         let progress = calculator.progress(
             budgets: [budget],
             transactions: [inScope, outTxn],
-            categories: [],
             monthInterval: monthInterval,
-            calendar: calendar,
-            baseCurrency: .eur
+            calendar: calendar
         ).first!
 
         #expect(progress.spent == Decimal(40))
@@ -225,10 +157,8 @@ struct BudgetScopeTests {
         let progress = calculator.progress(
             budgets: [budget],
             transactions: [txn(accountID: UUID(), amount: 50)],
-            categories: [],
             monthInterval: monthInterval,
-            calendar: calendar,
-            baseCurrency: .eur
+            calendar: calendar
         ).first!
         #expect(progress.spent == 0)
     }

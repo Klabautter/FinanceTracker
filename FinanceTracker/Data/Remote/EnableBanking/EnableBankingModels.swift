@@ -15,14 +15,12 @@ enum EnableBankingAPI {
 struct EnableBankingASPSP: Decodable, Sendable {
     let name: String
     let country: String
-    let psuTypes: [String]?
     let maximumConsentValidity: Int?
     let logo: String?
 
     enum CodingKeys: String, CodingKey {
         case name
         case country
-        case psuTypes = "psu_types"
         case maximumConsentValidity = "maximum_consent_validity"
         case logo
     }
@@ -64,38 +62,19 @@ struct EnableBankingStartAuthorizationResponse: Decodable, Sendable {
 
 // MARK: - Session
 
-struct EnableBankingSessionAccount: Decodable, Sendable {
-    let uid: String?
-    let currency: String?
-    let name: String?
-    /// Primärer Konto-Identifier (z. B. IBAN) als Scheme/Value-Paar.
-    let accountId: EnableBankingAccountIdentification?
-
-    enum CodingKeys: String, CodingKey {
-        case uid
-        case currency
-        case name
-        case accountId = "account_id"
-    }
-}
-
 struct EnableBankingAccountIdentification: Decodable, Sendable {
-    let schemeName: String?
     let identification: String?
 
     enum CodingKeys: String, CodingKey {
-        case schemeName = "scheme_name"
         case identification
     }
 }
 
 struct EnableBankingAuthorizeSessionResponse: Decodable, Sendable {
     let sessionId: String
-    let accounts: [EnableBankingSessionAccount]
 
     enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
-        case accounts
     }
 }
 
@@ -112,15 +91,12 @@ struct EnableBankingSessionResponse: Decodable, Sendable {
     let status: String
     /// Account-UIDs (Liste von UUID-Strings): Quelle für Sync-Fetches.
     let accounts: [String]
-    /// Accounts mit Details (currency/name): SessionAccount-Payload.
-    let accountsData: [EnableBankingSessionAccount]?
     /// Zustimmungsfenster der Session (tatsächliche Gültigkeit).
     let access: EnableBankingAccess?
 
     enum CodingKeys: String, CodingKey {
         case status
         case accounts
-        case accountsData = "accounts_data"
         case access
     }
 }
@@ -221,7 +197,6 @@ struct EnableBankingTransaction: Decodable, Sendable {
     var creditorAgent: EnableBankingAgent? = nil
     var debtorAgent: EnableBankingAgent? = nil
     let remittanceInformation: [String]?
-    let merchantCategoryCode: String?
 
     enum CodingKeys: String, CodingKey {
         case entryReference = "entry_reference"
@@ -238,7 +213,6 @@ struct EnableBankingTransaction: Decodable, Sendable {
         case creditorAgent = "creditor_agent"
         case debtorAgent = "debtor_agent"
         case remittanceInformation = "remittance_information"
-        case merchantCategoryCode = "merchant_category_code"
     }
 }
 

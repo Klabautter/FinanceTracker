@@ -134,6 +134,7 @@ struct MerchantCategoryOfferTests {
         // „Ohne Kategorie“ ist keine Zuordnung, die sich übertragen ließe.
         let first = try #require(model.transaction(withID: fixture.drugstore[0].id))
         await model.changeCategory(first, to: nil)
+        #expect(try await storedCategories(fixture)[first.id] == .some(nil))
         #expect(model.merchantCategoryOffer == nil)
     }
 
@@ -181,6 +182,9 @@ struct MerchantCategoryOfferTests {
         let stored = try await storedCategories(fixture)
         #expect(stored[fixture.drugstore[2].id] == Catalog.health.id)
         #expect(stored[fixture.drugstore[1].id] == Catalog.groceries.id)
+        #expect(try await fixture.dependencies.ruleRepository.rules().contains {
+            $0.origin == .user && $0.categoryID == Catalog.health.id
+        })
 
         let offer = try #require(model.merchantCategoryOffer)
         #expect(offer.transactionID == first.id)

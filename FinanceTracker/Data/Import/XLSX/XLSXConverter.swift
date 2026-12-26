@@ -226,10 +226,7 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
             currentColumnIndex = Self.columnIndex(forReference: attributeDict["r"] ?? "")
             currentType = attributeDict["t"] ?? ""
             valueBuffer.removeAll(keepingCapacity: true)
-        case "v":
-            isInValueElement = true
-            valueBuffer.removeAll(keepingCapacity: true)
-        case "t":
+        case "v", "t":
             isInValueElement = true
             valueBuffer.removeAll(keepingCapacity: true)
         default:
@@ -250,9 +247,7 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?
     ) {
         switch elementName {
-        case "v":
-            isInValueElement = false
-        case "t":
+        case "v", "t":
             isInValueElement = false
         case "c":
             finalizeCell()
@@ -269,8 +264,6 @@ final class WorksheetRowParser: NSObject, XMLParserDelegate {
         case "s":
             let index = Int(valueBuffer.trimmingCharacters(in: .whitespaces)) ?? -1
             resolved = index >= 0 && index < sharedStrings.count ? sharedStrings[index] : ""
-        case "inlineStr":
-            resolved = valueBuffer
         default:
             resolved = valueBuffer
         }

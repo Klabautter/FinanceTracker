@@ -32,7 +32,6 @@ struct CategoryDeletionBlock: Equatable {
 @MainActor
 @Observable
 final class CategoriesModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRuleRepository & HasTransactionRepository
 
     let dependencies: Dependencies
@@ -42,14 +41,11 @@ final class CategoriesModel {
     private(set) var categoryNamesByID: [UUID: String] = [:]
     /// Händlernamen für Regeln, die an einem erkannten Händler hängen.
     private(set) var merchantNamesByID: [UUID: String] = [:]
-    /// Laden der Kategorien (AGENTS #37); Eingabe-, Speicher- und
-    /// Löschfehler stehen getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
     var isLoading: Bool { loadState.isLoading }
     /// Hinweis, warum eine Kategorie gerade nicht gelöscht werden kann.
     private(set) var deletionBlock: CategoryDeletionBlock?
-    var deletionBlockedMessage: String? { deletionBlock?.message }
     private(set) var isApplyingRules = false
     private(set) var applyResultMessage: String?
 
@@ -59,25 +55,10 @@ final class CategoriesModel {
         self.dependencies = dependencies
     }
 
-    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
-    @ObservationIgnored private var reloadRequested = false
+    private let loader = CoalescedLoader()
 
     func load() async {
-        guard !isLoading else {
-            reloadRequested = true
-            return
-        }
-        loadState = .loading
-        var failure: String?
-        defer { loadState = failure.map { .failed($0) } ?? .loaded }
-        reloadRequested = false
-        failure = await loadOnce()
-        while reloadRequested {
-            reloadRequested = false
-            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
-            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
-            failure = await Task { await self.loadOnce() }.value
-        }
+        await loader.run(loadOnce) { loadState = $0 }
     }
 
     private func loadOnce() async -> String? {
@@ -139,39 +120,6 @@ final class CategoriesModel {
     }
 
     // MARK: - Category CRUD (Roadmap #47–50)
-
-    func createCategory(name: String, icon: String, color: CategoryColorToken, parentID: UUID?) async {
-        actionError = nil
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else {
-            actionError = String(localized: "Bitte einen Namen eingeben.")
-            return
-        }
-        let category = Category(
-            name: trimmed,
-            systemIconName: icon.isEmpty ? "tag" : icon,
-            colorToken: color,
-            parentID: parentID
-        )
-        do {
-            try await dependencies.categoryRepository.upsert([category])
-            dependencies.changeTracker.markChanged()
-            await load()
-        } catch {
-            actionError = String(localized: "Kategorie konnte nicht angelegt werden.")
-        }
-    }
-
-    func update(_ category: Category) async {
-        actionError = nil
-        do {
-            try await dependencies.categoryRepository.upsert([category])
-            dependencies.changeTracker.markChanged()
-            await load()
-        } catch {
-            actionError = String(localized: "Kategorie konnte nicht gespeichert werden.")
-        }
-    }
 
     /// Unterkategorien einer Oberkategorie (leer für Unterkategorien).
     func subcategories(of category: Category) -> [Category] {

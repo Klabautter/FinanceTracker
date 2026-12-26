@@ -85,7 +85,7 @@ struct ReviewQueueAdviceTests {
         await waitUntilAdvised(model)
 
         #expect(model.suggestions[seeded[0].id]
-            == CategorySuggestion(categoryID: FinanceTracker.Category.shopping.id, supportCount: 0, origin: .deviceModel))
+            == CategorySuggestion(categoryID: FinanceTracker.Category.shopping.id, origin: .deviceModel))
         #expect(model.suggestions[seeded[1].id]?.categoryID == FinanceTracker.Category.shopping.id)
         #expect(model.suggestions[seeded[2].id] == nil)
         #expect(model.suggestions[seeded[3].id] == nil)
@@ -158,8 +158,7 @@ struct ReviewQueueAdviceTests {
 
         // Nach dem Anlegen für einen Händler wird es für den anderen ein normaler Vorschlag.
         let tk = try #require(entries.first { $0.transaction.id == seeded[0].id })
-        model.requestCategoryCreation(for: tk, suggestedName: "Versicherungen")
-        let request = try #require(model.categoryCreationRequest)
+        let request = model.requestCategoryCreation(for: tk, suggestedName: "Versicherungen")
         #expect(request.suggestedName == "Versicherungen")
         let created = FinanceTracker.Category(name: "Versicherungen", systemIconName: "shield", colorToken: .teal)
         try await dependencies.categoryRepository.upsert([created])

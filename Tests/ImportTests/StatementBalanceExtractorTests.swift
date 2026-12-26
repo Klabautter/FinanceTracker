@@ -113,19 +113,6 @@ struct StatementBalanceExtractorTests {
         ], currency: .eur, calendar: calendar) == nil)
     }
 
-    @Test("Stand in anderer Währung behält seine Währung")
-    func keepsStatedCurrency() {
-        let balance = StatementBalanceExtractor.closingBalance(
-            in: ["Kontostand am 30.09.2026 1.000,00 USD"],
-            currency: .eur, calendar: calendar
-        )
-        #expect(balance?.amount == Money(amount: 1000, currency: .usd))
-        #expect(StatementBalanceExtractor.closingBalance(
-            in: ["Closing balance on 30/09/2026 1,000.00 USD 900.00 EUR"],
-            currency: .eur, calendar: calendar
-        ) == nil)
-    }
-
     @Test("Monatsnamen auf Englisch und Deutsch")
     func monthNames() {
         let english = StatementBalanceExtractor.closingBalance(

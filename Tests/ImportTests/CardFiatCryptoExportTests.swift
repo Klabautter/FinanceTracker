@@ -37,7 +37,7 @@ struct CardFiatCryptoExportTests {
 
     @Test("Spalten werden an ihren Überschriften erkannt")
     func detectsColumns() throws {
-        let document = try CSVReader.parse(fixtureData("fixture_card_fiat_crypto"))
+        let document = try CSVDocument(parsing: fixtureData("fixture_card_fiat_crypto"))
         let mapping = try #require(GenericCSVMapping.detect(in: document))
         #expect(mapping.dateColumn == "date")
         #expect(mapping.timeColumn == "time")
@@ -108,7 +108,7 @@ struct CardFiatCryptoExportTests {
         ])
         let account = try #require(await dependencies.accountRepository.accounts().first)
 
-        let detected = try await pipeline.detectProvider(for: file)
+        let detected = try await pipeline.detectProvider(for: StatementSource(file))
         #expect(detected?.identifier == GenericCSVProvider.providerIdentifier)
 
         let firstRun = try await pipeline.run(file, into: account.id)

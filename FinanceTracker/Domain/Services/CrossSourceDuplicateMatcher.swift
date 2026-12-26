@@ -44,30 +44,12 @@ struct CrossSourceDuplicateMatcher: Sendable {
         // Enthalten nur als ganze Wörter: „REWE“ steckt nicht in „BREWERY“.
         if CategoryRuleEngine.containsTokenSequence(left, right)
             || CategoryRuleEngine.containsTokenSequence(right, left) { return true }
-        let rightWords = words(right)
-        return words(left).contains { word in
-            rightWords.contains { $0.hasPrefix(word) || word.hasPrefix($0) }
-        }
+        return CategoryRuleEngine.sharesSignificantWord(left, right)
     }
 
     /// Kartenauszüge hängen Ort, Originalbetrag und Kartenendziffern an. Die
     /// gemeinsamen Wörter dieser Zusätze machen zwei Händler nicht ähnlich.
     private func merchantText(_ row: Transaction) -> String {
-        var text = row.rawMerchantName ?? row.rawDescription ?? ""
-        for marker in Self.metadataMarkers {
-            if let range = text.range(of: marker, options: .caseInsensitive) {
-                let prefix = text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-                if !prefix.isEmpty { text = prefix }
-            }
-        }
-        return text
-    }
-
-    private static let metadataMarkers = ["Location:", "Original:", "Card ending"]
-
-    private func words(_ key: String) -> [String] {
-        key.split(separator: " ")
-            .map(String.init)
-            .filter { $0.count >= 4 && !$0.allSatisfy(\.isNumber) }
+        MerchantNormalizer.removingCardMetadata(from: row.rawMerchantName ?? row.rawDescription ?? "")
     }
 }

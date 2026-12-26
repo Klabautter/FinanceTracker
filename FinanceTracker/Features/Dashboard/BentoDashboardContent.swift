@@ -56,7 +56,6 @@ struct BentoDashboardContent: View {
 
     private var stack: some View {
         VStack(alignment: .leading, spacing: AppLayout.sectionSpacing) {
-            #if os(macOS)
             PageHeader(monthTitle) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: AppSpacing.m) {
@@ -74,8 +73,6 @@ struct BentoDashboardContent: View {
                 statusHeader
             }
             monthCard
-            #endif
-            #if os(macOS)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: AppSpacing.l) {
                     // Der laufende Monat steht im Mittelpunkt; der Verlauf über
@@ -98,7 +95,6 @@ struct BentoDashboardContent: View {
                     ledgerTile
                 }
             }
-            #endif
         }
         .padding(.horizontal, AppLayout.pageHorizontalPadding)
         .padding(.vertical, AppLayout.pageVerticalPadding)
@@ -215,11 +211,7 @@ struct BentoDashboardContent: View {
             Rectangle().fill(AppPalette.hairline).frame(height: 1)
             headlineMetricsRow
         }
-        #if os(macOS)
         .financeCard(padding: 22)
-        #else
-        .financeCard(padding: AppLayout.cardPadding)
-        #endif
     }
 
     private var paceHero: some View {
@@ -284,7 +276,7 @@ struct BentoDashboardContent: View {
             snapshot: snapshot,
             baseCurrency: model.currency,
             fxSnapshot: model.fxSnapshot,
-            fxIsLoading: model.fxIsLoading
+            fxIsLoading: model.isLoading
         )
         let net = isNet ? String(localized: "netto nach Erstattungen") : nil
         let converted = conversion.ordinaryConversion.map { String(localized: "\($0) umgerechnet") }
@@ -732,13 +724,8 @@ struct BentoDashboardContent: View {
                                             .font(AppTypography.amount)
                                             .monospacedDigit()
                                     }
-                                    GeometryReader { proxy in
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(AppFill.track)
-                                            Capsule().fill(color).frame(width: max(4, proxy.size.width * share))
-                                        }
-                                    }
-                                    .frame(height: 4)
+                                    FinanceProgressBar(fraction: share, fillColor: color)
+                                        .accessibilityHidden(true)
                                 }
                             }
                             .contentShape(Rectangle())

@@ -33,6 +33,39 @@ enum LoadState: Equatable, Sendable {
     }
 }
 
+/// Ein Laden zur Zeit: Ein Anstoß während des Ladens wird vorgemerkt und
+/// danach nachgeholt. `loadOnce` liefert die Fehlermeldung oder `nil`.
+@MainActor
+final class CoalescedLoader {
+    private var isRunning = false
+    private var reloadRequested = false
+
+    func run(
+        _ loadOnce: @escaping @MainActor () async -> String?,
+        setState: (LoadState) -> Void
+    ) async {
+        guard !isRunning else {
+            reloadRequested = true
+            return
+        }
+        isRunning = true
+        setState(.loading)
+        var failure: String?
+        defer {
+            isRunning = false
+            setState(failure.map { .failed($0) } ?? .loaded)
+        }
+        reloadRequested = false
+        failure = await loadOnce()
+        while reloadRequested {
+            reloadRequested = false
+            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
+            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
+            failure = await Task { await loadOnce() }.value
+        }
+    }
+}
+
 /// Was der Screen zeigt, aus Ladezustand und Inhalt. Eine Regel für alle
 /// Screens: Vorhandener Inhalt gewinnt immer (nie ein Spinner oder eine
 /// Fehlerseite über Daten; Fehler und Nachladen erscheinen dann als

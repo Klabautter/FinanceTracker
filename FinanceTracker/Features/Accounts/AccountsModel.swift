@@ -61,8 +61,6 @@ final class AccountsModel {
         return (liquidity.unconvertible + liquidity.excluded + liquidity.withoutBalance)
             .map(\.account.name)
     }
-    /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
-    /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
 
@@ -104,32 +102,15 @@ final class AccountsModel {
         return named
     }
 
-    /// Während eines Ladens kam ein weiterer Anstoß: danach erneut laden.
-    @ObservationIgnored private var reloadRequested = false
+    private let loader = CoalescedLoader()
 
     func load() async {
-        guard !isLoading else {
-            reloadRequested = true
-            return
-        }
-        let signpost = PerfSignpost.signposter.beginInterval("AccountsLoad")
-        loadState = .loading
-        var failure: String?
-        defer {
-            loadState = failure.map { .failed($0) } ?? .loaded
-            PerfSignpost.signposter.endInterval("AccountsLoad", signpost)
-        }
-        reloadRequested = false
-        failure = await loadOnce()
-        while reloadRequested {
-            reloadRequested = false
-            // Eigener Task: Wer das erste Laden begonnen hat, kann schon
-            // abgebrochen sein; der spätere Anstoß gilt trotzdem.
-            failure = await Task { await self.loadOnce() }.value
-        }
+        await loader.run(loadOnce) { loadState = $0 }
     }
 
     private func loadOnce() async -> String? {
+        let signpost = PerfSignpost.signposter.beginInterval("AccountsLoad")
+        defer { PerfSignpost.signposter.endInterval("AccountsLoad", signpost) }
         do {
             let converter = await dependencies.fxRateProvider.converter()
             async let balancesTask = LoadAccountBalances(
@@ -162,31 +143,18 @@ final class AccountsModel {
             // Connection.provider, und nie zwei Abrufe gleichzeitig (z. B.
             // Klick während des automatischen Abrufs).
             let result = try await dependencies.bankSyncCoordinator.sync(connection, dependencies: dependencies)
-            dependencies.changeTracker.markChanged()
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()
             return String(localized: "Sync fertig: \(result.importedCount) neu, \(result.updatedCount) aktualisiert.")
-        } catch let error as BankProviderError {
-            actionError = String(localized: "Sync fehlgeschlagen: \(Self.providerFailureMessage(for: error))")
-            return nil
         } catch {
             actionError = String(localized: "Sync fehlgeschlagen: \(BankErrorPresentation.message(for: error))")
             return nil
         }
     }
 
-    /// WP-MacUX: „(FinanceTracker.BankProviderError-Fehler 2.)" ist
-    /// unbenutzbar: HTTP-Status und Provider-Fehlerbody sind die konkrete
-    /// Ursache (z. B. abgelaufene Session) und werden sichtbar gemacht.
-    private static func providerFailureMessage(for error: BankProviderError) -> String {
-        BankErrorPresentation.message(for: error)
-    }
-
     func disconnect(connection: Connection) async {
         do {
-            try await DisconnectBankConnection(
-                connectionRepository: dependencies.connectionRepository
-            )(connection)
+            try await dependencies.connectionRepository.disconnect(id: connection.id)
             dependencies.changeTracker.markChanged()
             actionError = nil // Erfolg: alter Fehlerhinweis ist erledigt
             await load()
@@ -425,12 +393,10 @@ final class AccountDetailModel {
     /// Aktueller Stand wie in der Kontenliste: gemeldeter Stand (Bank oder
     /// Kontoauszug) vor Anfangsbestand; ohne beides `nil`.
     private(set) var balanceResult: AccountBalanceCalculator.Result?
-    var balance: Decimal? { balanceResult?.amount }
     private(set) var transactionCount = 0
     private(set) var foreignCurrencies: Set<CurrencyCode> = []
     /// Beginnt ladend, damit das Detail nie kurz leer aufblitzt (AGENTS #37).
     private(set) var loadState: LoadState = .loading
-    var isLoading: Bool { loadState.isLoading }
     private var categoriesByID: [UUID: Category] = [:]
 
     init(account: Account, dependencies: Dependencies) {

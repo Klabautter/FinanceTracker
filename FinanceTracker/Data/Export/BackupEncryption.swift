@@ -24,7 +24,7 @@ enum BackupEncryptionError: LocalizedError, Equatable {
     }
 }
 
-/// Optionaler Passwortschutz für Backups (Roadmap 9.3).
+/// Optionaler Passwortschutz für Backups.
 ///
 /// Verschlüsselt wird das fertige Archiv als Ganzes, damit auch Dateinamen
 /// und Manifest nichts verraten. Verfahren: Schlüssel aus dem Passwort über

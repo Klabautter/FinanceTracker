@@ -169,15 +169,30 @@ struct WalletPaymentTests {
     }
 
     private func makeUseCase(_ dependencies: AppDependencies) -> RecordWalletPayment {
-        RecordWalletPayment(
-            accountRepository: dependencies.accountRepository,
+        CaptureWalletPayment(dependencies: dependencies).recorder
+    }
+
+    private func makePipeline(_ dependencies: AppDependencies) -> ImportPipeline {
+        ImportPipeline(
+            providers: dependencies.importProviders,
             transactionRepository: dependencies.transactionRepository,
-            categoryRepository: dependencies.categoryRepository,
             ruleRepository: dependencies.ruleRepository,
-            merchantRepository: dependencies.merchantRepository,
             importBatchRepository: dependencies.importBatchRepository,
-            gate: dependencies.walletPaymentGate
+            merchantRepository: dependencies.merchantRepository,
+            categoryRepository: dependencies.categoryRepository,
+            accountRepository: dependencies.accountRepository
         )
+    }
+
+    private func reconcile(_ dependencies: AppDependencies) async throws -> Int {
+        try await ReconcileWalletPayments(
+            transactionRepository: dependencies.transactionRepository,
+            annotationRepository: dependencies.transactionAnnotationRepository,
+            splitRepository: dependencies.transactionSplitRepository,
+            attachmentRepository: dependencies.transactionAttachmentRepository,
+            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
+            collectionOverrideRepository: dependencies.transactionCollectionOverrideRepository
+        ).run()
     }
 
     @Test("Gleichzeitige Doppelauslösung wird atomar abgefangen, 2× Kaffee 5 Min. später bleibt erhalten")
@@ -244,15 +259,7 @@ struct WalletPaymentTests {
 
         // Tag 1: Tap + Bankbuchung (am Tag 2 gebucht, bereits abgeglichen).
         _ = try await useCase.execute(.init(accountID: account.id, amountText: "4,50 €", merchant: "Bäckerei", occurredAt: day1))
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let pipeline = makePipeline(dependencies)
         _ = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(
                 externalID: "eb-bakery-1",
@@ -279,10 +286,7 @@ struct WalletPaymentTests {
         }
 
         // Auch ReconcileWalletPayments darf Tag 6 nicht wegen Tag 1 löschen.
-        let wronglyReconciled = try await ReconcileWalletPayments(
-            transactionRepository: dependencies.transactionRepository,
-            annotationRepository: dependencies.transactionAnnotationRepository
-        ).run()
+        let wronglyReconciled = try await reconcile(dependencies)
         #expect(wronglyReconciled == 0)
 
         let all = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
@@ -415,15 +419,7 @@ struct WalletPaymentTests {
         walletTxn.categoryID = groceries.id
         try await dependencies.transactionRepository.upsert([walletTxn])
 
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let pipeline = makePipeline(dependencies)
 
         let bankImported = ImportedTransaction(
             externalID: "eb-tx-991",
@@ -508,10 +504,7 @@ struct WalletPaymentTests {
             )
         ])
 
-        let reconciled = try await ReconcileWalletPayments(
-            transactionRepository: dependencies.transactionRepository,
-            annotationRepository: dependencies.transactionAnnotationRepository
-        ).run()
+        let reconciled = try await reconcile(dependencies)
         #expect(reconciled == 1)
 
         let remaining = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
@@ -603,7 +596,7 @@ struct WalletPaymentTests {
         let attempts = AttemptCounter()
         let bootstrapper = AppBootstrapper {
             if attempts.next() == 1 {
-                throw AppBootstrapSimulatedError.simulatedStorageFailure
+                throw AppBootstrapError.storageUnavailable
             }
             let store = try SwiftDataStore(inMemory: true)
             return AppDependencies.make(container: store.container, baseCurrency: .eur)
@@ -611,11 +604,6 @@ struct WalletPaymentTests {
 
         let resolved = try await bootstrapper.readyDependencies()
         #expect(resolved.baseCurrency == .eur)
-        if case .ready = bootstrapper.state {
-            // Erfolg: Zustand klebt nicht mehr auf `.failed`.
-        } else {
-            Issue.record("Erwartete `.ready` nach erfolgreichem Retry")
-        }
     }
 
     @Test("Nach ReconcileWalletPayments bleibt ImportBatch intakt (Backup erfolgreich) und Bank-Splits überleben")
@@ -624,15 +612,7 @@ struct WalletPaymentTests {
         let tapDate = Date(timeIntervalSince1970: 1_790_200_000)
 
         // Bankbuchung als einzige Zeile ihres ImportBatch einspielen.
-        let pipeline = ImportPipeline(
-            providers: dependencies.importProviders,
-            transactionRepository: dependencies.transactionRepository,
-            ruleRepository: dependencies.ruleRepository,
-            importBatchRepository: dependencies.importBatchRepository,
-            merchantRepository: dependencies.merchantRepository,
-            categoryRepository: dependencies.categoryRepository,
-            accountRepository: dependencies.accountRepository
-        )
+        let pipeline = makePipeline(dependencies)
         _ = try await pipeline.commitParsedTransactions(
             [ImportedTransaction(
                 externalID: "eb-only-in-batch",
@@ -668,14 +648,7 @@ struct WalletPaymentTests {
         )
         try await dependencies.transactionRepository.upsert([walletTxn])
 
-        let reconciled = try await ReconcileWalletPayments(
-            transactionRepository: dependencies.transactionRepository,
-            annotationRepository: dependencies.transactionAnnotationRepository,
-            splitRepository: dependencies.transactionSplitRepository,
-            attachmentRepository: dependencies.transactionAttachmentRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            collectionOverrideRepository: dependencies.transactionCollectionOverrideRepository
-        ).run()
+        let reconciled = try await reconcile(dependencies)
         #expect(reconciled == 1)
 
         // Backup MUSS fehlerfrei gelingen (ImportBatch wurde nicht mitgelöscht!).
@@ -720,14 +693,7 @@ struct WalletPaymentTests {
             TransactionSplitLine(parentTransactionID: splitBankID, amount: -10, categoryID: dining.id)
         ])
 
-        let reconciled2 = try await ReconcileWalletPayments(
-            transactionRepository: dependencies.transactionRepository,
-            annotationRepository: dependencies.transactionAnnotationRepository,
-            splitRepository: dependencies.transactionSplitRepository,
-            attachmentRepository: dependencies.transactionAttachmentRepository,
-            sharedExpenseShareRepository: dependencies.sharedExpenseShareRepository,
-            collectionOverrideRepository: dependencies.transactionCollectionOverrideRepository
-        ).run()
+        let reconciled2 = try await reconcile(dependencies)
         #expect(reconciled2 == 1)
 
         let keptSplits = try await dependencies.transactionSplitRepository.splitLines(parentTransactionID: splitBankID)

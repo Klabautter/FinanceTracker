@@ -21,7 +21,6 @@ struct BankSyncRunSummary: Equatable, Sendable {
     /// erst abgerufen (auch vom anderen Gerät) oder ihr Tageslimit ist
     /// erreicht. Kein Problem, nur eine Auskunft.
     struct Skipped: Equatable, Sendable {
-        let connectionID: UUID
         let connectionName: String
         let lastSyncAt: Date
     }
@@ -108,7 +107,6 @@ enum BankSyncCoordinatorError: LocalizedError {
 @MainActor
 @Observable
 final class BankSyncCoordinator {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBankProviderFactory & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasPreferences & HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     private(set) var syncingConnectionIDs: Set<UUID> = []
@@ -316,7 +314,7 @@ final class BankSyncCoordinator {
             return
         case .notDue:
             if trigger == .manual, let lastSync = connection.lastSuccessfulSyncAt {
-                summary.recentlySynced.append(.init(connectionID: connection.id, connectionName: connection.displayName, lastSyncAt: lastSync))
+                summary.recentlySynced.append(.init(connectionName: connection.displayName, lastSyncAt: lastSync))
             }
             return
         case .needsReauthorization:
@@ -337,7 +335,7 @@ final class BankSyncCoordinator {
                 // Abruflimit bei aktuellen Daten: keine Warnung, nur Auskunft.
                 if Self.isRateLimited(error), let lastSync = connection.lastSuccessfulSyncAt,
                    now.timeIntervalSince(lastSync) < Self.rateLimitQuietPeriod {
-                    summary.limitedButCurrent.append(.init(connectionID: connection.id, connectionName: connection.displayName, lastSyncAt: lastSync))
+                    summary.limitedButCurrent.append(.init(connectionName: connection.displayName, lastSyncAt: lastSync))
                     return
                 }
                 summary.failures.append(.init(

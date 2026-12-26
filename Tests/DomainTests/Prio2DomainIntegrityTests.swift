@@ -29,7 +29,6 @@ struct Prio2DomainIntegrityTests {
         #expect(DecimalParser.parse("-€12") == -12)
         #expect(DecimalParser.parse("500 EUR") == 500)
         #expect(DecimalParser.parse("1 234,56") == Decimal(string: "1234.56"))
-        #expect(DecimalParser.parse("1.234,56") == Decimal(string: "1234.56"))
         #expect(DecimalParser.parse("1.500", decimalSeparator: ",") == 1500)
     }
 

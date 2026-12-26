@@ -38,11 +38,6 @@ enum PersonNameDetector {
         case noPersonalName
     }
 
-    /// `true` nur bei sicherer Erkennung als Person.
-    static func isPersonName(_ name: String) -> Bool {
-        classify(name) == .person
-    }
-
     static func classify(
         _ name: String,
         nameTags: (String) -> NameTagEvidence = naturalLanguageEvidence
@@ -71,7 +66,7 @@ enum PersonNameDetector {
             }
         }
 
-        if firstNameCandidates(in: trimmed).contains(where: isKnownGivenName) {
+        if firstNameCandidates(in: trimmed).contains(where: givenNames.contains) {
             return .person
         }
 
@@ -137,10 +132,6 @@ enum PersonNameDetector {
                 .flatMap { $0.split(separator: "-").first }
                 .map { String($0).lowercased() }
         }
-    }
-
-    private static func isKnownGivenName(_ token: String) -> Bool {
-        givenNames.contains(token)
     }
 
     /// Häufige Vornamen im deutschsprachigen Raum. Bewusst ohne Namen, die

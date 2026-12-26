@@ -26,23 +26,6 @@ struct LoadStateTests {
         #expect(LoadState.loading.isLoading)
     }
 
-    @Test("Kategorien: ein Eingabefehler ist kein Ladefehler und verdeckt den Leerzustand nicht")
-    func categoriesValidationErrorIsAnActionError() async throws {
-        let dependencies = try makeDependencies()
-        let model = CategoriesModel(dependencies: dependencies)
-        await model.load()
-        #expect(model.loadState == .loaded)
-        #expect(ScreenState(load: model.loadState, hasContent: !model.groups.isEmpty) == .empty)
-
-        await model.createCategory(name: "   ", icon: "tag", color: .blue, parentID: nil)
-
-        #expect(model.actionError == "Bitte einen Namen eingeben.")
-        #expect(model.loadState == .loaded)
-        #expect(ScreenState(load: model.loadState, hasContent: !model.groups.isEmpty) == .empty)
-        model.dismissActionError()
-        #expect(model.actionError == nil)
-    }
-
     @Test("Sammlungen: ein abgebrochenes Laden der Kandidaten lässt keinen Spinner stehen")
     func cancelledCandidateLoadResetsFlag() async throws {
         let dependencies = try makeDependencies()
@@ -63,7 +46,7 @@ struct LoadStateTests {
         task.cancel()
         await task.value
 
-        #expect(!model.isLoadingCandidates)
+        #expect(!model.candidatesLoadState.isLoading)
     }
 
     @Test("Analyse: ein abgebrochenes Laden lässt keinen Spinner stehen")
@@ -75,7 +58,7 @@ struct LoadStateTests {
         task.cancel()
         await task.value
 
-        #expect(!model.isLoading)
+        #expect(!model.loadState.isLoading)
     }
 }
 
@@ -98,13 +81,13 @@ private struct GatedAnnotationRepository: TransactionAnnotationRepository {
     func deleteAll() async throws { try await base.deleteAll() }
 }
 
-private struct GatedAccountRepository: AccountRepository {
+struct GatedAccountRepository: AccountRepository {
     let base: any AccountRepository
-    let gate: GatedTransactionRepository.Gate
+    let wait: @Sendable () async -> Void
 
     func accounts() async throws -> [Account] {
         let result = try await base.accounts()
-        await gate.wait()
+        await wait()
         return result
     }
     func account(id: UUID) async throws -> Account? { try await base.account(id: id) }
@@ -129,7 +112,6 @@ private struct GatedCategoryRepository: CategoryRepository {
         await gate.wait()
         return result
     }
-    func category(id: UUID) async throws -> FinanceTracker.Category? { try await base.category(id: id) }
     func upsert(_ categories: [FinanceTracker.Category]) async throws { try await base.upsert(categories) }
     func deleteAll() async throws { try await base.deleteAll() }
     func usageCounts() async throws -> [UUID: Int] { try await base.usageCounts() }
@@ -170,8 +152,8 @@ struct FollowUpReloadTests {
             } ?? base.transactionAnnotationRepository,
             transactionCollectionRepository: base.transactionCollectionRepository,
             transactionCollectionOverrideRepository: base.transactionCollectionOverrideRepository,
-            accountRepository: accountGate.map {
-                GatedAccountRepository(base: base.accountRepository, gate: $0)
+            accountRepository: accountGate.map { gate in
+                GatedAccountRepository(base: base.accountRepository, wait: { await gate.wait() })
             } ?? base.accountRepository,
             categoryRepository: categoryGate.map {
                 GatedCategoryRepository(base: base.categoryRepository, gate: $0)

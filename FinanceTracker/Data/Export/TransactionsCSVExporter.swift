@@ -11,22 +11,9 @@ import Foundation
 /// `.ftbackup` enthalten; der CSV bleibt die reine Transaktions-Tabelle.
 struct TransactionsCSVExporter: Sendable {
     struct Input: Sendable {
-        let transactions: [Transaction]
         let accounts: [Account]
         let categories: [Category]
         let tags: [Tag]
-
-        init(
-            transactions: [Transaction],
-            accounts: [Account],
-            categories: [Category],
-            tags: [Tag]
-        ) {
-            self.transactions = transactions
-            self.accounts = accounts
-            self.categories = categories
-            self.tags = tags
-        }
     }
 
     /// Version des CSV-Formats (Regel 34). Hochzählen, sobald sich
@@ -55,23 +42,8 @@ struct TransactionsCSVExporter: Sendable {
         tagsByID = Dictionary(uniqueKeysWithValues: input.tags.map { ($0.id, $0) })
     }
 
-    func makeCSV(transactions: [Transaction]) -> String {
-        let sorted = transactions.sorted { $0.displayDate < $1.displayDate }
-        var lines = [Self.header.joined(separator: ",")]
-
-        // WP38: Ein Formatter für alle Zeilen, der ISO8601-Init pro Zeile
-        // dominierte die Exportzeit bei 50k Rows (6.3s).
-        let isoFormatter = TransactionsCSVExporter.dayFormatter()
-
-        for txn in sorted {
-            lines.append(csvRow(for: txn, isoFormatter: isoFormatter))
-        }
-        return lines.joined(separator: "\r\n") + "\r\n"
-    }
-
-    /// P2 Streaming-Export: Einzelne Zeile für batched Exporte (gleiche
-    /// Spalten/Escaping wie `makeCSV`; Aufrufer liefert global sortierte
-    /// Pages, sodass kein Re-Sort nötig ist).
+    /// P2 Streaming-Export: Einzelne Zeile für batched Exporte (Aufrufer
+    /// liefert global sortierte Pages, sodass kein Re-Sort nötig ist).
     func csvRow(for txn: Transaction, isoFormatter: ISO8601DateFormatter) -> String {
         let account = accountsByID[txn.accountID]
         let category = txn.categoryID.flatMap { categoriesByID[$0] }

@@ -4,8 +4,7 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Prio 4 (Mutationsnachweis): Tests, die die Data-Fixes S3b, D8, D9 und D11
-/// selbst bewachen, nicht nur Helfer oder den Erfolgsweg.
+/// Bewachen die Fehlerpfade selbst, nicht nur Helfer oder den Erfolgsweg.
 @Suite("Prio4 Evidence: Data")
 struct Prio4EvidenceDataTests {
     private struct InjectedFailure: Error, Equatable {}
@@ -152,65 +151,10 @@ struct Prio4EvidenceDataTests {
         let result = try await pipeline.commit(prepared)
 
         #expect(result.reportedBalanceSaveFailed)
-        #expect(result.warnings == [ImportResult.reportedBalanceSaveFailedWarning])
         #expect(result.savedBalance == nil)
-        #expect(result.summaryMessage.contains(ImportResult.reportedBalanceSaveFailedWarning))
         // Nicht fatal: Die Buchung ist gespeichert.
         #expect(result.importedCount == 1)
         #expect(try await dependencies.transactionRepository.count() == 1)
         #expect(try await dependencies.accountRepository.account(id: account.id)?.reportedBalance == nil)
-    }
-
-    // MARK: - D11: Atomares Trennen mit Fehler im zweiten Schritt
-
-    private func connection() -> Connection {
-        Connection(
-            id: UUID(),
-            userID: UUID(),
-            provider: .enablebanking,
-            providerConnectionID: "connection-\(UUID().uuidString)",
-            institutionID: "institution-id",
-            status: .active,
-            consentExpiresAt: nil,
-            lastSuccessfulSyncAt: nil,
-            createdAt: Date(),
-            updatedAt: Date()
-        )
-    }
-
-    @Test("D11: Scheitert das Trennen nach dem Lösen der Konten, bleibt alles unverändert")
-    func disconnectFailureInSecondStepRollsBack() async throws {
-        let (store, dependencies) = try makeStore()
-        let target = connection()
-        try await dependencies.connectionRepository.upsert([target])
-        let first = Account(connectionID: target.id, name: "Giro", type: .checking, currency: .eur, source: .openBanking)
-        let second = Account(connectionID: target.id, name: "Spar", type: .savings, currency: .eur, source: .openBanking)
-        try await dependencies.accountRepository.upsert([first, second])
-
-        let persistence = PersistenceModelActor(modelContainer: store.container)
-        await #expect(throws: InjectedFailure.self) {
-            try await persistence.disconnectConnection(id: target.id, beforeDeletingConnection: {
-                throw InjectedFailure()
-            })
-        }
-
-        // Derselbe Kontext (verworfene, ungespeicherte Änderungen) …
-        for account in try await persistence.loadAccounts() {
-            #expect(account.isActive)
-            #expect(account.connectionID == target.id)
-        }
-        #expect(try await persistence.loadConnections().map(\.id) == [target.id])
-        // … und ein frischer Kontext (nichts halb gespeichert).
-        let context = ModelContext(store.container)
-        let rows = try context.fetch(FetchDescriptor<SDAccountEntity>())
-        #expect(rows.count == 2)
-        #expect(rows.allSatisfy { $0.isActive && $0.connectionID == target.id })
-        #expect(try context.fetch(FetchDescriptor<SDConnectionEntity>()).map(\.id) == [target.id])
-
-        // Gegenprobe: Ohne Fehler trennt derselbe Actor vollständig.
-        try await persistence.disconnectConnection(id: target.id)
-        let after = try await dependencies.accountRepository.accounts()
-        #expect(after.allSatisfy { !$0.isActive && $0.connectionID == nil })
-        #expect(try await dependencies.connectionRepository.connections().isEmpty)
     }
 }

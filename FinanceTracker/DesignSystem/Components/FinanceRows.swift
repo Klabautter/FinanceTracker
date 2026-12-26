@@ -3,7 +3,6 @@ import SwiftUI
 /// Kalenderkachel: Tag groß, Monat klein.
 struct DateBadge: View {
     let date: Date
-    var tint: Color = AppPalette.brand
 
     var body: some View {
         VStack(spacing: 0) {

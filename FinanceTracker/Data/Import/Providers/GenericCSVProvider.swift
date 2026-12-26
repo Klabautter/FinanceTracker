@@ -56,6 +56,13 @@ struct GenericCSVMapping: Sendable, Equatable {
         case loose
     }
 
+    /// Nebenbeträge dürfen nicht als Buchungsbetrag durchgehen.
+    private static let notTheAmount = [
+        "original", "fremd", "foreign", "saldo", "balance", "fee", "gebuhr", "tax", "steuer", "exchange", "converted",
+        "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
+        "local", "lokal", "cashback", "crypto", "currency", "wahrung"
+    ]
+
     static func detect(in document: CSVDocument) -> GenericCSVMapping? {
         let keys = document.headers.map(CSVDetection.comparisonKey)
 
@@ -82,12 +89,6 @@ struct GenericCSVMapping: Sendable, Equatable {
             return nil
         }
 
-        // Nebenbeträge dürfen nicht als Buchungsbetrag durchgehen.
-        let notTheAmount = [
-            "original", "fremd", "foreign", "saldo", "balance", "fee", "gebuhr", "tax", "steuer", "exchange", "converted",
-            "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
-            "local", "lokal", "cashback", "crypto", "currency", "wahrung"
-        ]
         // Währungsspalten von Nebenbeträgen sind nicht die Kontowährung.
         let notTheCurrency = ["original", "fremd", "foreign", "local", "lokal", "fee", "gebuhr", "cashback", "crypto", "exchange", "card currency amount"]
 
@@ -108,7 +109,7 @@ struct GenericCSVMapping: Sendable, Equatable {
             "transaction currency amount", "billing currency amount", "billing amount",
             "settlement currency amount", "settlement amount", "account currency amount"
         ], .exact)
-            ?? find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag", "importo", "kwota", "valor", "belopp", "belob", "castka"], excluding: notTheAmount)
+            ?? find(["betrag", "amount", "umsatz", "importe", "montant", "bedrag", "importo", "kwota", "valor", "belopp", "belob", "castka"], excluding: Self.notTheAmount)
             ?? find(["value", "wert", "summe", "total", "net", "net amount", "movement"], .exact)
         let currency = find([
             "transaction currency", "billing currency", "settlement currency", "account currency"
@@ -233,14 +234,6 @@ struct GenericCSVMapping: Sendable, Equatable {
         }
     }
 
-    /// Sucht die Überschriftenzeile: zuerst über Spaltennamen, sonst über
-    /// eindeutige Inhaltsmuster (Datum, genau eine eindeutige Betragsspalte).
-    /// Bei Mehrdeutigkeit wird nicht geraten (#17).
-    static func locate(in rows: [[String]]) -> (document: CSVDocument, mapping: GenericCSVMapping)? {
-        guard let table = StatementTable.locate(in: rows), let mapping = table.mapping else { return nil }
-        return (table.document, mapping)
-    }
-
     /// Stufe 2 (inhaltsbasierter Auto-Mapper): Erkennt Datum, Betrag, Währung,
     /// Referenz und Beschreibung direkt aus den Datenzeilen, wenn eine Bank
     /// unübliche oder fremdsprachige Überschriften nutzt. Bricht bei
@@ -256,11 +249,6 @@ struct GenericCSVMapping: Sendable, Equatable {
         guard !sample.isEmpty else { return nil }
 
         let keys = headers.map(CSVDetection.comparisonKey)
-        let excludedAmountHints = [
-            "original", "fremd", "foreign", "saldo", "balance", "fee", "gebuhr", "tax", "steuer", "exchange", "converted",
-            "price", "preis", "kurs", "shares", "stuck", "rate", "datum", "date",
-            "local", "lokal", "cashback", "crypto", "currency", "wahrung"
-        ]
 
         func columnValues(_ columnIndex: Int) -> [String] {
             sample.compactMap { row -> String? in
@@ -303,25 +291,24 @@ struct GenericCSVMapping: Sendable, Equatable {
         struct AmountCandidate {
             let index: Int
             let hasSignedValues: Bool
-            let hasMonetaryShape: Bool
         }
         var amountCandidates: [AmountCandidate] = []
         for idx in headers.indices where !dateIndexSet.contains(idx) && idx != currencyIndex {
-            guard !excludedAmountHints.contains(where: { keys[idx].contains($0) }) else { continue }
+            guard !Self.notTheAmount.contains(where: { keys[idx].contains($0) }) else { continue }
             let values = columnValues(idx)
             guard !values.isEmpty else { continue }
             let separator = CSVMoneyParser.decimalSeparator(in: values)
             let parsed = values.compactMap { CSVMoneyParser.parse($0, decimalSeparator: separator) }
             guard Double(parsed.count) / Double(values.count) >= 0.8 else { continue }
 
-            let hasSigned = parsed.contains { $0 < 0 } && parsed.contains { $0 > 0 } || parsed.contains { $0 < 0 }
+            let hasSigned = parsed.contains { $0 < 0 }
             let hasMonetaryShape = values.contains { value in
                 value.contains(".") || value.contains(",")
                     || value.contains("-") || value.contains("+") || value.contains("\u{2212}")
                     || CSVMoneyParser.statedCurrency(in: value) != nil
             }
             guard hasMonetaryShape else { continue }
-            amountCandidates.append(AmountCandidate(index: idx, hasSignedValues: hasSigned, hasMonetaryShape: hasMonetaryShape))
+            amountCandidates.append(AmountCandidate(index: idx, hasSignedValues: hasSigned))
         }
 
         // Sicherheitsgrenze: Genau eine eindeutige Betragsspalte – oder exakt
@@ -377,27 +364,18 @@ struct GenericCSVMapping: Sendable, Equatable {
         var labeled = headers
         labeled[dateIndex] = "Date"
         labeled[amountIndex] = "Amount"
-        if var enriched = detect(in: CSVDocument(headers: labeled, records: [])) {
-            enriched.dateColumn = headers[dateIndex]
-            enriched.amountColumn = headers[amountIndex]
-            enriched.debitColumn = nil
-            enriched.creditColumn = nil
-            enriched.currencyColumn = enriched.currencyColumn ?? currencyIndex.map { headers[$0] }
-            enriched.externalIDColumn = enriched.externalIDColumn ?? externalIDIndex.map { headers[$0] }
-            if enriched.descriptionColumn == nil, let index = bestDescription?.index,
-               ![enriched.statusColumn, enriched.signColumn, enriched.typeColumn, enriched.merchantColumn].contains(headers[index]) {
-                enriched.descriptionColumn = headers[index]
-            }
-            return enriched
+        guard var enriched = detect(in: CSVDocument(headers: labeled, records: [])) else { return nil }
+        enriched.dateColumn = headers[dateIndex]
+        enriched.amountColumn = headers[amountIndex]
+        enriched.debitColumn = nil
+        enriched.creditColumn = nil
+        enriched.currencyColumn = enriched.currencyColumn ?? currencyIndex.map { headers[$0] }
+        enriched.externalIDColumn = enriched.externalIDColumn ?? externalIDIndex.map { headers[$0] }
+        if enriched.descriptionColumn == nil, let index = bestDescription?.index,
+           ![enriched.statusColumn, enriched.signColumn, enriched.typeColumn, enriched.merchantColumn].contains(headers[index]) {
+            enriched.descriptionColumn = headers[index]
         }
-        return GenericCSVMapping(
-            dateColumn: headers[dateIndex],
-            amountColumn: headers[amountIndex],
-            descriptionColumn: bestDescription.map { headers[$0.index] },
-            merchantColumn: nil,
-            currencyColumn: currencyIndex.map { headers[$0] },
-            externalIDColumn: externalIDIndex.map { headers[$0] }
-        )
+        return enriched
     }
 }
 
@@ -457,18 +435,7 @@ struct GenericCSVProvider: ImportProvider {
     }
 
     func canHandle(_ file: ImportFile) async throws -> Bool {
-        if forcedMapping != nil { return true }
-        do {
-            return GenericCSVMapping.locate(in: try CSVReader.parseRows(file.data)) != nil
-        } catch CSVReadError.unterminatedQuote(let record) {
-            // Eine Tabelle dieser Art, aber beschädigt: Das wird gemeldet,
-            // statt als „kein passendes Format" zu enden (#18). Was gar keine
-            // solche Tabelle ist (ein Bild, ein Archiv), bleibt bei `false`.
-            guard Self.looksLikeTable(file.data) else { return false }
-            throw Self.unterminatedQuoteError(record: record)
-        } catch {
-            return false
-        }
+        try forcedMapping != nil || StatementSource(file).table?.mapping != nil
     }
 
     /// Ob die ersten Zeilen für sich genommen eine Kopfzeile mit Datum und
@@ -478,15 +445,11 @@ struct GenericCSVProvider: ImportProvider {
             .split(whereSeparator: \.isNewline)
             .prefix(40)
             .compactMap { try? CSVReader.parseRows(String($0)).first }
-        return GenericCSVMapping.locate(in: rows) != nil
+        return StatementTable.locate(in: rows)?.mapping != nil
     }
 
     static func unterminatedQuoteError(record: Int) -> ImportError {
         .unsupportedFormat(reason: String(localized: "Ab Datenzeile \(record) beginnt ein Anführungszeichen, das bis zum Dateiende nicht geschlossen wird. Die Datei ist unvollständig oder beschädigt."))
-    }
-
-    func resolveMapping(in document: CSVDocument) -> GenericCSVMapping? {
-        forcedMapping ?? GenericCSVMapping.detect(in: document)
     }
 
     func parse(_ file: ImportFile) async throws -> ProviderParseResult {

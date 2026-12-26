@@ -15,14 +15,12 @@ struct ReviewUndoChange: Sendable {
     }
 
     struct AnnotationChange: Sendable {
-        let transactionID: Transaction.ID
         /// `nil`: Vorher gab es keine Annotation, Rückgängig löscht sie.
         let previous: TransactionAnnotation?
         let updated: TransactionAnnotation
     }
 
     struct RuleChange: Sendable {
-        let ruleID: CategoryRule.ID
         /// `nil`: Die Regel ist neu, Rückgängig löscht sie wieder.
         let previous: CategoryRule?
         let updated: CategoryRule
@@ -44,14 +42,14 @@ struct ReviewUndoChange: Sendable {
             if let previous = change.previous {
                 try await dependencies.ruleRepository.upsert([previous])
             } else {
-                try await dependencies.ruleRepository.delete(id: change.ruleID)
+                try await dependencies.ruleRepository.delete(id: change.updated.id)
             }
         }
         for change in annotations.reversed() {
             if let previous = change.previous {
                 try await dependencies.transactionAnnotationRepository.upsert([previous])
             } else {
-                try await dependencies.transactionAnnotationRepository.delete(transactionID: change.transactionID)
+                try await dependencies.transactionAnnotationRepository.delete(transactionID: change.updated.transactionID)
             }
         }
         try await writeCategories(

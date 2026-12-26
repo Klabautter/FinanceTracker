@@ -144,23 +144,33 @@ struct CategoryRuleEngine: Sendable {
         return containsTokenSequence(inputTokens, needleTokens)
     }
 
-    private static func containsTokenSequence(
+    /// Mindestens ein gemeinsames Namenswort zweier normalisierter Schlüssel:
+    /// ab vier Zeichen, keine reinen Zahlen, ein Wort darf Anfang des anderen sein.
+    static func sharesSignificantWord(_ left: String, _ right: String) -> Bool {
+        func words(_ key: String) -> [String] {
+            key.split(separator: " ")
+                .map(String.init)
+                .filter { $0.count >= 4 && !$0.allSatisfy(\.isNumber) }
+        }
+        let rightWords = words(right)
+        return words(left).contains { word in
+            rightWords.contains { $0.hasPrefix(word) || word.hasPrefix($0) }
+        }
+    }
+
+    static func containsTokenSequence(
         _ inputTokens: [Substring],
         _ needleTokens: [String]
     ) -> Bool {
         guard !needleTokens.isEmpty, needleTokens.count <= inputTokens.count else { return false }
 
-        for start in 0...(inputTokens.count - needleTokens.count) {
+        for start in 0...(inputTokens.count - needleTokens.count) where inputTokens[start] == needleTokens[0] {
             let candidate = inputTokens[start..<(start + needleTokens.count)]
             if candidate.elementsEqual(needleTokens, by: { $0 == $1 }) {
                 return true
             }
         }
         return false
-    }
-
-    func sortedRules(_ rules: [CategoryRule]) -> [CategoryRule] {
-        orderedRules(rules.filter(\.enabled))
     }
 
     /// Dieselbe Vorrangfolge für Ausführung und vollständige Regelanzeige.
@@ -179,7 +189,7 @@ struct CategoryRuleEngine: Sendable {
         _ rules: [CategoryRule],
         assignableCategoryIDs: Set<Category.ID>? = nil
     ) -> CompiledRules {
-        let entries = sortedRules(rules).compactMap { rule -> CompiledRules.Entry? in
+        let entries = orderedRules(rules.filter(\.enabled)).compactMap { rule -> CompiledRules.Entry? in
             if let assignableCategoryIDs,
                !assignableCategoryIDs.contains(rule.categoryID) {
                 return nil

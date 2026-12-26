@@ -47,9 +47,8 @@ struct BankAccountNamingTests {
         let provider = MockBankDataProvider()
         let service = BankSyncService(dependencies: dependencies, provider: provider)
         let connection = try await service.connect(
-            institution: BankInstitution(id: "DE|DKB", name: "DKB", bic: nil, transactionTotalDays: nil),
-            providerConnectionID: "s",
-            linkedAccountIDs: provider.stubbedLinkedAccountIDs
+            institution: BankInstitution(id: "DE|DKB", name: "DKB"),
+            providerConnectionID: "s"
         )
         try await dependencies.accountRepository.upsert([Account(
             connectionID: connection.id, name: "Test User", type: .checking, currency: .eur,

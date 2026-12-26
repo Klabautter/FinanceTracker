@@ -66,8 +66,7 @@ struct Prio3DomainTests {
             budget: budget,
             transactions: effective,
             splitLines: [],
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         #expect(Set(result.contributions.map(\.transactionID)) == [tagged.id, multi.id])
@@ -77,7 +76,7 @@ struct Prio3DomainTests {
         var unscoped = budget
         unscoped.tagIDs = []
         let all = BudgetContributionCalculator().contributions(
-            budget: unscoped, transactions: effective, splitLines: [], period: period, calendar: calendar
+            budget: unscoped, transactions: effective, splitLines: [], period: period
         )
         #expect(all.count == 4)
     }
@@ -98,8 +97,7 @@ struct Prio3DomainTests {
             budget: budget,
             transactions: [taggedParent, plainParent],
             splitLines: lines,
-            period: period,
-            calendar: calendar
+            period: period
         )
 
         #expect(contributions.map(\.transactionID) == [taggedParent.id])
@@ -140,8 +138,7 @@ struct Prio3DomainTests {
                 budget: budget,
                 transactions: [purchase, reversal, feeReversal],
                 splitLines: [],
-                period: period,
-                calendar: calendar
+                period: period
             )
         )
         #expect(budgetTotal == snapshot.totalSpending)

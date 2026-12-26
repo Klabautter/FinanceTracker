@@ -34,7 +34,7 @@ struct ManualTransactionPresenter: ViewModifier {
             ) { transaction in
                 Button("Löschen", role: .destructive) {
                     model.transactionPendingDeletion = nil
-                    Task { await model.deleteManualTransaction(transaction) }
+                    Task { await model.deleteManualTransactions([transaction]) }
                 }
                 Button("Abbrechen", role: .cancel) {
                     model.transactionPendingDeletion = nil

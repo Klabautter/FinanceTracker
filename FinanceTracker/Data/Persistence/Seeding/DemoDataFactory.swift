@@ -183,8 +183,6 @@ enum DemoDataFactory {
             paymentMethod: PaymentMethod?,
             kind: TransactionKind = .purchase,
             currency: CurrencyCode = .eur,
-            cryptoAsset: String? = nil,
-            cryptoAmount: Decimal? = nil,
             cashbackAmount: Decimal? = nil,
             status: TransactionStatus = .booked,
             source: TransactionSource = .demo
@@ -218,8 +216,6 @@ enum DemoDataFactory {
                 merchantDisplayName: displayName,
                 categoryID: categoryID,
                 paymentMethod: paymentMethod,
-                cryptoAsset: cryptoAsset,
-                cryptoAmount: cryptoAmount,
                 cashbackAmount: cashbackAmount,
                 cashbackCurrency: cashbackAmount != nil ? .eur : nil
             )
@@ -428,8 +424,9 @@ enum DemoDataFactory {
         )
 
         // Bewusst prüfwürdige Buchungen für Review Queue & Fremdwährungshinweis
-        let threeDaysAgo = calendar.date(byAdding: .day, value: -3, to: calendar.startOfDay(for: now))!
-        let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: calendar.startOfDay(for: now))!
+        func daysAgo(_ days: Int) -> Date {
+            calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now))!
+        }
 
         append(
             account: giroAccount,
@@ -437,7 +434,7 @@ enum DemoDataFactory {
             displayName: String(localized: "Unbekannter Händler"),
             categoryID: nil,
             amount: -Decimal(string: "42.50")!,
-            day: threeDaysAgo,
+            day: daysAgo(3),
             paymentMethod: .cardPresent
         )
 
@@ -447,16 +444,13 @@ enum DemoDataFactory {
             displayName: "Starbucks",
             categoryID: Category.restaurants.id,
             amount: -Decimal(string: "6.85")!,
-            day: twoDaysAgo,
+            day: daysAgo(2),
             paymentMethod: .cardOnline,
             currency: .usd
         )
 
         // Ab hier nur am Ende anhängen: Die Rohtexte ziehen Zufallszahlen,
         // davor eingefügte Buchungen würden alle späteren verschieben.
-        func daysAgo(_ days: Int) -> Date {
-            calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now))!
-        }
 
         // Erstattung und USD-Kauf beim selben Top-Händler: Kategorie- und
         // Händler-Drilldown zeigen beide Fälle (Erstattung positiv, Kauf
@@ -575,14 +569,9 @@ enum DemoDataFactory {
             )
         ]
 
-        // Demo-Fixkosten: Miete + Gehalt (Income), zeigt Fixkosten &
-        // Abos und aktiviert den Forecast-Hero (Roadmap #112/#117/#126).
-        // WP7: Die geplanten Termine (nextExpectedDate) machen die
-        // Commitments für den occurrences-basierten Forecast planbar:
-        // Miete und Gehalt jeweils am 1.
+        // nextExpectedDate macht Miete und Gehalt für die Prognose planbar.
         let calendar2 = Calendar(identifier: .gregorian)
         let monthStart = calendar2.date(from: calendar2.dateComponents([.year, .month], from: now)) ?? now
-        let rentDue = calendar2.date(byAdding: .day, value: 0, to: monthStart) ?? now
         let salaryDue = calendar2.date(byAdding: .month, value: 1, to: monthStart) ?? now
         // Gleiche Händler-Kennung wie die Erkennung (Konto + normalisierter
         // Anzeigename): Sonst erschiene ein bestätigter Zahlungsplan
@@ -604,7 +593,7 @@ enum DemoDataFactory {
                 expectedAmount: Decimal(string: "985.00")!,
                 currency: .eur,
                 categoryID: Category.rent.id,
-                nextExpectedDate: rentDue,
+                nextExpectedDate: monthStart,
                 status: .active,
                 origin: .manual
             ),
@@ -623,7 +612,6 @@ enum DemoDataFactory {
             )
         ]
 
-        // Demo-Budgets (Roadmap #102): machen Forecast-Hero + Budgets demo-fähig
         let demoBudgets = [
             Budget(
                 name: String(localized: "Lebensmittel"),
@@ -694,17 +682,10 @@ enum DemoDataFactory {
 }
 
 private extension Decimal {
-    func roundedToCents() -> Decimal { roundedToCentsInternal(scale: 2) }
-
-    private func roundedToCentsInternal(scale: Int) -> Decimal {
-        let handler = NSDecimalNumberHandler(
-            roundingMode: .plain,
-            scale: Int16(clamping: scale),
-            raiseOnExactness: false,
-            raiseOnOverflow: false,
-            raiseOnUnderflow: false,
-            raiseOnDivideByZero: false
-        )
-        return NSDecimalNumber(decimal: self).rounding(accordingToBehavior: handler).decimalValue
+    func roundedToCents() -> Decimal {
+        var value = self
+        var result = Decimal()
+        NSDecimalRound(&result, &value, 2, .plain)
+        return result
     }
 }

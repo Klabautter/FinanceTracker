@@ -4,19 +4,6 @@ struct LoadDashboardRequest: Sendable {
     let currentMonthInterval: DateInterval
     let previousMonthInterval: DateInterval?
     let historyInterval: DateInterval
-    let recentLimit: Int
-
-    init(
-        currentMonthInterval: DateInterval,
-        previousMonthInterval: DateInterval?,
-        historyInterval: DateInterval,
-        recentLimit: Int = 8
-    ) {
-        self.currentMonthInterval = currentMonthInterval
-        self.previousMonthInterval = previousMonthInterval
-        self.historyInterval = historyInterval
-        self.recentLimit = recentLimit
-    }
 }
 
 struct LoadDashboardResult: Sendable {
@@ -25,7 +12,6 @@ struct LoadDashboardResult: Sendable {
     /// zeigt jede Buchung genau einmal, auch wenn sie aufgeteilt wurde.
     let bookingsByDay: [Date: DashboardBookings]
     let previous: AnalyticsSnapshot?
-    let monthlyPoints: [MonthlyCashflowPoint]
     let recentTransactions: [Transaction]
     let historyTransactions: [Transaction]
     let categories: [Category]
@@ -54,23 +40,6 @@ struct LoadDashboard: Sendable {
         self.categoryRepository = categoryRepository
     }
 
-    /// Bestehender Pfad mit injiziertem Calculator (reine Domain-Tests mit
-    /// deterministischen Kursen). `fxSnapshot` ist dann `nil`.
-    func execute(
-        _ request: LoadDashboardRequest,
-        calculator: AnalyticsCalculator,
-        calendar: Calendar = .current
-    ) async throws -> LoadDashboardResult {
-        let data = try await loadData(request)
-        return compute(
-            request: request,
-            data: data,
-            calculator: calculator,
-            calendar: calendar,
-            fxSnapshot: nil
-        )
-    }
-
     /// Produkt-Pfad: Der Converter stammt aus dem FX-Snapshot (live →
     /// 24h-Cache → statischer Fallback, #19/#35). Gefetcht wird nur bei
     /// Fremdwährung im Scope: reine EUR-Scopes brauchen kein I/O und
@@ -82,20 +51,11 @@ struct LoadDashboard: Sendable {
         calendar: Calendar = .current
     ) async throws -> LoadDashboardResult {
         let data = try await loadData(request)
-        let needsFX = data.historyTransactions.contains { $0.amount.currency != baseCurrency }
-        let fxSnapshot: FXRateSnapshot?
-        let calculator: AnalyticsCalculator
-        if needsFX {
-            let snapshot = await fxRateProvider.snapshot()
-            fxSnapshot = snapshot
-            calculator = AnalyticsCalculator(
-                baseCurrency: baseCurrency,
-                converter: snapshot.converter
-            )
-        } else {
-            fxSnapshot = nil
-            calculator = AnalyticsCalculator(baseCurrency: baseCurrency)
-        }
+        let fxSnapshot = await fxRateProvider.snapshot(ifForeignIn: data.historyTransactions, baseCurrency: baseCurrency)
+        let calculator = AnalyticsCalculator(
+            baseCurrency: baseCurrency,
+            converter: fxSnapshot?.converter ?? CurrencyConverter()
+        )
         return compute(
             request: request,
             data: data,
@@ -130,9 +90,9 @@ struct LoadDashboard: Sendable {
             request.currentMonthInterval.end
         )
         async let historyTransactions = transactionRepository.transactions(
-            matching: Self.query(dateInterval: DateInterval(start: intervalStart, end: intervalEnd))
+            matching: TransactionQuery(dateInterval: DateInterval(start: intervalStart, end: intervalEnd))
         )
-        async let recentTransactions = transactionRepository.recentTransactions(limit: request.recentLimit)
+        async let recentTransactions = transactionRepository.recentTransactions(limit: 8)
         async let categories = categoryRepository.categories()
 
         let resolvedCategories = try await categories
@@ -191,36 +151,14 @@ struct LoadDashboard: Sendable {
             )
         }
 
-        let monthlyPoints = calculator.monthlyPoints(
-            transactions: scopedHistoryTransactions,
-            monthsBack: 6,
-            calendar: calendar,
-            splitLines: data.splitLines,
-            // Der Verlauf endet am angezeigten Monat, nicht an „heute".
-            referenceDate: request.currentMonthInterval.start
-        )
-
         return LoadDashboardResult(
             current: currentSnapshot,
             bookingsByDay: calculator.bookingsByDay(resolvedCurrentTransactions, calendar: calendar),
             previous: previousSnapshot,
-            monthlyPoints: monthlyPoints,
             recentTransactions: data.recentTransactions,
             historyTransactions: scopedHistoryTransactions,
             categories: data.categories,
             fxSnapshot: fxSnapshot
         )
-    }
-
-    private static func query(
-        dateInterval: DateInterval? = nil,
-        sort: TransactionSortOrder = .dateDescending,
-        limit: Int? = nil
-    ) -> TransactionQuery {
-        var query = TransactionQuery()
-        query.dateInterval = dateInterval
-        query.sort = sort
-        query.limit = limit
-        return query
     }
 }

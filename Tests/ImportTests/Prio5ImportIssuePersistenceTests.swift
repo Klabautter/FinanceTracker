@@ -4,9 +4,8 @@ import Testing
 
 @testable import FinanceTracker
 
-/// Prio 5 (§18): Gründe fehlgeschlagener Importzeilen bleiben nach dem Commit
-/// nachvollziehbar – ohne neue Schema-Version, im bestehenden Blob
-/// `mutationsJSON` (Altform: Array, neue Form: Objekt mit Version).
+/// Gründe fehlgeschlagener Importzeilen bleiben nach dem Commit nachvollziehbar
+/// (#18), im Blob `mutationsJSON` (Altform: Array, neue Form: Objekt mit Version).
 @Suite("Prio5 Import Issue Persistence")
 struct Prio5ImportIssuePersistenceTests {
     private final class BundleMarker {}
@@ -70,7 +69,7 @@ struct Prio5ImportIssuePersistenceTests {
 
         // So schreibt 0.8 die Zeile: Array der Mutationen, kein Objekt.
         let context = ModelContext(store.container)
-        let entity = SDImportBatchEntity(from: batch(failedCount: 3))
+        let entity = try SDImportBatchEntity(from: batch(failedCount: 3))
         entity.importedCount = 1
         entity.mutationsJSON = try JSONEncoder().encode([mutation])
         context.insert(entity)
@@ -131,7 +130,7 @@ struct Prio5ImportIssuePersistenceTests {
         let txn = transaction(accountID: UUID())
         try await dependencies.transactionRepository.upsert([txn])
         let context = ModelContext(store.container)
-        let entity = SDImportBatchEntity(from: batch(failedCount: 1))
+        let entity = try SDImportBatchEntity(from: batch(failedCount: 1))
         entity.mutationsJSON = corrupt[1]
         context.insert(entity)
         try context.save()

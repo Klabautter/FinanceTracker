@@ -8,28 +8,15 @@ struct TransactionsView: View {
     }
 
     let dependencies: AppDependencies
-    /// WP24: Ausstehende Palette-Route (Transaktion/Tag).
     var pendingRoute: Binding<PaletteRoute?>
     var reviewCount: Int?
-    var presentation: Presentation
-
-    init(
-        dependencies: AppDependencies,
-        pendingRoute: Binding<PaletteRoute?>,
-        reviewCount: Int? = nil,
-        presentation: Presentation = .browse
-    ) {
-        self.dependencies = dependencies
-        self.pendingRoute = pendingRoute
-        self.reviewCount = reviewCount
-        self.presentation = presentation
-    }
+    var presentation: Presentation = .browse
 
     var body: some View {
         #if os(macOS)
         MacTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount)
         #else
-        MobileTransactionsContent(dependencies: dependencies, pendingRoute: pendingRoute, reviewCount: reviewCount, presentation: presentation)
+        MobileTransactionsContent(dependencies: dependencies, reviewCount: reviewCount, presentation: presentation)
         #endif
     }
 
@@ -38,7 +25,7 @@ struct TransactionsView: View {
     /// gemounteten Bereichen und dürfen hier nicht gelöscht werden.
     static func ownsRoute(_ route: PaletteRoute) -> Bool {
         switch route {
-        case .transaction, .tag, .transactionsMonth, .transactionsScope, .reviewQueue:
+        case .transaction, .tag, .transactionsScope, .reviewQueue:
             true
         case .section, .settings, .account, .category:
             false
@@ -47,7 +34,7 @@ struct TransactionsView: View {
 
     /// Nimmt eine ausstehende Route nur, wenn diese Ansicht sie besitzt, und
     /// leert dann die Bindung. Eine fremde Route bleibt für ihr Ziel liegen
-    /// (`nil` zurück). Beide Plattform-Varianten nutzen genau diese Entscheidung.
+    /// (`nil` zurück).
     static func takeOwnedRoute(from pendingRoute: Binding<PaletteRoute?>) -> PaletteRoute? {
         guard let route = pendingRoute.wrappedValue, ownsRoute(route) else { return nil }
         pendingRoute.wrappedValue = nil
@@ -62,7 +49,7 @@ private struct MacTransactionsContent: View {
     @Environment(\.isWorkspaceActive) private var isWorkspaceActive
     @State private var model: TransactionsModel
     @State private var selection: Set<Transaction.ID> = []
-    @State private var inspector = TransactionInspectorState()
+    @State private var isInspectorPresented = false
     @State private var activeSheet: TransactionSheet?
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isTableFocused: Bool
@@ -75,8 +62,7 @@ private struct MacTransactionsContent: View {
         var id: String { rawValue }
     }
 
-    /// WP24: Ausstehende Palette-Route (Transaktion/Tag), konsumiert beim
-    /// ersten Aufbau der Ansicht.
+    /// Ausstehende Palette-Route (Transaktion/Tag).
     var pendingRoute: Binding<PaletteRoute?>
 
     init(dependencies: AppDependencies, pendingRoute: Binding<PaletteRoute?>, reviewCount: Int?) {
@@ -94,7 +80,7 @@ private struct MacTransactionsContent: View {
         // Inhalts an (weit über Fensterhöhe) und schob Lade-/Leerzustände aus
         // dem sichtbaren Bereich.
         DetailPaneLayout(
-            isPresented: isWorkspaceActive && inspector.isPresented,
+            isPresented: isWorkspaceActive && isInspectorPresented,
             paneWidth: 340,
             paneAccessibilityLabel: String(localized: "Transaktionsdetails")
         ) {
@@ -102,7 +88,7 @@ private struct MacTransactionsContent: View {
                 header
                 // Mit offenem Detailbereich steht die Rückfrage dort, direkt
                 // bei der geänderten Kategorie.
-                if let offer = model.merchantCategoryOffer, !(isWorkspaceActive && inspector.isPresented) {
+                if let offer = model.merchantCategoryOffer, !(isWorkspaceActive && isInspectorPresented) {
                     MerchantCategoryOfferView(
                         offer: offer,
                         onApply: { Task { await model.applyMerchantCategoryOffer() } },
@@ -122,9 +108,6 @@ private struct MacTransactionsContent: View {
                     case .empty:
                         transactionEmptyState
                     case .content:
-                        // MacUX-Audit: Tabelle in eigenem View-Kontext, Inspector-
-                        // Toggle, Toolbar- und Suche-Zustände re-evaluieren nicht
-                        // mehr die Table-Observation-Kette (Inspector-Lag).
                         // P0 (#31): Doppelklick öffnet den Inspector explizit,
                         // eine Auswahl allein öffnet ihn nicht mehr.
                         MacTransactionsTable(model: model, selection: $selection)
@@ -138,7 +121,7 @@ private struct MacTransactionsContent: View {
                                 guard !ids.isEmpty else { return }
                                 selection = ids
                                 isSearchFocused = false
-                                inspector.openExplicitly()
+                                isInspectorPresented = true
                             }
                             // Entf/⌫: manuell erfasste Buchung löschen (mit
                             // Rückfrage und Rückgängig). Bankbuchungen nicht.
@@ -149,7 +132,7 @@ private struct MacTransactionsContent: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } pane: {
-            TransactionInspectorPane(model: model, dependencies: dependencies, selection: selection, isPresented: inspector.isPresented)
+            TransactionInspectorPane(model: model, dependencies: dependencies, selection: selection)
         }
         .background(AppPalette.canvas)
         .workspaceToolbar { macToolbar }
@@ -172,7 +155,7 @@ private struct MacTransactionsContent: View {
                 }
                 .frame(width: 520, height: 620)
             case .reviewQueue:
-                ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
+                ReviewQueueView(dependencies: dependencies)
                     .frame(width: 720, height: 540)
             }
         }
@@ -192,8 +175,7 @@ private struct MacTransactionsContent: View {
             // P0 (#31): Eine (neue) Auswahl öffnet den Inspector NICHT
             // automatisch, er öffnet erst bei Doppelklick, Info-Button
             // oder ⌘I. Das Leeren der Auswahl schließt ihn nicht
-            // zwangsläufig (State-Regel: TransactionInspectorState).
-            inspector.selectionDidChange()
+            // zwangsläufig.
         }
         .onChange(of: model.searchText) { _, _ in
             model.searchTextChanged()
@@ -216,11 +198,7 @@ private struct MacTransactionsContent: View {
             consumePendingRoute()
         }
         .onChange(of: model.tableSortOrder) { _, _ in
-            // WP21: Spaltenkopf-Klick → globale Store-Sortierung.
-            model.resortInPlace()
-        }
-        .onChange(of: model.filterCategoryID) { _, _ in
-            model.filterChanged()
+            Task { await model.applyTableSort() }
         }
         .onChange(of: pendingRoute.wrappedValue) { _, route in
             // WP24/MacUX-Perf: Deep-Link, während der Screen bereits
@@ -263,9 +241,6 @@ private struct MacTransactionsContent: View {
         .frame(width: 280)
     }
 
-    /// Kopfbereich als normaler Stack statt `safeAreaInset`: In Kombination mit
-    /// `.inspector` wuchs der Split-Container sonst über die Fensterhöhe hinaus
-    /// und schob Lade-/Leerzustand aus dem sichtbaren Bereich.
     @ViewBuilder
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -386,7 +361,6 @@ private struct MacTransactionsContent: View {
         }
     }
 
-    /// WP24: Deep-Link-Konsum, exaktes Ziel statt Sektionswechsel.
     private func consumePendingRoute() {
         // Fremde Routen bleiben liegen: MacRootView hält mehrere Bereiche
         // gemountet, das Ziel (Analyse, Konten …) konsumiert sie selbst.
@@ -396,7 +370,7 @@ private struct MacTransactionsContent: View {
             selection = [id]
             // P0: Deep-Link ist ein explizites Öffnungs-Ziel (kein
             // Auto-Open bei normaler Auswahl).
-            inspector.openExplicitly()
+            isInspectorPresented = true
             // Liegt die Buchung hinter den geladenen Seiten oder verdecken
             // Suche/Filter sie, lädt das Model sie gezielt nach.
             Task { await model.focus(transactionID: id) }
@@ -408,10 +382,6 @@ private struct MacTransactionsContent: View {
             model.resetFilters()
             model.filterTagIDs = Set([tagID])
             model.tagFilterMode = .any
-            Task { await model.refresh() }
-        case .transactionsMonth(let interval):
-            // MacUX-Audit: Cashflow-Klick → Monat gefiltert anzeigen.
-            model.setMonthFilter(interval)
         case .transactionsScope(let scope):
             model.setAnalyticsScope(scope)
         case .reviewQueue:
@@ -442,16 +412,6 @@ private struct MacTransactionsContent: View {
     /// Die View ruft nur das Model auf (keine Business-Logik hier).
     private var transactionUndoActions: TransactionUndoActions? {
         guard !isSearchFocused else { return nil }
-        guard model.canUndo || model.canRedo else {
-            return TransactionUndoActions(
-                undo: { Task { await model.undo() } },
-                redo: { Task { await model.redo() } },
-                canUndo: false,
-                canRedo: false,
-                undoName: nil,
-                redoName: nil
-            )
-        }
         return TransactionUndoActions(
             undo: { Task { await model.undo() } },
             redo: { Task { await model.redo() } },
@@ -476,13 +436,13 @@ private struct MacTransactionsContent: View {
             .help("Neue Transaktion erfassen (⌘N)")
 
             Button {
-                inspector.toggle()
+                isInspectorPresented.toggle()
             } label: {
                 Label("Transaktionsdetails", systemImage: "sidebar.trailing")
             }
             .keyboardShortcut("i", modifiers: .command)
-            .accessibilityLabel(inspector.isPresented ? String(localized: "Transaktionsdetails ausblenden") : String(localized: "Transaktionsdetails einblenden"))
-            .help(inspector.isPresented ? String(localized: "Transaktionsdetails ausblenden (⌘I)") : String(localized: "Transaktionsdetails einblenden (⌘I)"))
+            .accessibilityLabel(isInspectorPresented ? String(localized: "Transaktionsdetails ausblenden") : String(localized: "Transaktionsdetails einblenden"))
+            .help(isInspectorPresented ? String(localized: "Transaktionsdetails ausblenden (⌘I)") : String(localized: "Transaktionsdetails einblenden (⌘I)"))
 
 
         }
@@ -527,7 +487,6 @@ private struct MacTransactionsContent: View {
         return selection.intersection(model.visibleTransactions.map(\.id))
     }
 
-    /// Bulk-Action-Bar (Roadmap #24): sichtbar ab 1 Auswahl.
     private var bulkActionBar: some View {
         Menu {
             Menu("Kategorie ändern") {
@@ -671,7 +630,6 @@ private struct MacTransactionsContent: View {
         .accessibilityLabel("Transaktionen filtern")
     }
 
-    /// Tag-Filter (Roadmap #16): mehrere Tags wählbar, ANY-Semantik.
     private var tagFilterMenu: some View {
         Menu {
             ForEach(model.allTags) { tag in
@@ -691,7 +649,7 @@ private struct MacTransactionsContent: View {
             if !model.filterTagIDs.isEmpty {
                 Divider()
                 Picker("Übereinstimmung", selection: $model.tagFilterMode) {
-                    ForEach(TagFilterMode.allCases) { mode in
+                    ForEach(TagMatchMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
@@ -710,13 +668,8 @@ private struct MacTransactionsContent: View {
     }
 }
 
-/// MacUX-Audit (Inspector-Lag): Die Tabelle lebt in einem eigenen View-
-/// Kontext. Vorher evaluierte `MacTransactionsContent.body` Table UND
-/// Inspector-Inhalt in einer Observation-Kette, jeder Inspector-Toggle
-/// oder Toolbar-Zustandswechsel baute die komplette Tabelle (mit allen
-/// Zeilenzellen) während der Ausfahr-Animation neu. Jetzt enthält der
-/// Body des Parents nur noch leichte Zustands-Views; SwiftUI überspringt
-/// das Table-Child, wenn dessen Inputs unverändert sind.
+/// Eigene View, damit Inspector-, Toolbar- und Suchzustände die Tabelle
+/// nicht neu bauen.
 private struct MacTransactionsTable: View {
     let model: TransactionsModel
     @Binding var selection: Set<Transaction.ID>
@@ -782,9 +735,7 @@ private struct MacTransactionsTable: View {
                 }
             }
             .padding(AppSpacing.s)
-            // Fußzeile als eigene Leiste: Ohne Hintergrund lag sie über der
-            // letzten Tabellenzeile (vorher wegen des überhohen Inspector-
-            // Containers gar nicht sichtbar).
+            // Eigener Hintergrund, sonst läge die Fußzeile über der letzten Zeile.
             .background(.bar)
             .overlay(alignment: .top) { Divider() }
         }
@@ -889,42 +840,12 @@ private struct MacTransactionsTable: View {
         )
     }
 
-    /// Context-Menü-Inhalt für eine Transaktion (Roadmap #166).
     private func transactionMenuItems(_ txn: Transaction) -> some View {
         Group {
-            Menu("Kategorie") {
-                Button("Ohne Kategorie") {
-                    Task { await model.changeCategory(txn, to: nil) }
-                }
-                Button("Neue Kategorie …") {
-                    model.categoryCreationTarget = .transaction(txn)
-                }
-                Divider()
-                // Leaf-only: Hauptkategorien mit Unterkategorien
-                // sind nur Gruppen; Hauptkategorien ohne Kinder sind direkt
-                // wählbar statt hinter einem gleichnamigen Untermenü.
-                ForEach(model.parentCategories) { parent in
-                    let children = model.categories.filter { $0.parentID == parent.id }
-                    if children.isEmpty {
-                        Button {
-                            Task { await model.changeCategory(txn, to: parent.id) }
-                        } label: {
-                            CategoryMenuLabel(category: parent)
-                        }
-                    } else {
-                        Menu {
-                            ForEach(children) { child in
-                                Button {
-                                    Task { await model.changeCategory(txn, to: child.id) }
-                                } label: {
-                                    CategoryMenuLabel(category: child)
-                                }
-                            }
-                        } label: {
-                            CategoryMenuLabel(category: parent)
-                        }
-                    }
-                }
+            categoryMenu(target: .transaction(txn)) { id in
+                Task { await model.changeCategory(txn, to: id) }
+            } label: { category in
+                CategoryMenuLabel(category: category)
             }
 
             Menu("Tags") {
@@ -970,8 +891,6 @@ private struct MacTransactionsTable: View {
         }
     }
 
-    /// Bargeldabhebung: Ausgabe eines anderen Kontos als Transfer ins
-    /// Bargeldkonto buchen (Gegenbuchung +Betrag).
     /// Menü-Bezeichnungen der manuellen Typen (kürzer als `displayName`).
     private static func manualKindTitle(_ kind: TransactionKind) -> String {
         switch kind {
@@ -983,6 +902,8 @@ private struct MacTransactionsTable: View {
         }
     }
 
+    /// Bargeldabhebung: Ausgabe eines anderen Kontos als Transfer ins
+    /// Bargeldkonto buchen (Gegenbuchung +Betrag).
     @ViewBuilder
     private func cashWithdrawalMenuItems(_ txn: Transaction) -> some View {
         let targets = model.cashAccounts.filter { $0.id != txn.accountID }
@@ -1019,25 +940,42 @@ private struct MacTransactionsTable: View {
         }
     }
 
-    @ViewBuilder
-    private func selectionMenuItems(_ ids: Set<Transaction.ID>) -> some View {
-        Text("\(ids.count) Transaktionen")
+    /// Leaf-only: Hauptkategorien mit Unterkategorien sind nur Gruppen;
+    /// Hauptkategorien ohne Kinder sind direkt wählbar statt hinter einem
+    /// gleichnamigen Untermenü.
+    private func categoryMenu<ItemLabel: View>(
+        target: TransactionsModel.CategoryCreationTarget,
+        assign: @escaping (Category.ID?) -> Void,
+        @ViewBuilder label: @escaping (Category) -> ItemLabel
+    ) -> some View {
         Menu("Kategorie") {
-            Button("Ohne Kategorie") { Task { await model.bulkChangeCategory(nil, for: ids) } }
-            Button("Neue Kategorie …") { model.categoryCreationTarget = .selection(ids) }
+            Button("Ohne Kategorie") { assign(nil) }
+            Button("Neue Kategorie …") { model.categoryCreationTarget = target }
             Divider()
             ForEach(model.parentCategories) { parent in
                 let children = model.categories.filter { $0.parentID == parent.id }
                 if children.isEmpty {
-                    Button(parent.name) { Task { await model.bulkChangeCategory(parent.id, for: ids) } }
+                    Button { assign(parent.id) } label: { label(parent) }
                 } else {
-                    Menu(parent.name) {
+                    Menu {
                         ForEach(children) { child in
-                            Button(child.name) { Task { await model.bulkChangeCategory(child.id, for: ids) } }
+                            Button { assign(child.id) } label: { label(child) }
                         }
+                    } label: {
+                        label(parent)
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func selectionMenuItems(_ ids: Set<Transaction.ID>) -> some View {
+        Text("\(ids.count) Transaktionen")
+        categoryMenu(target: .selection(ids)) { id in
+            Task { await model.bulkChangeCategory(id, for: ids) }
+        } label: { category in
+            Text(category.name)
         }
         Menu("Tags") {
             if model.allTags.isEmpty { Text("Noch keine Tags") }
@@ -1064,23 +1002,13 @@ private struct MacTransactionsTable: View {
     }
 }
 
-/// MacUX-Audit (Inspector-Lag): Inspector-Inhalt in eigenem View-Kontext,
-/// der Aufbau des Detail-Formulars (oder der Bulk-Summary) invalidiert
-/// nicht mehr den Screen-Body, und Privacy-Wechsel wirken nur hier und
-/// in den MoneyText-Zellen.
-///
-/// Runde 2 („jede Zeile wird einzeln verschoben"): Der komplette Form-
-/// Aufbau (8 Sections, Picker, Menüs) lief SYNCHRON beim Start der
-/// Ausfahr-Animation und blockierte die ersten Animationsframes, die
-/// Tabelle schob ihre Zeilen dadurch ruckartig-staffelnd. Der Content
-/// wird jetzt erst nach dem Animationsfenster gebaut; die Pane zeigt
-/// währenddessen einen leichten Placeholder. Bei Auswahlwechsel im
-/// offenen Inspector wird sofort gewechselt (keine Verzögerung).
+/// Eigene View, damit Detailaufbau und Privacy-Wechsel den Screen nicht
+/// neu bauen. Das Detail entsteht erst nach der Öffnungsanimation, sonst
+/// blockiert sein Aufbau deren erste Frames.
 private struct TransactionInspectorPane: View {
     let model: TransactionsModel
     let dependencies: AppDependencies
     let selection: Set<Transaction.ID>
-    let isPresented: Bool
 
     @State private var showsContent = false
     @Environment(PrivacyPresentationState.self) private var privacyState
@@ -1106,8 +1034,6 @@ private struct TransactionInspectorPane: View {
     @ViewBuilder
     private var content: some View {
         if selection.count > 1 {
-            // WP23 (§168): Mehrfachauswahl zeigt eine Bulk-Summary statt
-            // einer einzelnen zufälligen Transaktion.
             multiSelectionSummary
         } else if let id = selection.first, model.transaction(withID: id) != nil {
             // Aktionsfehler stehen bereits im Kopf der Liste.
@@ -1124,7 +1050,6 @@ private struct TransactionInspectorPane: View {
         }
     }
 
-    /// WP23 (§168): Bulk-Zusammenfassung der Mehrfachauswahl.
     private var multiSelectionSummary: some View {
         let byID = Dictionary(uniqueKeysWithValues: model.transactions.map { ($0.id, $0) })
         let selected = selection.compactMap { byID[$0] }
@@ -1172,33 +1097,26 @@ private struct MobileTransactionsContent: View {
         case addDataSource
         case filters
         case reviewQueue
-        case transaction(UUID)
         var id: String {
             switch self {
             case .addTransaction: "addTransaction"
             case .addDataSource: "addDataSource"
             case .filters: "filters"
             case .reviewQueue: "reviewQueue"
-            case .transaction(let id): "transaction-\(id)"
             }
         }
     }
 
-    /// WP24: Ausstehende Palette-Route (Transaktion/Tag), konsumiert beim
-    /// ersten Aufbau der Ansicht.
-    var pendingRoute: Binding<PaletteRoute?>
     let reviewCount: Int?
     let presentation: TransactionsView.Presentation
 
     init(
         dependencies: AppDependencies,
-        pendingRoute: Binding<PaletteRoute?>,
         reviewCount: Int?,
         presentation: TransactionsView.Presentation
     ) {
         self.dependencies = dependencies
         _model = State(initialValue: TransactionsModel(dependencies: dependencies))
-        self.pendingRoute = pendingRoute
         self.reviewCount = reviewCount
         self.presentation = presentation
     }
@@ -1223,9 +1141,7 @@ private struct MobileTransactionsContent: View {
                 case .addDataSource:
                     AddDataSourceView(dependencies: dependencies) { activeSheet = nil }
                 case .reviewQueue:
-                    ReviewQueueView(dependencies: dependencies, showsDismissButton: true)
-                case .transaction(let id):
-                    TransactionDetailSheet(transactionID: id, dependencies: dependencies)
+                    ReviewQueueView(dependencies: dependencies)
                 }
             }
             // Wie in Plan und Analyse: groß und linksbündig in der Leiste.
@@ -1233,11 +1149,6 @@ private struct MobileTransactionsContent: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .task(id: model.dataRevision) {
                 await model.refresh()
-                consumePendingRoute()
-            }
-            .onChange(of: pendingRoute.wrappedValue) { _, route in
-                guard route != nil else { return }
-                consumePendingRoute()
             }
             // Am Wurzel-View, nicht an der Liste: Im Such-Tab entsteht die
             // Liste erst mit dem ersten Zeichen.
@@ -1245,9 +1156,6 @@ private struct MobileTransactionsContent: View {
                 model.searchTextChanged()
             }
             .onChange(of: model.selectedSort) { _, _ in
-                model.filterChanged()
-            }
-            .onChange(of: model.filterCategoryID) { _, _ in
                 model.filterChanged()
             }
     }
@@ -1260,20 +1168,6 @@ private struct MobileTransactionsContent: View {
 
     private var mobileContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let scope = model.inheritedAnalyticsScope {
-                Text(scope.summary).font(AppTypography.metadata).foregroundStyle(.secondary)
-                    .padding(.horizontal, AppLayout.pageHorizontalPadding)
-                Button("Analysefilter entfernen") { model.setMonthFilter(nil) }
-                    .padding(.horizontal, AppLayout.pageHorizontalPadding)
-            } else if let title = model.monthFilterTitle {
-                HStack {
-                    Label(title, systemImage: "calendar")
-                    Spacer()
-                    Button("Monatsfilter entfernen") { model.setMonthFilter(nil) }
-                }
-                .font(.callout)
-                .padding(.horizontal, AppLayout.pageHorizontalPadding)
-            }
             if showsSearchPrompt, model.hasNoTransactionsAtAll {
                 EmptyStateView(
                     title: String(localized: "Noch nichts zu durchsuchen"),
@@ -1443,28 +1337,6 @@ private struct MobileTransactionsContent: View {
             || model.selectedSort != .dateDescending
     }
 
-    private func consumePendingRoute() {
-        guard let route = TransactionsView.takeOwnedRoute(from: pendingRoute) else { return }
-        switch route {
-        case .transaction(let id):
-            activeSheet = .transaction(id)
-        case .tag(let id):
-            model.searchText = ""
-            model.setMonthFilter(nil)
-            model.resetFilters()
-            model.filterTagIDs = [id]
-            model.tagFilterMode = .any
-        case .transactionsMonth(let interval):
-            model.setMonthFilter(interval)
-        case .transactionsScope(let scope):
-            model.setAnalyticsScope(scope)
-        case .reviewQueue:
-            activeSheet = .reviewQueue
-        default:
-            break
-        }
-    }
-
     /// Nach Datum sortiert gliedert die Liste nach Tagen; bei Sortierung nach
     /// Betrag stünde derselbe Tag mehrfach da, dann bleibt es eine Gruppe.
     private var groupsByDay: Bool {
@@ -1497,7 +1369,7 @@ private struct MobileTransactionsContent: View {
         .listStyle(.plain)
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
         .navigationLinkIndicatorVisibility(.hidden)
         .loadingLine(while: model.isLoadingPage)
         .navigationDestination(for: UUID.self) { id in
@@ -1673,7 +1545,7 @@ private struct MobileTransactionsContent: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
     }
 
     /// Händler und Kategorien in der Farbe ihrer Kategorie, wie in allen Listen.
@@ -1733,7 +1605,6 @@ private struct MobileTransactionsContent: View {
             .tint(.secondary)
 
             Menu {
-                // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
                 ForEach(model.assignableCategories) { category in
                     Button {
                         Task { await model.changeCategory(txn, to: category.id) }
@@ -1762,7 +1633,6 @@ private struct MobileTransactionsContent: View {
                 }
             )) {
                 Text("Ohne Kategorie").tag(UUID?.none)
-                // WP12: Leaf-only Zuweisung (Parents = aggregation-only).
                 ForEach(model.assignableCategories) { category in
                     CategoryMenuLabel(category: category).tag(UUID?.some(category.id))
                 }
@@ -1831,8 +1701,6 @@ private struct MobileTransactionDetailDestination: View {
     }
 }
 
-#endif
-
 
 private struct MobileTransactionsFilterSheet: View {
     @Bindable var model: TransactionsModel
@@ -1884,7 +1752,7 @@ private struct MobileTransactionsFilterSheet: View {
                 Section("Tags") {
                     if !model.filterTagIDs.isEmpty {
                         Picker("Übereinstimmung", selection: $model.tagFilterMode) {
-                            ForEach(TagFilterMode.allCases) { mode in
+                            ForEach(TagMatchMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
                             }
                         }
@@ -1918,9 +1786,7 @@ private struct MobileTransactionsFilterSheet: View {
             .financeFormStyle()
             // Kurz, damit er neben „Zurücksetzen“ und „Fertig“ passt.
             .navigationTitle("Filter")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 if model.activeFilterCount > 0 || model.selectedSort != .dateDescending {
                     ToolbarItem(placement: .cancellationAction) {
@@ -1938,6 +1804,8 @@ private struct MobileTransactionsFilterSheet: View {
         .presentationDetents([.medium])
     }
 }
+
+#endif
 
 #if DEBUG
 #Preview("Transaktionen") {

@@ -51,37 +51,33 @@ final class PrivacyPresentationState {
 enum PrivacyAwareMoney {
     static func string(
         _ money: Money,
-        privacy: PrivacyPresentationState,
-        locale: Locale = .current
+        privacy: PrivacyPresentationState
     ) -> String {
-        privacy.masked(MoneyFormatter.string(money, locale: locale))
+        privacy.masked(MoneyFormatter.string(money))
     }
 
     static func signed(
         _ money: Money,
-        privacy: PrivacyPresentationState,
-        locale: Locale = .current
+        privacy: PrivacyPresentationState
     ) -> String {
-        privacy.masked(MoneyFormatter.signed(money, locale: locale))
+        privacy.masked(MoneyFormatter.signed(money))
     }
 
     static func decimalString(
         _ value: Decimal,
         currency: CurrencyCode,
-        privacy: PrivacyPresentationState,
-        locale: Locale = .current
+        privacy: PrivacyPresentationState
     ) -> String {
-        privacy.masked(MoneyFormatter.decimalString(value, currency: currency, locale: locale))
+        privacy.masked(MoneyFormatter.decimalString(value, currency: currency))
     }
 
     /// Ganze Beträge ohne Nachkommastellen (Legenden, Überschlag).
     static func wholeString(
         _ value: Decimal,
         currency: CurrencyCode,
-        privacy: PrivacyPresentationState,
-        locale: Locale = .current
+        privacy: PrivacyPresentationState
     ) -> String {
-        privacy.masked(MoneyFormatter.wholeString(value, currency: currency, locale: locale))
+        privacy.masked(MoneyFormatter.wholeString(value, currency: currency))
     }
 
     /// Summe mit explizitem Vorzeichen: `+` für Einnahmen/positive Salden,
@@ -93,11 +89,10 @@ enum PrivacyAwareMoney {
         _ value: Decimal,
         kind: SignedKind,
         currency: CurrencyCode,
-        privacy: PrivacyPresentationState,
-        locale: Locale = .current
+        privacy: PrivacyPresentationState
     ) -> String {
         let magnitude = value < 0 ? -value : value
-        let base = decimalString(magnitude, currency: currency, privacy: privacy, locale: locale)
+        let base = decimalString(magnitude, currency: currency, privacy: privacy)
         guard !privacy.hidesAmounts, magnitude != 0 else { return base }
         switch kind {
         case .income: return "+" + base

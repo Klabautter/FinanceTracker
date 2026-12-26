@@ -3,15 +3,12 @@ import Foundation
 @MainActor
 @Observable
 final class TagsModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasChangeTracker & HasTagRepository
 
     let dependencies: Dependencies
 
     private(set) var tags: [Tag] = []
     private(set) var usageCounts: [UUID: Int] = [:]
-    /// Laden (AGENTS #37); Speicher-, Lösch- und Eingabefehler stehen
-    /// getrennt in `actionError`.
     private(set) var loadState: LoadState = .idle
     private(set) var actionError: String?
     var isLoading: Bool { loadState.isLoading }
@@ -30,16 +27,10 @@ final class TagsModel {
 
         do {
             tags = try await dependencies.tagRepository.tags()
-            usageCounts = try await loadUsageCounts()
+            usageCounts = try await dependencies.tagRepository.usageCounts()
         } catch {
             failure = String(localized: "Tags konnten nicht geladen werden.")
         }
-    }
-
-    /// WP19: Nutzungsanzahl pro Tag per Join-Row-Pushdown (kein
-    /// Annotations-Fullload mehr).
-    private func loadUsageCounts() async throws -> [UUID: Int] {
-        try await dependencies.tagRepository.usageCounts()
     }
 
     func createTag(named name: String, colorToken: TagColorToken = .blue) async {

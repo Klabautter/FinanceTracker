@@ -340,14 +340,7 @@ struct CurrencyConversionNotice: View {
                     .foregroundStyle(AppPalette.warning)
                 }
                 if snapshot.convertedForeignTransactionCount > 0 {
-                    let count = snapshot.convertedForeignTransactionCount
-                    let currencies = snapshot.convertedCurrencies.map(\.rawValue).sorted().joined(separator: ", ")
-                    Label(
-                        count == 1
-                            ? String(localized: "1 Transaktion in \(currencies) wurde zum Referenzkurs in \(baseCurrency.rawValue) umgerechnet.")
-                            : String(localized: "\(count) Transaktionen in \(currencies) wurden zum Referenzkurs in \(baseCurrency.rawValue) umgerechnet."),
-                        systemImage: "arrow.left.arrow.right.circle"
-                    )
+                    Label(convertedText, systemImage: "arrow.left.arrow.right.circle")
                     .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
                 }

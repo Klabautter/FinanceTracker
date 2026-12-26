@@ -113,7 +113,6 @@ actor BackupRestoreService {
         }
         var total = 0
         for attachment in backup.attachments {
-            try validatePath(attachment.localRelativePath)
             let name = "attachments/\(attachment.localRelativePath)"
             guard let size = archive.uncompressedSize(ofEntry: name), size > 0 else {
                 throw BackupError.attachmentFileMissing(attachment.localRelativePath)
@@ -191,7 +190,7 @@ actor BackupRestoreService {
         let transactionByID = Dictionary(uniqueKeysWithValues: backup.transactions.map { ($0.id, $0) })
         for (id, lines) in Dictionary(grouping: backup.splitLines, by: \.parentTransactionID) {
             if let transaction = transactionByID[id] {
-                try require(TransactionSplitValidator.validate(lines: lines, parent: transaction) == .valid, String(localized: "Splits ergeben nicht den Betrag der Transaktion."))
+                try require(TransactionSplitValidator.isValid(lines: lines, parent: transaction), String(localized: "Splits ergeben nicht den Betrag der Transaktion."))
             }
         }
         for rule in backup.rules { try require(categories.contains(rule.categoryID), String(localized: "Regel verweist auf eine fehlende Kategorie.")) }

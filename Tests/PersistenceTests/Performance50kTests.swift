@@ -11,10 +11,7 @@ import XCTest
 /// Messungen den CI-Alltag nicht verfälschen.
 final class Performance50kTests: XCTestCase {
 
-    private nonisolated(unsafe) static var dependencies: AppDependencies?
     private nonisolated(unsafe) static var fixtureDirectory: URL?
-    private nonisolated(unsafe) static var firstTagID: UUID?
-    private static let rowCount = 50_000
 
     override class func setUp() {
         super.setUp()
@@ -78,7 +75,6 @@ final class Performance50kTests: XCTestCase {
 
         // Transaktionen (50.000) in Chunks + Join-Rows + Annotationen (2.000)
         let chunkSize = 5_000
-        let tagRowsLock = NSLock()
         var pendingTagRows: [SDTransactionTagEntity] = []
 
         for chunkStart in stride(from: 0, to: 50_000, by: chunkSize) {
@@ -129,9 +125,7 @@ final class Performance50kTests: XCTestCase {
                 ))
 
                 for tagID in txnTagIDs {
-                    tagRowsLock.lock()
                     pendingTagRows.append(SDTransactionTagEntity(transactionID: txnID, tagID: tagID))
-                    tagRowsLock.unlock()
                 }
 
                 if index < 2_000 {
@@ -231,14 +225,8 @@ final class Performance50kTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
         fixtureDirectory = nil
-        dependencies = nil
-        firstTagID = nil
     }
 
-    /// §231: Deterministisches Dataset: 50.000 Transaktionen, 5 Konten,
-    /// 20 Kategorien, 50 Tags, 100 Merchant-Namen, 30 Commitments,
-    /// 20 Budgets, 2.000 Annotationen, 500 Split-Rows, 300 Attachment-
-    /// Metadaten.
     private func makeDependencies() throws -> AppDependencies {
         try requirePerfMode()
         guard let directory = Self.fixtureDirectory,

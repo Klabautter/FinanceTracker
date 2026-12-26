@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct FixkostenView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasAccountRepository & HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasUndoService & HasUserDefaults
 
     private let dependencies: Dependencies
@@ -45,14 +44,9 @@ struct FixkostenView: View {
         }
     }
 
-    /// iOS: Eintrag, dessen Detail nach dem ersten Laden geöffnet wird
-    /// (Sprung aus dem Plan-Tab).
-    @State private var pendingOpenCommitmentID: UUID?
-
-    init(dependencies: Dependencies, openCommitmentID: UUID? = nil) {
+    init(dependencies: Dependencies) {
         self.dependencies = dependencies
         _model = State(initialValue: FixkostenModel(dependencies: dependencies))
-        _pendingOpenCommitmentID = State(initialValue: openCommitmentID)
     }
 
     var body: some View {
@@ -366,8 +360,7 @@ struct FixkostenView: View {
     private func statusBadge(_ row: FixkostenOverviewRow) -> some View {
         StatusBadge(
             title: row.statusTitle,
-            tone: row.status.tone,
-            systemImage: row.status.systemImage
+            tone: row.status.tone
         )
     }
 
@@ -526,17 +519,12 @@ struct FixkostenView: View {
         .listSectionSpacing(.compact)
         .contentMargins(.top, 4, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .background(AppPalette.plainCanvas)
+        .background(AppPalette.canvas)
         .syncRefreshable { await model.load() }
         // Bestätigter Vorschlag wird zum Zahlungsplan: kurz spürbar.
         .sensoryFeedback(.success, trigger: model.commitments.count) { old, new in new > old }
         .sheet(isPresented: $showsSuggestionReview) {
             RecurringSuggestionReviewSheet(model: model)
-        }
-        .onChange(of: model.commitments.map(\.id), initial: true) { _, ids in
-            guard let id = pendingOpenCommitmentID, ids.contains(id) else { return }
-            pendingOpenCommitmentID = nil
-            pushedCommitmentID = id
         }
         .navigationDestination(item: $pushedCommitmentID) { id in
             // Aus den aktuellen Zeilen, damit das Detail nach dem Bearbeiten
@@ -606,7 +594,6 @@ struct FixkostenView: View {
             title: String(localized: "Pro Monat"),
             value: formattedSummaryAmount(model.monthlyTotal),
             caption: String(localized: "wiederkehrende Ausgaben im Monatsdurchschnitt"),
-            systemImage: "calendar.badge.clock",
             metrics: recurringSummaryMetrics,
             notice: recurringCurrencyNotice
         )
@@ -674,14 +661,10 @@ struct FixkostenView: View {
         .accessibilityLabel(upcomingAccessibilityLabel(entry))
     }
 
-    private func upcomingDirectionText(_ entry: FixkostenModel.UpcomingEntry) -> String {
-        entry.commitment.direction == .income ? String(localized: "Einnahme") : String(localized: "Ausgabe")
-    }
-
     private func upcomingSubtitle(_ entry: FixkostenModel.UpcomingEntry) -> String {
         let date = AppDateFormatter.weekdayDay(entry.scheduledDate)
         let cadence = entry.commitment.cadence.displayName
-        let direction = upcomingDirectionText(entry)
+        let direction = entry.commitment.direction.displayName
         if entry.isOverdue {
             return String(localized: "Überfällig seit \(date) · \(cadence) · \(direction)")
         }
@@ -690,7 +673,7 @@ struct FixkostenView: View {
 
     private func upcomingAccessibilityLabel(_ entry: FixkostenModel.UpcomingEntry) -> String {
         let name = entry.commitment.name
-        let direction = upcomingDirectionText(entry)
+        let direction = entry.commitment.direction.displayName
         let date = AppDateFormatter.weekdayDay(entry.scheduledDate)
         let amount = PrivacyAwareMoney.accessibilityLabel(
             entry.commitment.expectedAmount,
@@ -942,24 +925,11 @@ struct FixkostenOverviewRow: Identifiable, Sendable {
             status = .open
         }
     }
-
-    /// Kompatibilität für bestehende reine Presentation-Tests. Die echte
-    /// App leitet den Status occurrence-basiert über `resolution` ab.
-    init(commitment: RecurringCommitment, isPaid: Bool, nextDate: Date?) {
-        self.commitment = commitment
-        self.nextDate = nextDate
-        if commitment.status == .paused {
-            status = .paused
-        } else {
-            status = isPaid ? .paid : .open
-        }
-    }
 }
 
 /// Manuelle Erfassung (#112): Name, Richtung, Turnus, Betrag, Kategorie,
 /// optional Händler. Laden und Speichern liegen im `FixkostenCreateModel`.
 struct FixkostenCreateSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
 
     let dependencies: Dependencies
@@ -1070,7 +1040,6 @@ struct FixkostenCreateSheet: View {
 @MainActor
 @Observable
 final class FixkostenCreateModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasCategoryRepository & HasChangeTracker & HasRecurringCommitmentRepository & HasTransactionRepository
 
     private let dependencies: Dependencies
@@ -1096,10 +1065,7 @@ final class FixkostenCreateModel {
 
     func loadCategories() async {
         do {
-            let all = try await dependencies.categoryRepository.categories()
-            leafCategories = all
-                .filter { category in !all.contains { $0.parentID == category.id } }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            leafCategories = CategoryHierarchy().assignableCategories(in: try await dependencies.categoryRepository.categories())
         } catch {
             actionError = String(localized: "Kategorien konnten nicht geladen werden.")
         }
@@ -1191,52 +1157,16 @@ enum FixkostenPresentation {
         var id: Kind { kind }
         var isOverdue: Bool { kind == .overdue }
 
-        func title(
-            now: Date = Date(),
-            calendar: Calendar = .current,
-            locale: Locale = .current
-        ) -> String {
+        func title() -> String {
             switch kind {
             case .overdue:
                 return String(localized: "Überfällig")
             case .day(let date):
-                return AppDateFormatter.relativeShortDay(date, now: now, calendar: calendar, locale: locale)
+                return AppDateFormatter.relativeShortDay(date)
             case .undated:
                 return String(localized: "Ohne Termin")
             }
         }
-    }
-
-    /// Kommende Termine für den Plan-Tab: überfällig zuerst, danach nach Tag
-    /// gebündelt, begrenzt auf `limit` Einträge insgesamt.
-    static func planUpcomingSections(
-        rows: [FixkostenOverviewRow],
-        upcoming: [FixkostenModel.UpcomingEntry],
-        limit: Int,
-        now: Date = Date(),
-        calendar: Calendar = .current
-    ) -> [UpcomingSection] {
-        let limited = mobileGroups(rows: rows, upcoming: upcoming, now: now, calendar: calendar)
-            .filter { [.overdue, .thisWeek, .later].contains($0.group) }
-            .flatMap { group in group.items.map { (group: group.group, item: $0) } }
-            .prefix(limit)
-
-        var sections: [UpcomingSection] = []
-        var overdueItems: [MobileItem] = []
-        var scheduledItems: [MobileItem] = []
-
-        for entry in limited {
-            if entry.group == .overdue {
-                overdueItems.append(entry.item)
-            } else {
-                scheduledItems.append(entry.item)
-            }
-        }
-        if !overdueItems.isEmpty {
-            sections.append(UpcomingSection(kind: .overdue, items: overdueItems))
-        }
-        sections.append(contentsOf: daySections(for: scheduledItems, calendar: calendar))
-        return sections
     }
 
     /// Gruppiert bereits sortierte Einträge nach Kalendertag.

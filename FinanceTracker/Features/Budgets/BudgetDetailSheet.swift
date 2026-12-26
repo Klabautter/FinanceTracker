@@ -3,11 +3,9 @@ import Charts
 
 /// Eingebettetes Budget-Detail für Navigation und macOS-Inspector.
 struct BudgetDetailSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     let progress: BudgetProgress
-    let dependencies: Dependencies
     let onEdit: () -> Void
 
     @State private var model: BudgetDetailModel
@@ -17,7 +15,6 @@ struct BudgetDetailSheet: View {
         progress: BudgetProgress, dependencies: Dependencies, onEdit: @escaping () -> Void
     ) {
         self.progress = progress
-        self.dependencies = dependencies
         self.onEdit = onEdit
         _model = State(initialValue: BudgetDetailModel(dependencies: dependencies))
     }
@@ -84,7 +81,7 @@ struct BudgetDetailSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         (progress.isOverBudget
-                             ? Text("\(PrivacyAwareMoney.decimalString(BudgetOverviewPresentation.variance(for: progress), currency: progress.currency, privacy: privacyState)) drüber")
+                             ? Text("\(PrivacyAwareMoney.decimalString(progress.spent - progress.effectiveLimit, currency: progress.currency, privacy: privacyState)) drüber")
                              : Text("\(PrivacyAwareMoney.decimalString(progress.remaining, currency: progress.currency, privacy: privacyState)) übrig"))
                             .font(AppTypography.metadata)
                             .foregroundStyle(progress.isOverBudget ? AppPalette.critical : .secondary)
@@ -93,12 +90,10 @@ struct BudgetDetailSheet: View {
                         if model.fxSnapshot != nil || model.fxIsLoading {
                             FXRateStatusView(snapshot: model.fxSnapshot, isLoading: model.fxIsLoading)
                         }
-                    #if os(macOS)
                     Button("Bearbeiten", action: onEdit)
                         .secondaryActionStyle()
                         .keyboardShortcut(.return, modifiers: [.command])
                         .accessibilityLabel("Budget \(progress.budget.name) bearbeiten")
-                    #endif
                 }
                 .padding(.vertical, 4)
             }
@@ -254,15 +249,8 @@ struct BudgetDetailSheet: View {
         .task(id: progress) { await model.load(progress: progress) }
     }
 
-    /// WP6 (§46-48): Das Detail verwendet EXAKT die Periode aus dem
-    /// BudgetProgress: dieselbe Auflösung wie die Übersicht, kein
-    /// eigener Resolver-Aufruf (Overview == Detail per Konstruktion).
-    private var currentPeriodInterval: DateInterval {
-        progress.period
-    }
-
     private var periodEndProjection: Decimal? {
-        BudgetOverviewPresentation.projection(for: progress)
+        progress.pace(now: Date(), calendar: .current)?.projectedSpent
     }
 
     private static var categorySectionTitle: String {
@@ -303,7 +291,7 @@ struct BudgetDetailSheet: View {
             cumulative.append((day, running))
         }
 
-        let lineColor = CategoryColorToken.budgetBarColor(category: leadCategory, isOverBudget: progress.isOverBudget)
+        let lineColor = CategoryColorToken.budgetColor(category: leadCategory, isOverBudget: progress.isOverBudget)
         return Chart {
             ForEach(cumulative, id: \.day) { point in
                 AreaMark(
@@ -355,7 +343,6 @@ struct BudgetDetailSheet: View {
 @MainActor
 @Observable
 final class BudgetDetailModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     private(set) var contributions: [BudgetContribution] = []
@@ -419,18 +406,10 @@ final class BudgetDetailModel {
             )
             // Fremdwährung nur dann über den FX-Provider umrechnen (#19/#35);
             // reine Basiswährung braucht kein I/O.
-            let needsFX = effective.contains { $0.amount.currency != progress.budget.currency }
-            let converter: CurrencyConverter
-            if needsFX {
-                fxIsLoading = true
-                let snapshot = await dependencies.fxRateProvider.snapshot()
-                fxIsLoading = false
-                fxSnapshot = snapshot
-                converter = snapshot.converter
-            } else {
-                fxSnapshot = nil
-                converter = CurrencyConverter()
-            }
+            fxIsLoading = effective.contains { $0.amount.currency != progress.budget.currency }
+            fxSnapshot = fxIsLoading ? await dependencies.fxRateProvider.snapshot() : nil
+            fxIsLoading = false
+            let converter = fxSnapshot?.converter ?? CurrencyConverter()
             contributions = BudgetContributionCalculator(converter: converter).contributions(
                 budget: progress.budget,
                 transactions: effective,

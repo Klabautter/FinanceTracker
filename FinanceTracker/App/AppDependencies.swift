@@ -58,14 +58,14 @@ struct AppDependencies: Sendable {
     /// Eine Instanz pro App: liest den Schlüsselbund nur einmal pro Lauf.
     let enableBankingCredentialStore: any EnableBankingCredentialStoring
     /// Bankliste je Land, damit der Verbinden-Dialog beim zweiten Mal sofort steht.
-    let bankInstitutionCache: BankInstitutionCache
+    let bankInstitutionCache = BankInstitutionCache()
     /// Eine Instanz pro App: reiht alle Bankabrufe (Knopf, „Alle
     /// aktualisieren“, Automatik) hintereinander und hält ihren Zustand.
-    let bankSyncCoordinator: BankSyncCoordinator
+    let bankSyncCoordinator = BankSyncCoordinator()
     /// Ende-zu-Ende-verschlüsselter iCloud-Sync zwischen Mac und iPhone.
     let cloudSyncCoordinator: CloudSyncCoordinator
     /// Serialisiert gleichzeitige Wallet-Kurzbefehl-Aufrufe je Konto.
-    let walletPaymentGate: WalletPaymentGate
+    let walletPaymentGate = WalletPaymentGate()
     /// Protokoll und Kartenzuordnung der Wallet-Kurzbefehle, nur lokal.
     let walletCaptureStore: any WalletCaptureStore
 
@@ -89,7 +89,6 @@ struct AppDependencies: Sendable {
         bankProviderFactory: any BankProviderResolving,
         importProviders: [any ImportProvider],
         changeTracker: DataChangeTracker,
-        undoService: UndoService? = nil,
         baseCurrency: CurrencyCode,
         notificationScheduler: NotificationScheduler,
         fxRateProvider: any FXRateProvider = ECBFXRateProvider(loadsHistory: false),
@@ -99,10 +98,7 @@ struct AppDependencies: Sendable {
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
         enableBankingCredentialStore: any EnableBankingCredentialStoring = KeychainEnableBankingCredentialStore(),
-        bankInstitutionCache: BankInstitutionCache = BankInstitutionCache(),
-        bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(),
         cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator(),
-        walletPaymentGate: WalletPaymentGate = WalletPaymentGate(),
         walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
     ) {
         self.transactionRepository = transactionRepository
@@ -124,7 +120,7 @@ struct AppDependencies: Sendable {
         self.bankProviderFactory = bankProviderFactory
         self.importProviders = importProviders
         self.changeTracker = changeTracker
-        self.undoService = undoService ?? UndoService(changeTracker: changeTracker)
+        self.undoService = UndoService(changeTracker: changeTracker)
         self.baseCurrency = baseCurrency
         self.notificationScheduler = notificationScheduler
         self.fxRateProvider = fxRateProvider
@@ -134,10 +130,7 @@ struct AppDependencies: Sendable {
         self.categoryAdvisor = categoryAdvisor
         self.questionInterpreter = questionInterpreter
         self.enableBankingCredentialStore = enableBankingCredentialStore
-        self.bankInstitutionCache = bankInstitutionCache
-        self.bankSyncCoordinator = bankSyncCoordinator
         self.cloudSyncCoordinator = cloudSyncCoordinator
-        self.walletPaymentGate = walletPaymentGate
         self.walletCaptureStore = walletCaptureStore
     }
 

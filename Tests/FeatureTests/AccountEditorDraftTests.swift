@@ -8,7 +8,6 @@ struct AccountEditorDraftTests {
     @Test("Neues Konto: Bargeld als Standard, Basiswährung, Name Pflicht")
     func newAccountDefaults() {
         var draft = AccountEditorDraft(editing: nil, transactionCount: 0, baseCurrency: .eur)
-        #expect(draft.isNew)
         #expect(draft.type == .cash)
         #expect(draft.currency == .eur)
         #expect(draft.canChangeCurrency)

@@ -35,8 +35,6 @@ struct BudgetContributionResult: Sendable, Equatable {
     /// Währungen ohne Referenzkurs, deren Transaktionen sonst auf dieses
     /// Budget gezählt hätten. Muss sichtbar gemeldet werden.
     let excludedCurrencies: Set<CurrencyCode>
-
-    static let empty = BudgetContributionResult(contributions: [], excludedCurrencies: [])
 }
 
 struct BudgetContributionCalculator: Sendable {
@@ -54,15 +52,13 @@ struct BudgetContributionCalculator: Sendable {
         budget: Budget,
         transactions: [Transaction],
         splitLines: [TransactionSplitLine],
-        period: DateInterval,
-        calendar: Calendar = .current
+        period: DateInterval
     ) -> [BudgetContribution] {
         result(
             budget: budget,
             transactions: transactions,
             splitLines: splitLines,
-            period: period,
-            calendar: calendar
+            period: period
         ).contributions
     }
 
@@ -77,16 +73,13 @@ struct BudgetContributionCalculator: Sendable {
         budget: Budget,
         transactions: [Transaction],
         splitLines: [TransactionSplitLine],
-        period: DateInterval,
-        calendar: Calendar = .current
+        period: DateInterval
     ) -> BudgetContributionResult {
         let policy = CashflowPolicy.shared
         let splitsByParent = Dictionary(grouping: splitLines, by: \.parentTransactionID)
         let parentIDsWithSplits = Set(splitsByParent.keys)
         let accountScope = budget.accountIDs
         let tagScope = budget.tagIDs
-        // WP9-Perf: Parent-Lookup als Dictionary statt linearer Suche pro
-        // Split-Gruppe (vorher O(splits × transactions)).
         let transactionsByID = Dictionary(
             transactions.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -120,10 +113,7 @@ struct BudgetContributionCalculator: Sendable {
             guard passesNonCurrencyScope(parent) else { continue }
             guard case .spending(let parentContribution) = policy.contribution(for: parent) else { continue }
 
-            let coversAll = budget.categoryIDs.isEmpty && budget.isSalaryCycle
-            let matchingLines = lines.filter { line in
-                coversAll || line.categoryID.map { budget.categoryIDs.contains($0) } ?? false
-            }
+            let matchingLines = lines.filter { matchesCategory($0.categoryID, budget: budget) }
             guard !matchingLines.isEmpty else { continue }
 
             guard let rate = rateToBudgetCurrency(parent) else { continue }
@@ -149,7 +139,7 @@ struct BudgetContributionCalculator: Sendable {
         for txn in transactions {
             guard !parentIDsWithSplits.contains(txn.id),
                   passesNonCurrencyScope(txn),
-                  matchesCategory(txn, budget: budget) else { continue }
+                  matchesCategory(txn.categoryID, budget: budget) else { continue }
 
             guard let rate = rateToBudgetCurrency(txn) else { continue }
             let isConverted = txn.amount.currency != budget.currency
@@ -200,10 +190,10 @@ struct BudgetContributionCalculator: Sendable {
         return tagIDs.contains { tagScope.contains($0) }
     }
 
-    private func matchesCategory(_ txn: Transaction, budget: Budget) -> Bool {
+    private func matchesCategory(_ categoryID: UUID?, budget: Budget) -> Bool {
         // Salary-Cycle-Budgets ohne Kategorien zählen alle Ausgaben der Periode.
         if budget.categoryIDs.isEmpty && budget.isSalaryCycle { return true }
-        guard let categoryID = txn.categoryID else { return false }
+        guard let categoryID else { return false }
         return budget.categoryIDs.contains(categoryID)
     }
 }

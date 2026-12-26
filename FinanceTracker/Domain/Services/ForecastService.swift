@@ -4,8 +4,6 @@ import Foundation
 /// Zahlungsplänen noch aussteht. Reine Daten, aus dem injizierten `now`
 /// berechnet. Der Plan (`SpendingPlan`) stellt ihnen den Betrag gegenüber.
 struct ForecastSnapshot: Sendable, Equatable {
-    let period: DateInterval
-
     let realizedIncome: Decimal
     /// Im Zeitraum fällige, noch nicht eingegangene Einnahmen.
     let expectedIncome: Decimal
@@ -68,119 +66,92 @@ struct ForecastService: Sendable {
         currencyConverter: CurrencyConverter = CurrencyConverter()
     ) -> ForecastSnapshot {
         PerfSignpost.measure("ForecastCompute") {
-            forecastBody(
-                period: period,
-                transactions: transactions,
-                commitments: commitments,
-                explicitOccurrences: explicitOccurrences,
-                latestOccurrences: latestOccurrences,
-                incomeStartingPeriod: incomeStartingPeriod,
-                baseCurrency: baseCurrency,
-                calendar: calendar,
-                now: now,
-                currencyConverter: currencyConverter
+            let policy = CashflowPolicy.shared
+
+            // „Realisiert" heißt: bis Ende des heutigen Tages, wie im
+            // Ausgabenverlauf der Übersicht. Spätere Buchungen zählen erst, wenn
+            // sie fällig sind; bis dahin gilt der geplante Termin.
+            let startOfToday = calendar.startOfDay(for: now)
+            let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
+            let assignedIDs = Set(explicitOccurrences.map(\.transactionID))
+            let effective = transactions.filter { txn in
+                txn.status.isEffective
+                    && txn.displayDate < startOfTomorrow
+                    && (period.containsHalfOpen(txn.displayDate) || assignedIDs.contains(txn.id))
+            }
+
+            // 1) Realisierte Ströme
+            var breakdown = ForecastSnapshot.Breakdown()
+            var realizedIncome: Decimal = 0
+            var realizedSpending: Decimal = 0
+            var excludedCurrencies = Set<CurrencyCode>()
+            for txn in effective where period.containsHalfOpen(txn.displayDate) {
+                guard !policy.isExcluded(txn) else { continue }
+                switch policy.contribution(for: txn) {
+                case .income(let delta):
+                    if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
+                        let amount = delta * rate
+                        realizedIncome += amount
+                        breakdown.income[txn.effectiveMerchantName, default: 0] += amount
+                    } else {
+                        excludedCurrencies.insert(txn.amount.currency)
+                    }
+                case .spending(let delta):
+                    if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
+                        let amount = delta * rate
+                        realizedSpending += amount
+                        breakdown.spending[txn.effectiveMerchantName, default: 0] -= amount
+                    } else {
+                        excludedCurrencies.insert(txn.amount.currency)
+                    }
+                case .neutral:
+                    break
+                }
+            }
+
+            // 2) Offene Termine der Zahlungspläne in der Basiswährung
+            let occurrencesByCommitment = Dictionary(grouping: explicitOccurrences, by: \.commitmentID)
+            let active = commitments.filter { $0.status == .active }
+            var openFixedCosts: Decimal = 0
+            var expectedIncome: Decimal = 0
+            for commitment in active where commitment.currency == baseCurrency && commitment.id != incomeStartingPeriod {
+                let openCount = openOccurrenceCount(
+                    of: commitment,
+                    explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
+                    latestOccurrence: latestOccurrences[commitment.id],
+                    transactions: effective,
+                    period: period,
+                    calendar: calendar
+                )
+                guard openCount > 0 else { continue }
+                let open = Decimal(openCount) * commitment.expectedAmount
+                switch commitment.direction {
+                case .expense:
+                    openFixedCosts += open
+                    breakdown.fixedCosts[commitment.name, default: 0] -= open
+                case .income:
+                    expectedIncome += open
+                    breakdown.income[commitment.name, default: 0] += open
+                }
+            }
+
+            // 3) Fremdwährungs-Pläne werden gemeldet, nie still ausgelassen.
+            excludedCurrencies.formUnion(active.filter { $0.currency != baseCurrency }.map(\.currency))
+
+            let daysLeft = calendar.dateComponents(
+                [.day], from: startOfToday, to: calendar.startOfDay(for: period.end)
+            ).day ?? 1
+
+            return ForecastSnapshot(
+                realizedIncome: realizedIncome,
+                expectedIncome: expectedIncome,
+                realizedSpending: realizedSpending,
+                openFixedCosts: openFixedCosts,
+                daysRemaining: max(1, daysLeft),
+                foreignCurrenciesExcluded: excludedCurrencies.sorted { $0.rawValue < $1.rawValue },
+                breakdown: breakdown
             )
         }
-    }
-
-    private func forecastBody(
-        period: DateInterval,
-        transactions: [Transaction],
-        commitments: [RecurringCommitment],
-        explicitOccurrences: [RecurringOccurrence],
-        latestOccurrences: [UUID: Date],
-        incomeStartingPeriod: UUID?,
-        baseCurrency: CurrencyCode,
-        calendar: Calendar,
-        now: Date,
-        currencyConverter: CurrencyConverter
-    ) -> ForecastSnapshot {
-        let policy = CashflowPolicy.shared
-
-        // „Realisiert" heißt: bis Ende des heutigen Tages, wie im
-        // Ausgabenverlauf der Übersicht. Spätere Buchungen zählen erst, wenn
-        // sie fällig sind; bis dahin gilt der geplante Termin.
-        let startOfToday = calendar.startOfDay(for: now)
-        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
-        let assignedIDs = Set(explicitOccurrences.map(\.transactionID))
-        let effective = transactions.filter { txn in
-            txn.status.isEffective
-                && txn.displayDate < startOfTomorrow
-                && (period.containsHalfOpen(txn.displayDate) || assignedIDs.contains(txn.id))
-        }
-
-        // 1) Realisierte Ströme
-        var breakdown = ForecastSnapshot.Breakdown()
-        var realizedIncome: Decimal = 0
-        var realizedSpending: Decimal = 0
-        var excludedCurrencies = Set<CurrencyCode>()
-        for txn in effective where period.containsHalfOpen(txn.displayDate) {
-            guard !policy.isExcluded(txn) else { continue }
-            switch policy.contribution(for: txn) {
-            case .income(let delta):
-                if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
-                    let amount = delta * rate
-                    realizedIncome += amount
-                    breakdown.income[txn.effectiveMerchantName, default: 0] += amount
-                } else {
-                    excludedCurrencies.insert(txn.amount.currency)
-                }
-            case .spending(let delta):
-                if let rate = currencyConverter.rate(for: txn, to: baseCurrency) {
-                    let amount = delta * rate
-                    realizedSpending += amount
-                    breakdown.spending[txn.effectiveMerchantName, default: 0] -= amount
-                } else {
-                    excludedCurrencies.insert(txn.amount.currency)
-                }
-            case .neutral:
-                break
-            }
-        }
-
-        // 2) Offene Termine der Zahlungspläne in der Basiswährung
-        let occurrencesByCommitment = Dictionary(grouping: explicitOccurrences, by: \.commitmentID)
-        let active = commitments.filter { $0.status == .active }
-        var openFixedCosts: Decimal = 0
-        var expectedIncome: Decimal = 0
-        for commitment in active where commitment.currency == baseCurrency && commitment.id != incomeStartingPeriod {
-            let openCount = openOccurrenceCount(
-                of: commitment,
-                explicitOccurrences: occurrencesByCommitment[commitment.id] ?? [],
-                latestOccurrence: latestOccurrences[commitment.id],
-                transactions: effective,
-                period: period,
-                calendar: calendar
-            )
-            guard openCount > 0 else { continue }
-            let open = Decimal(openCount) * commitment.expectedAmount
-            switch commitment.direction {
-            case .expense:
-                openFixedCosts += open
-                breakdown.fixedCosts[commitment.name, default: 0] -= open
-            case .income:
-                expectedIncome += open
-                breakdown.income[commitment.name, default: 0] += open
-            }
-        }
-
-        // 3) Fremdwährungs-Pläne werden gemeldet, nie still ausgelassen.
-        excludedCurrencies.formUnion(active.filter { $0.currency != baseCurrency }.map(\.currency))
-
-        let daysLeft = calendar.dateComponents(
-            [.day], from: startOfToday, to: calendar.startOfDay(for: period.end)
-        ).day ?? 1
-
-        return ForecastSnapshot(
-            period: period,
-            realizedIncome: realizedIncome,
-            expectedIncome: expectedIncome,
-            realizedSpending: realizedSpending,
-            openFixedCosts: openFixedCosts,
-            daysRemaining: max(1, daysLeft),
-            foreignCurrenciesExcluded: excludedCurrencies.sorted { $0.rawValue < $1.rawValue },
-            breakdown: breakdown
-        )
     }
 
     /// Fällige, unbezahlte Termine. Termine und Zahlungen löst

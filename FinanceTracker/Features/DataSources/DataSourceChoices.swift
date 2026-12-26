@@ -35,7 +35,7 @@ struct DataSourceChoices: View {
                     .accessibilityIdentifier("data-source-transaction")
             }
         }
-        .appSurface(.groupedContent)
+        .appSurface()
     }
 
     private func row(

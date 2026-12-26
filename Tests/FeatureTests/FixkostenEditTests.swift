@@ -46,54 +46,35 @@ struct FixkostenEditTests {
         #expect(model.categoryID == leaf.id)
     }
 
-    @Test("Persist mit gültiger Eingabe speichert und meldet Erfolg (§37)")
-    func persistSuccess() async throws {
+    @Test("Detail speichert nur gültige Beträge; Pausieren lässt offene Eingaben ungespeichert")
+    func detailPersistsValidInputAndStatus() async throws {
         let dependencies = try makeDependencies()
         let commitment = makeCommitment()
         try await dependencies.recurringCommitmentRepository.upsert([commitment])
+        let model = FixkostenDetailModel(commitment: commitment, dependencies: dependencies)
 
-        // Simuliert den Sheet-Flow: Validierung → Persist → true.
-        let amount = DecimalParser.parse("850,50")
-        #expect(amount != nil)
-        guard let amount else { return }
-
-        var updated = commitment
-        updated.name = "Miete (neu)"
-        updated.expectedAmount = amount
-        try await dependencies.recurringCommitmentRepository.upsert([updated])
-
-        let stored = try #require(await dependencies.recurringCommitmentRepository.commitment(id: commitment.id))
-        #expect(stored.expectedAmount == Decimal(string: "850.50")!)
-        #expect(stored.name == "Miete (neu)")
-    }
-
-    @Test("Ungültige Eingabe blockiert den Save (§38), alter Betrag wird nicht still gespeichert")
-    func invalidAmountBlocksSave() async throws {
-        let dependencies = try makeDependencies()
-        let commitment = makeCommitment()
-        try await dependencies.recurringCommitmentRepository.upsert([commitment])
-
-        // Der Save-Pfad des Sheets: guard amount != nil → sonst Abbruch
-        // OHNE upsert. Der Store behält den alten Stand UND es wurde kein
-        // „Teil-Save" (Name ja, Betrag nein) durchgeführt.
-        let invalidAmount = DecimalParser.parse("abc") // nil
-        #expect(invalidAmount == nil)
-        // Sheet-Semantik: guard let amount → return false → kein upsert.
-        let stored = try #require(await dependencies.recurringCommitmentRepository.commitment(id: commitment.id))
+        // Ungültiger Betrag: auch der neue Name wird nicht gespeichert.
+        model.name = "Miete (neu)"
+        for invalid in [nil, 0] as [Decimal?] {
+            model.amount = invalid
+            #expect(await model.persist() == false)
+        }
+        var stored = try #require(await dependencies.recurringCommitmentRepository.commitments().first)
+        #expect(stored.name == "Miete")
         #expect(stored.expectedAmount == Decimal(string: "985.00")!)
 
-        // Auch nicht: Name ändern + ungültiger Betrag → gar kein Save.
-        #expect(DecimalParser.parse("") == nil)
-        #expect(DecimalParser.parse("0") == 0) // 0 ist parsebar, aber im Sheet via amount > 0 abgelehnt
-    }
+        model.amount = Decimal(string: "850.50")!
+        #expect(await model.persist())
+        #expect(model.actionError == nil)
+        stored = try #require(await dependencies.recurringCommitmentRepository.commitments().first)
+        #expect(stored.name == "Miete (neu)")
+        #expect(stored.expectedAmount == Decimal(string: "850.50")!)
 
-    @Test("Display-String eines Budgets ist als Input parsebar (§27/§35 Regression)")
-    func formattedDisplayStringIsParseable() {
-        // Regression für den Ursprungs-Bug: Der Display-Formatter liefert
-        // "500,00 €", der Parser muss daraus 500.00 machen können, der
-        // Edit-Input ist aber grundsätzlich der Rohwert ohne Symbol.
-        #expect(DecimalParser.parse("500,00 €") == Decimal(string: "500.00"))
-        #expect(DecimalParser.parse("500.00 €") == Decimal(string: "500.00"))
+        model.name = "Ungespeicherter Name"
+        await model.persistStatus(.paused)
+        stored = try #require(await dependencies.recurringCommitmentRepository.commitments().first)
+        #expect(stored.status == .paused)
+        #expect(stored.name == "Miete (neu)")
     }
 
     @Test("Manuelle Einnahme übernimmt Richtung und ersten Eingangstermin")
@@ -116,18 +97,9 @@ struct FixkostenEditTests {
         #expect(FixkostenPresentation.creationTitle(for: .income) == "Neue wiederkehrende Einnahme")
     }
 
-    @Test("Pause ändert ausschließlich Status und lässt offene Draft-Werte ungespeichert")
-    func pauseDoesNotPersistOtherDrafts() {
+    @Test("Pause ändert ausschließlich den Status")
+    func pauseChangesOnlyStatus() {
         let commitment = makeCommitment()
-        let unsavedDraft = RecurringCommitmentDraft(
-            name: "Ungespeicherter Name",
-            direction: .income,
-            cadence: .yearly,
-            categoryID: UUID(),
-            nextExpectedDate: Date.distantFuture,
-            amount: 1
-        )
-
         let paused = RecurringCommitmentDraft.changingStatus(
             in: commitment,
             to: .paused,
@@ -141,7 +113,6 @@ struct FixkostenEditTests {
         #expect(paused.categoryID == commitment.categoryID)
         #expect(paused.nextExpectedDate == commitment.nextExpectedDate)
         #expect(paused.expectedAmount == commitment.expectedAmount)
-        #expect(paused.name != unsavedDraft.name)
     }
 
     @Test("Detail-Draft speichert bearbeitete Richtung und Fälligkeit")

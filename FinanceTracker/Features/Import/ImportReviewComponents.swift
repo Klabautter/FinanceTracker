@@ -8,8 +8,7 @@ struct ImportColumnSheet: View {
 
     var body: some View {
         FormSheetScaffold(title: String(localized: "Spalten zuordnen"),
-                          subtitle: String(localized: "Die Auswahl gilt nur für diese Datei."),
-                          systemImage: "tablecells") {
+                          subtitle: String(localized: "Die Auswahl gilt nur für diese Datei.")) {
             VStack(alignment: .leading, spacing: AppSpacing.m) {
                 if selection.headerless {
                     Label("Keine Kopfzeile erkannt. Die erste Transaktion wird mitgelesen.", systemImage: "text.line.first.and.arrowtriangle.forward")

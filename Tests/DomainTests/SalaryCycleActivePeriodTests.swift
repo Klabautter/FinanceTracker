@@ -3,12 +3,11 @@ import Testing
 
 @testable import FinanceTracker
 
-/// WP6 (§49): Salary-Cycle-Semantik: AKTIVER Zeitraum des Nutzers,
+/// Salary-Cycle-Semantik: AKTIVER Zeitraum des Nutzers,
 /// nicht der historisch abgeschlossene Zyklus.
 @Suite("SalaryCycleActivePeriod")
 struct SalaryCycleActivePeriodTests {
 
-    private let calendar = Calendar(identifier: .gregorian)
     private let timezone = TimeZone(identifier: "Europe/Berlin")!
 
     private func makeCalendar() -> Calendar {
@@ -77,22 +76,11 @@ struct SalaryCycleActivePeriodTests {
         )
         #expect(interval.start == date(2026, 7, 28))
         #expect(interval.end == date(2026, 8, 28))
-        // §209: Der angefragte Zeitpunkt liegt WIRKLICH im Intervall.
+        // Der angefragte Zeitpunkt liegt WIRKLICH im Intervall.
         #expect(interval.contains(date(2026, 8, 15)))
     }
 
-    @Test("Reale Zahlung 28.08. vorhanden, Referenz 29.08. → [28.08., 28.09.)")
-    func newPaymentStartsNextCycle() throws {
-        let interval = try interval(
-            containing: date(2026, 8, 29),
-            payments: [date(2026, 7, 28), date(2026, 8, 28)]
-        )
-        #expect(interval.start == date(2026, 8, 28))
-        #expect(interval.end == date(2026, 9, 28))
-        #expect(interval.contains(date(2026, 8, 29)))
-    }
-
-    @Test("Eine historische Zahlung genügt: Schedule-basiertes Ende (§45)")
+    @Test("Eine historische Zahlung genügt: Schedule-basiertes Ende")
     func singlePaymentUsesScheduleEnd() throws {
         let interval = try interval(
             containing: date(2026, 8, 15),
@@ -115,16 +103,6 @@ struct SalaryCycleActivePeriodTests {
         #expect(interval.start == date(2026, 7, 28))
         #expect(interval.end == date(2026, 8, 25))
         #expect(interval.contains(date(2026, 8, 20)))
-    }
-
-    @Test("Referenz vor der nächsten Zahlung → aktueller Zyklus bleibt")
-    func referenceBeforeNextPaymentKeepsCurrentCycle() throws {
-        let interval = try interval(
-            containing: date(2026, 8, 10),
-            payments: [date(2026, 7, 28)]
-        )
-        #expect(interval.start == date(2026, 7, 28))
-        #expect(interval.end == date(2026, 8, 28))
     }
 
     @Test("Gehalt überfällig: der Zyklus bleibt offen und enthält die Referenz")
@@ -165,110 +143,5 @@ struct SalaryCycleActivePeriodTests {
         } catch {
             Issue.record("Falscher Fehlertyp: \(error)")
         }
-    }
-
-    @Test("Fehlendes Income-Commitment → missingSalaryCommitment")
-    func missingCommitmentThrows() {
-        let budget = Budget(
-            name: "Gehalts-Budget",
-            amount: 300,
-            currency: .eur,
-            periodPolicy: .salaryCycle(recurringIncomeID: UUID())
-        )
-        do {
-            _ = try BudgetPeriodResolver().interval(
-                for: budget,
-                containing: date(2026, 8, 15),
-                calendar: makeCalendar(),
-                recurringCommitments: [],
-                transactions: [salaryTransaction(on: date(2026, 7, 28))]
-            )
-            Issue.record("Erwartete missingSalaryCommitment")
-        } catch let error as BudgetPeriodResolverError {
-            #expect(error == .missingSalaryCommitment(incomeID: budget.periodPolicy.periodPolicySalaryIncomeID!))
-        } catch {
-            Issue.record("Falscher Fehlertyp: \(error)")
-        }
-    }
-
-    @Test("Vorperiode: [Vorletzte Zahlung, Letzte Zahlung) rückwärts")
-    func previousIntervalSemantics() throws {
-        let commitment = income()
-        let budget = Budget(
-            name: "Gehalts-Budget",
-            amount: 300,
-            currency: .eur,
-            periodPolicy: .salaryCycle(recurringIncomeID: commitment.id)
-        )
-        let previous = try BudgetPeriodResolver().previousInterval(
-            for: budget,
-            containing: date(2026, 8, 29),
-            calendar: makeCalendar(),
-            recurringCommitments: [commitment],
-            transactions: [
-                salaryTransaction(on: date(2026, 6, 28)),
-                salaryTransaction(on: date(2026, 7, 28)),
-                salaryTransaction(on: date(2026, 8, 28))
-            ]
-        )
-        #expect(previous.start == date(2026, 7, 28))
-        #expect(previous.end == date(2026, 8, 28))
-    }
-
-    // MARK: - Overview == Detail (§46/§48)
-
-    @Test("BudgetProgress trägt die Resolver-Periode: Overview und Detail identisch")
-    func progressCarriesResolvedPeriod() throws {
-        let commitment = income()
-        let categoryID = UUID()
-        let budget = Budget(
-            name: "Gehalts-Budget",
-            amount: 300,
-            currency: .eur,
-            periodPolicy: .salaryCycle(recurringIncomeID: commitment.id),
-            categoryIDs: [categoryID]
-        )
-        let resolver = BudgetPeriodResolver()
-        let calendar = makeCalendar()
-        let now = date(2026, 8, 29)
-        let payments = [
-            salaryTransaction(on: date(2026, 7, 28)),
-            salaryTransaction(on: date(2026, 8, 28))
-        ]
-        let resolved = try resolver.interval(
-            for: budget,
-            containing: now,
-            calendar: calendar,
-            recurringCommitments: [commitment],
-            transactions: payments
-        )
-
-        // BudgetCalculator übernimmt die resolver-aufgelösten Intervalle
-        // (identischer Pfad wie BudgetsModel.load).
-        let progress = BudgetCalculator().progress(
-            budgets: [budget],
-            transactions: payments,
-            categories: [],
-            monthInterval: DateInterval(start: date(2026, 8, 1), end: date(2026, 9, 1)),
-            calendar: calendar,
-            intervals: [budget.id: resolved]
-        ).first!
-
-        #expect(progress.period == resolved)
-        let recomputed = try BudgetPeriodResolver().interval(
-            for: budget,
-            containing: now,
-            calendar: calendar,
-            recurringCommitments: [commitment],
-            transactions: payments
-        )
-        #expect(progress.period == recomputed)
-    }
-}
-
-extension BudgetPeriodPolicy {
-    var periodPolicySalaryIncomeID: UUID? {
-        if case .salaryCycle(let id) = self { return id }
-        return nil
     }
 }

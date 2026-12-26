@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct CategoriesView: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasMerchantRepository & HasRuleRepository & HasTagRepository & HasTransactionRepository & HasUndoService
 
     private let dependencies: Dependencies
@@ -26,7 +25,6 @@ struct CategoriesView: View {
         }
     }
 
-    /// Roadmap #52: Kategorien-Struktur und Automatisierung getrennt.
     private enum CategoriesTab: String, CaseIterable, Identifiable {
         case categories = "Kategorien"
         case automation = "Automatisierung"
@@ -190,7 +188,6 @@ struct CategoriesView: View {
         } message: { block in
             Text(block.message)
         }
-        .workspaceNavigationTitle(String(localized: "Kategorien"))
         .reloadWhenVisible(revision: model.dataRevision) { await model.load() }
         #if os(macOS)
         // ⌘R lädt den Bereich neu, ⌘Z/⇧⌘Z nutzen den gemeinsamen Verlauf.
@@ -209,7 +206,7 @@ struct CategoriesView: View {
     private var tabContent: some View {
         if activeTab == .tags {
             // Eigene ScrollView mit Lade-/Fehlerzustand, nicht verschachteln.
-            TagsView(dependencies: dependencies, embedded: true)
+            TagsView(dependencies: dependencies)
         } else {
             // Herunterziehen je Reiter an der eigenen Liste: Von außen
             // folgt `PullString` nur der zuerst gezeigten.
@@ -305,33 +302,31 @@ struct CategoriesView: View {
     private func reassignPickerSheet(source: Category) -> some View {
         AdaptiveSheet(title: String(localized: "Verschieben nach …")) {
             Form {
-                Group {
-                    Section {
-                        Text(categoryDeleteMessage(for: source))
-                            .font(AppTypography.metadata)
-                            .foregroundStyle(.secondary)
-                    }
-                    .untitledSection()
-                    Section("Neue Kategorie") {
-                        ForEach(allSelectableCategories(excluding: source.id)) { candidate in
-                            Button {
-                                let target = candidate
-                                Task {
-                                    await model.delete(source, reassignTo: target.id)
-                                    activeSheet = nil
-                                }
-                            } label: {
-                                HStack(spacing: AppSpacing.s) {
-                                    #if os(iOS)
-                                    CategoryDot(category: candidate)
-                                    #else
-                                    IconTile(systemName: candidate.systemIconName, color: candidate.colorToken.color, size: 24)
-                                    #endif
-                                    Text(candidate.name)
-                                }
+                Section {
+                    Text(categoryDeleteMessage(for: source))
+                        .font(AppTypography.metadata)
+                        .foregroundStyle(.secondary)
+                }
+                .untitledSection()
+                Section("Neue Kategorie") {
+                    ForEach(allSelectableCategories(excluding: source.id)) { candidate in
+                        Button {
+                            let target = candidate
+                            Task {
+                                await model.delete(source, reassignTo: target.id)
+                                activeSheet = nil
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            HStack(spacing: AppSpacing.s) {
+                                #if os(iOS)
+                                CategoryDot(category: candidate)
+                                #else
+                                IconTile(systemName: candidate.systemIconName, color: candidate.colorToken.color, size: 24)
+                                #endif
+                                Text(candidate.name)
+                            }
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -363,7 +358,6 @@ struct CategoriesView: View {
             .foregroundStyle(.secondary)
     }
 
-    @ViewBuilder
     private var rulesSection: some View {
         PageSection(
             String(localized: "Automatische Zuordnung"),
@@ -400,8 +394,6 @@ struct CategoriesView: View {
                     .font(AppTypography.metadata)
                     .foregroundStyle(.secondary)
             }
-        } accessory: {
-            EmptyView()
         }
     }
 
@@ -630,9 +622,7 @@ private struct CategoryGroupRows: View {
                 .foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton)
-        #if os(macOS)
         .menuIndicator(.hidden)
-        #endif
         .fixedSize()
         .help("Kategorie bearbeiten oder löschen")
         .accessibilityLabel("Aktionen für Kategorie \(category.name)")

@@ -65,21 +65,7 @@ struct SplitQueryScopeTests {
             lines.append(TransactionSplitLine(parentTransactionID: parentID, amount: Decimal(index + 1)))
         }
         try await dependencies.transactionRepository.upsert(txns)
-        try await dependencies.transactionSplitRepository.upsert(lines)
-    }
-
-    @Test("Large set: 120 Parent-Gruppen vollständig per Scoped-Query")
-    func largeSetScopedQuery() async throws {
-        let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
-        try await seedStore(dependencies)
-
-        let allTxns = try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
-        let allLines = try await dependencies.transactionSplitRepository.splitLines(
-            parentTransactionIDs: Set(allTxns.map(\.id))
-        )
-        #expect(allTxns.count == 120)
-        #expect(allLines.count == 120)
+        try await dependencies.transactionSplitRepository.replaceAll(lines)
     }
 
     @Test("AnalyticsModel ruft allSplitLines nicht mehr auf")

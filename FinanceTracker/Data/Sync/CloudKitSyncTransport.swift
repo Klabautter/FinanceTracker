@@ -161,14 +161,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         }
         try await ensureZone()
 
-        // Verwaiste Pending-Changes aus früheren CKSyncEngine-Versionen bereinigen.
-        if let engine {
-            let stalePending = engine.state.pendingRecordZoneChanges
-            if !stalePending.isEmpty {
-                engine.state.remove(pendingRecordZoneChanges: stalePending)
-            }
-        }
-
         let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
         var savedRecordIDs: [SyncRecordID] = []
         var deletedRecordIDs: [SyncRecordID] = []
@@ -604,9 +596,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
     static func userFacingErrorMessage(for error: Error) -> String {
         if let transportError = error as? CloudKitSyncTransportError,
            let message = transportError.errorDescription {
-            return message
-        }
-        if let applyError = error as? SyncApplyError, let message = applyError.errorDescription {
             return message
         }
         guard let ckError = error as? CKError else {

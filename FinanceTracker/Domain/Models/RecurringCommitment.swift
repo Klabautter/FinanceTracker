@@ -30,10 +30,6 @@ struct RecurringCommitment: Identifiable, Hashable, Codable, Sendable {
             case .yearly: String(localized: "jährlich")
             }
         }
-
-        // Scheduling läuft ausschließlich über RecurringScheduleService
-        // (Calendar-Komponenten). Approximierte Tagesanzahl (7/30/91/365)
-        // wurde entfernt, weil sie Monats-/Schaltjahr-Drift produziert.
     }
 
     enum AmountPolicy: String, Codable, Sendable, CaseIterable {
@@ -51,13 +47,6 @@ struct RecurringCommitment: Identifiable, Hashable, Codable, Sendable {
     enum Status: String, Codable, Sendable, CaseIterable {
         case active
         case paused
-
-        var displayName: String {
-            switch self {
-            case .active: String(localized: "Aktiv")
-            case .paused: String(localized: "Pausiert")
-            }
-        }
     }
 
     let id: UUID
@@ -84,7 +73,6 @@ struct RecurringCommitment: Identifiable, Hashable, Codable, Sendable {
     var nextExpectedDate: Date?
 
     var status: Status
-    /// Roadmap #111: Wie dieses Commitment entstanden ist.
     var origin: Origin
 
     var createdAt: Date
@@ -167,26 +155,11 @@ enum RecurringPaymentMatcher {
         guard !normalizedKey.isEmpty else { return [] }
         // Eine Händler-ID steht nie im Buchungstext: Textvergleich unnötig.
         let keyIsMerchantID = UUID(uuidString: rawKey) != nil
-        let cashflowPolicy = CashflowPolicy.shared
 
-        let tolerance: Decimal = commitment.amountPolicy == .fixed
-            ? max(Decimal(string: "0.50")!, commitment.expectedAmount * Decimal(string: "0.10")!)
-            : commitment.expectedAmount // fluctuating: Betrag wirkt nicht als Kriterium
+        let tolerance = max(Decimal(string: "0.50")!, commitment.expectedAmount * Decimal(string: "0.10")!)
 
         return transactions.filter { txn in
-            guard commitment.matchingAccountID == nil || txn.accountID == commitment.matchingAccountID else { return false }
-            guard txn.amount.currency == commitment.currency else { return false }
-            guard txn.status.isEffective else { return false }
-            guard !cashflowPolicy.isExcluded(txn) else { return false }
-
-            // Richtung
-            switch (commitment.direction, cashflowPolicy.contribution(for: txn)) {
-            case (.expense, .spending(let delta)) where delta > 0,
-                 (.income, .income(let delta)) where delta > 0:
-                break
-            default:
-                return false
-            }
+            guard passesBaseChecks(txn, for: commitment) else { return false }
 
             // Betragstoleranz nur bei fixen Commitments, vor dem Händlervergleich.
             if commitment.amountPolicy == .fixed {
@@ -210,6 +183,19 @@ enum RecurringPaymentMatcher {
         }
     }
 
+    /// Konto, Währung, Status und Richtung.
+    private static func passesBaseChecks(_ txn: Transaction, for commitment: RecurringCommitment) -> Bool {
+        let cashflowPolicy = CashflowPolicy.shared
+        guard commitment.matchingAccountID == nil || txn.accountID == commitment.matchingAccountID else { return false }
+        guard txn.amount.currency == commitment.currency, txn.status.isEffective else { return false }
+        guard !cashflowPolicy.isExcluded(txn) else { return false }
+        switch (commitment.direction, cashflowPolicy.contribution(for: txn)) {
+        case (.expense, .spending(let delta)): return delta > 0
+        case (.income, .income(let delta)): return delta > 0
+        default: return false
+        }
+    }
+
     /// Abgleich ohne Händler: derselbe Betrag auf den Cent, nah an einem
     /// Termin. Mit Toleranz hakte ein beliebiger Kauf über 79,93 € eine
     /// Rechnung über 80 € ab, und „Frei“ zeigte zu viel.
@@ -220,46 +206,12 @@ enum RecurringPaymentMatcher {
     ) -> [Transaction] {
         guard commitment.amountPolicy == .fixed, commitment.expectedAmount > 0 else { return [] }
         let schedule = RecurringScheduleService()
-        let cashflowPolicy = CashflowPolicy.shared
         return transactions.filter { txn in
-            guard commitment.matchingAccountID == nil || txn.accountID == commitment.matchingAccountID else { return false }
-            guard txn.amount.currency == commitment.currency, txn.status.isEffective else { return false }
-            guard !cashflowPolicy.isExcluded(txn) else { return false }
-            switch (commitment.direction, cashflowPolicy.contribution(for: txn)) {
-            case (.expense, .spending(let delta)) where delta > 0,
-                 (.income, .income(let delta)) where delta > 0:
-                break
-            default:
-                return false
-            }
+            guard passesBaseChecks(txn, for: commitment) else { return false }
             guard abs(txn.amount.amount) == commitment.expectedAmount else { return false }
             guard let date = txn.bookedAt ?? txn.authorizedAt else { return false }
             return schedule.isNearOccurrence(date, of: commitment, calendar: calendar)
         }
-    }
-
-    /// Nächster erwarteter Termin (#113): Aus dem letzten passenden Datum +
-    /// Calendar-Cadence via RecurringScheduleService; ohne Historie aus dem
-    /// gespeicherten nextExpectedDate.
-    static func nextExpectedDate(
-        for commitment: RecurringCommitment,
-        matching transactions: [Transaction],
-        calendar: Calendar = .current,
-        now: Date = Date()
-    ) -> Date? {
-        let matches = matchingTransactions(for: commitment, in: transactions, calendar: calendar)
-        let lastMatchDate = matches
-            .compactMap { $0.bookedAt ?? $0.authorizedAt }
-            .max()
-
-        if let last = lastMatchDate {
-            return RecurringScheduleService().nextDate(
-                after: last,
-                cadence: commitment.cadence,
-                calendar: calendar
-            )
-        }
-        return commitment.nextExpectedDate
     }
 }
 

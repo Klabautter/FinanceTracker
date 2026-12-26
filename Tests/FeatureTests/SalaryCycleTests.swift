@@ -89,7 +89,7 @@ struct SalaryCycleTests {
             ),
             splitExpense
         ])
-        try await dependencies.transactionSplitRepository.upsert([
+        try await dependencies.transactionSplitRepository.replaceAll([
             TransactionSplitLine(
                 parentTransactionID: splitExpense.id,
                 amount: Decimal(string: "777.00")!,

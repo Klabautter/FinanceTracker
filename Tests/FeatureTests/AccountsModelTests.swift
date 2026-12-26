@@ -84,7 +84,7 @@ struct AccountsModelTests {
         let model = AccountDetailModel(account: account, dependencies: dependencies)
         await model.load()
         #expect(model.loadState.failureMessage == nil)
-        #expect(!model.isLoading)
+        #expect(!model.loadState.isLoading)
         #expect(model.netMovement == -25)
         #expect(model.transactionCount == 3)
         #expect(model.foreignCurrencies == [.usd])
@@ -129,11 +129,11 @@ struct AccountsModelTests {
             await detail.load()
             let listed = try #require(list.accounts.first { $0.id == account.id })
             #expect(detail.loadState.failureMessage == nil)
-            #expect(detail.balance == listed.balance?.amount)
+            #expect(detail.balanceResult?.amount == listed.balance?.amount)
         }
         let bothDetail = AccountDetailModel(account: both, dependencies: dependencies)
         await bothDetail.load()
-        #expect(bothDetail.balance == 960)
+        #expect(bothDetail.balanceResult?.amount == 960)
     }
 
     @Test("Stand festlegen: der genannte Stand erscheint in der Liste, Buchungen des Tages eingerechnet")
@@ -175,14 +175,6 @@ struct AccountsModelTests {
         ])
         await model.load()
         #expect(model.accounts.first?.balance?.amount == 75)
-    }
-
-    private struct FixedRates: FXRateProvider {
-        let eurPerUnit: [CurrencyCode: Decimal]
-
-        func snapshot() async -> FXRateSnapshot {
-            FXRateSnapshot(eurPerUnit: eurPerUnit, source: .live)
-        }
     }
 
     @Test("Kontokennung bevorzugt maskierte Bankdaten und unterscheidet gleichnamige Konten")

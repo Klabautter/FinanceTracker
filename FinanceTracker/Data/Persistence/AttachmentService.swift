@@ -4,13 +4,8 @@ import Foundation
 /// `Application Support/FinanceTracker/Attachments/<txnID>/<id>.<ext>`,
 /// Metadaten in SwiftData (#145/#242-33).
 ///
-/// WP31-Hardening:
-/// - `store(sourceURL:)` kopiert die Datei (FileManager.copyItem) statt sie
-///   vollständig in den RAM zu laden.
-/// - Größen- und MIME-Validierung vor dem Kopieren (kontrollierte Fehler).
-/// - Alle IO-Methoden sind synchron und stateless: Aufrufer müssen sie
-///   off-main ausführen (View-Pfad: Task.detached).
-/// - `defaultBaseDirectory()` ist throwing (kein Force-unwrap, §220).
+/// Alle IO-Methoden sind synchron und stateless: Aufrufer müssen sie
+/// off-main ausführen (View-Pfad: Task.detached).
 struct AttachmentService: Sendable {
     struct Limits: Sendable {
         /// Produktentscheidung (§216): 25 MB pro Anhang; PDF/JPEG/PNG/HEIC.
@@ -40,7 +35,6 @@ struct AttachmentService: Sendable {
         self.limits = limits
     }
 
-    /// §220: Throwing statt Force-unwrap.
     static func defaultBaseDirectory() throws -> URL {
         // Über `AppDataDirectory`: isolierte Testläufe schreiben nie in den
         // echten App-Ordner.
@@ -84,7 +78,7 @@ struct AttachmentService: Sendable {
         )
     }
 
-    /// In-Memory-Variante (Tests, kleine Payloads), mit denselben Limits.
+    /// In-Memory-Variante (Rückgängig nach dem Löschen, Tests), mit denselben Limits.
     func store(
         data: Data,
         fileName: String,

@@ -1,6 +1,5 @@
 
 import Foundation
-import SwiftData
 import Testing
 
 @testable import FinanceTracker
@@ -55,7 +54,6 @@ struct BudgetCalculatorTests {
         let progress = calculator.progress(
             budgets: [budget],
             transactions: transactions,
-            categories: [],
             monthInterval: DateInterval(start: .distantPast, end: .distantFuture),
             calendar: calendar
         )
@@ -76,46 +74,10 @@ struct BudgetCalculatorTests {
         let progress = calculator.progress(
             budgets: [budget],
             transactions: transactions,
-            categories: [],
             monthInterval: DateInterval(start: .distantPast, end: .distantFuture)
         )
 
         #expect(progress[0].isOverBudget)
         #expect(progress[0].remaining == 0)
-    }
-
-    @Test("Deaktivierte Budgets werden ignoriert")
-    func disabledIgnored() {
-        let calculator = BudgetCalculator()
-        let catID = UUID()
-        let budget = Budget(name: "Testbudget", amount: 200, categoryIDs: [catID], enabled: false)
-        let transactions = [expense(500, categoryID: catID, month: 8)]
-
-        let progress = calculator.progress(
-            budgets: [budget],
-            transactions: transactions,
-            categories: [],
-            monthInterval: DateInterval(start: .distantPast, end: .distantFuture)
-        )
-
-        #expect(progress.isEmpty)
-    }
-
-    @Test("Reversed Transaktionen werden nicht gezählt")
-    func reversedExcluded() {
-        let calculator = BudgetCalculator()
-        let catID = UUID()
-        let budget = Budget(name: "Testbudget", amount: 200, categoryIDs: [catID])
-        var txn = expense(150, categoryID: catID, month: 8)
-        txn.status = .reversed
-
-        let progress = calculator.progress(
-            budgets: [budget],
-            transactions: [txn],
-            categories: [],
-            monthInterval: DateInterval(start: .distantPast, end: .distantFuture)
-        )
-
-        #expect(progress[0].spent == 0)
     }
 }

@@ -24,7 +24,6 @@ struct FinanceQuestion: Equatable, Sendable {
 }
 
 struct FinanceAnswer: Equatable, Sendable {
-    let question: FinanceQuestion
     let total: Decimal
     let currency: CurrencyCode
     let transactionIDs: [UUID]
@@ -127,57 +126,33 @@ enum FinanceQuestionParser {
         converter: CurrencyConverter
     ) -> FinanceAnswer {
         let policy = CashflowPolicy.shared
-        let splitsByParent = Dictionary(grouping: splitLines, by: \.parentTransactionID)
+        // Mit Kategoriefrage zählen bei einer aufgeteilten Buchung nur ihre
+        // passenden Positionen, sonst die Buchung mit ihrer Kategorie.
+        let scoped = TransactionCategoryScope.projectingAmounts(
+            transactions: transactions, splitLines: splitLines, categoryIDs: question.categoryIDs
+        )
         var total: Decimal = 0
         var ids: [UUID] = []
         var excluded = 0
-        for txn in transactions where txn.status.isEffective && !policy.isExcluded(txn) {
+        for txn in scoped where txn.status.isEffective && !policy.isExcluded(txn) {
             guard question.period.containsHalfOpen(txn.displayDate) else { continue }
             if let merchantKey = question.merchantKey,
                !normalize(txn.effectiveMerchantName).contains(merchantKey) { continue }
 
-            // Ohne Kategoriefrage zählt die Buchung als Ganzes. Mit
-            // Kategoriefrage zählen bei einer aufgeteilten Buchung ihre
-            // passenden Positionen, sonst die Buchung mit ihrer Kategorie.
-            var parts = [txn]
-            if !question.categoryIDs.isEmpty {
-                if let lines = splitsByParent[txn.id], !lines.isEmpty {
-                    let sign: Decimal = txn.amount.amount < 0 ? -1 : 1
-                    parts = lines
-                        .filter { $0.categoryID.map(question.categoryIDs.contains) == true }
-                        .map { line in
-                            var part = txn
-                            part.categoryID = line.categoryID
-                            part.amount = Money(amount: sign * line.amount, currency: txn.amount.currency)
-                            return part
-                        }
-                } else if txn.categoryID.map(question.categoryIDs.contains) != true {
-                    continue
-                }
+            var contribution = txn
+            switch (question.measure, policy.contribution(for: txn)) {
+            case (.spending, .spending(let value)), (.income, .income(let value)):
+                contribution.amount = Money(amount: value, currency: txn.amount.currency)
+            default: continue
             }
-
-            var counted = false
-            var missingRate = false
-            for part in parts {
-                let delta: Decimal
-                switch (question.measure, policy.contribution(for: part)) {
-                case (.spending, .spending(let value)): delta = value
-                case (.income, .income(let value)): delta = value
-                default: continue
-                }
-                guard let converted = converter.convert(
-                    Transaction.convertible(amount: delta, from: part), to: baseCurrency
-                ) else {
-                    missingRate = true
-                    continue
-                }
-                total += converted.amount
-                counted = true
+            guard let converted = converter.convert(contribution, to: baseCurrency) else {
+                excluded += 1
+                continue
             }
-            if counted { ids.append(txn.id) }
-            if missingRate { excluded += 1 }
+            total += converted.amount
+            ids.append(txn.id)
         }
-        return FinanceAnswer(question: question, total: total, currency: baseCurrency, transactionIDs: ids, excludedCount: excluded)
+        return FinanceAnswer(total: total, currency: baseCurrency, transactionIDs: ids, excludedCount: excluded)
     }
 
     // MARK: - Zeitraum
@@ -196,11 +171,6 @@ enum FinanceQuestionParser {
         let year = calendar.component(.year, from: now)
         let explicitYear = words.compactMap(Int.init).first { (2000...2100).contains($0) }
 
-        func month(_ m: Int, _ y: Int) -> DateInterval? {
-            guard let start = calendar.date(from: DateComponents(year: y, month: m, day: 1)),
-                  let end = calendar.date(byAdding: .month, value: 1, to: start) else { return nil }
-            return DateInterval(start: start, end: end)
-        }
         func months(from m: Int, count: Int, year y: Int) -> DateInterval? {
             guard let start = calendar.date(from: DateComponents(year: y, month: m, day: 1)),
                   let end = calendar.date(byAdding: .month, value: count, to: start) else { return nil }
@@ -248,7 +218,7 @@ enum FinanceQuestionParser {
             if explicitYear == nil, let start = calendar.date(from: DateComponents(year: y, month: entry.month, day: 1)), start > now {
                 y -= 1
             }
-            guard let interval = month(entry.month, y) else { return nil }
+            guard let interval = months(from: entry.month, count: 1, year: y) else { return nil }
             let label = interval.start.formatted(.dateTime.month(.wide).year())
             return (interval, label)
         }
@@ -259,19 +229,5 @@ enum FinanceQuestionParser {
         text.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "de_DE"))
             .lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
-private extension Optional where Wrapped == Bool {
-    var isTrue: Bool { self == true }
-}
-
-private extension Transaction {
-    /// Betrag mit Vorzeichen-unabhängiger Größe, aber Währung und Datum der
-    /// Buchung (für die Umrechnung zum Kurs des Buchungstags).
-    static func convertible(amount: Decimal, from txn: Transaction) -> Transaction {
-        var copy = txn
-        copy.amount = Money(amount: amount, currency: txn.amount.currency)
-        return copy
     }
 }

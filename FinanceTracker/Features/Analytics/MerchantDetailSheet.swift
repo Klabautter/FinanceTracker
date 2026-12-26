@@ -3,7 +3,6 @@ import SwiftUI
 @MainActor
 @Observable
 final class MerchantDetailModel {
-    /// Nur, was dieses Model nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     let merchantName: String
@@ -26,7 +25,6 @@ final class MerchantDetailModel {
     /// Währungen, die zum Referenzkurs in die Basiswährung umgerechnet sind.
     private(set) var convertedCurrencies: Set<CurrencyCode> = []
     private(set) var fxSnapshot: FXRateSnapshot?
-    /// Rule 37: ein Ladezustand statt `isLoading` + `errorMessage`.
     private(set) var loadState: LoadState = .idle
     var isLoading: Bool { loadState.isLoading || loadState == .idle }
 
@@ -45,8 +43,7 @@ final class MerchantDetailModel {
         transactions.filter { (displayAmounts[$0.id]?.baseAmount.amount ?? 0) < 0 }.count
     }
 
-    /// Netto-Ausgaben je Kauf. Vorher wurde auch durch Erstattungen geteilt,
-    /// eine Erstattung drückte den Durchschnitt also doppelt.
+    /// Netto-Ausgaben je Kauf; Erstattungen zählen nicht als Kauf.
     var average: Decimal? {
         guard purchaseCount > 0, let total else { return nil }
         return total / Decimal(purchaseCount)
@@ -90,14 +87,8 @@ final class MerchantDetailModel {
             // die Summe ein; ohne Kurs → transparent ausgeschlossen (#17).
             // Die Zeilen zeigen den Basisbeitrag und bei Fremdwährung den Originalanteil.
             // Reine Basiswährung braucht kein FX-I/O.
-            let converter: CurrencyConverter
-            if matchingSpending.contains(where: { $0.amount.currency != baseCurrency }) {
-                let snapshot = await dependencies.fxRateProvider.snapshot()
-                fxSnapshot = snapshot
-                converter = snapshot.converter
-            } else {
-                converter = CurrencyConverter()
-            }
+            fxSnapshot = await dependencies.fxRateProvider.snapshot(ifForeignIn: matchingSpending, baseCurrency: baseCurrency)
+            let converter = fxSnapshot?.converter ?? CurrencyConverter()
             var convertedTotal: Decimal = 0
             var converted: Set<CurrencyCode> = []
             var excluded: Set<CurrencyCode> = []
@@ -154,7 +145,6 @@ final class MerchantDetailModel {
 /// Händler-Detail für exakt denselben Query-Scope und dieselbe effektive
 /// Transaktionssemantik wie die Ausgangsanalyse.
 struct MerchantDetailSheet: View {
-    /// Nur, was dieser Typ nutzt (Roadmap 7.4, `DependencyCapabilities`).
     typealias Dependencies = any HasBaseCurrency & HasFxRateProvider & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
 
     @State private var model: MerchantDetailModel
