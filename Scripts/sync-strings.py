@@ -14,11 +14,18 @@ Englisch sind (für release.sh / release-ios.sh).
 --build-ios: vorher den iOS-Simulator-Debug-Build aktualisieren, damit auch
 iOS-only-Texte aktuell sind. Ohne ihn wird ein vorhandener iOS-Build gelesen,
 ein fehlender nur gemeldet.
+
+Die gelesenen Schlüssel merkt sich das Skript in build/strings-keys.json, mit
+einem Fingerabdruck von Quelltext, Projektdatei und Xcode. Solange der gleich
+bleibt, entfallen iOS-Build und xcodebuild-Abfrage. Der Katalog selbst wird
+immer neu geprüft. Gemerkt wird nur, wenn beide Builds zum Quelltext passen.
 """
-import argparse, glob, json, os, subprocess, sys
+import argparse, glob, hashlib, json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "FinanceTracker/Resources/Localizable.xcstrings")
+SOURCES = os.path.join(ROOT, "FinanceTracker")
+KEY_CACHE = os.path.join(ROOT, "build/strings-keys.json")
 
 
 def build_dir():
@@ -45,7 +52,53 @@ def build_ios():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
 
-def extracted_keys():
+def swift_sources():
+    return sorted(glob.glob(os.path.join(SOURCES, "**/*.swift"), recursive=True))
+
+
+def fingerprint():
+    """Alles, wovon die extrahierten Texte abhängen."""
+    developer = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True, check=True).stdout.strip()
+    settings = [os.path.join(ROOT, "project.yml"), *sorted(glob.glob(os.path.join(ROOT, "Config/*.xcconfig"))),
+                os.path.join(os.path.dirname(developer), "version.plist")]
+    digest = hashlib.sha256()
+    for path in settings + swift_sources():
+        with open(path, "rb") as file:
+            content = file.read()
+        digest.update(f"{os.path.relpath(path, ROOT)}\0{len(content)}\0".encode())
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def cached_keys(current):
+    try:
+        with open(KEY_CACHE, encoding="utf8") as file:
+            cache = json.load(file)
+        return set(cache["keys"]) if cache["fingerprint"] == current else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def is_current(stringsdata, other_platform):
+    """Hat jede Quelldatei der Plattform einen Auszug, der jünger ist als sie?"""
+    extracted = {}
+    for path in stringsdata:
+        with open(path, encoding="utf8") as file:
+            # Xcode kürzt Pfade teils über Symlinks ab (/tmp statt /private/tmp).
+            source = os.path.realpath(json.load(file).get("source", ""))
+        extracted[source] = max(os.path.getmtime(path), extracted.get(source, 0))
+    excluded = os.path.join(SOURCES, "App", other_platform) + os.sep
+    return all(extracted.get(os.path.realpath(source), 0) >= os.path.getmtime(source)
+               for source in swift_sources() if not source.startswith(excluded))
+
+
+def extracted_keys(with_ios_build):
+    before = fingerprint()
+    keys = cached_keys(before)
+    if keys is not None:
+        return keys
+    if with_ios_build:
+        build_ios()
     objroot = build_dir()
     paths = glob.glob(os.path.join(objroot, MACOS_STRINGSDATA))
     ios_paths = glob.glob(os.path.join(objroot, IOS_STRINGSDATA))
@@ -58,6 +111,12 @@ def extracted_keys():
             continue
         for entry in data.get("tables", {}).get("Localizable", []):
             keys.add(entry["key"])
+    if is_current(paths, "iOS") and is_current(ios_paths, "macOS") and fingerprint() == before:
+        os.makedirs(os.path.dirname(KEY_CACHE), exist_ok=True)
+        with open(KEY_CACHE, "w", encoding="utf8") as file:
+            json.dump({"fingerprint": before, "keys": sorted(keys)}, file, ensure_ascii=False)
+    else:
+        print("Hinweis: macOS- oder iOS-Build ist älter als der Quelltext, Ergebnis nicht gemerkt.", file=sys.stderr)
     return keys
 
 
@@ -75,13 +134,11 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--build-ios", action="store_true")
     args = parser.parse_args()
-    if args.build_ios:
-        build_ios()
     translations = json.load(open(args.translations)) if args.translations else {}
 
     catalog = json.load(open(CATALOG))
     strings = catalog["strings"]
-    added = [k for k in sorted(extracted_keys()) if k and k not in strings]
+    added = [k for k in sorted(extracted_keys(args.build_ios)) if k and k not in strings]
     for key in added:
         strings[key] = {"localizations": {}}
     for key, value in translations.items():
