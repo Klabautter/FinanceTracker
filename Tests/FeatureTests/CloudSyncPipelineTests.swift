@@ -12,6 +12,15 @@ actor InMemoryCloudRelay {
 
     var recordIDs: Set<SyncRecordID> { Set(records.keys) }
 
+    func record(_ id: SyncRecordID) -> EncryptedSyncRecord? { records[id] }
+
+    func store(_ record: EncryptedSyncRecord) { records[record.recordID] = record }
+
+    func removeAll() {
+        records = [:]
+        tombstones = [:]
+    }
+
     func allEncryptedBlobs() -> [Data] {
         records.values.flatMap { record -> [Data] in
             var blobs = [record.encryptedPayload]
@@ -82,16 +91,29 @@ actor InMemoryCloudRelay {
 
 actor RelayDeviceTransport: CloudSyncTransporting {
     private let relay: InMemoryCloudRelay
+    private let stateStore: SyncStateStore?
     private var availability: CloudSyncAvailability
     private var seenByDevice: [SyncRecordID: Date] = [:]
+    private var seenBeforeFetch: [SyncRecordID: Date] = [:]
+    private var resetsOnPush = 0
     private(set) var confirmed = 0
     private(set) var discarded = 0
 
-    func confirmFetchedChanges() { confirmed += 1 }
-    func discardFetchedChanges() { discarded += 1 }
+    func confirmFetchedChanges(complete: Bool) {
+        if complete { confirmed += 1 } else { seenByDevice = seenBeforeFetch }
+    }
 
-    init(relay: InMemoryCloudRelay, availability: CloudSyncAvailability = .available) {
+    func discardFetchedChanges() {
+        discarded += 1
+        seenByDevice = seenBeforeFetch
+    }
+
+    /// Der nächste Push findet den entfernten Bestand gelöscht vor.
+    func loseRemoteStoreOnNextPush() { resetsOnPush = 1 }
+
+    init(relay: InMemoryCloudRelay, availability: CloudSyncAvailability = .available, stateStore: SyncStateStore? = nil) {
         self.relay = relay
+        self.stateStore = stateStore
         self.availability = availability
     }
 
@@ -101,12 +123,20 @@ actor RelayDeviceTransport: CloudSyncTransporting {
 
     func fetchChanges() async throws -> CloudSyncFetchResult {
         var seen = seenByDevice
+        seenBeforeFetch = seen
         let result = await relay.fetch(excluding: &seen)
         seenByDevice = seen
         return result
     }
 
     func push(saves: [EncryptedSyncRecord], deletions: [SyncRecordID]) async throws -> CloudSyncPushResult {
+        if resetsOnPush > 0 {
+            resetsOnPush -= 1
+            await relay.removeAll()
+            try await stateStore?.reset()
+            seenBeforeFetch = [:]
+            throw CloudSyncRemoteStoreReset()
+        }
         var seen = seenByDevice
         let result = await relay.push(saves: saves, deletions: deletions, alreadySeen: &seen)
         seenByDevice = seen
@@ -136,7 +166,7 @@ struct CloudSyncPipelineTests {
             .appendingPathComponent("ft-sync-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
 
-        let transport = RelayDeviceTransport(relay: relay, availability: availability)
+        let transport = RelayDeviceTransport(relay: relay, availability: availability, stateStore: stateStore)
         let coordinator = CloudSyncCoordinator(
             stateStore: stateStore,
             keyStore: keyStore,
@@ -637,6 +667,104 @@ struct CloudSyncPipelineTests {
         await #expect(throws: (any Error).self) { try await other.engine.synchronize() }
         #expect(await other.transport.confirmed == 0)
         #expect(await other.transport.discarded == 1)
+    }
+
+    /// Datensatz einer neueren App-Version: richtig verschlüsselt, Format 2.
+    private func futureRecord(_ id: SyncRecordID, keyStore: InMemorySyncKeyStore, modifiedAt: Date) throws -> EncryptedSyncRecord {
+        let envelope = SyncRecordEnvelope(
+            formatVersion: 2, entityKind: id.entityKind, entityKey: id.entityKey, modifiedAt: modifiedAt, payload: Data("{}".utf8)
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return EncryptedSyncRecord(
+            recordID: id, formatVersion: 2, modifiedAt: modifiedAt,
+            encryptedPayload: try SyncEncryption.seal(
+                encoder.encode(envelope), key: keyStore.loadOrCreateMasterKey(), recordName: id.recordName
+            ),
+            encryptedAttachmentData: nil
+        )
+    }
+
+    @Test("Ein unlesbarer Datensatz blockiert den Abgleich nicht, bleibt in iCloud und wird erneut geholt")
+    func unreadableRecordIsSkippedAndKept() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let shared = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let kept = Account(name: "Depot", type: .savings, currency: .eur, source: .manual)
+        try await mac.dependencies.accountRepository.upsert([shared, kept])
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        // Neuere Version ändert „Giro“; das iPhone hat eigene Änderungen und
+        // löscht ausgerechnet dieses Konto.
+        let sharedID = SyncRecordID(entityKind: .account, entityKey: shared.id.uuidString.lowercased())
+        let future = try futureRecord(sharedID, keyStore: keyStore, modifiedAt: Date().addingTimeInterval(60))
+        await relay.store(future)
+        try await iphone.dependencies.accountRepository.deleteAccountWithTransactions(id: shared.id)
+        let own = Account(name: "Bargeld", type: .cash, currency: .eur, source: .manual)
+        try await iphone.dependencies.accountRepository.upsert([own])
+
+        for _ in 0..<2 {
+            let summary = try await iphone.engine.synchronize()
+            #expect(summary.unreadableRemoteRecords == 1)
+            #expect(summary.deletedRemotely == 0)
+            #expect(await relay.record(sharedID) == future)
+        }
+        #expect(await relay.recordIDs.contains(SyncRecordID(entityKind: .account, entityKey: own.id.uuidString.lowercased())))
+        #expect(await iphone.transport.confirmed == 1)
+    }
+
+    @Test("Hier Gelöschtes kommt nicht zurück, wenn derselbe Stand erneut geholt wird")
+    func refetchedRecordDoesNotUndoLocalDeletion() async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer {
+            try? FileManager.default.removeItem(at: mac.attachmentsDir)
+            try? FileManager.default.removeItem(at: iphone.attachmentsDir)
+        }
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await mac.dependencies.accountRepository.upsert([account])
+        _ = try await mac.engine.synchronize()
+
+        // Der unlesbare Datensatz hält den Abrufstand fest: „Giro“ kommt erneut.
+        await relay.store(try futureRecord(
+            SyncRecordID(entityKind: .tag, entityKey: UUID().uuidString.lowercased()), keyStore: keyStore, modifiedAt: Date()
+        ))
+        _ = try await iphone.engine.synchronize()
+        try #require(try await iphone.dependencies.accountRepository.accounts().count == 1)
+        try await iphone.dependencies.accountRepository.deleteAccountWithTransactions(id: account.id)
+
+        let summary = try await iphone.engine.synchronize()
+        #expect(summary.deletedRemotely == 1)
+        #expect(try await iphone.dependencies.accountRepository.accounts().isEmpty)
+        #expect(await relay.recordIDs.contains { $0.entityKind == .account } == false)
+    }
+
+    @Test("Sind die iCloud-Daten beim Hochladen weg, wird der ganze Bestand neu hochgeladen")
+    func lostRemoteStoreIsRebuilt() async throws {
+        let relay = InMemoryCloudRelay()
+        let mac = try makeDevice(relay: relay, keyStore: InMemorySyncKeyStore())
+        defer { try? FileManager.default.removeItem(at: mac.attachmentsDir) }
+        let first = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await mac.dependencies.accountRepository.upsert([first])
+        _ = try await mac.engine.synchronize()
+
+        let second = Account(name: "Depot", type: .savings, currency: .eur, source: .manual)
+        try await mac.dependencies.accountRepository.upsert([second])
+        await mac.transport.loseRemoteStoreOnNextPush()
+        _ = try await mac.engine.synchronize()
+
+        let accountKeys = await relay.recordIDs.filter { $0.entityKind == .account }.map(\.entityKey)
+        #expect(Set(accountKeys) == Set([first, second].map { $0.id.uuidString.lowercased() }))
+        #expect(try await mac.dependencies.accountRepository.accounts().count == 2)
     }
 
     @Test("Alle Daten löschen trennt zuerst den Sync: das andere Gerät behält alles")

@@ -47,6 +47,10 @@ struct CloudSyncPushResult: Sendable {
     let serverConflicts: [EncryptedSyncRecord]
 }
 
+/// Der entfernte Bestand wurde während des Abgleichs gelöscht. Das Manifest
+/// gilt nicht mehr; der Abgleich beginnt von vorn und lädt alles hoch.
+struct CloudSyncRemoteStoreReset: Error, Equatable {}
+
 enum CloudSyncAvailability: Equatable, Sendable {
     case available
     case unavailable(String)
@@ -60,9 +64,12 @@ protocol CloudSyncTransporting: Sendable {
     func fetchChanges() async throws -> CloudSyncFetchResult
     /// Die zuletzt geholten Änderungen sind eingespielt und im Manifest
     /// vermerkt; erst jetzt darf der Transport sie als erledigt merken.
-    func confirmFetchedChanges() async throws
+    /// `complete == false`: Einzelne waren nicht lesbar, der nächste Lauf
+    /// holt den Stand deshalb noch einmal.
+    func confirmFetchedChanges(complete: Bool) async throws
     /// Das Einspielen ist gescheitert: Der nächste Lauf holt sie erneut.
     func discardFetchedChanges() async
+    /// Wirft `CloudSyncRemoteStoreReset`, wenn der entfernte Bestand fehlt.
     func push(
         saves: [EncryptedSyncRecord],
         deletions: [SyncRecordID]
@@ -71,6 +78,6 @@ protocol CloudSyncTransporting: Sendable {
 }
 
 extension CloudSyncTransporting {
-    func confirmFetchedChanges() async throws {}
+    func confirmFetchedChanges(complete: Bool) async throws {}
     func discardFetchedChanges() async {}
 }

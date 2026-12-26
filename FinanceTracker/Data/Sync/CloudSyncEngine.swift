@@ -62,15 +62,52 @@ actor CloudSyncEngine {
         }
 
         let masterKey = try keyStore.loadOrCreateMasterKey()
-        // 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
+        do {
+            return try await fetchAndMerge(masterKey: masterKey, now: now)
+        } catch is CloudSyncRemoteStoreReset {
+            return try await fetchAndMerge(masterKey: masterKey, now: now)
+        }
+    }
+
+    /// 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
+    private func fetchAndMerge(masterKey: Data, now: Date) async throws -> SyncSummary {
         do {
             let fetched = try await transport.fetchChanges()
             return try await merge(fetched, masterKey: masterKey, now: now)
         } catch {
-            // Nach `confirmFetchedChanges()` kostet das nur eine neue Engine.
+            // Nach `confirmFetchedChanges` kostet das nur eine neue Engine.
             await transport.discardFetchedChanges()
             throw error
         }
+    }
+
+    /// Entschlüsselt die geholten Datensätze. Einzelne unlesbare (beschädigt
+    /// oder aus einer neueren App-Version) kommen in `unreadable`, damit sie
+    /// den übrigen Abgleich nicht stilllegen.
+    private func decrypt(
+        _ records: [EncryptedSyncRecord], masterKey: Data
+    ) async throws -> (readable: [(SyncRecordID, SyncRecordMapper.DecryptedRecord)], unreadable: Set<SyncRecordID>) {
+        var readable: [(SyncRecordID, SyncRecordMapper.DecryptedRecord)] = []
+        var unreadable = Set<SyncRecordID>()
+        var decryptionError: SyncEncryptionError?
+        for record in records.sorted(by: { $0.recordID < $1.recordID }) {
+            do {
+                readable.append((record.recordID, try mapper.decrypt(record, masterKey: masterKey)))
+            } catch let error as SyncEncryptionError where error != .invalidKeyLength {
+                if error == .decryptionFailed { decryptionError = error }
+                unreadable.insert(record.recordID)
+            } catch is DecodingError {
+                unreadable.insert(record.recordID)
+            }
+        }
+        if readable.isEmpty, let decryptionError {
+            // Nichts lässt sich öffnen: Das spricht für einen falschen
+            // Schlüssel. War es nur ein beschädigter Datensatz, zeigt das der
+            // nächste Lauf, der deshalb den ganzen Bestand holt.
+            try await stateStore.updateEngineState(nil)
+            throw decryptionError
+        }
+        return (readable, unreadable)
     }
 
     private func merge(_ fetched: CloudSyncFetchResult, masterKey: Data, now: Date) async throws -> SyncSummary {
@@ -78,28 +115,38 @@ actor CloudSyncEngine {
         // iCloud-Konto gewechselt hat oder die Zone fehlt.
         var state = await stateStore.load()
         var summary = SyncSummary()
-        summary.unreadableRemoteRecords = fetched.unreadableRecordCount
         let localBefore = try await mapper.captureLocalSnapshot(fallbackTimestamps: state.syncedTimestamps, syncedHashes: state.syncedHashes, now: now)
 
         var appliedRemoteIDs = Set<SyncRecordID>()
-        let decryptedSaves: [(SyncRecordID, SyncRecordMapper.DecryptedRecord)] = try fetched.savedRecords
-            .sorted { $0.recordID < $1.recordID }
-            .map { ($0.recordID, try mapper.decrypt($0, masterKey: masterKey)) }
+        // Unlesbare Datensätze werden gemeldet und weder eingespielt noch
+        // überschrieben oder gelöscht.
+        var (decryptedSaves, unreadableIDs) = try await decrypt(fetched.savedRecords, masterKey: masterKey)
 
         for (recordID, decrypted) in decryptedSaves {
             let local = localBefore[recordID]
             let lastHash = state.syncedHashes[recordID.recordName]
+            if local == nil, lastHash == decrypted.contentHash,
+               !recordID.entityKind.belongsToTransaction, recordID != .plannedSpending {
+                // Erneut geholt, dort unverändert und hier gelöscht: Die
+                // Löschung geht unten hinaus, statt rückgängig zu werden.
+                continue
+            }
             if SyncRecordMapper.remoteWins(
                 remoteModifiedAt: decrypted.envelope.modifiedAt,
                 remoteHash: decrypted.contentHash,
                 local: local,
                 lastSyncedHash: lastHash
             ) {
-                try await mapper.apply(
-                    decrypted: decrypted,
-                    localSnapshot: localBefore,
-                    syncedHashes: state.syncedHashes
-                )
+                do {
+                    try await mapper.apply(
+                        decrypted: decrypted,
+                        localSnapshot: localBefore,
+                        syncedHashes: state.syncedHashes
+                    )
+                } catch is DecodingError {
+                    unreadableIDs.insert(recordID)
+                    continue
+                }
                 state.syncedHashes[recordID.recordName] = decrypted.contentHash
                 state.syncedTimestamps[recordID.recordName] = decrypted.envelope.modifiedAt
                 appliedRemoteIDs.insert(recordID)
@@ -110,6 +157,11 @@ actor CloudSyncEngine {
                 state.syncedHashes[recordID.recordName] = local.contentHash
                 state.syncedTimestamps[recordID.recordName] = max(local.modifiedAt, decrypted.envelope.modifiedAt)
             }
+        }
+
+        summary.unreadableRemoteRecords = fetched.unreadableRecordCount + unreadableIDs.count
+        if !unreadableIDs.isEmpty {
+            Self.logger.error("iCloud-Sync: \(unreadableIDs.count, privacy: .public) Datensätze unlesbar, nicht übernommen.")
         }
 
         var remotelyDeletedIDs = Set<SyncRecordID>()
@@ -143,7 +195,7 @@ actor CloudSyncEngine {
                 lastSyncedAt: nil
             )
         }
-        try await transport.confirmFetchedChanges()
+        try await transport.confirmFetchedChanges(complete: unreadableIDs.isEmpty)
         if !fetched.savedRecords.isEmpty || !fetched.deletedRecordIDs.isEmpty {
             if summary.downloaded > 0 {
                 // Mac-Bankabruf vs. iPhone-Wallet-Kurzbefehl: Falls beide Geräte
@@ -170,7 +222,7 @@ actor CloudSyncEngine {
         var toUpload: [EncryptedSyncRecord] = []
         var uploadedRecordHashes: [String: (hash: String, modifiedAt: Date)] = [:]
 
-        for recordID in localAfterMerge.keys.sorted() {
+        for recordID in localAfterMerge.keys.sorted() where !unreadableIDs.contains(recordID) {
             guard let local = localAfterMerge[recordID] else { continue }
             if state.syncedHashes[recordID.recordName] != local.contentHash {
                 let encrypted = try mapper.encrypt(local, masterKey: masterKey, now: now)
@@ -185,7 +237,7 @@ actor CloudSyncEngine {
             remotelyDeletedIDs: remotelyDeletedIDs,
             revisionBefore: revisionBefore,
             revisionAfter: revisionAfter
-        )
+        ).filter { !unreadableIDs.contains($0) }
 
         // 3. Änderungen verschlüsselt hochladen.
         if !toUpload.isEmpty || !toDelete.isEmpty {

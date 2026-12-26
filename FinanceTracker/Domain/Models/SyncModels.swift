@@ -24,6 +24,15 @@ enum SyncEntityKind: String, CaseIterable, Codable, Hashable, Sendable {
     case attachment
     case plannedSpending
 
+    /// Gehört zu einer Buchung und verschwindet mit ihr, auch durch das
+    /// Aufräumen verwaister Zeilen beim Start.
+    var belongsToTransaction: Bool {
+        switch self {
+        case .annotation, .transactionCollectionOverride, .splitLine, .sharedExpenseShare, .attachment: true
+        default: false
+        }
+    }
+
     /// Einfüge-Priorität beim Anwenden empfangener Datensätze (kleiner = zuerst).
     var applyOrder: Int { Self.allCases.firstIndex(of: self)! }
 }

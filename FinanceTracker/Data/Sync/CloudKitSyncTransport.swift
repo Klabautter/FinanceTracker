@@ -94,11 +94,15 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         }
     }
 
-    func confirmFetchedChanges() async throws {
+    func confirmFetchedChanges(complete: Bool) async throws {
         try await stateStore.updateRecordSystemFields(
             saved: pendingSavedFields,
             deleted: Array(pendingDeletedFieldNames)
         )
+        guard complete else {
+            await discardFetchedChanges()
+            return
+        }
         if let pendingEngineState { try await stateStore.updateEngineState(pendingEngineState) }
         clearPendingProgress()
     }
@@ -108,6 +112,7 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         // Die laufende Engine steht schon hinter den Änderungen; die nächste
         // beginnt wieder beim gespeicherten Stand.
         engine = nil
+        checkedPlannedSpending = false
     }
 
     private func clearPendingProgress() {
@@ -124,6 +129,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         fetchedUnreadableRecordNames = []
 
         try await engine.fetchChanges(CKSyncEngine.FetchChangesOptions(scope: .zoneIDs([zoneID])))
+        // Kontowechsel oder Zonenlöschung während des Abrufs.
+        if try await ensureZone() {
+            fetchedSaves = []
+            fetchedDeletions = []
+            fetchedUnreadableRecordNames = []
+        }
 
         try await fetchPlannedSpendingIfNeeded()
 
@@ -159,7 +170,8 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         guard !saves.isEmpty || !deletions.isEmpty else {
             return CloudSyncPushResult(savedRecordIDs: [], deletedRecordIDs: [], serverConflicts: [])
         }
-        try await ensureZone()
+        // Leere neue Zone: Der Aufrufer kennt noch das alte Manifest.
+        if try await ensureZone() { throw CloudSyncRemoteStoreReset() }
 
         let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
         var savedRecordIDs: [SyncRecordID] = []
@@ -186,7 +198,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 saves: saveSlice,
                 deletions: deleteSlice,
                 database: database,
-                allowZoneRetry: true,
                 allowUnknownItemRetry: true
             )
             savedRecordIDs.append(contentsOf: chunkResult.savedRecordIDs)
@@ -205,7 +216,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         saves: [EncryptedSyncRecord],
         deletions: [SyncRecordID],
         database: CKDatabase,
-        allowZoneRetry: Bool,
         allowUnknownItemRetry: Bool
     ) async throws -> CloudSyncPushResult {
         guard !saves.isEmpty || !deletions.isEmpty else {
@@ -268,14 +278,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 saves: leftSaves,
                 deletions: leftDeletes,
                 database: database,
-                allowZoneRetry: allowZoneRetry,
                 allowUnknownItemRetry: allowUnknownItemRetry
             )
             let right = try await sendChunk(
                 saves: rightSaves,
                 deletions: rightDeletes,
                 database: database,
-                allowZoneRetry: allowZoneRetry,
                 allowUnknownItemRetry: allowUnknownItemRetry
             )
             return CloudSyncPushResult(
@@ -283,16 +291,9 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 deletedRecordIDs: left.deletedRecordIDs + right.deletedRecordIDs,
                 serverConflicts: left.serverConflicts + right.serverConflicts
             )
-        } catch let error as CKError where error.code == .zoneNotFound && allowZoneRetry {
+        } catch let error as CKError where Self.isMissingZone(error) {
             zoneCreated = false
-            try await ensureZone()
-            return try await sendChunk(
-                saves: saves,
-                deletions: deletions,
-                database: database,
-                allowZoneRetry: false,
-                allowUnknownItemRetry: allowUnknownItemRetry
-            )
+            throw CloudSyncRemoteStoreReset()
         }
 
         var savedRecordIDs: [SyncRecordID] = []
@@ -301,7 +302,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         var savedSystemFields: [String: Data] = [:]
         var deletedSystemFieldNames: [String] = []
         var unknownItemRetries: [EncryptedSyncRecord] = []
-        var retryZoneAfterError = false
         var fatalError: Error?
 
         for (ckID, result) in response.saveResults {
@@ -334,9 +334,9 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                         if allowUnknownItemRetry, let original = savesByRecordID[ckID] {
                             unknownItemRetries.append(original)
                         }
-                    case .zoneNotFound:
+                    case .zoneNotFound, .userDeletedZone:
                         zoneCreated = false
-                        retryZoneAfterError = true
+                        fatalError = CloudSyncRemoteStoreReset()
                     default:
                         Self.logger.error("CloudKit save failed: code=\(ckError.code.rawValue, privacy: .public)")
                         fatalError = fatalError ?? ckError
@@ -363,9 +363,9 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                         if let id = SyncRecordID(recordName: ckID.recordName) {
                             deletedRecordIDs.append(id)
                         }
-                    case .zoneNotFound:
+                    case .zoneNotFound, .userDeletedZone:
                         zoneCreated = false
-                        retryZoneAfterError = true
+                        fatalError = CloudSyncRemoteStoreReset()
                     default:
                         Self.logger.error("CloudKit delete failed: code=\(ckError.code.rawValue, privacy: .public)")
                         fatalError = fatalError ?? ckError
@@ -381,17 +381,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             deleted: deletedSystemFieldNames
         )
 
-        if retryZoneAfterError, allowZoneRetry {
-            try await ensureZone()
-            return try await sendChunk(
-                saves: saves,
-                deletions: deletions,
-                database: database,
-                allowZoneRetry: false,
-                allowUnknownItemRetry: allowUnknownItemRetry
-            )
-        }
-
         if let fatalError {
             throw fatalError
         }
@@ -401,7 +390,6 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 saves: unknownItemRetries,
                 deletions: [],
                 database: database,
-                allowZoneRetry: allowZoneRetry,
                 allowUnknownItemRetry: false
             )
             savedRecordIDs.append(contentsOf: retried.savedRecordIDs)
@@ -467,8 +455,12 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
         return created
     }
 
-    private func ensureZone() async throws {
-        guard !zoneCreated else { return }
+    /// - Returns: `true`, wenn die Zone fehlte und neu angelegt wurde; der
+    ///   gespeicherte Abgleichstand ist dann zurückgesetzt.
+    @discardableResult
+    private func ensureZone() async throws -> Bool {
+        guard !zoneCreated else { return false }
+        var isNew = false
         let database = CKContainer(identifier: Self.containerIdentifier).privateCloudDatabase
         do {
             _ = try await database.recordZone(for: zoneID)
@@ -480,8 +472,10 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
             clearPendingProgress()
             engine = nil
             _ = try await database.save(CKRecordZone(zoneID: zoneID))
+            isNew = true
         }
         zoneCreated = true
+        return isNew
     }
 
     private static func isMissingZone(_ error: CKError) -> Bool {
@@ -553,7 +547,10 @@ actor CloudKitSyncTransport: CloudSyncTransporting, CKSyncEngineDelegate {
                 break
             }
 
-        case .fetchedDatabaseChanges, .sentDatabaseChanges, .sentRecordZoneChanges,
+        case .fetchedDatabaseChanges(let changes):
+            if changes.deletions.contains(where: { $0.zoneID == zoneID }) { zoneCreated = false }
+
+        case .sentDatabaseChanges, .sentRecordZoneChanges,
              .willFetchChanges, .willFetchRecordZoneChanges,
              .didFetchRecordZoneChanges, .didFetchChanges,
              .willSendChanges, .didSendChanges:
