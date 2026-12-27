@@ -13432,6 +13432,16 @@
         }
       }
     },
+    "In iCloud liegen schon Daten, aber der Schlüssel dafür ist auf diesem Gerät noch nicht angekommen. Aktiviere den iCloud-Schlüsselbund auf beiden Geräten und versuche es in ein paar Minuten erneut." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud already contains data, but its key hasn't reached this device yet. Turn on iCloud Keychain on both devices and try again in a few minutes."
+          }
+        }
+      }
+    },
     "Indigo" : {
       "localizations" : {
         "de" : {

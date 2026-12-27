@@ -82,6 +82,8 @@ struct FinanceTrackerApp: App {
     @State private var bootstrapper: AppBootstrapper
     /// Katalog und Migrationen des Starts sind durch.
     @State private var startupFinished = false
+    /// Ein neuer Kalendertag schreibt Widget und Hinweise neu.
+    @State private var today = Calendar.current.startOfDay(for: Date())
     /// Dateien, die aufs Dock-Symbol gezogen oder mit der App geöffnet werden.
     @State private var importFileInbox = ImportFileInbox()
     @State private var privacyState = PrivacyPresentationState(
@@ -156,12 +158,13 @@ struct FinanceTrackerApp: App {
                             guard startupFinished, Self.allowsAutomaticBankSync else { return }
                             dependencies.cloudSyncCoordinator.handleLocalChange(dependencies: dependencies)
                         }
-                        // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung und
-                        // bei Umschalten des Privatsphäre-Modus neu schreiben.
+                        // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung,
+                        // an jedem neuen Tag und bei Umschalten des Privatsphäre-Modus neu schreiben.
                         // Test-, Demo- und Rauchtest-Läufe schreiben nichts.
                         .task(id: WidgetRefreshKey(
                             revision: dependencies.changeTracker.revision,
-                            hidesAmounts: privacyState.hidesAmounts
+                            hidesAmounts: privacyState.hidesAmounts,
+                            day: today
                         )) {
                             guard Self.allowsAutomaticBankSync else { return }
                             try? await Task.sleep(for: .seconds(2))
@@ -175,6 +178,7 @@ struct FinanceTrackerApp: App {
                             guard startupFinished else { return }
                             try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
                         }
+                        .onCalendarDayChange { today = $0 }
                         .onReceive(NotificationCenter.default.publisher(for: Self.didBecomeActiveNotification)) { _ in
                             // Zurück in der App: sofort prüfen, statt auf die
                             // nächste Zeitprüfung zu warten.
@@ -332,4 +336,5 @@ extension Notification.Name {
 private struct WidgetRefreshKey: Equatable {
     let revision: Int
     let hidesAmounts: Bool
+    let day: Date
 }

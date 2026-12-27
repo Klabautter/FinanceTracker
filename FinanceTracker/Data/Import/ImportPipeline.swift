@@ -326,20 +326,6 @@ struct ImportPipeline: Sendable {
             tracksPending: tracksPending
         )
         let existing = accountWideExisting.filter { $0.source == source }
-        var existingByFingerprint: [String: Transaction] = [:]
-        for txn in existing {
-            guard let fp = txn.sourceFingerprint else { continue }
-            if existingByFingerprint[fp] == nil {
-                existingByFingerprint[fp] = txn
-            }
-        }
-        var existingByExternalKey = Self.transactionsByExternalKey(existing)
-        // Vom Abruf stornierte Vormerkungen bleiben Ziel einer späteren Buchung.
-        let pendingCandidates = existing.filter {
-            $0.status == .pending || (tracksPending && $0.status == .cancelled)
-        }
-        /// Gespeicherte Zeilen, die in dieser Antwort wieder vorkommen.
-        var reportedExistingIDs = Set<UUID>()
 
         // Liegt dieselbe Buchung schon aus einer Datei auf dem Konto, legt
         // der Abruf keinen zweiten Eintrag an, sondern übernimmt den
@@ -357,11 +343,6 @@ struct ImportPipeline: Sendable {
         )
         var knownMerchants = MerchantKeyIndex(try await merchantRepository?.merchants() ?? [])
         var merchantUpserts: [Merchant.ID: Merchant] = [:]
-        let reconciler = PendingBookedReconciler()
-        var availableCandidates = pendingCandidates
-
-        var seenFingerprints = Set<String>()
-        var seenExternalKeys = Set<ExternalTransactionKey>()
         var inserts: [Transaction] = []
         var updates: [Transaction] = []
         var mutations: [ImportMutation] = []
@@ -371,35 +352,8 @@ struct ImportPipeline: Sendable {
         let batchID = UUID()
         let fileHash = ImportBatch.fileHash(of: Data("\(batchID.uuidString)|\(importedTransactions.count)".utf8))
 
-        var occurrencesByBaseFingerprint: [String: Int] = [:]
-        for imported in importedTransactions {
-            let bookingDate = imported.bookedAt ?? imported.authorizedAt
-            let baseFingerprint = TransactionFingerprinter.fingerprint(
-                source: source,
-                accountID: accountID,
-                bookingDate: bookingDate,
-                amount: imported.amount,
-                merchantOrDescription: imported.rawMerchantName ?? imported.rawDescription ?? "",
-                balanceAfter: imported.balanceAfter
-            )
-            let occurrence = (occurrencesByBaseFingerprint[baseFingerprint] ?? 0) + 1
-            occurrencesByBaseFingerprint[baseFingerprint] = occurrence
-            let fingerprint = occurrence == 1 ? baseFingerprint : TransactionFingerprinter.fingerprint(
-                source: source,
-                accountID: accountID,
-                bookingDate: bookingDate,
-                amount: imported.amount,
-                merchantOrDescription: imported.rawMerchantName ?? imported.rawDescription ?? "",
-                balanceAfter: imported.balanceAfter,
-                occurrence: occurrence
-            )
-
-            var draft = Self.makeTransaction(
-                from: imported,
-                source: source,
-                accountID: accountID,
-                fingerprint: fingerprint
-            )
+        var drafts = importedTransactions.map { imported in
+            var draft = Self.makeTransaction(from: imported, source: source, accountID: accountID, fingerprint: nil)
             normalizeAndCategorize(
                 &draft,
                 rawDescriptor: imported.rawMerchantName ?? imported.rawDescription ?? imported.merchantDisplayName,
@@ -411,78 +365,43 @@ struct ImportPipeline: Sendable {
                 counterpartyLabel: imported.counterpartyLabel,
                 assignableCategoryIDs: assignableCategoryIDs
             )
+            return draft
+        }
+        // Vom Abruf stornierte Vormerkungen bleiben Ziel einer späteren Buchung.
+        let assignment = BankRowAssignment(
+            rows: importedTransactions,
+            drafts: drafts,
+            stored: existing,
+            source: source,
+            accountID: accountID,
+            revivesCancelled: tracksPending
+        )
+        for index in drafts.indices {
+            drafts[index].sourceFingerprint = assignment.fingerprints[index]
+            var draft = drafts[index]
 
-            if let exact = existingByFingerprint[fingerprint] {
-                let isFirstReport = reportedExistingIDs.insert(exact.id).inserted
-                let booksPending = exact.status == .pending && imported.status != .pending
-                // Die Bank meldet eine vom Abruf stornierte Vormerkung wieder.
-                let revivesCancelled = tracksPending && exact.status == .cancelled
-                if isFirstReport, booksPending || revivesCancelled {
-                    mutations.append(.update(of: exact))
-                    updates.append(Self.merged(target: exact, with: draft))
-                    availableCandidates.removeAll { $0.id == exact.id }
+            switch assignment.targets[index] {
+            case .new:
+                break
+            case .repeated:
+                duplicateCount += 1
+                continue
+            case .stored(let stored, let hasSameID):
+                let books = stored.status == .pending && draft.status != .pending
+                // Die Bank meldet oder bucht eine vom Abruf stornierte
+                // Vormerkung doch noch.
+                let revives = tracksPending && stored.status == .cancelled
+                if books || revives, stored.amount.isNegative == draft.amount.isNegative {
+                    // Mit derselben Bank-Kennung gilt der gebuchte Betrag
+                    // (Trinkgeld, Tankstelle, Fremdwährung), auch wenn er abweicht.
+                    mutations.append(.update(of: stored))
+                    updates.append(hasSameID ? Self.booked(target: stored, with: draft) : Self.merged(target: stored, with: draft))
+                } else if hasSameID, let refreshed = Self.refreshedCounterparty(target: stored, with: draft) {
+                    mutations.append(.update(of: stored))
+                    updates.append(refreshed)
                 } else {
                     duplicateCount += 1
                 }
-                continue
-            }
-
-            if let externalID = imported.externalID {
-                let key = ExternalTransactionKey(
-                    accountID: accountID,
-                    source: source,
-                    currency: imported.amount.currency,
-                    externalID: externalID
-                )
-                if existingByExternalKey[key] != nil || !seenExternalKeys.insert(key).inserted {
-                    let storedWithSameID = existingByExternalKey[key]
-                    let isFirstReport = storedWithSameID.map { reportedExistingIDs.insert($0.id).inserted } ?? false
-                    if let stored = storedWithSameID, isFirstReport, draft.status != .pending,
-                       stored.status == .pending || (tracksPending && stored.status == .cancelled),
-                       stored.amount.isNegative == draft.amount.isNegative {
-                        // Dieselbe Bank-Kennung, jetzt gebucht: Die Vormerkung
-                        // wird zur Buchung und übernimmt deren Betrag (Trinkgeld,
-                        // Tankstelle, Fremdwährung), auch wenn er abweicht.
-                        mutations.append(.update(of: stored))
-                        let booked = Self.booked(target: stored, with: draft)
-                        updates.append(booked)
-                        existingByExternalKey[key] = booked
-                        availableCandidates.removeAll { $0.id == stored.id }
-                    } else if let target = reconciler.findTarget(
-                        for: draft,
-                        among: availableCandidates,
-                        includingCancelled: tracksPending
-                    ) {
-                        reportedExistingIDs.insert(target.id)
-                        mutations.append(.update(of: target))
-                        updates.append(Self.merged(target: target, with: draft))
-                        availableCandidates.removeAll { $0.id == target.id }
-                    } else if let existingTransaction = existingByExternalKey[key],
-                              let refreshed = Self.refreshedCounterparty(target: existingTransaction, with: draft) {
-                        mutations.append(.update(of: existingTransaction))
-                        updates.append(refreshed)
-                        existingByExternalKey[key] = refreshed
-                    } else {
-                        duplicateCount += 1
-                    }
-                    continue
-                }
-            }
-
-            if !seenFingerprints.insert(fingerprint).inserted {
-                duplicateCount += 1
-                continue
-            }
-
-            if let target = reconciler.findTarget(
-                for: draft,
-                among: availableCandidates,
-                includingCancelled: tracksPending
-            ) {
-                reportedExistingIDs.insert(target.id)
-                mutations.append(.update(of: target))
-                updates.append(Self.merged(target: target, with: draft))
-                availableCandidates.removeAll { $0.id == target.id }
                 continue
             }
 
@@ -517,7 +436,7 @@ struct ImportPipeline: Sendable {
         if let pendingCompleteSince {
             let now = Date()
             for stale in existing where stale.status == .pending
-                && !reportedExistingIDs.contains(stale.id)
+                && !assignment.claimedIDs.contains(stale.id)
                 && stale.displayDate >= pendingCompleteSince {
                 mutations.append(.update(of: stale))
                 var cancelled = stale
@@ -667,7 +586,7 @@ struct ImportPipeline: Sendable {
         }
         let cardMatcher = CardStatementMatcher(candidates: crossSourceCandidates)
 
-        var occurrencesByBaseFingerprint: [String: Int] = [:]
+        var fingerprints = RowFingerprints(source: source, accountID: accountID)
         for (rowOffset, imported) in importedTransactions.enumerated() {
             if rowOffset.isMultiple(of: 256) {
                 try Task.checkCancellation()
@@ -681,15 +600,6 @@ struct ImportPipeline: Sendable {
             // keine Buchung, auch wenn sie in diesem Auszug nur einmal vorkommt.
             // Für die Detailansicht die Referenz dennoch unverändert erhalten.
             let transactionID = parseResult.hasStableTransactionIDs ? imported.externalID : nil
-            let bookingDate = imported.bookedAt ?? imported.authorizedAt
-            let baseFingerprint = TransactionFingerprinter.fingerprint(
-                source: source,
-                accountID: accountID,
-                bookingDate: bookingDate,
-                amount: imported.amount,
-                merchantOrDescription: imported.rawMerchantName ?? imported.rawDescription ?? "",
-                balanceAfter: imported.balanceAfter
-            )
             let externalKey = transactionID.map {
                 ExternalTransactionKey(accountID: accountID, source: source, currency: imported.amount.currency, externalID: $0)
             }
@@ -701,21 +611,12 @@ struct ImportPipeline: Sendable {
             }
             // Zwei gleich teure Käufe am selben Tag können in getrennten
             // Dateien stehen. Unterschiedliche Kennungen belegen zwei Käufe.
-            var occurrence = occurrencesByBaseFingerprint[baseFingerprint] ?? 0
-            var fingerprint: String
-            repeat {
-                occurrence += 1
-                fingerprint = occurrence == 1 ? baseFingerprint : TransactionFingerprinter.fingerprint(
-                    source: source, accountID: accountID, bookingDate: bookingDate, amount: imported.amount,
-                    merchantOrDescription: imported.rawMerchantName ?? imported.rawDescription ?? "",
-                    balanceAfter: imported.balanceAfter, occurrence: occurrence
-                )
-                guard let other = existingByFingerprint[fingerprint] else { break }
-                if let id = transactionID, let otherID = other.externalID, otherID != id { continue }
-                if let card = imported.cardEnding, let prior = CardStatementMatcher.ending(other), card != prior { continue }
-                break
-            } while true
-            occurrencesByBaseFingerprint[baseFingerprint] = occurrence
+            let fingerprint = fingerprints.next(for: imported) { candidate in
+                guard let other = existingByFingerprint[candidate] else { return false }
+                if let id = transactionID, let otherID = other.externalID, otherID != id { return true }
+                if let card = imported.cardEnding, let prior = CardStatementMatcher.ending(other), card != prior { return true }
+                return false
+            }
 
             if var corrected = replay?.dateCorrections[rowOffset] {
                 if let collision = existingByFingerprint[fingerprint], collision.id != corrected.id {
@@ -1181,7 +1082,7 @@ struct ImportPipeline: Sendable {
         from imported: ImportedTransaction,
         source: TransactionSource,
         accountID: UUID,
-        fingerprint: String
+        fingerprint: String?
     ) -> Transaction {
         let now = Date()
         return Transaction(

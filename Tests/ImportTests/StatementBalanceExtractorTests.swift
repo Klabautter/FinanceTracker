@@ -25,6 +25,17 @@ struct StatementBalanceExtractorTests {
         #expect(balance.source == .file)
     }
 
+    @Test("Soll-Kennzeichen hinter dem Stand macht ihn negativ", arguments: [
+        ("1.234,56 S", "-1234.56"), ("1.234,56 EUR S", "-1234.56"), ("1.234,56 Soll", "-1234.56"), ("1,234.56 DR", "-1234.56"),
+        ("1.234,56 H", "1234.56"), ("1.234,56 EUR", "1234.56"), ("1.234,56 Stand heute", "1234.56")
+    ])
+    func debitMarker(raw: String, expected: String) {
+        let balance = StatementBalanceExtractor.closingBalance(
+            in: ["Neuer Saldo per 30.09.2026 \(raw)"], currency: .eur, calendar: calendar
+        )
+        #expect(balance?.amount == Money(amount: Decimal(string: expected)!, currency: .eur))
+    }
+
     @Test("Ungruppierte große Beträge, ISO-Code und Vorzeichen bleiben im Saldo erhalten")
     func highBalances() {
         func amount(_ raw: String) -> Money? {

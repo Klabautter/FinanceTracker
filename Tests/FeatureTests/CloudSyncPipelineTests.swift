@@ -44,19 +44,30 @@ actor InMemoryCloudRelay {
         }
     }
 
-    func fetch(excluding alreadySeen: inout [SyncRecordID: Int]) -> CloudSyncFetchResult {
+    /// Liefert alles, was dieses Gerät noch nicht abgeholt hat, wie CloudKit
+    /// auch die eigenen Uploads und Löschungen.
+    /// - Parameters:
+    ///   - delivered: Stand des Abholens (Server-Change-Token).
+    ///   - alreadySeen: bekannte Change-Tags für die Konflikterkennung beim
+    ///     Hochladen; der eigene Upload setzt nur diese.
+    func fetch(
+        excluding delivered: inout [SyncRecordID: Int],
+        alreadySeen: inout [SyncRecordID: Int]
+    ) -> CloudSyncFetchResult {
         var saves: [EncryptedSyncRecord] = []
         var deletions: [SyncRecordID] = []
 
         for (id, record) in records {
-            if alreadySeen[id] != versions[id] {
+            if delivered[id] != versions[id] {
                 saves.append(record)
+                delivered[id] = versions[id]
                 alreadySeen[id] = versions[id]
             }
         }
         for id in tombstones {
-            if alreadySeen[id] != versions[id] {
+            if delivered[id] != versions[id] {
                 deletions.append(id)
+                delivered[id] = versions[id]
                 alreadySeen[id] = versions[id]
             }
         }
@@ -106,18 +117,19 @@ actor RelayDeviceTransport: CloudSyncTransporting {
     private let stateStore: SyncStateStore?
     private var availability: CloudSyncAvailability
     private var seenByDevice: [SyncRecordID: Int] = [:]
-    private var seenBeforeFetch: [SyncRecordID: Int] = [:]
+    private var delivered: [SyncRecordID: Int] = [:]
+    private var beforeFetch: (seen: [SyncRecordID: Int], delivered: [SyncRecordID: Int]) = ([:], [:])
     private var resetsOnPush = 0
     private(set) var confirmed = 0
     private(set) var discarded = 0
 
     func confirmFetchedChanges(complete: Bool) {
-        if complete { confirmed += 1 } else { seenByDevice = seenBeforeFetch }
+        if complete { confirmed += 1 } else { (seenByDevice, delivered) = beforeFetch }
     }
 
     func discardFetchedChanges() {
         discarded += 1
-        seenByDevice = seenBeforeFetch
+        (seenByDevice, delivered) = beforeFetch
     }
 
     /// Der nächste Push findet den entfernten Bestand gelöscht vor.
@@ -134,10 +146,10 @@ actor RelayDeviceTransport: CloudSyncTransporting {
     }
 
     func fetchChanges() async throws -> CloudSyncFetchResult {
-        var seen = seenByDevice
-        seenBeforeFetch = seen
-        let result = await relay.fetch(excluding: &seen)
-        seenByDevice = seen
+        beforeFetch = (seenByDevice, delivered)
+        var (seen, fetched) = beforeFetch
+        let result = await relay.fetch(excluding: &fetched, alreadySeen: &seen)
+        (seenByDevice, delivered) = (seen, fetched)
         return result
     }
 
@@ -146,7 +158,7 @@ actor RelayDeviceTransport: CloudSyncTransporting {
             resetsOnPush -= 1
             await relay.removeAll()
             try await stateStore?.reset()
-            seenBeforeFetch = [:]
+            beforeFetch = ([:], [:])
             throw CloudSyncRemoteStoreReset()
         }
         var seen = seenByDevice
@@ -629,6 +641,68 @@ struct CloudSyncPipelineTests {
         #expect(coordinator.status == .disabled)
     }
 
+    @Test("Hauptkategorie samt Unterkategorie gelöscht: Das andere Gerät zieht nach", arguments: [true, false])
+    func deletedParentAndChildCategory(parentSortsLast: Bool) async throws {
+        let relay = InMemoryCloudRelay()
+        let keyStore = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: keyStore)
+        let iphone = try makeDevice(relay: relay, keyStore: keyStore)
+        defer { [mac, iphone].forEach { try? FileManager.default.removeItem(at: $0.attachmentsDir) } }
+        // Die Reihenfolge der Löschungen folgt der Kennung, nicht der Hierarchie.
+        let low = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+        let high = UUID(uuidString: "F0000000-0000-4000-8000-000000000001")!
+        let parent = Category(id: parentSortsLast ? high : low, name: "Freizeit", systemIconName: "tag")
+        let child = Category(id: parentSortsLast ? low : high, name: "Kino", systemIconName: "tag", parentID: parent.id)
+        try await mac.dependencies.categoryRepository.upsert([parent, child])
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        try await mac.dependencies.categoryRepository.delete(id: child.id, reassignTo: nil)
+        try await mac.dependencies.categoryRepository.delete(id: parent.id, reassignTo: nil)
+        _ = try await mac.engine.synchronize()
+        _ = try await iphone.engine.synchronize()
+
+        #expect(try await iphone.dependencies.categoryRepository.categories().isEmpty)
+    }
+
+    @Test("Der eigene Upload holt eine gelöschte Notiz nicht zurück")
+    func echoedUploadDoesNotReviveDeletedNote() async throws {
+        let mac = try makeDevice(relay: InMemoryCloudRelay(), keyStore: InMemorySyncKeyStore())
+        defer { try? FileManager.default.removeItem(at: mac.attachmentsDir) }
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let booking = Transaction(accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(), rawDescription: "Kaffee")
+        try await mac.dependencies.accountRepository.upsert([account])
+        try await mac.dependencies.transactionRepository.upsert([booking])
+        try await mac.dependencies.transactionAnnotationRepository.upsert([
+            TransactionAnnotation(transactionID: booking.id, note: "weg damit")
+        ])
+        _ = try await mac.engine.synchronize()
+
+        try await mac.dependencies.transactionAnnotationRepository.delete(transactionID: booking.id)
+        _ = try await mac.engine.synchronize()
+
+        #expect(try await mac.dependencies.transactionAnnotationRepository.annotation(transactionID: booking.id) == nil)
+    }
+
+    @Test("Neues Gerät ohne Schlüssel legt keinen zweiten an, solange in iCloud Daten liegen")
+    func newDeviceWaitsForKey() async throws {
+        let relay = InMemoryCloudRelay()
+        let macKey = InMemorySyncKeyStore()
+        let phoneKey = InMemorySyncKeyStore()
+        let mac = try makeDevice(relay: relay, keyStore: macKey)
+        let iphone = try makeDevice(relay: relay, keyStore: phoneKey)
+        defer { [mac, iphone].forEach { try? FileManager.default.removeItem(at: $0.attachmentsDir) } }
+        try await mac.dependencies.accountRepository.upsert([Account(name: "Giro", type: .checking, currency: .eur, source: .manual)])
+        try await iphone.dependencies.accountRepository.upsert([Account(name: "Bar", type: .cash, currency: .eur, source: .manual)])
+        _ = try await mac.engine.synchronize()
+        let before = await relay.recordIDs
+
+        await #expect(throws: SyncKeyStoreError.notYetReceived) { try await iphone.engine.synchronize() }
+        #expect(try phoneKey.readMasterKey() == nil)
+        #expect(await relay.recordIDs == before)
+    }
+
     @Test("Unlesbare iCloud-Datensätze blockieren den Abgleich nicht und werden gemeldet")
     func unreadableRemoteRecordsAreReportedWithoutBlockingSync() async throws {
         let store = try SwiftDataStore(inMemory: true)
@@ -638,6 +712,8 @@ struct CloudSyncPipelineTests {
         defer { try? FileManager.default.removeItem(at: attachmentsDir) }
         let stateStore = SyncStateStore.inMemory()
         let keyStore = InMemorySyncKeyStore()
+        // Der Schlüssel ist da; ohne ihn legt das Gerät keinen neuen an.
+        _ = try keyStore.loadOrCreateMasterKey()
         let transport = UnreadableRecordsTransport()
         let coordinator = CloudSyncCoordinator(stateStore: stateStore, keyStore: keyStore, transport: transport)
         let dependencies = AppDependencies.make(

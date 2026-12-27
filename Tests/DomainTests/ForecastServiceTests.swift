@@ -56,6 +56,18 @@ struct ForecastServiceTests {
         )
     }
 
+    @Test("Am Vortag des Monats abgebuchte Miete wird im neuen Monat nicht noch einmal abgezogen")
+    func rentPaidOnLastDayOfPreviousMonth() {
+        let previousDay = calendar.date(from: DateComponents(year: 2026, month: 2, day: 28, hour: 9))!
+        let snapshot = service.forecast(
+            period: period,
+            transactions: [expenseTxn(900, merchant: "MIETE", bookedAt: previousDay)],
+            commitments: [commitment(name: "Miete", amount: 900, nextExpected: period.start)],
+            baseCurrency: .eur, calendar: calendar, now: now
+        )
+        #expect(snapshot.openFixedCosts == 0)
+    }
+
     private func commitment(
         name: String,
         direction: RecurringCommitment.Direction = .expense,

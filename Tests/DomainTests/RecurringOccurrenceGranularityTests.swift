@@ -233,6 +233,35 @@ struct RecurringOccurrenceGranularityTests {
         ])
     }
 
+    @Test("Miete am letzten Tag des Vormonats: Der Erste ist bezahlt, der nächste Termin ist der Erste danach")
+    func rentPaidBeforeMonthStarts() {
+        let rent = commitment(name: "Miete", cadence: .monthly, amount: 900, nextExpected: date(2026, 9, 1))
+        let history = [payment(on: date(2026, 11, 2), merchant: "Miete", amount: 900),
+                       payment(on: date(2026, 11, 30), merchant: "Miete", amount: 900)]
+        let resolver = RecurringOccurrenceResolver()
+
+        let december = resolver.resolveOccurrences(
+            commitment: rent, explicitOccurrences: [], allTransactions: history,
+            period: monthInterval(year: 2026, month: 12), calendar: calendar, latestPaymentDate: date(2026, 11, 30)
+        )
+        #expect(december.scheduled.map(\.scheduledDate) == [date(2026, 12, 1)])
+        #expect(december.openAmount == 0)
+
+        let open = resolver.openOccurrences(
+            commitment: rent, explicitOccurrences: [], allTransactions: history, now: date(2026, 12, 3),
+            end: date(2027, 1, 15), calendar: calendar, latestPaymentDate: date(2026, 11, 30)
+        )
+        #expect(open.map(\.scheduledDate) == [date(2027, 1, 1)])
+
+        // Eine Zahlung zur Monatsmitte ist keine vorgezogene Dezembermiete.
+        let unpaid = resolver.resolveOccurrences(
+            commitment: rent, explicitOccurrences: [],
+            allTransactions: [payment(on: date(2026, 11, 20), merchant: "Miete", amount: 900)],
+            period: monthInterval(year: 2026, month: 12), calendar: calendar
+        )
+        #expect(unpaid.openAmount == 900)
+    }
+
     @Test("Explizite vorzeitige Zahlung kurz vor Zeitraumbeginn bezahlt den nahen Termin")
     func explicitEarlyPaymentAcrossPeriodBoundaryPays() {
         let c = commitment(cadence: .monthly, amount: 50, nextExpected: date(2026, 11, 1))

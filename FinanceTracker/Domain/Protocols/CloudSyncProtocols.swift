@@ -3,6 +3,8 @@ import Foundation
 enum SyncKeyStoreError: LocalizedError, Equatable, Sendable {
     case keychainUnavailable(Int32)
     case invalidStoredKey
+    /// In iCloud liegen Daten, ihr Schlüssel ist hier noch nicht angekommen.
+    case notYetReceived
 
     var errorDescription: String? {
         switch self {
@@ -10,6 +12,8 @@ enum SyncKeyStoreError: LocalizedError, Equatable, Sendable {
             String(localized: "Der iCloud-Schlüsselbund ist derzeit nicht erreichbar (Fehler \(status)).")
         case .invalidStoredKey:
             String(localized: "Der gespeicherte Sync-Schlüssel im Schlüsselbund ist beschädigt.")
+        case .notYetReceived:
+            String(localized: "In iCloud liegen schon Daten, aber der Schlüssel dafür ist auf diesem Gerät noch nicht angekommen. Aktiviere den iCloud-Schlüsselbund auf beiden Geräten und versuche es in ein paar Minuten erneut.")
         }
     }
 }

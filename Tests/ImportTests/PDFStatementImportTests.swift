@@ -211,6 +211,27 @@ struct PDFStatementImportTests {
         ]])
     }
 
+    @Test("„Übertrag“ mit Text ist eine Buchung, „Zinsen für“ unter einer Buchung beendet die Tabelle nicht")
+    func transferRowsAreNoCarryOver() throws {
+        typealias Word = PDFStatementConverter.Word
+        func line(_ y: Double, _ cells: (x: Double, text: String)...) -> [Word] {
+            cells.map { Word(text: $0.text, minX: $0.x, maxX: $0.x + Double($0.text.count) * 5, midY: y, height: 8) }
+        }
+        let page = [
+            line(100, (50, "Datum"), (130, "Beschreibung"), (450, "Betrag")),
+            line(120, (50, "02.09.2026"), (130, "Übertrag Sparkonto"), (450, "-200,00")),
+            line(140, (50, "03.09.2026"), (130, "Gutschrift"), (450, "3,10")),
+            line(152, (130, "Zinsen für das 3. Quartal")),
+            line(172, (50, "04.09.2026"), (130, "Bäckerei"), (450, "-4,50")),
+            line(192, (50, "04.09.2026"), (130, "Übertrag auf Blatt 2"), (450, "-201,40"))
+        ].flatMap { $0 }
+
+        let csv = try PDFStatementConverter.csvText(fromPages: [page])
+        #expect(csv.contains("Sparkonto"))
+        #expect(csv.contains("Bäckerei"))
+        #expect(!csv.contains("Blatt 2"))
+    }
+
     private func makePipeline(
         account: Account, baseCurrency: CurrencyCode = .eur
     ) async throws -> (AppDependencies, ImportPipeline) {

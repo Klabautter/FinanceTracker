@@ -270,6 +270,10 @@ struct SyncRecordMapper: Sendable {
     ) -> Bool {
         guard let local else { return true }
         if local.contentHash == remoteHash { return false }
+        // Entfernt seit dem letzten Sync unverändert (etwa der eigene Upload):
+        // Die Änderung hier gilt, auch mit älterem Zeitstempel wie nach dem
+        // Wiederherstellen eines Backups.
+        if remoteHash == lastSyncedHash { return false }
         // Lokaler Stand wurde seit dem letzten Sync gar nicht verändert: Remote gewinnt immer.
         if let lastSyncedHash, local.contentHash == lastSyncedHash { return true }
         // Beide Seiten wurden verändert: neuerer Zeitstempel gewinnt; bei Gleichstand
@@ -408,10 +412,19 @@ struct SyncRecordMapper: Sendable {
         try await dependencies.budgetRepository.mergeRemoteAmountHistory(entry, remoteContentWins: remoteContentWins)
     }
 
+    /// Buchung, zu der ein Datensatz gehört (`belongsToTransaction`).
+    static func transactionID(of decrypted: DecryptedRecord) -> UUID? {
+        struct Reference: Decodable { let transactionID: UUID }
+        // Splits sind eine Liste, ihr Schlüssel ist die Buchung.
+        guard decrypted.envelope.entityKind != .splitLine else { return UUID(uuidString: decrypted.envelope.entityKey) }
+        return (try? makeDecoder().decode(Reference.self, from: decrypted.envelope.payload))?.transactionID
+    }
+
     /// Wendet eine entfernte Löschung an.
     /// - Returns: `true`, wenn lokal etwas entfernt wurde; `false`, wenn der
-    ///   Datensatz bewusst bleibt (Händler mit lokalen Verweisen). Der Engine
-    ///   lädt ihn dann erneut hoch, sodass beide Geräte wieder gleich sind.
+    ///   Datensatz bewusst bleibt (Händler mit lokalen Verweisen, Kategorie
+    ///   mit Unterkategorien). Der Engine lädt ihn dann erneut hoch, sodass
+    ///   beide Geräte wieder gleich sind.
     @discardableResult
     func applyDeletion(recordID: SyncRecordID) async throws -> Bool {
         switch recordID.entityKind {
@@ -421,7 +434,8 @@ struct SyncRecordMapper: Sendable {
                 id: id, dependencies: dependencies, baseDirectory: attachmentsDirectoryURL
             )
         case .category:
-            guard let id = UUID(uuidString: recordID.entityKey) else { return false }
+            guard let id = UUID(uuidString: recordID.entityKey),
+                  try await !dependencies.categoryRepository.categories().contains(where: { $0.parentID == id }) else { return false }
             try await dependencies.categoryRepository.delete(id: id, reassignTo: nil)
         case .merchant:
             guard let id = UUID(uuidString: recordID.entityKey) else { return false }

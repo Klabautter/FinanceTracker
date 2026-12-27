@@ -478,7 +478,7 @@ struct BankSyncCoordinatorTests {
         let fresh = connection(session: "fresh", name: "Frisch", lastSyncHoursAgo: 0.5)
         let expired = connection(session: "expired", name: "Abgelaufen", consentExpiresInDays: -1, createdOffset: 1)
 
-        let providers = dependencies.bankSyncCoordinator.prefetchingProviders(
+        let providers = await dependencies.bankSyncCoordinator.prefetchingProviders(
             for: [fresh, expired], trigger: .automatic, dependencies: dependencies, now: Date()
         )
 

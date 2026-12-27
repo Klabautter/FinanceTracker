@@ -23,6 +23,14 @@ struct MerchantNormalizerTests {
         #expect(try #require(normalizer.canonicalDisplayName(from: "dm drogerie 123")) == "dm")
     }
 
+    @Test("Uber Eats ist Essen, keine Fahrt, auch wenn Uber schon bekannt ist")
+    func uberEats() {
+        #expect(normalizer.canonicalDisplayName(from: "UBER *EATS HELP.UBER.COM") == "Uber Eats")
+        let known = MerchantKeyIndex([Merchant(displayName: "Uber", aliases: [])])
+        #expect(normalizer.resolve(rawDescriptor: "UBER *EATS", index: known).displayName == "Uber Eats")
+        #expect(normalizer.resolve(rawDescriptor: "UBER *TRIP", index: known).displayName == "Uber")
+    }
+
     @Test("Kurze Händlernamen matchen keine längeren Wort-Tokens")
     func tokenBoundaries() throws {
         #expect(try #require(normalizer.canonicalDisplayName(from: "SPARKASSE MUENCHEN")) != "SPAR")

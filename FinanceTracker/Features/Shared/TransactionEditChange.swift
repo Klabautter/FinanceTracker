@@ -8,7 +8,8 @@ import Foundation
 /// Rückgängig und Wiederholen lesen den gespeicherten Stand neu und setzen
 /// nur Felder, die noch den geschriebenen Wert tragen. Eine spätere Änderung
 /// an anderer Stelle (Bankabruf, Bearbeiten-Formular, Regelverwaltung)
-/// bleibt dadurch erhalten.
+/// bleibt dadurch erhalten. Inzwischen gelöschte Kategorien und Tags kommen
+/// nicht zurück: Der Verweis ginge ins Leere.
 struct TransactionEditChange: Sendable {
     struct CategoryChange: Sendable {
         let transactionID: Transaction.ID
@@ -30,7 +31,7 @@ struct TransactionEditChange: Sendable {
         let updated: CategoryRule
     }
 
-    typealias Dependencies = any HasRuleRepository & HasTransactionAnnotationRepository & HasTransactionRepository
+    typealias Dependencies = any HasCategoryRepository & HasRuleRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionRepository
 
     private(set) var categories: [CategoryChange] = []
     private(set) var annotations: [AnnotationChange] = []
@@ -172,7 +173,8 @@ struct TransactionEditChange: Sendable {
             if let previous = change.previous {
                 guard let current = stored[change.updated.id] else { continue }
                 stored[current.id] = try await move(current, from: previous, to: change.updated, using: dependencies)
-            } else if stored[change.updated.id] == nil {
+            } else if stored[change.updated.id] == nil,
+                      try await Self.categoryIDs(using: dependencies).contains(change.updated.categoryID) {
                 try await dependencies.ruleRepository.upsert([change.updated])
                 stored[change.updated.id] = change.updated
             }
@@ -193,6 +195,11 @@ struct TransactionEditChange: Sendable {
         to target: CategoryRule,
         using dependencies: Dependencies
     ) async throws -> CategoryRule {
+        var target = target
+        if target.categoryID != current.categoryID,
+           try await !Self.categoryIDs(using: dependencies).contains(target.categoryID) {
+            target.categoryID = written.categoryID
+        }
         var rule = current
         Self.move(\.priority, of: &rule, from: written, to: target)
         Self.move(\.condition, of: &rule, from: written, to: target)
@@ -214,12 +221,15 @@ struct TransactionEditChange: Sendable {
         )
         var storedAnnotations = try await Self.annotationsByTransactionID(ids, using: dependencies)
         let now = Date()
+        let categoryIDs = categories.isEmpty ? [] : try await Self.categoryIDs(using: dependencies)
+        let tagIDs = annotations.isEmpty ? [] : Set(try await dependencies.tagRepository.tags().map(\.id))
 
         var changedRowIDs: Set<Transaction.ID> = []
         for change in isUndo ? categories.reversed() : categories {
             let written = isUndo ? change.updated : change.previous
             let target = isUndo ? change.previous : change.updated
-            guard var row = rows[change.transactionID], row.categoryID == written else { continue }
+            guard var row = rows[change.transactionID], row.categoryID == written,
+                  target.map(categoryIDs.contains) ?? true else { continue }
             row.categoryID = target
             row.updatedAt = now
             rows[row.id] = row
@@ -239,6 +249,9 @@ struct TransactionEditChange: Sendable {
                 from: isUndo ? change.updated : change.previous,
                 to: isUndo ? change.previous : change.updated
             )
+            if let ids = annotation.tagIDs, !tagIDs.isSuperset(of: ids) {
+                annotation.tagIDs = ids.filter(tagIDs.contains)
+            }
             guard annotation != current else { continue }
             annotation.updatedAt = now
             storedAnnotations[id] = annotation
@@ -259,6 +272,10 @@ struct TransactionEditChange: Sendable {
         for id in obsoleteAnnotationIDs {
             try await dependencies.transactionAnnotationRepository.delete(transactionID: id)
         }
+    }
+
+    private static func categoryIDs(using dependencies: Dependencies) async throws -> Set<Category.ID> {
+        Set(try await dependencies.categoryRepository.categories().map(\.id))
     }
 
     private static func annotationsByTransactionID(

@@ -72,11 +72,13 @@ enum FinanceQuestionParser {
         }
 
         // Kategorien: Name oder Wortstamm (erste fünf Buchstaben) im Text.
+        // „Geld“ steht in jeder zweiten Frage und meint nicht „Geldanlage“.
+        let stemWords = words.subtracting(["geld", "money"])
         for category in categories {
             let key = normalize(category.name)
             guard key.count >= 3 else { continue }
             let stem = String(key.prefix(5))
-            if normalized.contains(key) || words.contains(where: { $0.count >= 4 && ($0.hasPrefix(stem) || stem.hasPrefix($0)) && key.count >= 4 }) {
+            if normalized.contains(key) || stemWords.contains(where: { $0.count >= 4 && ($0.hasPrefix(stem) || stem.hasPrefix($0)) && key.count >= 4 }) {
                 question.categoryIDs.insert(category.id)
                 question.categoryNames.append(category.name)
             }

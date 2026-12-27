@@ -49,9 +49,9 @@ enum StatementBalanceExtractor {
         pattern: #"\b(\d{1,2})\.?\s+([A-Za-zÄäÖöÜü]{3,9})\.?\s+(\d{4})\b"#
     )
     /// Betrag mit zwei Nachkommastellen, optional mit Tausendertrennern
-    /// und Vorzeichen davor oder dahinter („2.415,65-").
+    /// und Vorzeichen davor oder dahinter („2.415,65-", „1.234,56 S").
     private static let amountRegex = try! NSRegularExpression(
-        pattern: #"(?<![\d.,'’])(?:\(\s*)?[+−-]?\s?[€$£]?\s?[+−-]?(?:\d{1,3}(?:[.,'’\p{Zs}]\d{3})+|\d+)[.,]\d{2}(?![\d.,'’])(?:\s?[+−-])?(?:\s?\))?"#
+        pattern: #"(?<![\d.,'’])(?:\(\s*)?[+−-]?\s?[€$£]?\s?[+−-]?(?:\d{1,3}(?:[.,'’\p{Zs}]\d{3})+|\d+)[.,]\d{2}(?![\d.,'’])(?:\s?[+−-])?(?:\s?\))?(?:\s?(?:[A-Z]{3}|[€$£])?\s?(?:SOLL|HABEN|Soll|Haben|DR|CR|[SHDC])(?![\p{L}\d]))?"#
     )
 
     private static let openingKeywords = [

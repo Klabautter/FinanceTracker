@@ -98,11 +98,7 @@ struct IOSPlanView: View {
                 // Lädt nur bei neuem Datenstand oder neuem Kalendertag.
                 await dashboard.refreshPlanIfNeeded()
             }
-            .onReceive(
-                NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
-            ) { _ in
-                today = Calendar.current.startOfDay(for: Date())
-            }
+            .onCalendarDayChange { today = $0 }
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
                 case .calculation:

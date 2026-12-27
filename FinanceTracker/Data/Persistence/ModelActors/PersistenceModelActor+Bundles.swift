@@ -33,7 +33,8 @@ extension PersistenceModelActor {
     /// Legt gelöschte Buchungen wieder an. Buchungen, die es inzwischen
     /// wieder gibt (etwa über iCloud), bleiben, wie sie sind. Was zu einem
     /// inzwischen gelöschten Konto, Zahlungsplan oder einer gelöschten
-    /// Sammlung gehört, bleibt weg. Liefert die Buchungen, die es jetzt gibt.
+    /// Sammlung gehört, bleibt weg, ebenso Verweise auf gelöschte
+    /// Kategorien, Tags, Händler und Importe. Liefert die Buchungen, die es jetzt gibt.
     func restoreTransactions(from bundle: TransactionBundle) throws -> Set<UUID> {
         let ids = Set(bundle.transactions.map(\.id))
         let accountIDs = Set(try modelContext.fetch(FetchDescriptor<SDAccountEntity>()).map(\.id))
@@ -46,11 +47,28 @@ extension PersistenceModelActor {
             let collectionIDs = Set(try modelContext.fetch(FetchDescriptor<SDTransactionCollectionEntity>()).map(\.id))
             let commitmentIDs = Set(try modelContext.fetch(FetchDescriptor<SDRecurringCommitmentEntity>()).map(\.id))
 
+            let categoryIDs = Set(try modelContext.fetch(FetchDescriptor<SDCategoryEntity>()).map(\.id))
+            let tagIDs = Set(try modelContext.fetch(FetchDescriptor<SDTagEntity>()).map(\.id))
+            let merchantIDs = Set(try modelContext.fetch(FetchDescriptor<SDMerchantEntity>()).map(\.id))
+            let batchIDs = Set(try modelContext.fetch(FetchDescriptor<SDImportBatchEntity>()).map(\.id))
+
             try stageTransactions(
-                bundle.transactions.filter { missing.contains($0.id) },
-                annotations: bundle.annotations.filter { missing.contains($0.transactionID) }
+                bundle.transactions.filter { missing.contains($0.id) }.map { transaction in
+                    var restored = transaction
+                    restored.categoryID = transaction.categoryID.flatMap { categoryIDs.contains($0) ? $0 : nil }
+                    restored.merchantID = transaction.merchantID.flatMap { merchantIDs.contains($0) ? $0 : nil }
+                    restored.importBatchID = transaction.importBatchID.flatMap { batchIDs.contains($0) ? $0 : nil }
+                    restored.tagIDs = transaction.tagIDs?.filter(tagIDs.contains)
+                    return restored
+                },
+                annotations: bundle.annotations.filter { missing.contains($0.transactionID) }.map { annotation in
+                    var restored = annotation
+                    restored.tagIDs = annotation.tagIDs?.filter(tagIDs.contains)
+                    return restored
+                }
             )
-            for line in bundle.splitLines where missing.contains(line.parentTransactionID) {
+            for var line in bundle.splitLines where missing.contains(line.parentTransactionID) {
+                line.categoryID = line.categoryID.flatMap { categoryIDs.contains($0) ? $0 : nil }
                 modelContext.insert(SDTransactionSplitLineEntity(from: line))
             }
             for share in bundle.shares where missing.contains(share.transactionID) {

@@ -228,7 +228,7 @@ final class BankSyncCoordinator {
                 .sorted(by: { $0.createdAt < $1.createdAt })
             // Alle fälligen Banken gleichzeitig anfragen; verarbeitet und
             // gespeichert wird danach weiter eine Verbindung nach der anderen.
-            let prefetched = prefetchingProviders(for: connections, trigger: trigger, dependencies: dependencies, now: now)
+            let prefetched = await prefetchingProviders(for: connections, trigger: trigger, dependencies: dependencies, now: now)
             for connection in connections {
                 // Fenster geschlossen oder App beendet: nicht weiter abrufen.
                 if Task.isCancelled { break }
@@ -278,16 +278,23 @@ final class BankSyncCoordinator {
         trigger: BankSyncPolicy.Trigger,
         dependencies: Dependencies,
         now: Date
-    ) -> [UUID: any BankDataProvider] {
+    ) async -> [UUID: any BankDataProvider] {
         var providers: [UUID: any BankDataProvider] = [:]
         for connection in connections {
             guard let providerConnectionID = connection.providerConnectionID,
                   policy.decision(for: connection, trigger: trigger, automaticNotBefore: automaticNotBefore[connection.id], now: now) == .sync,
                   !(trigger == .automatic && rejectedConnectionIDs.contains(connection.id)) else { continue }
+            let start: Date?
+            do {
+                start = try await BankSyncService.fetchStart(for: connection, historyStart: nil, dependencies: dependencies)
+            } catch {
+                // Ohne Vorabruf: Der Abruf selbst liest erneut und meldet den Fehler.
+                continue
+            }
             providers[connection.id] = PrefetchingBankDataProvider(
                 base: dependencies.bankProviderFactory.makeBankDataProvider(for: connection),
                 providerConnectionID: providerConnectionID,
-                dateFrom: BankSyncService.fetchStart(for: connection, historyStart: nil)
+                dateFrom: start
             )
         }
         return providers

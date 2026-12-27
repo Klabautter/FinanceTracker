@@ -98,6 +98,78 @@ extension FinanceTrackerBackup {
     }
 }
 
+extension FinanceTrackerBackup {
+    /// Ohne Verweise auf Einträge, die es nicht mehr gibt (Kategorie gelöscht,
+    /// auf dem anderen Gerät entfernt). Ein einzelner solcher Verweis soll
+    /// nicht das ganze Backup verhindern. Bereinigt wird nur die Kopie: Im
+    /// Bestand kann der Eintrag bloß gerade unlesbar sein, und ein geleerter
+    /// Verweis ginge per iCloud auf alle Geräte.
+    ///
+    /// Buchungen ohne Konto bleiben stehen und fallen in der Prüfung auf:
+    /// Sie wegzulassen hieße, still Geldbeträge zu verlieren.
+    func removingDanglingReferences() -> FinanceTrackerBackup {
+        let transactionIDs = Set(transactions.map(\.id))
+        let categoryIDs = Set(categories.map(\.id))
+        let merchantIDs = Set(merchants.map(\.id))
+        let tagIDs = Set(tags.map(\.id))
+        let batchIDs = Set(importBatches.map(\.id))
+        let connectionIDs = Set(connections.map(\.id))
+        let budgetIDs = Set(budgets.map(\.id))
+        let commitmentIDs = Set(recurringCommitments.map(\.id))
+        let collectionIDs = Set(transactionCollections.map(\.id))
+
+        func known(_ id: UUID?, in ids: Set<UUID>) -> UUID? {
+            id.flatMap { ids.contains($0) ? $0 : nil }
+        }
+        func map<T>(_ rows: [T], _ change: (inout T) -> Void) -> [T] {
+            rows.map { row in
+                var row = row
+                change(&row)
+                return row
+            }
+        }
+
+        return FinanceTrackerBackup(
+            formatVersion: formatVersion,
+            exportedAt: exportedAt,
+            accounts: map(accounts) { $0.connectionID = known($0.connectionID, in: connectionIDs) },
+            transactions: map(transactions) {
+                $0.categoryID = known($0.categoryID, in: categoryIDs)
+                $0.merchantID = known($0.merchantID, in: merchantIDs)
+                $0.importBatchID = known($0.importBatchID, in: batchIDs)
+                $0.tagIDs = $0.tagIDs?.filter(tagIDs.contains)
+            },
+            annotations: map(annotations.filter { transactionIDs.contains($0.transactionID) }) {
+                $0.tagIDs = $0.tagIDs?.filter(tagIDs.contains)
+            },
+            transactionCollections: transactionCollections,
+            transactionCollectionOverrides: transactionCollectionOverrides.filter {
+                collectionIDs.contains($0.collectionID) && transactionIDs.contains($0.transactionID)
+            },
+            categories: map(categories) { $0.parentID = known($0.parentID, in: categoryIDs) },
+            merchants: merchants,
+            rules: rules.filter { categoryIDs.contains($0.categoryID) },
+            tags: tags,
+            budgets: map(budgets) {
+                $0.categoryIDs.formIntersection(categoryIDs)
+                $0.tagIDs.formIntersection(tagIDs)
+            },
+            budgetAmountHistory: budgetAmountHistory.filter { budgetIDs.contains($0.budgetID) },
+            recurringCommitments: map(recurringCommitments) { $0.categoryID = known($0.categoryID, in: categoryIDs) },
+            recurringOccurrences: recurringOccurrences.filter {
+                commitmentIDs.contains($0.commitmentID) && transactionIDs.contains($0.transactionID)
+            },
+            splitLines: map(splitLines.filter { transactionIDs.contains($0.parentTransactionID) }) {
+                $0.categoryID = known($0.categoryID, in: categoryIDs)
+            },
+            importBatches: importBatches,
+            sharedExpenseShares: sharedExpenseShares.filter { transactionIDs.contains($0.transactionID) },
+            attachments: attachments.filter { transactionIDs.contains($0.transactionID) },
+            connections: connections
+        )
+    }
+}
+
 struct BackupAttachmentFile: Sendable {
     let relativePath: String
     let data: Data
@@ -152,7 +224,7 @@ enum BackupService {
         async let attachmentsTask = dependencies.transactionAttachmentRepository.allAttachments()
         async let transactionsTask = dependencies.transactionRepository.transactions(matching: TransactionQuery())
 
-        let backup = FinanceTrackerBackup(
+        let stored = FinanceTrackerBackup(
             formatVersion: FinanceTrackerBackup.formatVersion,
             exportedAt: Date(),
             accounts: try await accountsTask,
@@ -181,10 +253,12 @@ enum BackupService {
                 return exported
             }
         )
+        guard validate else { return stored }
+        let backup = stored.removingDanglingReferences()
         // Dieselbe Prüfung wie beim Wiederherstellen: ein Backup, das sich
         // nicht wiederherstellen ließe, wird gar nicht erst geschrieben.
         do {
-            if validate { try BackupRestoreService.validate(backup) }
+            try BackupRestoreService.validate(backup)
         } catch {
             throw BackupExportError.notRestorable(reason: error.localizedDescription)
         }

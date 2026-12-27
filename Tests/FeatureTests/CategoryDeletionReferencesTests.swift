@@ -70,6 +70,27 @@ struct CategoryDeletionReferencesTests {
         ).categoryID
     }
 
+    @Test("⌘Z nach dem Löschen der Kategorie setzt keinen Verweis ins Leere")
+    func undoAfterDeletionKeepsReferencesValid() async throws {
+        let fixture = try await makeFixture { [$0.id, $1.id] }
+        let dependencies = fixture.dependencies
+        let row = try #require(try await dependencies.transactionRepository.transactions(matching: TransactionQuery())
+            .first { $0.categoryID == fixture.doomed.id })
+        let bundle = try await dependencies.transactionRepository.bundle(ids: [row.id])
+        let otherID = fixture.other.id
+        var change = TransactionEditChange()
+        try await change.write([row.id], category: { _ in otherID }, using: dependencies)
+        await fixture.model.delete(fixture.doomed, reassignTo: nil)
+
+        try await change.revert(using: dependencies)
+        #expect(try await dependencies.transactionRepository.transactions(ids: [row.id]).first?.categoryID == otherID)
+
+        try await dependencies.transactionRepository.deleteTransactions(ids: [row.id])
+        _ = try await dependencies.transactionRepository.restore(bundle)
+        #expect(try await dependencies.transactionRepository.transactions(ids: [row.id]).first?.categoryID == nil)
+        try BackupRestoreService.validate(try await BackupService.makeBackup(dependencies: dependencies, validate: false))
+    }
+
     @Test("Löschen ohne Ziel räumt Splits, Fixkosten und Budgets auf; das Backup bleibt wiederherstellbar")
     func deleteWithoutTargetClearsReferences() async throws {
         let fixture = try await makeFixture { [$0.id, $1.id] }

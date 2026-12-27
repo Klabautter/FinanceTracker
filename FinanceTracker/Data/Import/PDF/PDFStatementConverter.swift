@@ -411,7 +411,7 @@ enum PDFStatementConverter {
                         ["valuta", "wertstellung", "value date"].contains(CSVDetection.comparisonKey(line.map(\.text).joined(separator: " ")))
                 }
                 let stop = pageLines.first { line in
-                    line[0].midY > header.y + tol && line[0].midY < nextHeader && isSectionEnd(line)
+                    line[0].midY > header.y + tol && line[0].midY < nextHeader && isSectionEnd(line, header: header)
                 }?.first?.midY ?? .infinity
                 let end = min(nextHeader, stop - tol)
                 let body = pageWords.filter {
@@ -762,9 +762,25 @@ enum PDFStatementConverter {
         return min(a, b) >= 1 && min(a, b) <= 12 && max(a, b) <= 31
     }
 
+    /// Was in einer Summenzeile neben „Übertrag“ stehen darf.
+    private static let carryOverWords: Set<String> = [
+        "eur", "euro", "chf", "usd", "gbp", "s", "h", "d", "c", "dr", "cr", "soll", "haben",
+        "auf", "aus", "von", "vom", "zu", "zum", "seite", "blatt", "vorseite", "folgeseite", "nr",
+        "nachste", "nachstes", "neue", "neues", "letzte", "letztes", "vorherige", "vorheriges"
+    ]
+
     private static func isSummary(_ line: [Word]) -> Bool {
         var words = line
-        if let first = words.first, CSVDateParser.isDate(first.text) { words.removeFirst() }
+        if let first = words.first, CSVDateParser.isDate(first.text) {
+            words.removeFirst()
+            // „Übertrag Sparkonto“ mit Datum ist eine Umbuchung. Summenzeile
+            // ist „Übertrag“ nur, wenn sonst nichts als Betrag oder Seite folgt.
+            let tokens = CSVDetection.comparisonKey(words.map(\.text).joined(separator: " ")).split(separator: " ")
+            if let first = tokens.first, ["ubertrag", "gesamtbetrag"].contains(first),
+               tokens.dropFirst().contains(where: { $0.contains(where: \.isLetter) && !carryOverWords.contains(String($0)) }) {
+                return false
+            }
+        }
         let key = CSVDetection.comparisonKey(words.prefix(6).map(\.text).joined(separator: " "))
         return ["saldovortrag", "kontostand am", "kontostand in", "anfangssaldo", "endsaldo", "alter saldo", "neuer saldo",
                 "ubertrag", "seitenubertrag", "zwischensumme", "summe soll", "summe haben", "gesamtbetrag",
@@ -776,15 +792,22 @@ enum PDFStatementConverter {
         }
     }
 
-    private static func isSectionEnd(_ line: [Word]) -> Bool {
-        guard line.count < 22 else { return false }
+    private static func isSectionEnd(_ line: [Word], header: Header) -> Bool {
+        guard line.count < 22, let first = line.first else { return false }
         let key = CSVDetection.comparisonKey(line.prefix(5).map(\.text).joined(separator: " "))
-        return ["neuer saldo", "schluss saldo", "endsaldo", "closing balance", "ending balance",
-                "zinsabschluss", "abschluss fur zeitraum", "rechnungsabschluss", "zinsen fur",
-                "barmittelubersicht", "deposit insurance", "kontoabschluss", "filialnummer",
-                "hinweise zum kontoauszug", "summary by check number", "total deposits and"].contains {
-            key == $0 || key.hasPrefix($0 + " ")
+        func starts(with keywords: [String]) -> Bool {
+            keywords.contains { key == $0 || key.hasPrefix($0 + " ") }
         }
+        if starts(with: ["neuer saldo", "schluss saldo", "endsaldo", "closing balance", "ending balance",
+                         "barmittelubersicht", "deposit insurance", "filialnummer",
+                         "hinweise zum kontoauszug", "summary by check number", "total deposits and"]) { return true }
+        guard starts(with: ["zinsabschluss", "abschluss fur zeitraum", "rechnungsabschluss", "zinsen fur",
+                            "kontoabschluss"]) else { return false }
+        // Diese Wörter stehen auch im Text einer Buchung („Zinsen für das
+        // 3. Quartal“ unter der Zeile). Dessen Folgezeilen beginnen in der
+        // Textspalte, der Abschlussteil weiter links.
+        guard let column = columnIndex(for: first, in: header.columns), column > 0 else { return true }
+        return header.columns[column].name != header.mapping.descriptionColumn
     }
 
     /// Auch ein kaputter oder leerer Betrag bleibt als Datensatz erhalten,

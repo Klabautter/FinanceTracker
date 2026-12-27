@@ -62,6 +62,27 @@ struct BackupPackageTests {
         #expect(try await fresh.transactionRepository.transactions(matching: TransactionQuery()).map(\.id) == [transaction.id])
     }
 
+    @Test("Verweise ins Leere verhindern kein Backup und bleiben im Bestand unverändert")
+    func exportDropsDanglingReferences() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        let missing = UUID()
+        let booking = Transaction(accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+            amount: Money(amount: -5, currency: .eur), bookedAt: Date(), rawDescription: "Kaffee", categoryID: missing)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.transactionRepository.upsert([booking])
+        try await dependencies.transactionAnnotationRepository.upsert([
+            TransactionAnnotation(transactionID: UUID(), note: "Buchung fehlt")
+        ])
+
+        let backup = try await BackupService.makeBackup(dependencies: dependencies)
+
+        #expect(backup.transactions.map(\.id) == [booking.id])
+        #expect(backup.transactions.first?.categoryID == nil)
+        #expect(backup.annotations.isEmpty)
+        #expect(try await dependencies.transactionRepository.transactions(ids: [booking.id]).first?.categoryID == missing)
+    }
+
     @Test("Export schreibt kein Backup, das sich nicht wiederherstellen ließe")
     func exportRejectsUnrestorableBackup() async throws {
         let dependencies = try AppDependencies.inMemory()

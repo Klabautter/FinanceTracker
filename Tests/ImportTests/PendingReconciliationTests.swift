@@ -154,14 +154,54 @@ struct PendingReconciliationTests {
     @Test("Vormerkung vor dem abgerufenen Zeitraum bleibt unangetastet")
     func pendingOutsideFetchedWindowStays() async throws {
         let setup = try await makeSetup()
-        try await sync(setup, [remote(nil, "-40.00", daysAgo: 20, pending: true)])
+        try await sync(setup, [remote(nil, "-40.00", daysAgo: 120, pending: true)])
 
-        // Zweiter Abruf fragt nur die letzten sieben Tage ab: Über eine
-        // 20 Tage alte Vormerkung sagt die Antwort nichts aus.
+        // So weit zurück geben Banken nichts heraus: Über eine 120 Tage alte
+        // Vormerkung sagt die Antwort nichts aus.
         try await sync(setup, [remote("BOOK-2", "-5.00", daysAgo: 1, pending: false, merchant: "KIOSK")])
 
         let rows = try await stored(setup)
         #expect(rows.first { $0.amount.amount == -40 }?.status == .pending)
+    }
+
+    @Test("Alte Vormerkung: Der Abruf reicht bis zu ihr zurück und storniert sie, sobald sie weg ist")
+    func oldPendingIsStillChecked() async throws {
+        let setup = try await makeSetup()
+        let hold = remote("HOLD", "-250.00", daysAgo: 20, pending: true, merchant: "MIETWAGEN")
+        try await sync(setup, [hold])
+
+        try await sync(setup, [hold])
+        #expect(try await stored(setup).map(\.status) == [.pending])
+        let start = try #require(setup.provider.lastRequestedDateFrom ?? nil)
+        #expect(start < daysAgo(20))
+
+        try await sync(setup, [remote("FINAL", "-231.40", daysAgo: 1, pending: false, merchant: "MIETWAGEN")])
+        #expect(countedTotal(try await stored(setup)) == Decimal(string: "-231.40")!)
+        // Ohne offene Vormerkung gilt wieder der kurze Zeitraum.
+        try await sync(setup, [])
+        #expect(try #require(setup.provider.lastRequestedDateFrom ?? nil) > daysAgo(9))
+    }
+
+    @Test("Zwei gleiche Käufe am selben Tag zählen beide, auch wenn die Bank den neuen zuerst nennt")
+    func identicalPurchasesNewestFirst() async throws {
+        let setup = try await makeSetup()
+        let first = remote("A", "-4.50", daysAgo: 1, pending: false)
+        try await sync(setup, [first])
+        try await sync(setup, [remote("B", "-4.50", daysAgo: 1, pending: false), first])
+
+        #expect(try await stored(setup).map(\.externalID).compactMap { $0 }.sorted() == ["A", "B"])
+    }
+
+    @Test("Offene Vormerkung verschluckt keinen neuen, gleich teuren Kauf", arguments: [true, false])
+    func openPendingDoesNotSwallowNewPurchase(newestFirst: Bool) async throws {
+        let setup = try await makeSetup()
+        let hold = remote("HOLD", "-4.50", daysAgo: 2, pending: true)
+        let purchase = remote("NEU", "-4.50", daysAgo: 1, pending: false)
+        try await sync(setup, [hold])
+        try await sync(setup, newestFirst ? [purchase, hold] : [hold, purchase])
+
+        #expect(Set(try await stored(setup).map(\.status)) == [.pending, .booked])
+        #expect(countedTotal(try await stored(setup)) == -9)
     }
 
     @Test("Storniert und doch gebucht: dieselbe Zeile wird gebucht, Kategorie bleibt")

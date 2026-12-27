@@ -185,9 +185,37 @@ struct BankSyncService: Sendable {
     /// der letzte erfolgreiche Abruf mit sieben Tagen Überlappung, beim
     /// ersten Abruf `nil` (Standard der Bank). Auch der Vorabruf des
     /// Sammelabrufs fragt damit genau diesen Zeitraum an.
-    static func fetchStart(for connection: Connection, historyStart: Date?, calendar: Calendar = .current) -> Date? {
-        historyStart ?? overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar)
+    ///
+    /// Reicht eine offene Vormerkung weiter zurück (Hotel, Mietwagen),
+    /// beginnt der Abruf vor ihr. Sonst erführe die App nie, dass sie
+    /// weggefallen ist, und sie zählte neben der späteren Buchung weiter.
+    static func fetchStart(
+        for connection: Connection,
+        historyStart: Date?,
+        dependencies: any HasAccountRepository & HasTransactionRepository,
+        calendar: Calendar = .current
+    ) async throws -> Date? {
+        guard let start = historyStart ?? overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar) else {
+            return nil
+        }
+        var query = TransactionQuery()
+        query.accountIDs = Set(try await dependencies.accountRepository.accounts()
+            .filter { $0.connectionID == connection.id }.map(\.id))
+        guard !query.accountIDs.isEmpty,
+              let earliest = calendar.date(byAdding: .day, value: -longestPendingDays, to: start) else { return start }
+        query.statuses = [.pending]
+        query.sources = [.openBanking]
+        let oldest = try await dependencies.transactionRepository.transactions(matching: query)
+            .map(\.displayDate).filter { $0 >= earliest }.min()
+        guard let oldest, let dayBefore = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: oldest)) else {
+            return start
+        }
+        return min(start, dayBefore)
     }
+
+    /// Weiter zurück fragt der Abruf nicht: Ohne neue Anmeldung geben Banken
+    /// höchstens 90 Tage heraus.
+    static let longestPendingDays = 80
 
     /// Letzter erfolgreicher Abruf minus sieben Tage Überlappung.
     static func overlapStart(afterLastSync lastSync: Date?, calendar: Calendar = .current) -> Date? {
@@ -229,6 +257,9 @@ struct BankSyncService: Sendable {
         // UI-relevante Updates (changeTracker, Connection-Upsert) bleiben
         // außerhalb bzw. hüpfen auf den MainActor.
         let calendar = Calendar.current
+        let overlapStart = try await Self.fetchStart(
+            for: connection, historyStart: historyStart, dependencies: dependencies, calendar: calendar
+        )
         let (result, syncedAccountIDs) = try await Task.detached(priority: .userInitiated) {
             var imported = 0
             var updated = 0
@@ -239,7 +270,6 @@ struct BankSyncService: Sendable {
             var hasStored = false
             do {
                 for remoteAccountID in state.linkedAccountIDs {
-                    let overlapStart = Self.fetchStart(for: connection, historyStart: historyStart, calendar: calendar)
                     let data: RemoteBankAccountData
                     let fetchedAt: Date
                     do {

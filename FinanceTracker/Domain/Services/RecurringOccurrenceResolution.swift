@@ -194,6 +194,8 @@ extension RecurringOccurrenceResolver {
     /// Heuristik-Regel: Kandidaten liegen in `period`; jede bezahlt das
     /// zeitlich nächste freie Vorkommen, höchstens einen halben Turnus
     /// entfernt. Eine Zahlung des vorigen Termins bezahlt so nie den nächsten.
+    /// Dazu kommen Zahlungen wenige Tage vor dem Zeitraum: Die Miete zum
+    /// Ersten geht oft am letzten Tag des Vormonats ab.
     ///
     /// - Parameters:
     ///   - period: Zeitraum, für den geplante Vorkommen aufgelöst werden.
@@ -230,8 +232,10 @@ extension RecurringOccurrenceResolver {
             in: allTransactions,
             calendar: calendar
         )
+        let earlyTolerance = TimeInterval(Self.earlyPaymentDays(for: commitment.cadence)) * 86_400
+        let candidatePeriod = DateInterval(start: period.start.addingTimeInterval(-earlyTolerance), end: period.end)
         let heuristicCandidates = recognizedPayments
-            .filter { period.containsHalfOpen($0.displayDate) }
+            .filter { candidatePeriod.containsHalfOpen($0.displayDate) }
             .filter { transactionsByID[$0.id] == nil }
             .sorted { $0.displayDate < $1.displayDate }
 
@@ -246,14 +250,15 @@ extension RecurringOccurrenceResolver {
         let knownDates = (commitment.nextExpectedDate.map { [$0] } ?? [])
             + (recognizedPayments + transactionsByID.values).map(\.displayDate).sorted(by: >)
         if let latestPaymentDate {
-            planned.nextExpectedDate = latestPaymentDate
+            let anchor = scheduledDate(paidEarlyOn: latestPaymentDate, of: commitment, calendar: calendar) ?? latestPaymentDate
+            planned.nextExpectedDate = anchor
             // Auch die früheren Termine bis zur ersten Zahlung im Zeitraum:
             // Ohne sie bezahlte deren Zahlung einen späteren Termin.
             let firstPayment = (transactionsByID.values.map(\.displayDate)
                 .filter(period.containsHalfOpen) + heuristicCandidates.map(\.displayDate)).min()
             if period.containsHalfOpen(latestPaymentDate), let firstPayment {
                 earlierDates = schedule.occurrences(
-                    before: latestPaymentDate,
+                    before: anchor,
                     notBefore: max(period.start, firstPayment.addingTimeInterval(-stepWindow / 2)),
                     cadence: commitment.cadence,
                     calendar: calendar,
@@ -307,10 +312,11 @@ extension RecurringOccurrenceResolver {
         let pairs = scheduledDates.flatMap { date in
             let key = RecurringOccurrenceKey(commitmentID: commitment.id, scheduledDate: date, calendar: calendar)
             return assignedExplicit[key] != nil ? [] : heuristicCandidates.map { txn in
-                (key: key, transactionID: txn.id, distance: abs(txn.displayDate.distance(to: date)))
+                (key: key, transactionID: txn.id, distance: abs(txn.displayDate.distance(to: date)),
+                 tolerance: txn.displayDate < period.start ? earlyTolerance : stepWindow / 2)
             }
         }
-        for pair in pairs.filter({ $0.distance <= stepWindow / 2 }).sorted(by: { $0.distance < $1.distance })
+        for pair in pairs.filter({ $0.distance <= $0.tolerance }).sorted(by: { $0.distance < $1.distance })
         where assignedHeuristic[pair.key] == nil && usedTransactionIDs.insert(pair.transactionID).inserted {
             assignedHeuristic[pair.key] = pair.transactionID
         }
@@ -351,6 +357,32 @@ extension RecurringOccurrenceResolver {
             scheduled: scheduled,
             transactionsByID: paidByID
         )
+    }
+
+    /// Der gespeicherte Termin, den eine Zahlung wenige Tage zu früh beglichen
+    /// hat. Von der Zahlung aus fortgeschrieben, stünde die am 30. November
+    /// bezahlte Dezembermiete am 30. Dezember erneut als offen da.
+    /// Wöchentliche Pläne folgen weiter der Zahlung: Dort ist jeder Tag nah.
+    private func scheduledDate(
+        paidEarlyOn payment: Date,
+        of commitment: RecurringCommitment,
+        calendar: Calendar
+    ) -> Date? {
+        guard commitment.cadence != .weekly, let stored = commitment.nextExpectedDate,
+              let end = calendar.date(byAdding: .day, value: Self.earlyPaymentDays(for: commitment.cadence) + 1, to: payment)
+        else { return nil }
+        let schedule = RecurringScheduleService()
+        let window = DateInterval(start: payment, end: end)
+        return stored < end
+            ? schedule.occurrences(for: commitment, in: window, calendar: calendar).first
+            : schedule.occurrences(before: stored, notBefore: payment, cadence: commitment.cadence, calendar: calendar)
+                .first { window.containsHalfOpen($0) }
+    }
+
+    /// So viele Tage vor dem Termin gilt eine Zahlung noch als dessen Zahlung,
+    /// derselbe Abstand wie in `RecurringScheduleService.isNearOccurrence`.
+    private static func earlyPaymentDays(for cadence: RecurringCommitment.Cadence) -> Int {
+        cadence == .weekly ? 2 : 5
     }
 
     private static func cadenceStepDays(for cadence: RecurringCommitment.Cadence) -> TimeInterval {

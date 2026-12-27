@@ -55,7 +55,7 @@ actor CloudSyncEngine {
             throw CloudSyncEngineError.unavailable(reason)
         }
 
-        let masterKey = try keyStore.loadOrCreateMasterKey()
+        let masterKey = try keyStore.readMasterKey()
         do {
             return try await fetchAndMerge(masterKey: masterKey, now: now)
         } catch is CloudSyncRemoteStoreReset {
@@ -64,15 +64,45 @@ actor CloudSyncEngine {
     }
 
     /// 1. Remote-Änderungen holen und gegen den lokalen Bestand abgleichen.
-    private func fetchAndMerge(masterKey: Data, now: Date) async throws -> SyncSummary {
+    private func fetchAndMerge(masterKey storedKey: Data?, now: Date) async throws -> SyncSummary {
         do {
             let fetched = try await transport.fetchChanges()
+            let masterKey = if let storedKey { storedKey } else { try await createMasterKey(for: fetched) }
             return try await merge(fetched, masterKey: masterKey, now: now)
         } catch {
             // Nach `confirmFetchedChanges` kostet das nur eine neue Engine.
             await transport.discardFetchedChanges()
             throw error
         }
+    }
+
+    /// Legt den Schlüssel nur an, wenn es in iCloud noch nichts gibt. Liegen
+    /// dort schon Daten, gehören sie zu einem Schlüssel, der über den
+    /// iCloud-Schlüsselbund noch unterwegs ist: Ein zweiter machte sie
+    /// unlesbar.
+    private func createMasterKey(for fetched: CloudSyncFetchResult) async throws -> Data {
+        guard fetched.savedRecords.isEmpty, fetched.unreadableRecordCount == 0,
+              await stateStore.load().syncedHashes.isEmpty else {
+            throw SyncKeyStoreError.notYetReceived
+        }
+        return try keyStore.loadOrCreateMasterKey()
+    }
+
+    /// Gelöscht wurde der Datensatz hier, wenn auch seine Buchung noch da ist
+    /// oder selbst hier gelöscht wurde. Fehlt die Buchung aus einem anderen
+    /// Grund (in iCloud unlesbar), hat ihn nur das Aufräumen beim Start
+    /// entfernt: Er muss wiederkommen, statt überall gelöscht zu werden.
+    private static func wasDeletedHere(
+        _ recordID: SyncRecordID,
+        transactionID: UUID?,
+        local: [SyncRecordID: SyncLocalRecord],
+        syncedHashes: [String: String]
+    ) -> Bool {
+        guard recordID != .plannedSpending else { return false }
+        guard recordID.entityKind.belongsToTransaction else { return true }
+        guard let transactionID else { return false }
+        let parent = SyncRecordID(entityKind: .transaction, entityKey: transactionID.uuidString.lowercased())
+        return local[parent] != nil || syncedHashes[parent.recordName] != nil
     }
 
     /// Entschlüsselt die geholten Datensätze. Einzelne unlesbare (beschädigt
@@ -119,10 +149,13 @@ actor CloudSyncEngine {
         for (recordID, decrypted) in decryptedSaves {
             let local = localBefore[recordID]
             let lastHash = state.syncedHashes[recordID.recordName]
-            if local == nil, lastHash == decrypted.contentHash,
-               !recordID.entityKind.belongsToTransaction, recordID != .plannedSpending {
-                // Erneut geholt, dort unverändert und hier gelöscht: Die
-                // Löschung geht unten hinaus, statt rückgängig zu werden.
+            if local == nil, lastHash == decrypted.contentHash, Self.wasDeletedHere(
+                recordID, transactionID: SyncRecordMapper.transactionID(of: decrypted),
+                local: localBefore, syncedHashes: state.syncedHashes
+            ) {
+                // Erneut geholt (auch der eigene Upload kommt zurück), dort
+                // unverändert und hier gelöscht: Die Löschung geht unten
+                // hinaus, statt rückgängig zu werden.
                 continue
             }
             if SyncRecordMapper.remoteWins(
@@ -159,6 +192,7 @@ actor CloudSyncEngine {
         }
 
         var remotelyDeletedIDs = Set<SyncRecordID>()
+        var openDeletions: [SyncRecordID] = []
         // Kind-Objekte vor Eltern-Objekten löschen (umgekehrte applyOrder).
         for deletedID in fetched.deletedRecordIDs.sorted(by: >) {
             guard !appliedRemoteIDs.contains(deletedID) else { continue }
@@ -166,17 +200,31 @@ actor CloudSyncEngine {
             let lastHash = state.syncedHashes[deletedID.recordName]
             // Nur löschen, wenn lokal seit dem letzten Sync nicht verändert wurde.
             if local == nil || local?.contentHash == lastHash {
-                // Bleibt der Datensatz bewusst bestehen (Händler mit lokalen
-                // Verweisen), fällt er unten aus dem Manifest und wird im
-                // selben Lauf erneut hochgeladen – das andere Gerät erhält ihn
-                // zurück, beide Stände sind danach identisch.
-                if local != nil, try await mapper.applyDeletion(recordID: deletedID) {
-                    summary.deletedLocally += 1
-                }
+                if local != nil { openDeletions.append(deletedID) }
                 state.syncedHashes.removeValue(forKey: deletedID.recordName)
                 state.syncedTimestamps.removeValue(forKey: deletedID.recordName)
                 remotelyDeletedIDs.insert(deletedID)
             }
+        }
+        // Eine Kategorie geht erst nach ihren Unterkategorien, die in
+        // derselben Liste später stehen können: wiederholen, solange etwas
+        // wegfällt. Was dann noch bleibt, wird hier noch gebraucht (Händler
+        // mit Verweisen, Kategorie mit eigener Unterkategorie). Es fehlt im
+        // Manifest und wird im selben Lauf erneut hochgeladen: Das andere
+        // Gerät erhält es zurück, beide Stände sind danach gleich.
+        var removedAny = true
+        while removedAny, !openDeletions.isEmpty {
+            removedAny = false
+            var kept: [SyncRecordID] = []
+            for deletedID in openDeletions {
+                if try await mapper.applyDeletion(recordID: deletedID) {
+                    summary.deletedLocally += 1
+                    removedAny = true
+                } else {
+                    kept.append(deletedID)
+                }
+            }
+            openDeletions = kept
         }
 
         // Zwischenstand nach dem Einspielen entfernter Änderungen sofort sichern,

@@ -33,6 +33,8 @@ struct MerchantNormalizer: Sendable {
         Rule(keywords: ["APPLE.COM", "APPLE", "ITUNES"], canonicalName: "Apple"),
         Rule(keywords: ["DM DROGERIE", "DM"], canonicalName: "dm"),
         Rule(keywords: ["MCDONALDS", "MCDONALD'S", "MCDONALD"], canonicalName: "McDonald's"),
+        // Vor „Uber“: Essen, keine Fahrt.
+        Rule(keywords: ["UBER EATS", "UBEREATS"], canonicalName: "Uber Eats"),
         Rule(keywords: ["UBER"], canonicalName: "Uber"),
         Rule(keywords: ["BOLT"], canonicalName: "Bolt"),
         Rule(keywords: ["ZALANDO"], canonicalName: "Zalando"),
@@ -201,6 +203,8 @@ struct MerchantKeyIndex: Sendable {
         "PRAXIS", "MUSEUM", "KINO", "GARAGE", "BANK"
     ]
 
+    private static let builtinKeys = Set(MerchantNormalizer.builtinRules.map { CategoryRuleEngine.normalizedKey($0.canonicalName) })
+
     private(set) var entries: [Entry]
     private var positions: [Merchant.ID: Int] = [:]
     /// Nach dem ersten Wort: Ein Text wird nur mit den Namen verglichen, die
@@ -235,12 +239,18 @@ struct MerchantKeyIndex: Sendable {
     }
 
     /// Der Händler, dessen Name oder Alias im Text steht. Von mehreren gilt
-    /// der genaueste, also der mit dem längsten Treffer.
+    /// der genaueste, also der mit dem längsten Treffer. Ein bekannter
+    /// Händler, dessen Name nur ein Teil eines anderen bekannten ist
+    /// („Uber“ in „Uber Eats“), zählt nicht.
     func bestMatch(descriptorKey: String, displayKey: String) -> Entry? {
         let descriptorTokens = descriptorKey.split(separator: " ")
+        let displayTokens = displayKey.split(separator: " ")
+        let isBuiltinName = Self.builtinKeys.contains(displayKey)
         var best: Key?
-        for firstToken in Set(descriptorTokens + displayKey.split(separator: " ").prefix(1)) {
+        for firstToken in Set(descriptorTokens + displayTokens.prefix(1)) {
             for key in keysByFirstToken[String(firstToken)] ?? [] where best.map(key.isPreferred) ?? true {
+                if isBuiltinName, key.text != displayKey, Self.builtinKeys.contains(key.text),
+                   CategoryRuleEngine.containsTokenSequence(displayTokens, key.tokens) { continue }
                 if key.text == displayKey || key.text == descriptorKey
                     || (!key.isGeneric && CategoryRuleEngine.containsTokenSequence(descriptorTokens, key.tokens)) {
                     best = key

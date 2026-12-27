@@ -26,6 +26,18 @@ struct FinanceQuestionTests {
         #expect(q.measure == .spending)
     }
 
+    @Test("„Wie viel Geld“ meint nicht die Kategorie Geldanlage")
+    func moneyIsNoCategory() {
+        let investments = FinanceTracker.Category(name: "Geldanlage", systemIconName: "chart.bar")
+        func categories(_ text: String) -> Set<UUID> {
+            FinanceQuestionParser.parse(
+                text, categories: [investments, groceries], merchantNames: [], now: now, calendar: calendar
+            ).categoryIDs
+        }
+        #expect(categories("Wie viel Geld habe ich ausgegeben?").isEmpty)
+        #expect(categories("Wie viel Geld ging in die Geldanlage?") == [investments.id])
+    }
+
     @Test("Händler und letzter Monat")
     func merchantAndLastMonth() {
         let q = FinanceQuestionParser.parse(
