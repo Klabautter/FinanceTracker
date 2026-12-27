@@ -155,6 +155,9 @@ struct PreparedImport: Sendable, Equatable {
     /// Ein mehrdeutiger Betrag aus der Datei für die Rückfrage.
     var ambiguousAmountExample: String?
     var ambiguousDateExample: String?
+    /// Eine Buchung, an der der Nutzer sagen soll, ob ein positiver Betrag
+    /// Geldeingang oder Kauf ist.
+    var ambiguousDirectionExample: ImportedDirectionExample?
     var usedSavedFormat = false
     var pages: [StatementPage] = []
     var inferredDirection = false
@@ -189,14 +192,16 @@ struct PreparedImport: Sendable, Equatable {
     /// noch an die Datei anpassen.
     var targetAccountIsEmpty = false
 
-    var requiresFormatChoice: Bool { ambiguousDateExample != nil || assumedDecimalSeparator != nil }
+    var requiresFormatChoice: Bool {
+        ambiguousDateExample != nil || assumedDecimalSeparator != nil || ambiguousDirectionExample != nil
+    }
 
     func validateForCommit() throws {
         if needsReview && !reviewConfirmed {
             throw ImportError.unsupportedFormat(reason: String(localized: "Bitte prüfe zuerst die Hinweise zu den Seiten und Kontoständen."))
         }
         if requiresFormatChoice {
-            throw ImportError.unsupportedFormat(reason: String(localized: "Bitte bestätige zuerst das Datums- und Zahlenformat."))
+            throw ImportError.unsupportedFormat(reason: String(localized: "Bitte beantworte zuerst die Fragen zum Format der Datei."))
         }
     }
 
@@ -391,11 +396,13 @@ struct ImportPipeline: Sendable {
                 // Die Bank meldet oder bucht eine vom Abruf stornierte
                 // Vormerkung doch noch.
                 let revives = tracksPending && stored.status == .cancelled
-                if books || revives, stored.amount.isNegative == draft.amount.isNegative {
+                let revised = hasSameID && Self.isRevisedHold(stored, by: draft)
+                if books || revives || revised, stored.amount.isNegative == draft.amount.isNegative {
                     // Mit derselben Bank-Kennung gilt der gebuchte Betrag
                     // (Trinkgeld, Tankstelle, Fremdwährung), auch wenn er abweicht.
+                    // Ändert er sich schon als Vormerkung, gilt der neue.
                     mutations.append(.update(of: stored))
-                    updates.append(hasSameID ? Self.booked(target: stored, with: draft) : Self.merged(target: stored, with: draft))
+                    updates.append(hasSameID ? Self.followingReport(target: stored, with: draft) : Self.merged(target: stored, with: draft))
                 } else if hasSameID, let refreshed = Self.refreshedCounterparty(target: stored, with: draft) {
                     mutations.append(.update(of: stored))
                     updates.append(refreshed)
@@ -672,9 +679,9 @@ struct ImportPipeline: Sendable {
                     || (stored.status == .booked && draft.status == .booked && stored.amount != draft.amount) {
                     throw ImportError.unsupportedFormat(reason: String(localized: "Die Transaktions-ID einer gespeicherten Zahlung steht für einen widersprüchlichen Betrag. Prüfe die ID-Spalte und das Zielkonto."))
                 }
-                if isFirstReport, settles || reverses {
+                if isFirstReport, settles || reverses || (identified != nil && Self.isRevisedHold(stored, by: draft)) {
                     mutations.append(.update(of: stored))
-                    updates.append(Self.booked(target: stored, with: draft))
+                    updates.append(Self.followingReport(target: stored, with: draft))
                     availablePendingCandidates.removeAll { $0.id == stored.id }
                 } else {
                     duplicateCount += 1
@@ -819,6 +826,7 @@ struct ImportPipeline: Sendable {
             assumedDecimalSeparator: parseResult.assumedDecimalSeparator,
             ambiguousAmountExample: parseResult.ambiguousAmountExample,
             ambiguousDateExample: parseResult.ambiguousDateExample,
+            ambiguousDirectionExample: parseResult.ambiguousDirectionExample,
             usedSavedFormat: parseResult.usedSavedFormat,
             pages: input.pages,
             inferredDirection: input.inferredDirection,
@@ -880,9 +888,16 @@ struct ImportPipeline: Sendable {
         return adopted
     }
 
-    /// Vormerkung → Buchung über dieselbe Bank-Kennung: wie `merged`, dazu
-    /// der gebuchte Betrag. Die Bank bucht nicht immer den vorgemerkten.
-    private static func booked(target: Transaction, with draft: Transaction) -> Transaction {
+    /// Solange eine Zahlung vorgemerkt ist, kann die Bank ihren Betrag unter
+    /// derselben Kennung noch ändern (Hotel, Tankstelle).
+    private static func isRevisedHold(_ stored: Transaction, by draft: Transaction) -> Bool {
+        stored.status == .pending && draft.status == .pending
+            && stored.amount != draft.amount && stored.amount.currency == draft.amount.currency
+    }
+
+    /// Neuer Stand der Bank zu einer Vormerkung mit derselben Kennung: wie
+    /// `merged`, dazu der gemeldete Betrag. Er kann vom bisherigen abweichen.
+    private static func followingReport(target: Transaction, with draft: Transaction) -> Transaction {
         var updated = merged(target: target, with: draft)
         updated.amount = draft.amount
         updated.originalAmount = draft.originalAmount ?? updated.originalAmount

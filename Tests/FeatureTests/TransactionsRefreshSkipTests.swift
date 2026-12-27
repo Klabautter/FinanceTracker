@@ -169,4 +169,71 @@ struct TransactionsRefreshSkipTests {
 
         #expect(model.loadedRevision != model.dataRevision)
     }
+
+    /// 650 Buchungen einer Kategorie, die neueste zuerst.
+    private func seedLongList() async throws -> (model: TransactionsModel, dependencies: AppDependencies) {
+        let dependencies = try AppDependencies.inMemory()
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        try await dependencies.transactionRepository.upsert((0 ..< 650).map { index in
+            Transaction(
+                accountID: account.id, source: .manual, status: .booked, kind: .purchase,
+                amount: Money(amount: -5, currency: .eur), bookedAt: start.addingTimeInterval(-Double(index) * 3600),
+                rawDescription: "Kauf \(index)", merchantDisplayName: "Laden \(index)", categoryID: Category.groceries.id
+            )
+        })
+        let model = TransactionsModel(dependencies: dependencies)
+        model.filterCategoryID = Category.groceries.id
+        await model.filterChanged().value
+        return (model, dependencies)
+    }
+
+    private func loadMore(_ model: TransactionsModel) async throws {
+        await model.loadMoreIfNeeded(for: try #require(model.transactions.last))
+    }
+
+    @Test("Neu laden behält die Länge der Liste, eine andere Suche beginnt vorn")
+    func refreshKeepsLoadedRange() async throws {
+        let (model, dependencies) = try await seedLongList()
+        try await loadMore(model)
+        #expect(model.transactions.count == 600)
+
+        dependencies.changeTracker.markChanged()
+        await model.refreshIfStale()
+        #expect(model.transactions.count == 600)
+        #expect(model.dataRevision == model.loadedRevision)
+
+        model.selectedSort = .dateAscending
+        await model.filterChanged().value
+        #expect(model.transactions.count == 300)
+    }
+
+    @Test("Zurück zur Liste ohne Änderung lädt nicht neu")
+    func unchangedListIsNotReloaded() async throws {
+        let (model, dependencies) = try await seedLongList()
+        // An der Änderungsmeldung vorbei gelöscht: Nur ein neues Laden sähe es.
+        let first = try #require(model.transactions.first)
+        try await dependencies.transactionRepository.deleteTransactions(ids: [first.id])
+        await model.refreshIfStale()
+        #expect(model.transactions.first?.id == first.id)
+    }
+
+    @Test("Passen bearbeitete Zeilen nicht mehr zum Filter, fehlt beim Weiterladen keine")
+    func loadMoreAfterEditsSkipsNothing() async throws {
+        let (model, dependencies) = try await seedLongList()
+        for transaction in Array(model.transactions.prefix(5)) {
+            await model.changeCategory(transaction, to: Category.restaurants.id, offersMerchantChange: false)
+        }
+        for _ in 0 ..< 3 where model.canLoadMore { try await loadMore(model) }
+
+        var query = TransactionQuery()
+        query.categoryIDs = [Category.groceries.id]
+        let matching = try await dependencies.transactionRepository.transactions(matching: query)
+        #expect(matching.count == 645)
+        #expect(Set(matching.map(\.id)).isSubset(of: Set(model.transactions.map(\.id))))
+        #expect(Set(model.transactions.map(\.id)).count == model.transactions.count)
+        #expect(!model.canLoadMore)
+    }
 }

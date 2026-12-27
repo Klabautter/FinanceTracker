@@ -39,12 +39,12 @@ actor PersistenceModelActor {
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<Category.ID>
-    ) throws -> Set<UUID> {
+    ) throws -> CategoryAssignmentResult {
         let compiledRules = CategoryRuleEngine().compile(
             rules,
             assignableCategoryIDs: assignableCategoryIDs
         )
-        var changedIDs = Set<UUID>()
+        var result = CategoryAssignmentResult()
         // Scheibenweise mit eigenem, kurzlebigem Kontext: Bei 100.000
         // offenen Buchungen hielte ein Durchgang sonst alle Zeilen als
         // Objekte im Speicher (siehe `lightRowSlices`).
@@ -57,14 +57,17 @@ actor PersistenceModelActor {
             )
             for row in try context.fetch(descriptor) {
                 var transaction = try row.toDomain()
-                guard compiledRules.apply(to: &transaction) else { continue }
+                guard compiledRules.apply(to: &transaction) else {
+                    result.unmatchedCount += 1
+                    continue
+                }
                 row.categoryID = transaction.categoryID
                 row.updatedAt = Date()
-                changedIDs.insert(row.id)
+                result.assignedIDs.insert(row.id)
             }
             try context.saveIfNeeded()
         }
-        return changedIDs
+        return result
     }
 
     func loadTransactionsByAccounts(

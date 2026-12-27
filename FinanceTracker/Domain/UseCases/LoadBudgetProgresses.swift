@@ -83,7 +83,13 @@ struct LoadBudgetProgresses: Sendable {
                 .map(\.periodStart)
                 .min()
             let anchor = budget.createdAt ?? earliestHistory ?? calendarIntervals[budget.id]?.start ?? salaryHistoryStart
-            queryStart = min(queryStart, anchor)
+            // Der Zeitraum, in dem das Budget entstand, zählt ganz.
+            let firstPeriodStart: Date = if case .calendarMonth(let startDay) = budget.periodPolicy {
+                periodResolver.calendarMonthInterval(startDay: startDay, containing: anchor, calendar: calendar).start
+            } else {
+                calendar.date(byAdding: .month, value: -2, to: anchor) ?? anchor
+            }
+            queryStart = min(queryStart, firstPeriodStart)
         }
 
         let initialQueryEnd = max(calendarIntervals.values.map(\.end).max() ?? now, now)
@@ -167,7 +173,7 @@ struct LoadBudgetProgresses: Sendable {
                 )
                 for priorInterval in priorIntervals {
                     let periodTransactions = effectiveTransactions.filter {
-                        $0.displayDate >= anchor && priorInterval.containsHalfOpen($0.displayDate)
+                        priorInterval.containsHalfOpen($0.displayDate)
                     }
                     let contributionResult = contributionCalculator.result(
                         budget: budget,
@@ -189,9 +195,10 @@ struct LoadBudgetProgresses: Sendable {
                 try accumulateCarry()
             }
 
-            // `createdAt` bounds historical periods used for rollover. The
-            // active period always reflects all activity in that period,
-            // including spending from before the budget was configured.
+            // `createdAt` only decides which periods count for rollover. A
+            // period that counts reflects all its activity, including
+            // spending from before the budget was configured: what is left
+            // on its last day is what gets carried over.
             let periodTransactions = effectiveTransactions.filter {
                 interval.containsHalfOpen($0.displayDate)
             }

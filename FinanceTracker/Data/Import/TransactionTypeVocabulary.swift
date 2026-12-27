@@ -35,10 +35,15 @@ enum TransactionTypeMeaning: String, Codable, Sendable, CaseIterable, Identifiab
     /// Gutschrift mit „Kartenzahlung" ist keine Ausgabe: dann entscheidet
     /// das Vorzeichen, nicht das Wort.
     private func agrees(withSignOf money: Money) -> Bool {
+        isOutflow.map { $0 ? money.amount <= 0 : money.amount >= 0 } ?? true
+    }
+
+    /// Ob Geld abgeht (`true`) oder ankommt; eine Umbuchung kann beides sein.
+    var isOutflow: Bool? {
         switch self {
-        case .expense, .fee: money.amount <= 0
-        case .income, .refund, .cashback: money.amount >= 0
-        case .transfer: true
+        case .expense, .fee: true
+        case .income, .refund, .cashback: false
+        case .transfer: nil
         }
     }
 
@@ -57,14 +62,8 @@ enum TransactionTypeMeaning: String, Codable, Sendable, CaseIterable, Identifiab
     /// in der Art): Ausgaben und Gebühren gehen ab, Einnahmen, Erstattungen
     /// und Cashback kommen an. Bei Umbuchungen bleibt der Betrag, wie er ist.
     private func signed(_ money: Money) -> Money {
-        switch self {
-        case .expense, .fee:
-            Money(amount: -abs(money.amount), currency: money.currency)
-        case .income, .refund, .cashback:
-            Money(amount: abs(money.amount), currency: money.currency)
-        case .transfer:
-            money
-        }
+        guard let isOutflow else { return money }
+        return Money(amount: isOutflow ? -abs(money.amount) : abs(money.amount), currency: money.currency)
     }
 }
 
@@ -121,6 +120,14 @@ enum TransactionTypeVocabulary {
             "KARTENEINSATZ", "KAUF", "EINKAUF", "ZAHLUNG", "LASTSCHRIFT", "SEPA LASTSCHRIFT",
             "ABBUCHUNG", "AUSGABE", "BELASTUNG", "DEBIT CARD", "DEBITKARTE", "KREDITKARTE"
         ])
+    ]
+
+    /// Zahlung eines Kontos: auf dem Kontoauszug ein Abgang, auf der
+    /// Kartenabrechnung der Ausgleich der Karte. Sagt deshalb nichts
+    /// darüber, aus welcher Sicht eine Datei geschrieben ist.
+    static let cardSettlements: Set<String> = [
+        "PAYMENT", "PAYMENTS", "ZAHLUNG", "PAYMENT RECEIVED", "PAYMENT THANK YOU", "AUTOPAY", "AUTOPAY PAYMENT",
+        "CREDIT CARD PAYMENT", "ZAHLUNG ERHALTEN", "KARTENAUSGLEICH", "KREDITKARTENAUSGLEICH"
     ]
 
     static func meaning(of rawType: String?) -> TransactionTypeMeaning? {

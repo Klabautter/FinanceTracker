@@ -318,4 +318,72 @@ struct SystemCatalogStableIDsTests {
         #expect(first.map(\.id) == second.map(\.id))
         #expect(Set(first.map(\.id)).count == first.count)
     }
+
+    private func deleteDefaultCategory(_ dependencies: AppDependencies) async throws -> FinanceTracker.Category.ID {
+        let id = Category.restaurants.id
+        try await dependencies.categoryRepository.delete(id: id, reassignTo: nil)
+        return id
+    }
+
+    private func hasCategory(_ id: UUID, _ dependencies: AppDependencies) async throws -> (category: Bool, rules: Bool) {
+        (
+            try await dependencies.categoryRepository.categories().contains { $0.id == id },
+            try await dependencies.ruleRepository.rules().contains { $0.categoryID == id }
+        )
+    }
+
+    @Test("Gelöschte Standardkategorie bleibt gelöscht, auch nach einem Katalog-Update", arguments: [true, false])
+    func deletedDefaultCategoryStaysDeleted(updatedFromOlderApp: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let defaults = dependencies.userDefaults
+        let seeder = SystemCatalogSeeder(dependencies: dependencies)
+        await seeder.seedIfNeeded()
+        let id = try await deleteDefaultCategory(dependencies)
+        // Bis 0.9.2 stand nur die Katalog-Version in den Einstellungen.
+        if updatedFromOlderApp { defaults.removeObject(forKey: SystemCatalogSeeder.offeredCategoriesKey) }
+
+        await seeder.seedIfNeeded()
+        #expect(try await hasCategory(id, dependencies) == (false, false))
+
+        defaults.set(SystemCatalogSeeder.catalogVersion - 1, forKey: SystemCatalogSeeder.defaultsKey)
+        await seeder.seedIfNeeded()
+        #expect(try await hasCategory(id, dependencies) == (false, false))
+    }
+
+    @Test("Eine neue Standardkategorie kommt mit dem Katalog-Update dazu")
+    func newDefaultCategoryIsAdded() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let defaults = dependencies.userDefaults
+        let seeder = SystemCatalogSeeder(dependencies: dependencies)
+        await seeder.seedIfNeeded()
+        let id = try await deleteDefaultCategory(dependencies)
+        // So sieht ein Bestand aus, der diese Kategorie noch nie hatte.
+        let offered = try #require(defaults.stringArray(forKey: SystemCatalogSeeder.offeredCategoriesKey))
+        defaults.set(offered.filter { $0 != id.uuidString }, forKey: SystemCatalogSeeder.offeredCategoriesKey)
+
+        await seeder.seedIfNeeded()
+        #expect(try await hasCategory(id, dependencies) == (true, true))
+    }
+
+    @Test("Backup merkt sich gelöschte Standardkategorien; ohne diese Angabe gelten fehlende als neu")
+    func restoredBackupKeepsDeletion() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let seeder = SystemCatalogSeeder(dependencies: dependencies)
+        await seeder.seedIfNeeded()
+        let id = try await deleteDefaultCategory(dependencies)
+        let data = try BackupService.encode(await BackupService.makeBackup(dependencies: dependencies))
+        let backup = try BackupService.decode(data)
+        #expect(backup.deletedDefaultCategoryIDs == [id])
+
+        dependencies.userDefaults.removeObject(forKey: SystemCatalogSeeder.offeredCategoriesKey)
+        seeder.adoptCatalog(of: backup)
+        await seeder.seedIfNeeded()
+        #expect(try await hasCategory(id, dependencies) == (false, false))
+
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["deletedDefaultCategoryIDs"] = nil
+        seeder.adoptCatalog(of: try BackupService.decode(JSONSerialization.data(withJSONObject: json)))
+        await seeder.seedIfNeeded()
+        #expect(try await hasCategory(id, dependencies) == (true, true))
+    }
 }

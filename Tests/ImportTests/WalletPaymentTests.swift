@@ -24,6 +24,23 @@ struct WalletAmountParserTests {
         #expect(try WalletAmountParser.parse(text: "0,125", fallbackCurrency: .eur) == Money(amount: Decimal(string: "0.125")!, currency: .eur))
     }
 
+    @Test("Dollar-Zeichen mit Länderkürzel ist nie US-Dollar", arguments: [
+        ("R$ 25,90", "BRL"), ("C$25.90", "CAD"), ("MX$ 25.90", "MXN"), ("25,90 R$", "BRL"), ("BRL 25,90", "BRL"), ("US$ 25.90", "USD")
+    ])
+    func prefixedDollarSigns(text: String, code: String) throws {
+        let expected = Money(amount: Decimal(string: "25.90")!, currency: CurrencyCode(code))
+        #expect(try WalletAmountParser.parse(text: text, fallbackCurrency: .eur) == expected)
+        #expect(try WalletNotificationParser.parse(title: "Laden", body: text, fallbackCurrency: .eur)
+            == .payment(amount: expected, merchant: "Laden"))
+    }
+
+    @Test("Unbekanntes Kürzel vor dem Dollar-Zeichen bleibt unlesbar statt US-Dollar")
+    func unknownDollarPrefix() {
+        #expect(throws: WalletAmountParseError.self) {
+            try WalletNotificationParser.parse(title: "Laden", body: "Q$ 25.90", fallbackCurrency: .eur)
+        }
+    }
+
     @Test("Lehnt leere, nicht-positive, kaputte, mehrdeutige und ungültig getrennte Beträge strikt ab")
     func rejectsInvalidAndAmbiguousAmounts() {
         #expect(throws: WalletAmountParseError.empty) {
@@ -108,6 +125,21 @@ struct WalletNotificationParserTests {
         #expect(cardDigits == .payment(amount: Money(amount: Decimal(string: "12.50")!, currency: .eur), merchant: nil))
     }
 
+    @Test("Ein Händler, dessen Name nach Kontomeldung klingt, wird erfasst", arguments: [
+        ("New Balance", "89,90 €"), ("Wallet", "Du hast 89,90 € bei New Balance ausgegeben."),
+        ("Card Payment", "You spent 89,90 € at NEW BALANCE")
+    ])
+    func brandThatSoundsLikeBalance(title: String, body: String) throws {
+        guard case .payment(let amount, let merchant) = try WalletNotificationParser.parse(
+            title: title, body: body, fallbackCurrency: .eur
+        ) else {
+            Issue.record("Zahlung wurde ignoriert: \(body)")
+            return
+        }
+        #expect(amount.amount == Decimal(string: "89.90"))
+        #expect(merchant?.lowercased() == "new balance")
+    }
+
     @Test("Ignoriert abgelehnte Zahlungen, Erstattungen, Eingänge, Kontostand und Freigaben")
     func ignoresNonPurchaseNotifications() throws {
         let ignoredSamples: [(String, String)] = [
@@ -119,6 +151,9 @@ struct WalletNotificationParserTests {
             ("Trade Republic", "REWE hat dir 12,50 € zurückerstattet"),
             ("DKB", "Deine Zahlung über 12,50 € konnte nicht ausgeführt werden"),
             ("Trade Republic", "Dein Kontostand beträgt 1.200,00 €"),
+            ("Bank", "Your new balance is 1,200.00 €"),
+            ("Bank", "New balance: 1,200.00 €"),
+            ("Bank", "Payment received. New Balance 1,200.00 €"),
             ("Trade Republic", "Bitte bestätige deine Zahlung über 12,50 €")
         ]
         for (title, body) in ignoredSamples {

@@ -391,7 +391,7 @@ struct ImportView: View {
             }
 
             if prepared.usedSavedFormat {
-                Button("Gespeichertes Datums- und Zahlenformat ändern") { Task { await model.resetFormatChoices() } }
+                Button("Gespeicherte Angaben zum Format ändern") { Task { await model.resetFormatChoices() } }
                     .accessibilityIdentifier("import-reset-format")
             }
             if let example = prepared.ambiguousDateExample {
@@ -462,6 +462,12 @@ struct ImportView: View {
             if prepared.assumedDecimalSeparator != nil, let example = prepared.ambiguousAmountExample {
                 DecimalSeparatorQuestion(example: example) { separator in
                     Task { await model.applyDecimalSeparator(separator) }
+                }
+            }
+
+            if let example = prepared.ambiguousDirectionExample {
+                ImportDirectionQuestion(example: example) { convention in
+                    Task { await model.applyAmountConvention(convention) }
                 }
             }
 

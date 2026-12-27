@@ -126,7 +126,7 @@ struct TransactionEditChange: Sendable {
         let assignedIDs = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
             matching: [rule],
             assignableCategoryIDs: [categoryID]
-        )
+        ).assignedIDs
         categories += assignedIDs.map { .init(transactionID: $0, previous: nil, updated: categoryID) }
         return true
     }

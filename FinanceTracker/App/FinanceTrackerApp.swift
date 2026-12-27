@@ -149,13 +149,13 @@ struct FinanceTrackerApp: App {
                                 Self.quitAfterSmokeTest()
                                 return
                             }
-                            if Self.allowsAutomaticBankSync {
+                            if AppLaunchEnvironment.isRegularLaunch {
                                 await dependencies.cloudSyncCoordinator.startIfEnabled(dependencies: dependencies)
                             }
                             await runAutomaticBankSync(dependencies)
                         }
                         .onChange(of: dependencies.changeTracker.localRevision) {
-                            guard startupFinished, Self.allowsAutomaticBankSync else { return }
+                            guard startupFinished, AppLaunchEnvironment.isRegularLaunch else { return }
                             dependencies.cloudSyncCoordinator.handleLocalChange(dependencies: dependencies)
                         }
                         // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung,
@@ -166,7 +166,7 @@ struct FinanceTrackerApp: App {
                             hidesAmounts: privacyState.hidesAmounts,
                             day: today
                         )) {
-                            guard Self.allowsAutomaticBankSync else { return }
+                            guard AppLaunchEnvironment.isRegularLaunch else { return }
                             try? await Task.sleep(for: .seconds(2))
                             guard !Task.isCancelled else { return }
                             await WidgetSnapshotPublisher.publish(
@@ -182,7 +182,7 @@ struct FinanceTrackerApp: App {
                         .onReceive(NotificationCenter.default.publisher(for: Self.didBecomeActiveNotification)) { _ in
                             // Zurück in der App: sofort prüfen, statt auf die
                             // nächste Zeitprüfung zu warten.
-                            guard startupFinished, Self.allowsAutomaticBankSync else { return }
+                            guard startupFinished, AppLaunchEnvironment.isRegularLaunch else { return }
                             Task {
                                 await dependencies.cloudSyncCoordinator.syncWithBanks(
                                     trigger: .automatic,
@@ -191,11 +191,11 @@ struct FinanceTrackerApp: App {
                             }
                         }
                         .environment(\.syncCloudBeforeRefresh, CloudRefreshAction {
-                            guard Self.allowsAutomaticBankSync else { return }
+                            guard AppLaunchEnvironment.isRegularLaunch else { return }
                             await dependencies.cloudSyncCoordinator.syncNow(dependencies: dependencies)
                         })
                         .environment(\.syncBanksBeforeRefresh, CloudRefreshAction {
-                            guard Self.allowsAutomaticBankSync else { return }
+                            guard AppLaunchEnvironment.isRegularLaunch else { return }
                             await dependencies.cloudSyncCoordinator.syncWithBanks(
                                 trigger: .manual,
                                 dependencies: dependencies
@@ -266,18 +266,13 @@ struct FinanceTrackerApp: App {
     /// Umsätze sofort richtig eingeordnet werden.
     private func runAutomaticBankSync(_ dependencies: AppDependencies) async {
         startupFinished = true
-        guard Self.allowsAutomaticBankSync else { return }
+        guard AppLaunchEnvironment.isRegularLaunch else { return }
         while !Task.isCancelled {
             await dependencies.bankSyncCoordinator.syncAll(trigger: .automatic, dependencies: dependencies)
             // Auch ohne neue Daten: Ein neuer Tag kann einen Hinweis auslösen.
             try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
             try? await Task.sleep(for: .seconds(30 * 60))
         }
-    }
-
-    /// Test- und Demo-Läufe bleiben lesend.
-    private static var allowsAutomaticBankSync: Bool {
-        AppLaunchEnvironment.live.allowsAutomaticBankSync && AppDataDirectory.unitTestRoot() == nil
     }
 
     private static var didBecomeActiveNotification: Notification.Name {

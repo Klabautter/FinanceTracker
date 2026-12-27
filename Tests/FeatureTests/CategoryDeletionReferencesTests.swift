@@ -174,4 +174,34 @@ struct CategoryDeletionReferencesTests {
         #expect(fixture.dependencies.changeTracker.revision == revision + 1)
         #expect(try await fixture.dependencies.ruleRepository.rules().first?.enabled == !rule.enabled)
     }
+
+    @Test("Regeln anwenden: Die Meldung nennt den Grund, wenn nichts zugeordnet wurde")
+    func applyRulesExplainsResult() async throws {
+        let dependencies = try AppDependencies.inMemory()
+        try await dependencies.categoryRepository.upsert([.groceries])
+        try await dependencies.ruleRepository.upsert([
+            CategoryRule(priority: 1, condition: .merchantContains("Markt"), categoryID: Category.groceries.id)
+        ])
+        func booking(_ merchant: String, _ categoryID: UUID? = nil) -> Transaction {
+            Transaction(
+                accountID: UUID(), source: .manual, status: .booked, kind: .purchase,
+                amount: Money(amount: -5, currency: .eur), bookedAt: Date(),
+                rawDescription: merchant, merchantDisplayName: merchant, categoryID: categoryID
+            )
+        }
+        let model = CategoriesModel(dependencies: dependencies)
+        await model.load()
+
+        try await dependencies.transactionRepository.upsert([booking("Bäcker", Category.groceries.id)])
+        await model.applyRulesToAllTransactions()
+        #expect(model.applyResultMessage == "Alle Transaktionen haben schon eine Kategorie.")
+
+        try await dependencies.transactionRepository.upsert([booking("Kiosk")])
+        await model.applyRulesToAllTransactions()
+        #expect(model.applyResultMessage == "Zu keiner Transaktion ohne Kategorie passt eine Regel.")
+
+        try await dependencies.transactionRepository.upsert([booking("Markt"), booking("Markt")])
+        await model.applyRulesToAllTransactions()
+        #expect(model.applyResultMessage == "2 Transaktionen kategorisiert.")
+    }
 }

@@ -392,6 +392,8 @@ struct GenericCSVProvider: ImportProvider {
     /// Vom Nutzer bestätigter Dezimaltrenner, wenn die Datei ihn nicht verrät.
     private var decimalSeparatorChoice: Character?
     private var monthFirstChoice: Bool?
+    /// Vom Nutzer bestätigte Sicht der Beträge, wenn die Datei sie nicht verrät.
+    private var amountConventionChoice: AmountConvention?
 
     let identifier: String = GenericCSVProvider.providerIdentifier
     var displayName: String { String(localized: "Tabelle mit Transaktionen") }
@@ -431,6 +433,12 @@ struct GenericCSVProvider: ImportProvider {
     func with(monthFirst: Bool?) -> Self {
         var copy = self
         copy.monthFirstChoice = monthFirst
+        return copy
+    }
+
+    func with(amountConvention: AmountConvention?) -> Self {
+        var copy = self
+        copy.amountConventionChoice = amountConvention
         return copy
     }
 
@@ -516,19 +524,13 @@ struct GenericCSVProvider: ImportProvider {
         let merchantAccountLike = mapping.merchantColumn.map { CSVDetection.comparisonKey($0) == "counterparty" } == true
             && document.headers.contains(where: { CSVDetection.comparisonKey($0) == "name" })
         let merchantColumn = merchantAccountLike ? document.headers.first { CSVDetection.comparisonKey($0) == "name" } : mapping.merchantColumn
-        // Führt die Datei Vorzeichen (mindestens ein negativer Betrag oder
-        // Soll/Haben getrennt), bestimmt das Vorzeichen die Richtung. Sonst
-        // sind alle Beträge positiv und die Art sagt, wohin das Geld geht.
-        let amountsAreSigned = verifiedSigns || mapping.debitColumn != nil || mapping.creditColumn != nil || mapping.signColumn != nil
-            || document.records.contains { record in
-                guard !mapping.amountColumn.isEmpty,
-                      let parsed = CSVMoneyParser.parse(
-                          document.value(mapping.amountColumn, in: record),
-                          decimalSeparator: decimalSeparator
-                      ) else { return false }
-                return parsed < 0 || document.value(mapping.amountColumn, in: record)?.contains("+") == true
-            }
         let detailsTypeColumn = document.headers.first { CSVDetection.comparisonKey($0) == "transaction details type" }
+        let direction = amountDirection(
+            in: document, mapping: mapping, detailsTypeColumn: detailsTypeColumn, merchantColumn: merchantColumn,
+            decimalSeparator: decimalSeparator, verifiedSigns: verifiedSigns
+        )
+        let convention = direction.isUncertain ? amountConventionChoice ?? direction.convention : direction.convention
+        let needsDirectionChoice = direction.isUncertain && amountConventionChoice == nil
         let cardColumn = table.cardSuffixColumn
         var unknownTypes: [String: (label: String, count: Int)] = [:]
         // Zeile und Position der zuletzt gelesenen Buchung, an die eine
@@ -563,7 +565,7 @@ struct GenericCSVProvider: ImportProvider {
 
             let money: Money
             switch amount(in: record, document: document, mapping: mapping, headerCurrency: headerCurrency,
-                          decimalSeparator: decimalSeparator) {
+                          decimalSeparator: decimalSeparator, convention: convention) {
             case .success(let parsed): money = parsed
             case .failure(let issue):
                 issues.append(ImportRowIssue(rowIndex: rowIndex, reason: issue.reason))
@@ -615,6 +617,7 @@ struct GenericCSVProvider: ImportProvider {
             if let typeKey = TransactionTypeVocabulary.normalizedKey(rawType) {
                 meaning = typeMeanings[typeKey] ?? TransactionTypeVocabulary.meaning(of: detailsType)
                     ?? Self.verifiedCredit(typeKey, description: rawDescription, amount: money, verifiedSigns: verifiedSigns)
+                    ?? Self.cardSettlement(typeKey, amount: money, convention: convention)
                     ?? TransactionTypeVocabulary.meaning(of: rawType)
                 if meaning == nil, !Self.isSecuritiesTrade(rawType) && !["DEBIT", "CREDIT"].contains(typeKey) {
                     // Wertpapierhandel ist erkannt (Kategorie Geldanlage),
@@ -627,7 +630,7 @@ struct GenericCSVProvider: ImportProvider {
                 // eine bekannte Art („Swap", „Top-up"), gilt sie.
                 meaning = TransactionTypeVocabulary.exactMeaning(of: rawDescription ?? rawMerchant)
             }
-            let (kind, signedMoney) = meaning?.applied(to: money, fileHasSigns: amountsAreSigned) ?? (.unknown, money)
+            let (kind, signedMoney) = meaning?.applied(to: money, fileHasSigns: convention != .unsigned) ?? (.unknown, money)
 
             // Auch Nebenbeträge sind Finanzdaten. Defekte Zusätze werden
             // einmal pro betroffener Zeile gemeldet.
@@ -645,6 +648,7 @@ struct GenericCSVProvider: ImportProvider {
             let cashback = CSVMoneyParser.parse(cashbackRaw, decimalSeparator: decimalSeparator)
             let crypto = CSVMoneyParser.parse(cryptoRaw, decimalSeparator: decimalSeparator)
             let balance = CSVMoneyParser.parse(balanceRaw, decimalSeparator: decimalSeparator)
+                .map { direction.balanceIsDebt && convention == .card ? -$0 : $0 }
             let invalidExtra = (originalRaw != nil && columnOriginalAmount == nil)
                 || (cashbackRaw != nil && cashback == nil) || (cryptoRaw != nil && crypto == nil)
                 || (balanceRaw != nil && balance == nil)
@@ -749,9 +753,11 @@ struct GenericCSVProvider: ImportProvider {
                 ? nil
                 : amountSamples.first(where: CSVMoneyParser.isAmbiguous)?.trimmingCharacters(in: .whitespaces),
             ambiguousDateExample: monthFirstChoice == nil ? order.ambiguousExample : nil,
+            ambiguousDirectionExample: needsDirectionChoice ? Self.directionExample(in: transactions) : nil,
             monthFirst: fileOrder,
             usedSavedFormat: (monthFirstChoice != nil && order.ambiguousExample != nil)
-                || (decimalSeparatorChoice != nil && isAmbiguous),
+                || (decimalSeparatorChoice != nil && isAmbiguous)
+                || (amountConventionChoice != nil && direction.isUncertain),
             hasStableTransactionIDs: hasStableIDs,
             resolvedPendingCount: resolved.pending,
             repeatedRowCount: resolved.duplicates
@@ -808,12 +814,97 @@ struct GenericCSVProvider: ImportProvider {
         return detail.isEmpty ? nil : detail.joined(separator: " ")
     }
 
+    private struct AmountDirection {
+        var convention: AmountConvention
+        var isUncertain = false
+        /// Der Kontostand einer Kartendatei nennt die Schulden: Er steigt
+        /// mit jedem Kauf.
+        var balanceIsDebt = true
+    }
+
+    /// Sicht, aus der die Datei ihre Beträge schreibt. Getrennte Spalten für
+    /// Soll und Haben sagen die Richtung selbst.
+    private func amountDirection(
+        in document: CSVDocument,
+        mapping: GenericCSVMapping,
+        detailsTypeColumn: String?,
+        merchantColumn: String?,
+        decimalSeparator: Character?,
+        verifiedSigns: Bool
+    ) -> AmountDirection {
+        if verifiedSigns || mapping.debitColumn != nil || mapping.creditColumn != nil || mapping.signColumn != nil {
+            return AmountDirection(convention: .account)
+        }
+        var outflowByType: [String: Bool?] = [:]
+        func isOutflow(_ record: [String]) -> Bool? {
+            func value(_ column: String?) -> String? { column.flatMap { clean(document.value($0, in: record)) } }
+            let type = value(mapping.typeColumn)
+            let details = value(detailsTypeColumn)
+            let text = mapping.typeColumn == nil ? value(mapping.descriptionColumn) ?? value(merchantColumn) : nil
+            let cacheKey = [type, details, text].map { $0 ?? "" }.joined(separator: "\u{1F}")
+            if let known = outflowByType[cacheKey] { return known }
+            let key = TransactionTypeVocabulary.normalizedKey(type ?? text)
+            let result: Bool? = switch key {
+            case nil: nil
+            case "DEBIT", "DBIT": true
+            case "CREDIT", "CRDT": false
+            case let key? where typeMeanings[key] == nil && TransactionTypeVocabulary.cardSettlements.contains(key): nil
+            case let key?:
+                (mapping.typeColumn == nil
+                    ? TransactionTypeVocabulary.exactMeaning(of: text)
+                    : typeMeanings[key] ?? TransactionTypeVocabulary.meaning(of: details)
+                        ?? TransactionTypeVocabulary.meaning(of: type))?.isOutflow
+            }
+            outflowByType[cacheKey] = .some(result)
+            return result
+        }
+        let rows = document.records.compactMap { record -> AmountConvention.Evidence? in
+            guard let raw = document.value(mapping.amountColumn, in: record),
+                  let amount = CSVMoneyParser.parse(raw, decimalSeparator: decimalSeparator) else { return nil }
+            return AmountConvention.Evidence(
+                amount: amount,
+                hasPlus: raw.contains("+"),
+                isMarked: CSVMoneyParser.hasDirectionMarker(raw),
+                isOutflow: isOutflow(record),
+                balance: mapping.balanceColumn.flatMap {
+                    CSVMoneyParser.parse(document.value($0, in: record), decimalSeparator: decimalSeparator)
+                }
+            )
+        }
+        let finding = AmountConvention.detect(in: rows)
+        return AmountDirection(
+            convention: finding.convention,
+            isUncertain: finding.isUncertain,
+            balanceIsDebt: AmountConvention.balanceFollowsAmounts(in: rows) ?? true
+        )
+    }
+
+    /// Eine Zeile, an der sich die Richtung gut erkennen lässt: positiver
+    /// Betrag mit Text.
+    private static func directionExample(in transactions: [ImportedTransaction]) -> ImportedDirectionExample? {
+        let positive = transactions.filter { $0.amount.amount > 0 }
+        return (positive.first { $0.merchantDisplayName != nil } ?? positive.first).map {
+            ImportedDirectionExample(label: $0.merchantDisplayName ?? "", amount: $0.amount)
+        }
+    }
+
+    /// „Payment" auf einer Kartenabrechnung ist die Zahlung an die Karte,
+    /// auf einem Kontoauszug eine Ausgabe.
+    private static func cardSettlement(
+        _ key: String, amount: Money, convention: AmountConvention
+    ) -> TransactionTypeMeaning? {
+        guard convention == .card, amount.amount > 0,
+              TransactionTypeVocabulary.cardSettlements.contains(key) else { return nil }
+        return .transfer
+    }
+
     private func amount(
         in record: [String],
         document: CSVDocument,
         mapping: GenericCSVMapping,
         headerCurrency: CurrencyCode?,
-        decimalSeparator: Character?
+        decimalSeparator: Character?,
+        convention: AmountConvention
     ) -> Result<Money, AmountIssue> {
         let currencyRaw = mapping.currencyColumn.flatMap { document.value($0, in: record) }
 
@@ -858,9 +949,13 @@ struct GenericCSVProvider: ImportProvider {
         }
 
         let raw = document.value(mapping.amountColumn, in: record)
-        guard let number = CSVMoneyParser.parse(raw, decimalSeparator: decimalSeparator) else {
+        guard let stated = CSVMoneyParser.parse(raw, decimalSeparator: decimalSeparator) else {
             return .failure(AmountIssue(reason: String(localized: "Betrag konnte nicht erkannt werden")))
         }
+        // Ab hier gilt die Sicht des Kontos. Soll/Haben am Betrag selbst
+        // steht schon in ihr.
+        let isFromCard = convention == .card && !CSVMoneyParser.hasDirectionMarker(raw ?? "")
+        let number = isFromCard ? -stated : stated
         guard let currency = CSVMoneyParser.resolveCurrency(raw, currencyRaw: currencyRaw,
                                                             headerCurrency: headerCurrency, fallback: fallbackCurrency) else {
             return .failure(AmountIssue(reason: String(localized: "Die Währung ist ungültig oder widersprüchlich.")))
@@ -879,7 +974,8 @@ struct GenericCSVProvider: ImportProvider {
             default:
                 return .failure(AmountIssue(reason: String(localized: "Soll/Haben-Kennzeichen „\(marker)“ ist unbekannt")))
             }
-            guard !Self.conflicts(raw, debit: debit), debit || number >= 0 else {
+            guard isFromCard ? (number < 0) == debit || number == 0
+                    : !Self.conflicts(raw, debit: debit) && (debit || number >= 0) else {
                 return .failure(AmountIssue(reason: String(localized: "Vorzeichen und Soll/Haben widersprechen sich.")))
             }
             money = Money(amount: debit ? -abs(number) : abs(number), currency: currency)

@@ -73,6 +73,7 @@ final class BankConnectModel {
         var state: String?
         /// Vom Nutzer eingefügte Rückkehr-Adresse.
         var pastedAddress = ""
+        var addressProblem: String?
         var historyNotice: String?
         var consentValidUntil: Date?
     }
@@ -81,8 +82,15 @@ final class BankConnectModel {
 
     var redirectURLInput: String {
         get { attempt?.pastedAddress ?? "" }
-        set { attempt?.pastedAddress = newValue }
+        set {
+            guard newValue != attempt?.pastedAddress else { return }
+            attempt?.pastedAddress = newValue
+            attempt?.addressProblem = nil
+        }
     }
+    /// Warum die eingefügte Adresse nicht passt. Ein Eingabefehler: Die
+    /// Anmeldung bleibt offen, die Freigabe bei der Bank gilt weiter.
+    var addressProblem: String? { attempt?.addressProblem }
     var pendingAuthorizationState: String? { attempt?.state }
 
     private(set) var country: String = "DE"
@@ -698,14 +706,21 @@ final class BankConnectModel {
         guard case .codeExchange = phase, let signIn = attempt else { return }
         let institution = signIn.institution
 
+        // Die Bank meldet einen Abbruch oder eine Ablehnung über dieselbe
+        // Adresse. Dann ist diese Anmeldung wirklich zu Ende.
+        if let url = Self.firstURL(in: text), Self.returnedState(in: url.url) == signIn.state,
+           url.queryItems?.contains(where: { $0.name == "error" }) == true {
+            failSignIn(String(localized: "Die Bank hat den Zugriff nicht freigegeben. Du kannst die Anmeldung erneut starten."))
+            return
+        }
         guard let url = Self.firstURL(in: text),
               let code = url.queryItems?.first(where: { $0.name == "code" })?.value,
               !code.isEmpty else {
-            failSignIn(String(localized: "In der eingefügten URL fehlt der Parameter „code“. Bitte die komplette URL nach der Bank-Autorisierung einfügen."))
+            attempt?.addressProblem = String(localized: "In dieser Adresse fehlt der Code der Bank. Kopiere die komplette Adresse aus der Adresszeile.")
             return
         }
         guard Self.returnedState(in: url.url) == signIn.state else {
-            failSignIn(String(localized: "Die eingefügte URL gehört nicht zu dieser Anmeldung. Bitte die Bank-Autorisierung neu starten und die URL einfügen, die danach erscheint."))
+            attempt?.addressProblem = String(localized: "Diese Adresse gehört nicht zu dieser Anmeldung. Füge die Adresse ein, die nach der letzten Freigabe erscheint.")
             return
         }
 

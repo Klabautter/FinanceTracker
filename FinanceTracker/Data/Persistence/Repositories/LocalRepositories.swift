@@ -269,7 +269,7 @@ final class LocalTransactionRepository: TransactionRepository {
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<Category.ID>
-    ) async throws -> Set<UUID> {
+    ) async throws -> CategoryAssignmentResult {
         try await persistence.assignCategoriesToUncategorized(
             matching: rules,
             assignableCategoryIDs: assignableCategoryIDs

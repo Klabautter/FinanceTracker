@@ -66,6 +66,13 @@ struct AppLaunchEnvironment: Sendable {
         !hasAnyUITestingFlag && !requiresIsolatedStore
     }
 
+    /// Dieser Lauf arbeitet mit den echten Daten: kein UI-, Unit- oder
+    /// Demo-Lauf. Nur dann schreibt die App nach außen (Bank, iCloud,
+    /// Widgets, Hinweise).
+    static var isRegularLaunch: Bool {
+        live.allowsAutomaticBankSync && AppDataDirectory.unitTestRoot() == nil
+    }
+
     var isScreenshotDemoMode: Bool {
         configuration == .debug && arguments.contains("-screenshot-demo")
     }

@@ -211,16 +211,18 @@ final class CategoriesModel {
             let assignableCategoryIDs = Set(
                 CategoryHierarchy().assignableCategories(in: categories).map(\.id)
             )
-            let changedIDs = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
+            let result = try await dependencies.transactionRepository.assignCategoriesToUncategorized(
                 matching: rules,
                 assignableCategoryIDs: assignableCategoryIDs
             )
-            if !changedIDs.isEmpty {
+            if result.assignedIDs.isEmpty {
+                applyResultMessage = result.unmatchedCount == 0
+                    ? String(localized: "Alle Transaktionen haben schon eine Kategorie.")
+                    : String(localized: "Zu keiner Transaktion ohne Kategorie passt eine Regel.")
+            } else {
                 dependencies.changeTracker.markChanged()
+                applyResultMessage = String(localized: "\(result.assignedIDs.count) Transaktionen kategorisiert.")
             }
-            applyResultMessage = changedIDs.isEmpty
-                ? String(localized: "Keine Transaktionen ohne Kategorie gefunden.")
-                : String(localized: "\(changedIDs.count) Transaktionen kategorisiert.")
         } catch {
             applyResultMessage = String(localized: "Regeln konnten nicht angewendet werden.")
         }

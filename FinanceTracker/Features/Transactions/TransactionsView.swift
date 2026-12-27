@@ -182,19 +182,7 @@ private struct MacTransactionsContent: View {
         }
         .workspaceNavigationTitle(String(localized: "Transaktionen"))
         .task(id: model.dataRevision) {
-            // MacUX-Perf: Nur EXTERNE Änderungen (Import, andere Screens)
-            // lösen einen Re-Fetch aus, eigene Edits sind in-memory
-            // aktuell (Revisionen entsprechen sich) und würden sonst pro
-            // Klick die erste DB-Seite neu laden und die Tabelle zurück-
-            // setzen. Externe Stürme coalescen in 250 ms; Deep-Links
-            // werden weiterhin konsumiert.
-            if model.dataRevision != model.loadedRevision {
-                if model.loadState != .idle {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard !Task.isCancelled else { return }
-                }
-                await model.refresh()
-            }
+            await model.refreshIfStale()
             consumePendingRoute()
         }
         .onChange(of: model.tableSortOrder) { _, _ in
@@ -854,8 +842,7 @@ private struct MacTransactionsTable: View {
     @ViewBuilder
     private func cashWithdrawalMenuItems(_ txn: Transaction) -> some View {
         let targets = model.cashAccounts.filter { $0.id != txn.accountID }
-        // Ein Transfer hat bereits seine Gegenbuchung.
-        if txn.amount.isNegative, txn.kind != .transfer, !targets.isEmpty {
+        if MirrorCashWithdrawal.isEligible(txn), !targets.isEmpty {
             if targets.count == 1, let cash = targets.first {
                 Button("Als Abhebung in „\(cash.name)“ gutschreiben") {
                     Task { await model.mirrorCashWithdrawal(txn, into: cash) }
@@ -1104,7 +1091,7 @@ private struct MobileTransactionsContent: View {
             .navigationTitle(isSearchTab ? String(localized: "Suche") : String(localized: "Transaktionen"))
             .toolbarTitleDisplayMode(.inlineLarge)
             .task(id: model.dataRevision) {
-                await model.refresh()
+                await model.refreshIfStale()
             }
             // Am Wurzel-View, nicht an der Liste: Im Such-Tab entsteht die
             // Liste erst mit dem ersten Zeichen.

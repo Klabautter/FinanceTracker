@@ -75,6 +75,25 @@ struct WidgetSnapshotTests {
         #expect(line.limit == 100)
     }
 
+    @Test("Ohne Fenster gilt die gespeicherte Einstellung für verborgene Beträge", arguments: [true, false])
+    func publishUsesStoredPrivacy(hidesAmounts: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        dependencies.userDefaults.set(hidesAmounts, forKey: PrivacyPresentationState.defaultsKey)
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .manual)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.transactionRepository.upsert([Transaction(
+            accountID: account.id, source: .manual, status: .pending, kind: .purchase,
+            amount: Money(amount: -12, currency: .eur), bookedAt: Date(), rawDescription: "Laden"
+        )])
+        let store = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+
+        await WidgetSnapshotPublisher.publish(dependencies: dependencies, store: store)
+        let snapshot = try #require(store.read())
+        #expect(snapshot.monthSpending == 12)
+        #expect(snapshot.hidesAmounts == hidesAmounts)
+    }
+
     @Test("Beide Widgets rendern hell, dunkel und mit verborgenen Beträgen")
     func rendersWidgets() throws {
         let gallery = FileManager.default.temporaryDirectory.appendingPathComponent("FinanceTrackerLayoutGallery", isDirectory: true)

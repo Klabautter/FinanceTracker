@@ -434,7 +434,13 @@ struct BankSyncService: Sendable {
         }
         try await dependencies.connectionRepository.upsert([updatedConnection])
         if result.accountsSynced > 0 { await removeSupersededConnections(by: updatedConnection) }
-        await mirrorCashWithdrawals(accountIDs: syncedAccountIDs, since: Self.overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar))
+        // Dasselbe Fenster wie der Abruf: Eine lange vorgemerkte Abhebung
+        // kann erst jetzt gebucht sein. Nachgeladene ältere Umsätze zählen
+        // nicht, dieses Bargeld ist längst ausgegeben.
+        let mirrorStart = historyStart == nil
+            ? overlapStart
+            : Self.overlapStart(afterLastSync: connection.lastSuccessfulSyncAt, calendar: calendar)
+        await mirrorCashWithdrawals(accountIDs: syncedAccountIDs, since: mirrorStart)
         await MainActor.run { dependencies.changeTracker.markChanged() }
         Self.logger.info("Sync \(Self.short(connection.id), privacy: .private(mask: .hash)) fertig: \(result.accountsSynced, privacy: .public) Konten, \(result.importedCount, privacy: .public) neu, \(result.updatedCount, privacy: .public) aktualisiert, \(result.duplicateCount, privacy: .public) Duplikate")
 

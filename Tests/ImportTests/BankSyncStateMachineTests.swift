@@ -135,10 +135,15 @@ struct BankSyncStateMachineTests {
                 // Tankstelle, Hotel: gebucht wird ein anderer Betrag.
                 if random.chance(25) { bank.items[index].cents += 130 }
                 log.append("Buchung #\(bank.items[index].number) \(bank.items[index].cents)")
-            case 50 ..< 55:
+            case 50 ..< 54:
+                // Die Bank ändert den Betrag, solange er vorgemerkt ist.
+                guard let index = bank.items.indices.filter({ bank.items[$0].isPending }).randomElement(using: &random) else { continue }
+                bank.items[index].cents += 210
+                log.append("Vormerkung #\(bank.items[index].number) jetzt \(bank.items[index].cents)")
+            case 54 ..< 59:
                 guard let index = bank.items.indices.filter({ bank.items[$0].isPending }).randomElement(using: &random) else { continue }
                 log.append("Storno #\(bank.items.remove(at: index).number)")
-            case 55 ..< 75:
+            case 59 ..< 77:
                 let days = Int.random(in: 1 ... 4, using: &random)
                 guard bank.today + days < 70 else { continue }
                 bank.today += days

@@ -186,7 +186,9 @@ final class SettingsModel {
                 let attachments = try AttachmentService.defaultBaseDirectory()
                 try await dependencies.backupRestoreService.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
-            await SystemCatalogSeeder(dependencies: dependencies).repairRestoredData()
+            let catalog = SystemCatalogSeeder(dependencies: dependencies)
+            catalog.adoptCatalog(of: preparedRestore.backup)
+            await catalog.repairRestoredData()
             dependencies.undoService.removeAll()
             dependencies.changeTracker.markChanged()
             lastSafetyBackupURL = safetyURL

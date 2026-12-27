@@ -335,6 +335,26 @@ struct ImportDateQuestion: View {
     }
 }
 
+/// Kartenabrechnungen schreiben Käufe positiv, Kontoauszüge negativ.
+struct ImportDirectionQuestion: View {
+    let example: ImportedDirectionExample
+    let apply: (AmountConvention) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.s) {
+            Label("Ist dieser Betrag ein Kauf oder ein Geldeingang?", systemImage: "plus.forwardslash.minus")
+                .font(.subheadline.weight(.medium))
+            LabeledContent(example.label) { MoneyText(money: example.amount) }
+            Text("Die Vorschau ist vorläufig. Die Auswahl wird für dieses Konto und Tabellenformat gespeichert.")
+                .font(AppTypography.metadata).foregroundStyle(.secondary)
+            Button("Kauf: Positive Beträge sind Ausgaben") { apply(.card) }
+                .accessibilityIdentifier("import-positive-is-spending")
+            Button("Geldeingang: Positive Beträge sind Einnahmen") { apply(.account) }
+                .accessibilityIdentifier("import-positive-is-income")
+        }
+    }
+}
+
 /// Auf dem iPhone brauchen lange Bestätigungen die ganze Zeile. Die
 /// Nebenaktionen bleiben auch bei größeren Schriftgraden vollständig lesbar.
 struct ImportActionRow<Content: View>: View {

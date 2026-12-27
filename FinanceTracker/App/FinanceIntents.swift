@@ -185,6 +185,11 @@ struct RecordWalletPaymentIntent: AppIntent {
         switch outcome {
         case .processed(.recorded(let transaction, let accountName)):
             dependencies.changeTracker.markChanged()
+            // Der Kurzbefehl läuft meist ohne Fenster; dort hängt sonst das
+            // Schreiben des Widget-Stands.
+            if AppLaunchEnvironment.isRegularLaunch {
+                await WidgetSnapshotPublisher.publish(dependencies: dependencies)
+            }
             let formatted = MoneyFormatter.decimalString(abs(transaction.amount.amount), currency: transaction.amount.currency)
             if let merchantName = transaction.merchantDisplayName ?? transaction.rawMerchantName {
                 return .result(dialog: "\(formatted) bei \(merchantName) auf \(accountName) vorgemerkt.")

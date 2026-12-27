@@ -202,6 +202,13 @@ enum CSVMoneyParser {
 
     private static let negativeMarkers: Set<String> = ["S", "D", "DR", "DB", "SOLL", "DEBIT", "DBIT", "AF", "OUT"]
     private static let positiveMarkers: Set<String> = ["H", "C", "CR", "HABEN", "CREDIT", "CRDT", "BIJ", "IN"]
+    /// Soll/Haben steht am Betrag selbst („45,10 H", „25.00 CR").
+    static func hasDirectionMarker(_ raw: String) -> Bool {
+        raw.uppercased().split { !$0.isLetter }.contains {
+            negativeMarkers.contains(String($0)) || positiveMarkers.contains(String($0))
+        }
+    }
+
     private static let currencySymbols = CharacterSet(charactersIn: "€$£¥₣₤₹₽₺₩₪₫฿₴₸₱")
 
     /// Liest einen Geldbetrag streng: Vorzeichen vorn oder hinten („12,50-"),
@@ -299,18 +306,9 @@ enum CSVMoneyParser {
 
     private static let knownCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier))
         .union(["BTC", "ETH", "USDT", "USDC"]).subtracting(["XXX", "XTS"])
-    private static let dollarPrefixes = [
-        ("US$", "USD"), ("CA$", "CAD"), ("AU$", "AUD"), ("NZ$", "NZD"),
-        ("HK$", "HKD"), ("C$", "CAD"), ("A$", "AUD"), ("S$", "SGD"), ("R$", "BRL")
-    ]
-    private static let symbols: [Character: String] = [
-        "€": "EUR", "£": "GBP", "$": "USD", "₹": "INR", "₽": "RUB", "₺": "TRY",
-        "₩": "KRW", "₪": "ILS", "₫": "VND", "฿": "THB", "₴": "UAH", "₸": "KZT", "₱": "PHP"
-    ]
-
     private static func replacingDollarPrefixes(_ raw: String) -> String {
         var text = raw
-        for (prefix, code) in dollarPrefixes where text.contains(prefix) {
+        for (prefix, code) in CurrencySymbols.prefixed where text.contains(prefix) {
             text = text.replacingOccurrences(of: prefix, with: " " + code + " ")
         }
         return text
@@ -319,14 +317,14 @@ enum CSVMoneyParser {
     static func columnCurrency(_ raw: String) -> CurrencyCode? {
         let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if code == "EURO" { return .eur }
-        if code.count == 1, let c = code.first, let currency = symbols[c] { return CurrencyCode(currency) }
+        if code.count == 1, let c = code.first, let currency = symbol(c) { return CurrencyCode(currency) }
         return knownCodes.contains(code) ? CurrencyCode(code) : nil
     }
 
     static func resolveCurrency(_ amountRaw: String?, currencyRaw: String?, headerCurrency: CurrencyCode?,
                                 fallback: CurrencyCode) -> CurrencyCode? {
         let field = currencyRaw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let column = field == "$" ? dollarCurrency(headerCurrency ?? fallback) : columnCurrency(field)
+        let column = field == "$" ? CurrencySymbols.dollar(in: headerCurrency ?? fallback) : columnCurrency(field)
         guard field.isEmpty || column != nil else { return nil }
         if let column, let headerCurrency, column != headerCurrency { return nil }
         let explicit = column ?? headerCurrency
@@ -345,20 +343,21 @@ enum CSVMoneyParser {
         return codes.first.map(CurrencyCode.init) ?? fallback
     }
 
-    static func dollarCurrency(_ context: CurrencyCode) -> CurrencyCode {
-        ["USD", "CAD", "AUD", "NZD", "HKD", "SGD"].contains(context.rawValue) ? context : .usd
+    /// Ein einzelnes Zeichen in der Währungsspalte.
+    private static func symbol(_ character: Character) -> String? {
+        character == "$" ? "USD" : CurrencySymbols.unique[character]
     }
 
     static func currencyCodes(in text: String, context: CurrencyCode = .usd) -> Set<String> {
         var upper = text.uppercased()
         if upper.contains("$") { upper = replacingDollarPrefixes(upper) }
-        var found = Set(upper.compactMap { $0 == "$" ? nil : symbols[$0] })
+        var found = Set(upper.compactMap { CurrencySymbols.unique[$0] })
         for token in upper.split(whereSeparator: { !$0.isLetter }) {
             if knownCodes.contains(String(token)) { found.insert(String(token)) }
         }
         if upper.contains("$") {
             let code = found.count == 1 ? found.first.map(CurrencyCode.init) : nil
-            found.insert(dollarCurrency(code ?? context).rawValue)
+            found.insert(CurrencySymbols.dollar(in: code ?? context).rawValue)
         }
         return found
     }

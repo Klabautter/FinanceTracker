@@ -62,7 +62,7 @@ extension ForwardingTransactionRepository {
     func transactions(ids: Set<UUID>) async throws -> [Transaction] { try await base.transactions(ids: ids) }
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule], assignableCategoryIDs: Set<FinanceTracker.Category.ID>
-    ) async throws -> Set<UUID> {
+    ) async throws -> CategoryAssignmentResult {
         try await base.assignCategoriesToUncategorized(matching: rules, assignableCategoryIDs: assignableCategoryIDs)
     }
     func accountMovementRows() async throws -> [AccountMovementRow] { try await base.accountMovementRows() }

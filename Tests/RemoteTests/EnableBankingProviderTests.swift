@@ -123,6 +123,10 @@ struct EnableBankingProviderTests {
 
     @Test("Consent-Dauer: 90 Tage angestrebt, Bank-Maximum kappt, ohne Maximum 10 Tage")
     func consentDays() {
+        // Über die Zeitumstellung im Herbst bleibt es die erlaubte Dauer.
+        let beforeClockChange = ISO8601DateFormatter().date(from: "2026-10-01T10:00:00Z")!
+        #expect(EnableBankingBankDataProvider.consentEnd(from: beforeClockChange, maximumSeconds: 7_776_000)
+            .timeIntervalSince(beforeClockChange) == 7_776_000)
         #expect(EnableBankingBankDataProvider.consentDays(maximumSeconds: 15_552_000) == 90)   // 180 Tage erlaubt
         #expect(EnableBankingBankDataProvider.consentDays(maximumSeconds: 7_776_000) == 90)    // genau 90
         #expect(EnableBankingBankDataProvider.consentDays(maximumSeconds: 2_592_000) == 30)    // 30 Tage erlaubt

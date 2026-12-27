@@ -894,6 +894,13 @@ struct BankConnectView: View {
                 .labelsHidden()
                 .font(.system(.callout, design: .monospaced))
                 .accessibilityLabel("Adresse mit Code einfügen")
+                if let problem = model.addressProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(AppPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("bank-connect-address-problem")
+                }
 
                 Button {
                     Task { await model.finishWithRedirectURL(model.redirectURLInput) }

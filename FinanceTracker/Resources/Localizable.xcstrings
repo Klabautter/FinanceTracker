@@ -3066,6 +3066,16 @@
         }
       }
     },
+    "Alle Transaktionen haben schon eine Kategorie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All transactions already have a category."
+          }
+        }
+      }
+    },
     "Alle Vorschläge übernehmen" : {
       "localizations" : {
         "en" : {
@@ -6198,12 +6208,12 @@
         }
       }
     },
-    "Bitte bestätige zuerst das Datums- und Zahlenformat." : {
+    "Bitte beantworte zuerst die Fragen zum Format der Datei." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirm the date and number formats first."
+            "value" : "Please answer the questions about the file format first."
           }
         }
       }
@@ -8543,6 +8553,16 @@
         }
       }
     },
+    "Die Bank hat den Zugriff nicht freigegeben. Du kannst die Anmeldung erneut starten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The bank did not grant access. You can start the sign-in again."
+          }
+        }
+      }
+    },
     "Die Bank hat die Anfrage abgelehnt." : {
       "localizations" : {
         "en" : {
@@ -9379,16 +9399,6 @@
         }
       }
     },
-    "Die eingefügte URL gehört nicht zu dieser Anmeldung. Bitte die Bank-Autorisierung neu starten und die URL einfügen, die danach erscheint." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The pasted URL does not belong to this sign-in. Please start the bank authorization again and paste the URL that appears afterwards."
-          }
-        }
-      }
-    },
     "Diese Abhebung ist bereits im Bargeldkonto gutgeschrieben." : {
       "localizations" : {
         "de" : {
@@ -9401,6 +9411,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This withdrawal has already been credited to the cash account."
+          }
+        }
+      }
+    },
+    "Diese Adresse gehört nicht zu dieser Anmeldung. Füge die Adresse ein, die nach der letzten Freigabe erscheint." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address doesn't belong to this sign-in. Paste the address that appears after your latest approval."
           }
         }
       }
@@ -11938,6 +11958,16 @@
         }
       }
     },
+    "Geldeingang: Positive Beträge sind Einnahmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incoming money: positive amounts are income"
+          }
+        }
+      }
+    },
     "Geprüft" : {
       "localizations" : {
         "de" : {
@@ -12074,12 +12104,12 @@
         }
       }
     },
-    "Gespeichertes Datums- und Zahlenformat ändern" : {
+    "Gespeicherte Angaben zum Format ändern" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Change saved date and number format"
+            "value" : "Change saved format answers"
           }
         }
       }
@@ -13380,22 +13410,6 @@
         }
       }
     },
-    "In der eingefügten URL fehlt der Parameter „code“. Bitte die komplette URL nach der Bank-Autorisierung einfügen." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In der eingefügten URL fehlt der Parameter „code“. Bitte die komplette URL nach der Bank-Autorisierung einfügen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The pasted URL is missing the “code” parameter. Please paste the complete URL after authorizing with your bank."
-          }
-        }
-      }
-    },
     "In diesem Monat gibt es keine Transaktionen." : {
       "localizations" : {
         "en" : {
@@ -13418,6 +13432,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There were no expenses in this period."
+          }
+        }
+      }
+    },
+    "In dieser Adresse fehlt der Code der Bank. Kopiere die komplette Adresse aus der Adresszeile." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address is missing the bank's code. Copy the complete address from the address bar."
           }
         }
       }
@@ -13496,6 +13520,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Internet"
+          }
+        }
+      }
+    },
+    "Ist dieser Betrag ein Kauf oder ein Geldeingang?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Is this amount a purchase or incoming money?"
           }
         }
       }
@@ -14009,6 +14043,16 @@
         }
       }
     },
+    "Kauf: Positive Beträge sind Ausgaben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purchase: positive amounts are spending"
+          }
+        }
+      }
+    },
     "Kein Betrag verfügbar" : {
       "localizations" : {
         "en" : {
@@ -14403,22 +14447,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No transactions found in the selected analysis range."
-          }
-        }
-      }
-    },
-    "Keine Transaktionen ohne Kategorie gefunden." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Transaktionen ohne Kategorie gefunden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No uncategorized transactions found."
           }
         }
       }
@@ -24832,6 +24860,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No transactions match these filters."
+          }
+        }
+      }
+    },
+    "Zu keiner Transaktion ohne Kategorie passt eine Regel." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No rule matches any transaction without a category."
           }
         }
       }

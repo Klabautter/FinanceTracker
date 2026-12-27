@@ -225,4 +225,50 @@ struct BudgetRolloverIntegrationTests {
         // 28.07. bis 27.08.: 100 − 30 = 70.
         #expect(progress.carriedOver == 70)
     }
+
+    @Test("Im laufenden Monat angelegt: Übertragen wird, was am Monatsende übrig war", arguments: [true, false])
+    func spendingBeforeCreationCounts(isSalaryCycle: Bool) async throws {
+        let dependencies = try AppDependencies.inMemory()
+        let calendar = Calendar.gmt
+        func day(_ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12))!
+        }
+        let categoryID = UUID()
+        let salary = RecurringCommitment(
+            name: "Gehalt Acme", merchantKey: "GEHALT ACME", direction: .income, expectedAmount: 2000
+        )
+        let account = Account(name: "Giro", type: .checking, currency: .eur, source: .demo)
+        try await dependencies.accountRepository.upsert([account])
+        try await dependencies.recurringCommitmentRepository.upsert([salary])
+        try await dependencies.budgetRepository.upsert([
+            Budget(
+                name: "Rücklage", amount: 400,
+                periodPolicy: isSalaryCycle ? .salaryCycle(recurringIncomeID: salary.id) : .calendarMonth(startDay: 1),
+                categoryIDs: [categoryID], rolloverPolicy: .accumulate, createdAt: day(8, 20)
+            )
+        ])
+        func booking(_ amount: Decimal, on date: Date) -> Transaction {
+            Transaction(
+                accountID: account.id, source: .demo, externalID: UUID().uuidString, status: .booked,
+                kind: amount > 0 ? .income : .purchase, amount: Money(amount: amount, currency: .eur), bookedAt: date,
+                rawDescription: amount > 0 ? "Gehalt Acme GmbH" : "Einkauf",
+                merchantDisplayName: amount > 0 ? "Gehalt Acme GmbH" : "Einkauf",
+                categoryID: amount > 0 ? nil : categoryID
+            )
+        }
+        try await dependencies.transactionRepository.upsert([
+            booking(2000, on: day(8, 1)), booking(2000, on: day(9, 1)), booking(-300, on: day(8, 5))
+        ])
+
+        func progress(at now: Date) async throws -> BudgetProgress {
+            let model = BudgetsModel(dependencies: dependencies, calendar: calendar, now: { now })
+            await model.load()
+            return try #require(model.progresses.first)
+        }
+        let august = try await progress(at: day(8, 31))
+        #expect(august.spent == 300)
+        #expect(august.carriedOver == 0)
+        let september = try await progress(at: day(9, 2))
+        #expect(september.carriedOver == 100)
+    }
 }

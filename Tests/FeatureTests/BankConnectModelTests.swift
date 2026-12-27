@@ -317,48 +317,55 @@ struct BankConnectModelTests {
         #expect(model.historyRange == .oneYear)
         model.redirectURLInput = "https://enablebanking.com/redirect?state=fremd&code=alt"
         await model.finishWithRedirectURL(model.redirectURLInput)
-        guard case .failed = model.phase else {
-            Issue.record("Erwartet: Fehler, war \(model.phase)")
-            return
-        }
-        #expect(model.pendingAuthorizationState == nil)
+        #expect(model.addressProblem != nil)
 
         await model.startConnection(for: provider.stubbedInstitutions[0])
 
         #expect(model.redirectURLInput.isEmpty)
+        #expect(model.addressProblem == nil)
         #expect(model.historyRange == .bankDefault)
         #expect(model.renewalPurpose == nil)
     }
 
-    /// Enable Banking: Redirect-URL ohne `code` → kontrollierter Fehler,
-    /// kein stiller Abbruch (Rule 17).
-    @Test("Enable Banking: Redirect-URL ohne Code → sichtbarer Fehler")
-    func codeExchangeWithoutCodeFails() async throws {
+    @Test("Falsche Adresse eingefügt: Hinweis am Feld, die Anmeldung bleibt offen und gelingt danach", arguments: [
+        "https://example.com/redirect?state=ohne-code", "https://enablebanking.com/redirect?state=fremd&code=abc", "kein Link"
+    ])
+    func wrongAddressKeepsSignInOpen(address: String) async throws {
         let (_, provider, model) = try makeMockSetup()
         await model.startConnection(for: provider.stubbedInstitutions[0])
+        let state = try #require(model.pendingAuthorizationState)
 
-        await model.finishWithRedirectURL("https://example.com/redirect?state=ohne-code")
-
-        guard case .failed(let message, _) = model.phase else {
-            Issue.record("Expected failed, got \(model.phase)")
+        model.redirectURLInput = address
+        await model.finishWithRedirectURL(model.redirectURLInput)
+        guard case .codeExchange = model.phase else {
+            Issue.record("Erwartet: Freigabe-Schritt, war \(model.phase)")
             return
         }
-        #expect(message.contains("code"))
+        #expect(model.addressProblem != nil)
+        #expect(model.pendingAuthorizationState == state)
         #expect(provider.fetchAccountDataCallCount == 0)
+
+        model.redirectURLInput = "https://enablebanking.com/redirect?state=\(state)&code=abc"
+        #expect(model.addressProblem == nil)
+        await model.finishWithRedirectURL(model.redirectURLInput)
+        guard case .success = model.phase else {
+            Issue.record("Erwartet: Erfolg, war \(model.phase)")
+            return
+        }
     }
 
-    @Test("Eingefügte URL einer anderen Anmeldung wird abgelehnt")
-    func pastedURLWithForeignStateIsRejected() async throws {
+    @Test("Lehnt die Bank ab, endet die Anmeldung mit einer Meldung")
+    func refusedByBankEndsSignIn() async throws {
         let (_, provider, model) = try makeMockSetup()
         await model.startConnection(for: provider.stubbedInstitutions[0])
 
-        await model.finishWithRedirectURL("https://enablebanking.com/redirect?state=fremd&code=abc")
+        await model.finishWithRedirectURL("https://enablebanking.com/redirect?state=\(model.pendingAuthorizationState ?? "")&error=access_denied")
 
         guard case .failed(let message, _) = model.phase else {
             Issue.record("Expected failed, got \(model.phase)")
             return
         }
-        #expect(message.contains("gehört nicht zu dieser Anmeldung"))
+        #expect(message.contains("nicht freigegeben"))
         #expect(provider.fetchAccountDataCallCount == 0)
     }
 

@@ -144,4 +144,89 @@ struct CashWithdrawalTests {
         let mirrored = try await dependencies.transactionRepository.transactions(matching: query)
         #expect(mirrored.map(\.amount.amount).sorted() == [60, 100])
     }
+
+    /// Automatik mit Giro- und zwei Bargeldkonten.
+    private func automation() async throws -> (dependencies: AppDependencies, preferences: InMemoryAppPreferences, giro: Account, cash: [Account]) {
+        let store = try SwiftDataStore(inMemory: true)
+        let preferences = InMemoryAppPreferences()
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, preferences: preferences)
+        let giro = Account(name: "Giro", type: .checking, currency: .eur, source: .openBanking)
+        let cash = ["Geldbeutel", "Spardose"].map { Account(name: $0, type: .cash, currency: .eur, source: .manual) }
+        try await dependencies.accountRepository.upsert([giro] + cash)
+        preferences.setCashWithdrawalTargetAccountID(cash[0].id)
+        return (dependencies, preferences, giro, cash)
+    }
+
+    private func credits(_ dependencies: AppDependencies) async throws -> [Decimal] {
+        var query = TransactionQuery()
+        query.sources = [.manual]
+        return try await dependencies.transactionRepository.transactions(matching: query).map(\.amount.amount)
+    }
+
+    @Test("Vorgemerkt wird nichts gutgeschrieben; gebucht dann einmal, mit dem endgültigen Betrag")
+    func pendingWithdrawalWaits() async throws {
+        let (dependencies, _, giro, _) = try await automation()
+        let useCase = MirrorCashWithdrawal(dependencies: dependencies)
+        let hold = txn("-100", account: giro.id, description: "GELDAUTOMAT 1", status: .pending)
+        try await dependencies.transactionRepository.upsert([hold])
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [hold]) == 0)
+
+        var booked = hold
+        booked.status = .booked
+        booked.amount = Money(amount: Decimal(string: "-102.5")!, currency: .eur)
+        try await dependencies.transactionRepository.upsert([booked])
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [booked]) == 1)
+        #expect(try await credits(dependencies) == [Decimal(string: "102.5")!])
+    }
+
+    @Test("Anderes Zielkonto eingestellt: schon gutgeschriebene Abhebungen kommen nicht noch einmal")
+    func changedTargetDoesNotCreditAgain() async throws {
+        let (dependencies, preferences, giro, cash) = try await automation()
+        let useCase = MirrorCashWithdrawal(dependencies: dependencies)
+        let withdrawal = txn("-100", account: giro.id, description: "GELDAUTOMAT 1")
+        try await dependencies.transactionRepository.upsert([withdrawal])
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [withdrawal]) == 1)
+
+        preferences.setCashWithdrawalTargetAccountID(cash[1].id)
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [withdrawal]) == 0)
+        #expect(try await useCase.mirror(withdrawal, into: cash[1], sourceAccountName: "Giro") == .alreadyMirrored)
+        #expect(try await credits(dependencies) == [100])
+    }
+
+    @Test("Gelöschte Gutschrift und selbst festgelegter Typ bleiben, wie der Nutzer sie wollte")
+    func userDecisionWins() async throws {
+        let (dependencies, _, giro, _) = try await automation()
+        let useCase = MirrorCashWithdrawal(dependencies: dependencies)
+        let mirrored = txn("-100", account: giro.id, description: "GELDAUTOMAT 1")
+        let expense = txn("-60", account: giro.id, description: "GELDAUTOMAT 2")
+        try await dependencies.transactionRepository.upsert([mirrored, expense])
+        var annotation = TransactionAnnotation.legacyFallback(for: expense)
+        annotation.manualKindOverride = .purchase
+        try await dependencies.transactionAnnotationRepository.upsert([annotation])
+
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [mirrored, expense]) == 1)
+        var query = TransactionQuery()
+        query.sources = [.manual]
+        let credit = try #require(try await dependencies.transactionRepository.transactions(matching: query).first)
+        try await dependencies.transactionRepository.deleteTransactions(ids: [credit.id])
+
+        #expect(try await useCase.mirrorDetectedWithdrawals(in: [mirrored, expense]) == 0)
+        #expect(try await credits(dependencies).isEmpty)
+    }
+
+    @Test("Zwei Geräte legen zur selben Abhebung dieselbe Gegenbuchung an")
+    func devicesAgreeOnTheCredit() async throws {
+        let withdrawal = txn("-100", account: UUID(), description: "GELDAUTOMAT 1")
+        var ids: [UUID] = []
+        for _ in 0..<2 {
+            let (dependencies, _, _, cash) = try await automation()
+            try await dependencies.transactionRepository.upsert([withdrawal])
+            guard case .created(let credit) = try await MirrorCashWithdrawal(dependencies: dependencies)
+                .mirror(withdrawal, into: cash[0], sourceAccountName: "Giro") else {
+                Issue.record("Erwartet .created"); return
+            }
+            ids.append(credit.id)
+        }
+        #expect(ids[0] == ids[1])
+    }
 }

@@ -126,7 +126,9 @@ struct AppDependencies: Sendable {
         self.fxRateProvider = fxRateProvider
         self.backupRestoreService = backupRestoreService
         self.preferences = preferences ?? Self.defaultPreferences(suiteName: userDefaultsSuiteName)
+        // Unit-Tests: je Instanz ein leerer Bereich im temporären Ordner.
         self.userDefaultsSuiteName = userDefaultsSuiteName
+            ?? AppDataDirectory.unitTestRoot()?.appendingPathComponent("Settings-\(UUID().uuidString)").path
         self.categoryAdvisor = categoryAdvisor
         self.questionInterpreter = questionInterpreter
         self.enableBankingCredentialStore = enableBankingCredentialStore

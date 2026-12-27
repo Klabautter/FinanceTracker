@@ -15,7 +15,7 @@ enum WalletAmountParseError: Error, Equatable, Sendable {
 /// Unlesbare, leere, nicht-positive oder mehrdeutige Angaben werfen immer
 /// statt still als `0` durchzugehen (AGENTS #3, #17).
 enum WalletAmountParser {
-    private static let knownISOCodes: Set<String> = [
+    static let knownISOCodes: Set<String> = [
         "AED", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR",
         "GBP", "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN",
         "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY",
@@ -25,30 +25,19 @@ enum WalletAmountParser {
     /// Währungen ohne Nachkommastellen: `1,234` / `1.234` ist hier eindeutig 1234.
     private static let zeroDecimalCurrencies: Set<String> = ["JPY", "KRW", "HUF", "ISK"]
 
-    /// Währungen, die das mehrdeutige `$`-Symbol nutzen.
-    private static let dollarCurrencies: Set<String> = ["USD", "CAD", "AUD", "NZD", "HKD", "SGD", "MXN"]
-
     /// Währungen, die das `kr`-Symbol nutzen.
     private static let kroneCurrencies: Set<String> = ["SEK", "NOK", "DKK", "ISK"]
 
-    /// Längere eindeutige Token zuerst, damit z. B. `US$` vor `$` greift.
-    private static let explicitSymbolToISO: [(token: String, iso: String)] = [
-        ("US$", "USD"),
-        ("CA$", "CAD"),
-        ("AU$", "AUD"),
-        ("HK$", "HKD"),
-        ("NZ$", "NZD"),
-        ("S$", "SGD"),
-        ("SFr.", "CHF"),
-        ("SFr", "CHF"),
-        ("Fr.", "CHF"),
-        ("Kč", "CZK"),
-        ("zł", "PLN"),
-        ("Ft", "HUF"),
-        ("€", "EUR"),
-        ("£", "GBP"),
-        ("¥", "JPY")
+    /// Landesübliche Kürzel, die nur in Zahlungsmitteilungen vorkommen.
+    private static let abbreviations: [(token: String, iso: String)] = [
+        ("SFr.", "CHF"), ("SFr", "CHF"), ("Fr.", "CHF"), ("Kč", "CZK"), ("zł", "PLN"), ("Ft", "HUF")
     ]
+
+    /// Eindeutige Zeichen und Kürzel, längere zuerst („US$" vor „S$").
+    static let explicitSymbols: [(token: String, iso: String)] =
+        (CurrencySymbols.prefixed.map { ($0.symbol, $0.code) } + abbreviations
+            + CurrencySymbols.unique.map { (String($0.key), $0.value) })
+            .sorted { ($0.token.count, $0.token) > ($1.token.count, $1.token) }
 
     static func parse(
         text: String?,
@@ -92,7 +81,7 @@ enum WalletAmountParser {
         let working = input
 
         // 1. Eindeutige Währungssymbole am Anfang oder Ende.
-        for entry in explicitSymbolToISO {
+        for entry in explicitSymbols {
             if working.hasPrefix(entry.token) {
                 let rest = String(working.dropFirst(entry.token.count))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,12 +94,16 @@ enum WalletAmountParser {
             }
         }
 
-        // 2. Mehrdeutiges `$`: auf CAD-/AUD-/…-Konten gilt die Kontowährung, sonst USD.
+        // 2. Mehrdeutige Zeichen: Auf CAD-/AUD-/…-Konten gilt die Kontowährung, sonst USD bzw. JPY.
         if working.hasPrefix("$") || working.hasSuffix("$") {
             let rest = (working.hasPrefix("$") ? String(working.dropFirst()) : String(working.dropLast()))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let currency = dollarCurrencies.contains(fallbackCurrency.rawValue) ? fallbackCurrency : .usd
-            return (rest, currency)
+            return (rest, CurrencySymbols.dollar(in: fallbackCurrency))
+        }
+        if working.hasPrefix("¥") || working.hasSuffix("¥") {
+            let rest = (working.hasPrefix("¥") ? String(working.dropFirst()) : String(working.dropLast()))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return (rest, fallbackCurrency.rawValue == "CNY" ? fallbackCurrency : CurrencyCode("JPY"))
         }
 
         // 3. Nordische Kronen (`kr` / `kr.`): eindeutig, wenn das Konto eine Kronen-Währung führt.

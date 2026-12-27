@@ -425,10 +425,26 @@ final class ImportModel {
         await retryLastFile()
     }
 
+    private func directionKey(_ source: StatementSource, accountID: UUID, mapping: GenericCSVMapping?) -> String? {
+        guard let shape = source.formatKey, let amount = mapping?.amountColumn,
+              let index = source.table?.document.headers.firstIndex(of: amount) else { return nil }
+        return "importAmountConvention.\(accountID.uuidString).\(shape).\(index)"
+    }
+
+    /// Ob ein positiver Betrag in dieser Datei ein Kauf (Kartenabrechnung)
+    /// oder ein Geldeingang ist.
+    func applyAmountConvention(_ convention: AmountConvention) async {
+        guard case .reviewing = phase, let last = lastPreparation, let prepared = preparedImport,
+              let key = directionKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping) else { return }
+        dependencies.userDefaults.set(convention.rawValue, forKey: key)
+        await retryLastFile()
+    }
+
     func resetFormatChoices() async {
         guard case .reviewing = phase, let last = lastPreparation, let prepared = preparedImport else { return }
         let keys = [dateKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping),
-                    decimalKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping)]
+                    decimalKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping),
+                    directionKey(last.file, accountID: prepared.targetAccountID, mapping: prepared.mapping)]
         for key in keys.compactMap({ $0 }) { dependencies.userDefaults.removeObject(forKey: key) }
         await retryLastFile()
     }
@@ -500,11 +516,15 @@ final class ImportModel {
             let separator = decimalKey(file, accountID: accountID, mapping: mapping)
                 .flatMap { dependencies.userDefaults.string(forKey: $0) }
                 .flatMap { $0 == "." || $0 == "," ? $0.first : nil }
+            let convention = directionKey(file, accountID: accountID, mapping: mapping)
+                .flatMap { dependencies.userDefaults.string(forKey: $0) }
+                .flatMap(AmountConvention.init(rawValue:))
             effectiveProvider = generic
                 .with(fallbackCurrency: targetCurrency)
                 .with(monthFirst: monthFirst)
                 .with(typeMeanings: savedTypeMeanings(for: accountID))
                 .with(decimalSeparatorChoice: separator)
+                .with(amountConvention: convention)
         } else {
             effectiveProvider = provider
         }
@@ -582,7 +602,7 @@ final class ImportModel {
             lastCompletedBatchID = result.batchID
             if let batchID = result.batchID {
                 await result.followUp(.cashCredit) {
-                    try await mirrorCashWithdrawals(importBatchID: batchID, accountID: prepared.targetAccountID)
+                    try await mirrorCashWithdrawals(in: prepared)
                 }
             }
             dependencies.changeTracker.markChanged()
@@ -618,14 +638,12 @@ final class ImportModel {
         phase = .failed(message)
     }
 
-    /// Bargeld-Automatik nach dem Import: erkannte Abhebungen dieses Batches
-    /// ins eingestellte Bargeldkonto spiegeln.
-    private func mirrorCashWithdrawals(importBatchID: UUID, accountID: UUID) async throws {
+    /// Bargeld-Automatik nach dem Import: erkannte Abhebungen ins eingestellte
+    /// Bargeldkonto spiegeln, auch bisher vorgemerkte, die jetzt gebucht sind.
+    private func mirrorCashWithdrawals(in prepared: PreparedImport) async throws {
         guard dependencies.preferences.cashWithdrawalTargetAccountID != nil else { return }
-        var query = TransactionQuery()
-        query.accountIDs = [accountID]
-        let candidates = try await dependencies.transactionRepository.transactions(matching: query)
-            .filter { $0.importBatchID == importBatchID }
+        let candidates = try await dependencies.transactionRepository
+            .transactions(ids: Set(prepared.mutations.map(\.transactionID)))
         try await MirrorCashWithdrawal(dependencies: dependencies).mirrorDetectedWithdrawals(in: candidates)
     }
 

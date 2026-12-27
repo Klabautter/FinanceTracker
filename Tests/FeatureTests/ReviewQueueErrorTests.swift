@@ -19,7 +19,7 @@ struct FailingTransactionRepository: ForwardingTransactionRepository {
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<FinanceTracker.Category.ID>
-    ) async throws -> Set<UUID> {
+    ) async throws -> CategoryAssignmentResult {
         throw Failure.injected
     }
 }
@@ -404,7 +404,7 @@ struct BrokenReadRepository: TransactionRepository {
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<FinanceTracker.Category.ID>
-    ) async throws -> Set<UUID> {
+    ) async throws -> CategoryAssignmentResult {
         throw ReadFailed()
     }
     func accountMovementRows() async throws -> [AccountMovementRow] { throw ReadFailed() }

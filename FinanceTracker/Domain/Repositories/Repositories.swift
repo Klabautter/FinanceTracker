@@ -10,6 +10,13 @@ enum TransactionMergeError: Error, Equatable {
     case missingKeptTransaction
 }
 
+/// Ergebnis von `assignCategoriesToUncategorized`.
+struct CategoryAssignmentResult: Equatable, Sendable {
+    var assignedIDs: Set<Transaction.ID> = []
+    /// Buchungen ohne Kategorie, zu denen keine Regel passt.
+    var unmatchedCount = 0
+}
+
 protocol TransactionRepository: Sendable {
     func transactionPage(
         matching query: TransactionQuery,
@@ -55,11 +62,11 @@ protocol TransactionRepository: Sendable {
     func transactions(ids: Set<UUID>) async throws -> [Transaction]
 
     /// Wendet eine bestätigte Lernregel ausschließlich auf bislang
-    /// unkategorisierte Bestandsbuchungen an und liefert die geänderten IDs.
+    /// unkategorisierte Bestandsbuchungen an.
     func assignCategoriesToUncategorized(
         matching rules: [CategoryRule],
         assignableCategoryIDs: Set<Category.ID>
-    ) async throws -> Set<UUID>
+    ) async throws -> CategoryAssignmentResult
 
     /// Schlanke Bewegungszeilen für Kontostände. Unlesbarer Betrag oder
     /// Status wirft; andere Felder liest der Kontostand nicht.

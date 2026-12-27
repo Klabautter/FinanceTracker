@@ -12,7 +12,9 @@ import os
 ///   Treffer, niemals ein „Sonstiges"-Fallback.
 /// - User gewinnt: User-Regeln schlagen System-Regeln (RuleEngine sortiert
 ///   origin-first), bestehende Kategorien werden nie überschrieben, und
-///   deaktivierte System-Regeln bleiben deaktiviert.
+///   deaktivierte System-Regeln bleiben deaktiviert. Gelöschte
+///   Standardkategorien bleiben gelöscht: Der Seeder merkt sich, welche er
+///   schon angelegt hat.
 /// - Abseits des MainActors: Der Rückfill liest den ganzen Bestand in
 ///   Scheiben und schreibt ggf. viele Buchungen (Kategorien, Umbuchungen).
 ///   Der Seeder ist deshalb nicht MainActor-gebunden; `seedIfNeeded()` läuft
@@ -27,6 +29,8 @@ struct SystemCatalogSeeder: Sendable {
     )
 
     static let defaultsKey = "systemCatalog.appliedVersion"
+    /// IDs der Standardkategorien, die dieser Bestand schon einmal hatte.
+    static let offeredCategoriesKey = "systemCatalog.offeredCategoryIDs"
 
     /// Bei neuen Katalog-Einträgen hochzählen: löst Re-Seed + Rückfill aus.
     static let catalogVersion = 15
@@ -56,28 +60,40 @@ struct SystemCatalogSeeder: Sendable {
             let appliedVersion = defaults.integer(forKey: Self.defaultsKey)
             let storedRules = try await dependencies.ruleRepository.rules()
             let catalogTemplate = CategoryRule.defaultCatalog()
-            let storedRuleIDs = Set(storedRules.map(\.id))
-            let missingStableRules = catalogTemplate.contains { !storedRuleIDs.contains($0.id) }
-            // „ruleCount == 0" fängt frische Installationen UND den Fall
-            // „Demo-Daten entfernen" (Reset löscht auch Regeln) ab.
-            guard appliedVersion < Self.catalogVersion
-                    || storedRules.isEmpty
-                    || missingStableRules else { return }
-
-            // Nur fehlende Standardkategorien anlegen. Vorhandene bleiben,
-            // wie der Nutzer sie hat: Name, Symbol, Farbe und Einordnung
-            // einer umbenannten oder verschobenen Kategorie darf ein
-            // Katalog-Update nicht zurücksetzen.
             let storedCategoryIDs = Set(try await dependencies.categoryRepository.categories().map(\.id))
-            let missingCategories = Category.defaultCatalog().filter { !storedCategoryIDs.contains($0.id) }
-            if !missingCategories.isEmpty {
-                try await dependencies.categoryRepository.upsert(missingCategories)
-            }
 
+            // Nur neue Standardkategorien anlegen. Vorhandene bleiben, wie der
+            // Nutzer sie hat: Name, Symbol, Farbe und Einordnung einer
+            // umbenannten oder verschobenen Kategorie darf ein Katalog-Update
+            // nicht zurücksetzen. Was der Bestand schon hatte und jetzt fehlt,
+            // hat der Nutzer gelöscht.
+            let offered = offeredCategoryIDs(stored: storedCategoryIDs, appliedVersion: appliedVersion)
+            let defaultCategories = Category.defaultCatalog()
+            let newCategories = defaultCategories.filter {
+                !storedCategoryIDs.contains($0.id) && !offered.contains($0.id)
+            }
+            let categoryIDs = storedCategoryIDs.union(newCategories.map(\.id))
             let existingByID = Dictionary(
                 uniqueKeysWithValues: storedRules.map { ($0.id, $0) }
             )
-            var catalog = catalogTemplate
+            // Mit einer Kategorie verschwinden auch ihre Händler-Regeln.
+            var catalog = catalogTemplate.filter { categoryIDs.contains($0.categoryID) }
+            guard appliedVersion < Self.catalogVersion
+                    || !newCategories.isEmpty
+                    || catalog.contains(where: { existingByID[$0.id] == nil }) else {
+                rememberOffered(offered)
+                return
+            }
+
+            if !newCategories.isEmpty {
+                try await dependencies.categoryRepository.upsert(newCategories.map { category in
+                    var category = category
+                    if let parentID = category.parentID, !categoryIDs.contains(parentID) { category.parentID = nil }
+                    return category
+                })
+            }
+            rememberOffered(offered.union(defaultCategories.map(\.id)))
+
             for index in catalog.indices {
                 if let existing = existingByID[catalog[index].id] {
                     catalog[index].enabled = existing.enabled
@@ -96,6 +112,41 @@ struct SystemCatalogSeeder: Sendable {
         } catch {
             Self.logger.error("System-Katalog-Seeding fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func offeredCategoryIDs(stored: Set<Category.ID>, appliedVersion: Int) -> Set<Category.ID> {
+        // Leerer Bestand: erster Start oder alle Daten gelöscht.
+        guard !stored.isEmpty else { return [] }
+        if let known = defaults.stringArray(forKey: Self.offeredCategoriesKey) {
+            return Set(known.compactMap(UUID.init(uuidString:)))
+        }
+        // Bis 0.9.2 nicht gemerkt. Mit Katalog v15 waren alle heutigen
+        // Standardkategorien angelegt, davor ist es unbekannt.
+        return appliedVersion >= 15 ? Set(Category.defaultCatalog().map(\.id)) : []
+    }
+
+    private func rememberOffered(_ ids: Set<Category.ID>) {
+        let texts = ids.map(\.uuidString).sorted()
+        guard defaults.stringArray(forKey: Self.offeredCategoriesKey) != texts else { return }
+        defaults.set(texts, forKey: Self.offeredCategoriesKey)
+    }
+
+    /// Standardkategorien, die im heutigen Bestand gelöscht sind. Gehören in
+    /// ein Backup: Sonst legte der nächste Start sie nach dem
+    /// Wiederherstellen wieder an.
+    static func deletedDefaultCategoryIDs(stored: [Category], defaults: UserDefaults) -> [Category.ID] {
+        let storedIDs = Set(stored.map(\.id))
+        let offered = Set(defaults.stringArray(forKey: offeredCategoriesKey) ?? [])
+        return Category.defaultCatalog().map(\.id)
+            .filter { offered.contains($0.uuidString) && !storedIDs.contains($0) }
+    }
+
+    /// Übernimmt nach einer Wiederherstellung, was das Backup über den
+    /// Katalog weiß. Standardkategorien, die es nicht kennt, sind neu.
+    func adoptCatalog(of backup: FinanceTrackerBackup) {
+        rememberOffered(Set(backup.categories.map(\.id))
+            .union(backup.deletedDefaultCategoryIDs)
+            .intersection(Category.defaultCatalog().map(\.id)))
     }
 
     /// Ein Backup einer früheren Version bringt auch deren Fehler zurück. Den
@@ -288,7 +339,7 @@ struct SystemCatalogSeeder: Sendable {
         return try await dependencies.transactionRepository.assignCategoriesToUncategorized(
             matching: allRules,
             assignableCategoryIDs: assignableCategoryIDs
-        ).count
+        ).assignedIDs.count
     }
 
     /// Korrekturen betreffen meist wenige Buchungen: Kandidaten über die

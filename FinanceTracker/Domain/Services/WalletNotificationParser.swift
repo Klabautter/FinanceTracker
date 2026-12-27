@@ -28,13 +28,23 @@ enum WalletNotificationParser {
         #"\berhalten\b"#, #"\breceived\b"#, #"\bgesendet\b"#, #"\bsent\s+you\b"#,
         #"\b(?:ü|ue)berwiesen\b"#, #"\b(?:ü|ue)berweisung\b"#,
         #"\beinzahlung\b"#, #"\bdeposit(?:ed)?\b"#,
+        #"\bbest(?:ä|ae)tig(?:e|en)\b"#, #"\bfreigabe\b"#, #"\bfreigeben\b"#,
+        #"\bconfirm\b"#, #"\bapprove\b"#, #"\btan\b"#
+    ]
+
+    /// Themen, die kein Einkauf sind, deren Wörter aber auch in Händlernamen
+    /// vorkommen („New Balance"). Dort zählen sie nicht.
+    private static let ignoredTopicPatterns: [String] = [
         #"\bkontostand\b"#, #"\bbalance\b"#,
         #"\bverkauf(?:t)?\b"#, #"\bsold\b"#,
-        #"\bbest(?:ä|ae)tig(?:e|en)\b"#, #"\bfreigabe\b"#, #"\bfreigeben\b"#,
-        #"\bconfirm\b"#, #"\bapprove\b"#, #"\btan\b"#,
         #"\bzinsen\b"#, #"\binterest\b"#, #"\bdividende\b"#, #"\bdividend\b"#,
         #"\bsparplan\b"#, #"\bsavings\s+plan\b"#
     ]
+
+    /// Marken, die selbst wie eine Kontomeldung klingen. Nur in der
+    /// Schreibweise der Marke und nicht, wenn ein Stand folgt.
+    private static let brandPattern =
+        #"(?<![Yy]our )\b(?:New Balance|NEW BALANCE)\b(?!\s*(?:[:=–-]|is\b|of\b|after\b|[0-9€$£]))"#
 
     private static let purchaseSignalPatterns: [String] = [
         #"\bbezahlt\b"#, #"\bgezahlt\b"#, #"\bausgegeben\b"#, #"\bkartenzahlung\b"#,
@@ -49,20 +59,52 @@ enum WalletNotificationParser {
     /// strikt „12,50 €“ findet.
     private static let numberCore = #"(?:\d{1,3}(?:[.,'’]\d{3})+|\d+)(?:[.,]\d{1,2})?"#
 
-    private static let amountPatterns: [String] = [
-        #"(?:US\$|CA\$|AU\$|HK\$|NZ\$|S\$|SFr\.?|Fr\.|€|£|\$|¥)\s*"# + numberCore + #"(?![0-9.,])"#,
-        #"(?<![0-9.,'’])"# + numberCore + #"\s*(?:US\$|CA\$|AU\$|HK\$|NZ\$|S\$|SFr\.?|Fr\.|Kč|zł|Ft|€|£|\$|¥|kr\.?)(?![A-Za-z])"#,
-        #"\b(?:EUR|USD|GBP|CHF|CZK|PLN|SEK|NOK|DKK|CAD|AUD|JPY|HUF|RON|TRY|THB|SGD|AED|MXN)\s*"# + numberCore + #"(?![0-9.,])"#,
-        #"(?<![0-9.,'’])"# + numberCore + #"\s*(?:EUR|USD|GBP|CHF|CZK|PLN|SEK|NOK|DKK|CAD|AUD|JPY|HUF|RON|TRY|THB|SGD|AED|MXN)\b"#
-    ]
+    private static let amountPatterns: [String] = {
+        func anyOf(_ tokens: [String]) -> String {
+            tokens.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        }
+        // „$" mit unbekanntem Kürzel davor ist kein US-Dollar, sondern unlesbar.
+        let symbols = "(?<![A-Za-z])(?:" + anyOf(WalletAmountParser.explicitSymbols.map(\.token) + ["$", "¥"]) + ")"
+        let trailing = "(?:" + anyOf(WalletAmountParser.explicitSymbols.map(\.token) + ["$", "¥", "kr.", "kr"]) + ")(?![A-Za-z])"
+        let codes = "(?:" + anyOf(WalletAmountParser.knownISOCodes.sorted()) + ")"
+        return [
+            symbols + #"\s*"# + numberCore + #"(?![0-9.,])"#,
+            #"(?<![0-9.,'’])"# + numberCore + #"\s*"# + trailing,
+            #"\b"# + codes + #"\s*"# + numberCore + #"(?![0-9.,])"#,
+            #"(?<![0-9.,'’])"# + numberCore + #"\s*"# + codes + #"\b"#
+        ]
+    }()
 
     static func containsIgnoredSignal(title: String?, body: String?) -> Bool {
-        let combined = [title, body]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard !combined.isEmpty else { return false }
-        return matchesAny(ignoredWordPatterns, in: combined)
+        let title = normalized(title)
+        let body = normalized(body)
+        let texts = [title, body].filter { !$0.isEmpty }
+        guard !texts.isEmpty else { return false }
+        if matchesAny(ignoredWordPatterns, in: texts.joined(separator: " ")) { return true }
+        // Jedes Feld für sich: Der Titel ist oft der Händler allein.
+        return [title, removingMerchant(from: body)].contains { text in
+            matchesAny(ignoredTopicPatterns, in: text.replacingOccurrences(
+                of: brandPattern, with: " ", options: .regularExpression
+            ))
+        }
+    }
+
+    private static func normalized(_ text: String?) -> String {
+        (text ?? "")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: "\u{202F}", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Der Text ohne den Händler hinter „bei" oder „at". Ein Fund mit
+    /// Satzzeichen oder Ziffern reicht über den Namen hinaus und bleibt stehen.
+    private static func removingMerchant(from body: String) -> String {
+        let text = firstAmountMatch(in: body).map {
+            removingRange($0.range, from: body, onlyIfMatches: $0.token)
+        } ?? body
+        guard let merchant = extractMerchant(from: text, accountNames: []),
+              !merchant.contains(where: { $0.isNumber || ",:".contains($0) }) else { return body }
+        return text.replacingOccurrences(of: merchant, with: " ")
     }
 
     static func parse(
@@ -71,14 +113,8 @@ enum WalletNotificationParser {
         fallbackCurrency: CurrencyCode,
         accountNames: [String] = []
     ) throws -> WalletNotificationParseResult {
-        let normalizedTitle = title?
-            .replacingOccurrences(of: "\u{00A0}", with: " ")
-            .replacingOccurrences(of: "\u{202F}", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedBody = body
-            .replacingOccurrences(of: "\u{00A0}", with: " ")
-            .replacingOccurrences(of: "\u{202F}", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedTitle = title.map { normalized($0) }
+        let normalizedBody = normalized(body)
 
         let combined = [normalizedTitle, normalizedBody]
             .compactMap { $0 }
@@ -88,7 +124,7 @@ enum WalletNotificationParser {
             throw WalletAmountParseError.empty
         }
 
-        if matchesAny(ignoredWordPatterns, in: combined) {
+        if containsIgnoredSignal(title: normalizedTitle, body: normalizedBody) {
             return .ignoredNonPurchase
         }
 

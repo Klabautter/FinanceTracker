@@ -136,8 +136,7 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
         if consentCache.seconds(for: institutionID) == nil {
             _ = try? await institutions(country: aspsp.country)
         }
-        let days = Self.consentDays(maximumSeconds: consentCache.seconds(for: institutionID))
-        let validUntil = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
+        let validUntil = Self.consentEnd(from: Date(), maximumSeconds: consentCache.seconds(for: institutionID))
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
 
@@ -209,6 +208,12 @@ struct EnableBankingBankDataProvider: BankDataProvider, BankApplicationInfoProvi
     static func consentDays(maximumSeconds: Int?) -> Int {
         guard let maximumSeconds, maximumSeconds > 0 else { return fallbackConsentDays }
         return max(1, min(preferredConsentDays, maximumSeconds / 86_400))
+    }
+
+    /// Das Maximum der Bank ist eine Dauer in Sekunden. Kalendertage wären
+    /// über die Zeitumstellung im Herbst eine Stunde länger.
+    static func consentEnd(from now: Date, maximumSeconds: Int?) -> Date {
+        now.addingTimeInterval(TimeInterval(consentDays(maximumSeconds: maximumSeconds)) * 86_400)
     }
 
     /// SessionStatus → BankAuthorizationState (Rule 16: provider-spezifische

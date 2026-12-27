@@ -215,6 +215,25 @@ final class TransactionsModel {
     private var loadGeneration = 0
     private let pageSize = 300
 
+    /// Was eine geladene Liste bestimmt. Ändert es sich, beginnt sie vorn.
+    private struct PageRequest: Equatable {
+        let query: TransactionQuery
+        let sort: TransactionSortOrder
+    }
+
+    /// Der geladene Anfang des Suchergebnisses. `count` sind Zeilen der
+    /// Abfrage, nicht der Anzeige: Dort steht eine bearbeitete Buchung auch
+    /// noch, wenn sie nicht mehr zum Filter passt.
+    private struct LoadedRange {
+        let request: PageRequest
+        let count: Int
+        /// Datenstand der Abfrage. Danach können sich Zeilen verschoben
+        /// haben, dann gilt `count` nicht mehr als Startpunkt.
+        let revision: Int
+    }
+
+    private var loadedRange: LoadedRange?
+
     /// Revision, deren Stand die Liste zeigt (`nil` = noch nicht geladen oder
     /// gerade beim Laden). Eigene Edits (Kategorie, Prüfstatus, Tags,
     /// Undo …) sind im Speicher nachgezogen und rücken sie mit vor; nur eine
@@ -462,6 +481,20 @@ final class TransactionsModel {
 
     // MARK: - Data Loading
 
+    /// Lädt nur neu, wenn sich etwas geändert hat, das die Liste noch nicht
+    /// zeigt (Import, andere Ansichten). Eigene Änderungen stehen schon da.
+    /// Mehrere Änderungen kurz hintereinander laden einmal.
+    func refreshIfStale() async {
+        guard dataRevision != loadedRevision else { return }
+        if loadState != .idle {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+        }
+        await refresh()
+    }
+
+    /// Lädt die Liste neu, bei gleicher Suche so weit, wie sie schon geladen
+    /// war: Wer weit unten liest, bleibt dort.
     func refresh() async {
         if let singleTransactionID {
             await load(transactionID: singleTransactionID)
@@ -489,7 +522,9 @@ final class TransactionsModel {
         }
 
         do {
-            async let pageTask = fetchPage(offset: 0)
+            let request = pageRequest
+            let limit = loadedRange.map { $0.request == request ? max(pageSize, $0.count) : pageSize } ?? pageSize
+            async let pageTask = fetchPage(request, offset: 0, limit: limit)
             async let categoriesTask = dependencies.categoryRepository.categories()
             async let accountsTask = dependencies.accountRepository.accounts()
             async let tagsTask = dependencies.tagRepository.tags()
@@ -501,6 +536,7 @@ final class TransactionsModel {
             transactions = resolved
             detachedTransactionIDs = []
             canLoadMore = page.hasMore
+            loadedRange = LoadedRange(request: request, count: page.transactions.count, revision: revision)
             if !transactions.isEmpty {
                 hasNoTransactionsAtAll = false
             } else if isUnfiltered {
@@ -569,26 +605,35 @@ final class TransactionsModel {
             }
         }
         do {
-            // Einzeln angehängte Buchungen gehören zu keiner Seite.
-            let detachedCount = transactions.reduce(0) { detachedTransactionIDs.contains($1.id) ? $0 + 1 : $0 }
-            let page = try await fetchPage(offset: transactions.count - detachedCount)
-            guard generation == loadGeneration else { return }
+            let request = pageRequest
+            var start = 0
+            var page: TransactionPage
+            var resolved: [Transaction]
+            var revision: Int
+            repeat {
+                revision = dataRevision
+                let loaded = loadedRange?.request == request ? loadedRange : nil
+                // Hat sich seit dem Laden etwas geändert, liegen die Zeilen
+                // nicht mehr an derselben Stelle: den Anfang mitladen.
+                let isCurrent = loaded?.revision == revision
+                start = isCurrent ? loaded?.count ?? 0 : 0
+                page = try await fetchPage(
+                    request, offset: start, limit: pageSize + (isCurrent ? 0 : loaded?.count ?? 0)
+                )
+                resolved = try await resolveAnnotations(for: page.transactions)
+                guard generation == loadGeneration else { return }
+            } while dataRevision != revision
             canLoadMore = page.hasMore
-            let resolved = try await resolveAnnotations(for: page.transactions)
-            guard generation == loadGeneration else { return }
-            if detachedTransactionIDs.isEmpty {
-                transactions.append(contentsOf: resolved)
-            } else {
-                // Angehängte Buchungen bleiben hinter den Seiten, bis ihre
-                // eigene Seite kommt; doppelt erscheinen sie nie.
-                let pageIDs = Set(resolved.map(\.id))
-                let detached = transactions.filter {
-                    detachedTransactionIDs.contains($0.id) && !pageIDs.contains($0.id)
-                }
-                transactions = transactions.filter { !detachedTransactionIDs.contains($0.id) }
-                    + resolved + detached
-                detachedTransactionIDs = Set(detached.map(\.id))
-            }
+            loadedRange = LoadedRange(request: request, count: start + page.transactions.count, revision: revision)
+
+            // Angehängte Buchungen bleiben hinter den Seiten, bis ihre
+            // eigene Seite kommt; doppelt erscheinen sie nie.
+            let pageIDs = Set(resolved.map(\.id))
+            let detached = transactions.filter { detachedTransactionIDs.contains($0.id) && !pageIDs.contains($0.id) }
+            let earlier = start == 0 ? [] : transactions.filter { !detachedTransactionIDs.contains($0.id) }
+            transactions = earlier + resolved + detached
+            detachedTransactionIDs = Set(detached.map(\.id))
+            await attachPinnedTransactionIfNeeded()
         } catch {
             actionError = String(localized: "Weitere Transaktionen konnten nicht geladen werden.")
         }
@@ -672,17 +717,17 @@ final class TransactionsModel {
             && activeFilters.isEmpty && monthFilter == nil && inheritedAnalyticsScope == nil
     }
 
-    private func fetchPage(offset: Int) async throws -> TransactionPage {
+    private var pageRequest: PageRequest {
         let foldedNeedle = searchText
             .trimmingCharacters(in: .whitespaces)
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
+        return PageRequest(query: queryForFetch(foldedNeedle: foldedNeedle), sort: selectedSort)
+    }
 
-        return try await dependencies.transactionRepository.transactionPage(
-            matching: queryForFetch(foldedNeedle: foldedNeedle),
-            sort: selectedSort,
-            offset: offset,
-            limit: pageSize
+    private func fetchPage(_ request: PageRequest, offset: Int, limit: Int) async throws -> TransactionPage {
+        try await dependencies.transactionRepository.transactionPage(
+            matching: request.query, sort: request.sort, offset: offset, limit: limit
         )
     }
 

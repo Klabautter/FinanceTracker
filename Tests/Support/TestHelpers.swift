@@ -49,7 +49,8 @@ extension AppDependencies {
             notificationScheduler: notificationScheduler,
             fxRateProvider: fxRateProvider,
             backupRestoreService: backupRestoreService,
-            preferences: preferences
+            preferences: preferences,
+            userDefaultsSuiteName: userDefaultsSuiteName
         )
     }
 }

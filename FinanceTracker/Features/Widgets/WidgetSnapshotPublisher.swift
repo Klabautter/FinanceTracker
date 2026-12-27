@@ -43,7 +43,15 @@ enum WidgetSnapshotPublisher {
 
     /// Schreibt den Stand und lässt die Widgets neu zeichnen. Ohne App-Group
     /// (Debug-Build ohne Team-ID) passiert nichts.
-    static func publish(dependencies: Dependencies, hidesAmounts: Bool, store: WidgetSnapshotStore? = .shared()) async {
+    ///
+    /// Ohne `hidesAmounts` gilt die gespeicherte Einstellung.
+    static func publish(
+        dependencies: Dependencies,
+        hidesAmounts: Bool? = nil,
+        store: WidgetSnapshotStore? = .shared()
+    ) async {
+        let hidesAmounts = hidesAmounts
+            ?? dependencies.userDefaults.bool(forKey: PrivacyPresentationState.defaultsKey)
         guard let store,
               let snapshot = await makeSnapshot(dependencies: dependencies, hidesAmounts: hidesAmounts) else { return }
         do {

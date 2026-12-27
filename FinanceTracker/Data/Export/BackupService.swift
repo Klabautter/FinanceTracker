@@ -34,6 +34,8 @@ struct FinanceTrackerBackup: Codable, Sendable {
     /// Connections nur als Metadaten (ohne Secrets: die liegen in der
     /// Keychain, Roadmap #151/#186).
     let connections: [Connection]
+    /// Vom Nutzer gelöschte Standardkategorien (V4-Append, optionaler Key).
+    let deletedDefaultCategoryIDs: [Category.ID]
 }
 
 extension FinanceTrackerBackup {
@@ -94,6 +96,10 @@ extension FinanceTrackerBackup {
         sharedExpenseShares = try container.decodeIfPresent(
             [SharedExpenseShare].self,
             forKey: .sharedExpenseShares
+        ) ?? []
+        deletedDefaultCategoryIDs = try container.decodeIfPresent(
+            [Category.ID].self,
+            forKey: .deletedDefaultCategoryIDs
         ) ?? []
     }
 }
@@ -165,7 +171,8 @@ extension FinanceTrackerBackup {
             importBatches: importBatches,
             sharedExpenseShares: sharedExpenseShares.filter { transactionIDs.contains($0.transactionID) },
             attachments: attachments.filter { transactionIDs.contains($0.transactionID) },
-            connections: connections
+            connections: connections,
+            deletedDefaultCategoryIDs: deletedDefaultCategoryIDs
         )
     }
 }
@@ -200,7 +207,7 @@ enum BackupError: Error, Equatable, LocalizedError {
 /// gekapselt, Encoding/Package-Bau detached). MainActor sieht nur den
 /// UI-Progress.
 enum BackupService {
-    typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasAccountRepository & HasBudgetRepository & HasCategoryRepository & HasConnectionRepository & HasImportBatchRepository & HasMerchantRepository & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     /// - Parameter validate: Nur Tests schalten die Prüfung ab, um gezielt
     ///   ungültige Backups für die Restore-Prüfung zu bauen.
@@ -251,7 +258,10 @@ enum BackupService {
                 var exported = connection
                 exported.providerConnectionID = nil
                 return exported
-            }
+            },
+            deletedDefaultCategoryIDs: SystemCatalogSeeder.deletedDefaultCategoryIDs(
+                stored: try await categoriesTask, defaults: dependencies.userDefaults
+            )
         )
         guard validate else { return stored }
         let backup = stored.removingDanglingReferences()

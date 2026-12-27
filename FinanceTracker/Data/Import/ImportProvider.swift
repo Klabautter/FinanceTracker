@@ -70,6 +70,9 @@ struct ProviderParseResult: Sendable, Equatable {
     /// Rückfrage nach dem zeigt, was die Datei wirklich enthält.
     var ambiguousAmountExample: String?
     var ambiguousDateExample: String?
+    /// Die Datei verrät nicht, ob ein positiver Betrag Geldeingang oder Kauf
+    /// ist: eine Zeile daraus für die Rückfrage, gelesen als Kontosicht.
+    var ambiguousDirectionExample: ImportedDirectionExample?
     /// Datumsreihenfolge der Datei, aus den Buchungszeilen oder vom Nutzer.
     /// `nil`, wenn die Zeilen sie nicht verraten.
     var monthFirst: Bool?
@@ -78,6 +81,12 @@ struct ProviderParseResult: Sendable, Equatable {
     var hasStableTransactionIDs = true
     var resolvedPendingCount = 0
     var repeatedRowCount = 0
+}
+
+/// Eine Buchung mit positivem Betrag, wie sie in der Datei steht.
+struct ImportedDirectionExample: Sendable, Hashable {
+    let label: String
+    let amount: Money
 }
 
 /// Eine Buchungsart, die das Wörterbuch nicht kennt („Card top-up").

@@ -42,11 +42,6 @@ struct ImportModelTests {
 
     @Test("Unbekannte Buchungsart: Zuordnung wird pro Konto gespeichert und beim nächsten Import angewendet")
     func unknownTypeMeaningIsRemembered() async throws {
-        let defaultsKey = "importTypeMeaningsByAccount"
-        let previous = UserDefaults.standard.object(forKey: defaultsKey)
-        UserDefaults.standard.removeObject(forKey: defaultsKey)
-        defer { UserDefaults.standard.set(previous, forKey: defaultsKey) }
-
         let (_, model) = try await makeModelWithAccount()
         let csv = """
         date,type,description,amount,currency

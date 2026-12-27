@@ -234,9 +234,7 @@ struct Prio1NavigationAndDetailTests {
         let (_, oldest) = try await seedBeyondFirstPage(dependencies)
         let model = TransactionsModel(dependencies: dependencies)
         await model.refresh()
-        let last = try #require(model.transactions.last)
-        await model.loadMoreIfNeeded(for: last)
-        #expect(model.transaction(withID: oldest.id) != nil)
+        #expect(model.transaction(withID: oldest.id) == nil)
 
         await model.keepResolvable(transactionID: oldest.id)
         await model.refresh()
