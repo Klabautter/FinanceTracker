@@ -29,7 +29,7 @@ struct ScreenLayoutFitTests {
     @Test("Tabellen passen bei 840 und 1280 pt, hell und dunkel, ohne seitliches Scrollen")
     func tablesFitTheirWindow() async throws {
         let dependencies = PreviewDependencies.dependencies()
-        let defaults = UserDefaults(suiteName: "LayoutFit-\(UUID().uuidString)")!
+        let defaults = UserDefaults.temporary()
         defaults.set(false, forKey: PrivacyPresentationState.defaultsKey)
         let privacy = PrivacyPresentationState(defaults: defaults)
         try FileManager.default.createDirectory(at: galleryDirectory, withIntermediateDirectories: true)

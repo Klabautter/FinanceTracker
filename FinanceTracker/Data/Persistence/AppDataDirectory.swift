@@ -50,6 +50,14 @@ enum AppDataDirectory {
             .appendingPathComponent("FinanceTrackerUnitTests-\(processIdentifier)", isDirectory: true)
     }
 
+    /// Name eines leeren Einstellungsbereichs für einen Unit-Test. Als
+    /// absoluter Pfad liegt er im Ordner des Testlaufs; ein einfacher Name
+    /// hinterließe je Test eine Datei in `~/Library/Preferences`, die auch
+    /// `removePersistentDomain` nicht löscht.
+    static func unitTestSettingsSuite() -> String? {
+        unitTestRoot()?.appendingPathComponent("Settings-\(UUID().uuidString)").path
+    }
+
     /// Wurzelordner der App-Dateien: isoliert im Testlauf, sonst
     /// `Application Support/FinanceTracker`. `nil`, wenn das System keinen
     /// Application-Support-Ordner liefert.

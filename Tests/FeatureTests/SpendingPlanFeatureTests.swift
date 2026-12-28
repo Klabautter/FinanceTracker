@@ -24,9 +24,7 @@ struct SpendingPlanFeatureTests {
 
     @Test("Einstellung: Betrag und Währung bleiben exakt erhalten und lassen sich entfernen")
     func preferenceRoundTrip() throws {
-        let suite = "SpendingPlanFeatureTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults.temporary()
         let preferences = UserDefaultsAppPreferences(defaults: defaults)
         #expect(preferences.plannedSpending == nil)
         let amount = Money(amount: Decimal(string: "1500.55")!, currency: .usd)
@@ -44,13 +42,11 @@ struct SpendingPlanFeatureTests {
 
     @Test("Einstellungen folgen dem isolierten Bereich der Demo- und Testläufe")
     func isolatedSuite() throws {
-        let suite = "SpendingPlanFeatureTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = try #require(AppDataDirectory.unitTestSettingsSuite())
         let store = try SwiftDataStore(inMemory: true)
         let isolated = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
         isolated.preferences.setPlannedSpending(Money(amount: 5, currency: .eur))
-        #expect(defaults.dictionary(forKey: UserDefaultsAppPreferences.plannedSpendingKey) != nil)
+        #expect(isolated.userDefaults.dictionary(forKey: UserDefaultsAppPreferences.plannedSpendingKey) != nil)
         // Ohne eigenen Bereich berühren Unit-Tests keine echten Einstellungen.
         let plain = AppDependencies.make(container: store.container, baseCurrency: .eur)
         #expect(plain.preferences is InMemoryAppPreferences)

@@ -21,7 +21,7 @@ struct IOSScreenGalleryRenderTests {
         guard let outputDirectory else { return }
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
         let (dependencies, model, date) = try await selectedDayPreview()
-        let defaults = try #require(UserDefaults(suiteName: "day-gallery-\(UUID().uuidString)"))
+        let defaults = UserDefaults.temporary()
         let privacy = PrivacyPresentationState(defaults: defaults, forcedHidesAmounts: false)
         let size = CGSize(width: 393, height: 852)
         let overview = NavigationStack { DashboardView(dependencies: dependencies, model: model) }
@@ -46,7 +46,7 @@ struct IOSScreenGalleryRenderTests {
         let quiet = try await quietMonthPreview()
         let model = DashboardModel(dependencies: dependencies)
         await model.load()
-        let defaults = try #require(UserDefaults(suiteName: "overview-gallery-\(UUID().uuidString)"))
+        let defaults = UserDefaults.temporary()
         let privacy = PrivacyPresentationState(defaults: defaults, forcedHidesAmounts: false)
         let phone = CGSize(width: 393, height: 852)
         func overview(_ dependencies: AppDependencies) -> some View {
@@ -81,7 +81,7 @@ struct IOSScreenGalleryRenderTests {
         ] {
             _ = try? await capture.execute(.init(notificationText: body, merchant: merchant, cardName: card))
         }
-        let privacy = PrivacyPresentationState(defaults: UserDefaults(suiteName: "ios-gallery-\(UUID().uuidString)") ?? .standard)
+        let privacy = PrivacyPresentationState(defaults: .temporary())
         let size = CGSize(width: 393, height: 852)
 
         let screens: [(String, AnyView)] = [
@@ -123,7 +123,7 @@ struct IOSScreenGalleryRenderTests {
         let commitment = try #require(try await dependencies.recurringCommitmentRepository.commitments().first)
         let transaction = try #require(try await dependencies.transactionRepository.recentTransactions(limit: 20).first { $0.amount.amount < 0 })
         let snapshot = await WidgetSnapshotPublisher.makeSnapshot(dependencies: dependencies, hidesAmounts: false)
-        let privacy = PrivacyPresentationState(defaults: try #require(UserDefaults(suiteName: "ios-details-\(UUID().uuidString)")), forcedHidesAmounts: false)
+        let privacy = PrivacyPresentationState(defaults: .temporary(), forcedHidesAmounts: false)
         let screens: [(String, AnyView)] = [
             ("20-plan", AnyView(NavigationStack { IOSPlanView(dependencies: dependencies, dashboard: dashboard) })),
             ("21-budget-detail", AnyView(BudgetDetailSheet(progress: progress, dependencies: dependencies, onEdit: {}))),
@@ -151,7 +151,7 @@ struct IOSScreenGalleryRenderTests {
         guard let outputDirectory else { return }
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
         let empty = try AppDependencies.inMemory()
-        let privacy = PrivacyPresentationState(defaults: try #require(UserDefaults(suiteName: "ios-rare-\(UUID().uuidString)")), forcedHidesAmounts: false)
+        let privacy = PrivacyPresentationState(defaults: .temporary(), forcedHidesAmounts: false)
         let screens: [(String, AnyView)] = [
             ("30-first-start", AnyView(NavigationStack { DashboardView(dependencies: empty) })),
             ("31-add-data", AnyView(AddDataSourceView(dependencies: empty, onDismiss: {}))),

@@ -123,10 +123,7 @@ struct EnableBankingSyncE2ETests {
     @Test("E2E: Code-Exchange → Sync → Import; zweiter Sync = alle Duplikate")
     func fullSyncPipelineWithDedup() async throws {
         let dependencies = try AppDependencies.inMemory()
-        let defaultsSuite = "EnableBankingSyncE2E-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: defaultsSuite)!
-        defer { defaults.removePersistentDomain(forName: defaultsSuite) }
-        await SystemCatalogSeeder(dependencies: dependencies, defaults: defaults).seedIfNeeded()
+        await SystemCatalogSeeder(dependencies: dependencies, defaults: .temporary()).seedIfNeeded()
         let credentials = EnableBankingCredentials(
             applicationID: "app-1",
             privateKeyPEM: EnableBankingTestKeys.privatePEM

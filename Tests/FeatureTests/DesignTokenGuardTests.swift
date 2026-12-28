@@ -7,30 +7,8 @@ import Testing
 /// sind erlaubt, feste Zahlen und eigene Farbwerte nicht.
 @Suite("DesignTokenGuard")
 struct DesignTokenGuardTests {
-    private static var featuresDirectory: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("FinanceTracker/Features", isDirectory: true)
-    }
-
     private static func violations(matching pattern: String) throws -> [String] {
-        let regex = try NSRegularExpression(pattern: pattern)
-        let files = FileManager.default.enumerator(at: featuresDirectory, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
-        var hits: [String] = []
-        for file in files {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            for (index, line) in text.components(separatedBy: .newlines).enumerated() {
-                let range = NSRange(line.startIndex..., in: line)
-                if regex.firstMatch(in: line, range: range) != nil {
-                    hits.append("\(file.lastPathComponent):\(index + 1)")
-                }
-            }
-        }
-        return hits
+        try sourceLines(in: "FinanceTracker/Features", matching: pattern)
     }
 
     @Test("Keine festen Schriftgrößen in Features")

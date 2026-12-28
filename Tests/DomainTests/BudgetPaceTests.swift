@@ -91,9 +91,7 @@ struct BudgetPaceTests {
         #expect(row.projectedOverrun == pace.projectedOverrun)
         #expect(row.depletionDay == pace.depletionDay)
 
-        let suite = "BudgetPaceTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults.temporary()
         let privacy = PrivacyPresentationState(defaults: defaults, forcedHidesAmounts: false)
         #expect(BudgetOverviewPresentation.overrunLabel(for: row, privacy: privacy)?.contains("147") == true)
         privacy.hidesAmounts = true

@@ -18,7 +18,7 @@ struct SettingsDeleteAllTests {
         )])
         let model = SettingsModel(
             dependencies: dependencies,
-            defaults: UserDefaults(suiteName: "delete-all-\(UUID().uuidString)")!,
+            defaults: .temporary(),
             notificationService: SettingsNotificationsTests.MockNotificationService(granted: false)
         )
 

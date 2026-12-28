@@ -29,7 +29,7 @@ struct PrivacyPresentationTests {
     }
 
     private func makeFreshDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "privacy-tests-\(UUID().uuidString)")!
+        .temporary()
     }
 
     @Test("Privacy ON maskiert den visuellen Betrag")

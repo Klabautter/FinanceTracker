@@ -10,7 +10,7 @@ import Testing
 @Suite("SystemCatalogSeeder")
 struct SystemCatalogSeederTests {
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "SystemCatalogSeederTests-\(UUID().uuidString)")!
+        .temporary()
     }
 
     private func insertTransaction(

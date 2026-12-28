@@ -18,7 +18,7 @@ doppelt gebaut wird, und der Build lässt Kerne für andere Arbeit frei.
 Läufe aus mehreren Terminals, Agenten oder Worktrees reihen sich ein: Es baut
 immer nur einer, sonst teilen sie sich Kerne und Speicher und alle dauern länger.
 """
-import argparse, contextlib, fcntl, os, re, subprocess, sys, tempfile, time
+import argparse, contextlib, fcntl, glob, os, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = "FinanceTrackerTests_macOS"
@@ -27,6 +27,7 @@ BUILD_LOCK = f"/tmp/financetracker-build-{os.getuid()}.lock"
 PERFORMANCE = ["PerformanceBudgetTests", "PerformanceSmokeTests"]
 # Prüfen den Quelltext selbst und nennen deshalb keine Typen.
 SOURCE_GUARDS = ["DesignTokenGuardTests", "LocalizationCoverageTests"]
+TEST_GUARDS = ["TestIsolationGuardTests"]
 DECLARATION = re.compile(
     r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:private|fileprivate|public|final|nonisolated|indirect)\s+)*"
     r"(?:struct|class|enum|actor|protocol|extension)\s+(\w+)", re.M)
@@ -62,6 +63,8 @@ def affected(since):
     suites = suites_by_file()
     selected, types = set(), set()
     for path in changed:
+        if path.startswith("Tests/") and path.endswith(".swift"):
+            selected.update(TEST_GUARDS)
         if path in suites:
             selected |= suites[path]
         elif path.startswith("FinanceTracker/"):
@@ -95,6 +98,22 @@ def build_turn():
         lock.write(f"{ROOT}, Prozess {os.getpid()}")
         lock.flush()
         yield
+
+
+@contextlib.contextmanager
+def temporary_test_files():
+    """Räumt die Ordner weg, die die Test-App in diesem Lauf angelegt hat
+    (`AppDataDirectory.unitTestRoot`). Ordner anderer Läufe bleiben liegen."""
+    pattern = os.path.join(tempfile.gettempdir(), "FinanceTrackerUnitTests-*")
+    before = set(glob.glob(pattern))
+    try:
+        yield
+    finally:
+        for path in set(glob.glob(pattern)) - before:
+            try:
+                os.kill(int(path.rsplit("-", 1)[1]), 0)
+            except ProcessLookupError:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def xcodebuild(action, scheme, destination, *extra):
@@ -141,7 +160,7 @@ def main():
     print("Alle Unit-Tests" if selected is None else f"{len(selected)} Testgruppen: {', '.join(selected) or 'keine'}")
     if args.list:
         return
-    with build_turn():
+    with build_turn(), temporary_test_files():
         run(args, selected)
 
 

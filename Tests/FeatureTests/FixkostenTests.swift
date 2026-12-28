@@ -275,18 +275,12 @@ struct FixkostenTests {
         #expect(model.suggestions.isEmpty)
     }
 
-    private static func isolatedSuite() -> String {
-        "FixkostenTests-\(UUID().uuidString)"
-    }
-
     /// Lädt eine monatliche Netflix-Reihe, die als Vorschlag erkannt wird.
-    /// Eigene Defaults-Suite, weil Ausblenden dort gespeichert wird.
     private func loadedSuggestion(
-        suite: String,
         wrapping: (AppDependencies) -> AppDependencies = { $0 }
     ) async throws -> (model: FixkostenModel, series: RecurringSeries) {
         let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let accountID = UUID()
         let history = [-90, -60, -30, -1].map { offset in
             var transaction = txn(merchant: "NETFLIX", amount: -Decimal(string: "13.99")!, dayOffset: offset)
@@ -302,10 +296,8 @@ struct FixkostenTests {
 
     @Test("Vorschläge ohne Zahlungsplan: fehlgeschlagenes Bestätigen und Nachladen werden gemeldet")
     func suggestionFailuresAreReported() async throws {
-        let suite = Self.isolatedSuite()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         var repository: FailableRecurringCommitmentRepository?
-        let (model, series) = try await loadedSuggestion(suite: suite) { dependencies in
+        let (model, series) = try await loadedSuggestion { dependencies in
             let failable = FailableRecurringCommitmentRepository(base: dependencies.recurringCommitmentRepository)
             repository = failable
             return dependencies.replacing(commitments: failable)
@@ -327,9 +319,7 @@ struct FixkostenTests {
 
     @Test("Ausgeblendeter Vorschlag lässt sich zurückholen und per Widerrufen wiederherstellen")
     func dismissedSuggestionCanBeRestored() async throws {
-        let suite = Self.isolatedSuite()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let (model, series) = try await loadedSuggestion(suite: suite)
+        let (model, series) = try await loadedSuggestion()
 
         await model.dismissSuggestion(series)
         #expect(model.suggestions.isEmpty)
@@ -348,9 +338,7 @@ struct FixkostenTests {
 
     @Test("Bestätigen lässt sich widerrufen: Zahlungsplan weg, Vorschlag wieder offen")
     func confirmedSuggestionCanBeUndone() async throws {
-        let suite = Self.isolatedSuite()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let (model, series) = try await loadedSuggestion(suite: suite)
+        let (model, series) = try await loadedSuggestion()
 
         #expect(await model.confirmSuggestion(series, categoryID: nil))
         #expect(model.commitments.count == 1)

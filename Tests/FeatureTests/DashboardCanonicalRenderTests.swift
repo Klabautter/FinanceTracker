@@ -110,7 +110,7 @@ struct DashboardCanonicalRenderTests {
     /// Der Test darf die echte Privacy-Einstellung des Nutzers weder lesen
     /// noch verändern.
     private func scratchDefaults() -> UserDefaults {
-        let suite = UserDefaults(suiteName: "CanonicalRenderTests-\(UUID().uuidString)")!
+        let suite = UserDefaults.temporary()
         suite.set(false, forKey: PrivacyPresentationState.defaultsKey)
         return suite
     }

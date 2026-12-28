@@ -230,7 +230,7 @@ struct ScreenGalleryRenderTests {
     }
 
     private func scratchDefaults() -> UserDefaults {
-        let suite = UserDefaults(suiteName: "ScreenGallery-\(UUID().uuidString)")!
+        let suite = UserDefaults.temporary()
         suite.set(false, forKey: PrivacyPresentationState.defaultsKey)
         return suite
     }

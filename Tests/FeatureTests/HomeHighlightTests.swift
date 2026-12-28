@@ -33,16 +33,10 @@ struct HomeHighlightTests {
         ])
     }
 
-    private static func isolatedSuite() -> String {
-        "HomeHighlightTests-\(UUID().uuidString)"
-    }
-
     @Test("Ein ausgeblendeter Budget-Hinweis bleibt weg, das Budget bleibt überschritten")
     func dismissedBudgetHighlightStaysHidden() async throws {
-        let suite = Self.isolatedSuite()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let calendar = Self.calendar()
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         try await Self.seedOverBudget(dependencies, now: now)
@@ -69,10 +63,8 @@ struct HomeHighlightTests {
 
     @Test("Ein nur hochgerechnet überzogenes Budget ist kein Hinweis der Übersicht")
     func projectedOverrunIsNotAHighlight() async throws {
-        let suite = Self.isolatedSuite()
-        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = try SwiftDataStore(inMemory: true)
-        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur, userDefaultsSuiteName: suite)
+        let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
         let calendar = Self.calendar()
         let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 15, hour: 12)))
         try await Self.seedOverBudget(dependencies, now: now, spent: 90)

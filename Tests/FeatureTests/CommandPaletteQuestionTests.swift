@@ -10,7 +10,7 @@ struct CommandPaletteQuestionTests {
     @Test("Frage in der Palette liefert eine Antwortzeile, Suchbegriff nicht")
     func answersQuestions() async throws {
         let dependencies = PreviewDependencies.dependencies()
-        let defaults = UserDefaults(suiteName: "palette-\(UUID().uuidString)")!
+        let defaults = UserDefaults.temporary()
         defaults.set(false, forKey: PrivacyPresentationState.defaultsKey)
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: PrivacyPresentationState(defaults: defaults))
         await model.loadStaticEntries()
@@ -41,7 +41,7 @@ struct CommandPaletteQuestionTests {
             container: store.container, baseCurrency: .eur, questionInterpreter: interpreter
         )
         try await dependencies.categoryRepository.upsert(Category.defaultCatalog())
-        let defaults = UserDefaults(suiteName: "palette-\(UUID().uuidString)")!
+        let defaults = UserDefaults.temporary()
         defaults.set(false, forKey: PrivacyPresentationState.defaultsKey)
         let model = CommandPaletteModel(dependencies: dependencies, privacyState: PrivacyPresentationState(defaults: defaults))
         return (model, dependencies)

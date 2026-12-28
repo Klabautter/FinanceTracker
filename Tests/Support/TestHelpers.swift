@@ -55,6 +55,13 @@ extension AppDependencies {
     }
 }
 
+extension UserDefaults {
+    /// Leere Einstellungen für einen Test, abgelegt im Ordner des Testlaufs.
+    static func temporary() -> UserDefaults {
+        UserDefaults(suiteName: AppDataDirectory.unitTestSettingsSuite()!)!
+    }
+}
+
 /// Drei Ausbaustufen, weil fehlende Repositories das Verhalten ändern.
 extension ImportPipeline {
     static func transactionsOnly(
@@ -108,4 +115,29 @@ func fixtureData(_ name: String, ext: String = "csv") throws -> Data {
         throw ImportError.parsingFailed(stage: "testSetup", reason: "Fixture \(name).\(ext) nicht gefunden.")
     }
     return try Data(contentsOf: url)
+}
+
+/// Swift-Zeilen unter einem Projektordner, auf die das Muster passt, als
+/// „Datei:Zeile“. Für Tests, die den Quelltext selbst prüfen.
+func sourceLines(in folder: String, matching pattern: String) throws -> [String] {
+    let regex = try NSRegularExpression(pattern: pattern)
+    let directory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent(folder, isDirectory: true)
+    let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?
+        .compactMap { $0 as? URL }
+        .filter { $0.pathExtension == "swift" } ?? []
+    var hits: [String] = []
+    for file in files {
+        let text = try String(contentsOf: file, encoding: .utf8)
+        for (index, line) in text.components(separatedBy: .newlines).enumerated() {
+            let range = NSRange(line.startIndex..., in: line)
+            if regex.firstMatch(in: line, range: range) != nil {
+                hits.append("\(file.lastPathComponent):\(index + 1)")
+            }
+        }
+    }
+    return hits
 }

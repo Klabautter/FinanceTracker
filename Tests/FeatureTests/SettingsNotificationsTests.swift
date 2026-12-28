@@ -24,7 +24,7 @@ struct SettingsNotificationsTests {
     }
 
     private func isolatedDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "test-notifications-\(UUID().uuidString)")!
+        .temporary()
     }
 
     private func makeModel(granted: Bool, defaults: UserDefaults? = nil) throws -> (SettingsModel, MockNotificationService, UserDefaults) {

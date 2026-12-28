@@ -546,9 +546,7 @@ struct BankSyncCoordinatorTests {
 
     @Test("Einstellung: ohne gespeicherten Wert an, Änderung bleibt erhalten")
     func preferenceDefaultsToOnAndPersists() throws {
-        let suite = "BankSyncCoordinatorTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults.temporary()
 
         let preferences = UserDefaultsAppPreferences(defaults: defaults)
         #expect(preferences.automaticBankSyncEnabled)

@@ -8,7 +8,7 @@ import Testing
 struct BaseCurrencyPreferenceTests {
     @Test("Gespeicherte Basiswährung wird nur mit Referenzkurs übernommen")
     func storedCurrencyIsValidated() {
-        let defaults = UserDefaults(suiteName: "base-currency-\(UUID().uuidString)")!
+        let defaults = UserDefaults.temporary()
         #expect(AppDependencies.storedBaseCurrency(in: defaults) == .eur)
         defaults.set("CHF", forKey: AppDependencies.baseCurrencyDefaultsKey)
         #expect(AppDependencies.storedBaseCurrency(in: defaults) == CurrencyCode("CHF"))

@@ -408,9 +408,7 @@ struct CloudSyncPipelineTests {
 
     @Test("Planbetrag: Verliert ein Gerät seine Einstellung, behält das andere den Betrag und gibt ihn zurück")
     func plannedSpendingSurvivesLostPreference() async throws {
-        let suite = "CloudSyncPipelineTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = UserDefaults.temporary()
         let relay = InMemoryCloudRelay()
         let keyStore = InMemorySyncKeyStore()
         let mac = try makeDevice(relay: relay, keyStore: keyStore, preferences: UserDefaultsAppPreferences(defaults: defaults))

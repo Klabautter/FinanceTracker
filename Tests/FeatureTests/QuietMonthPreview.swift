@@ -9,9 +9,7 @@ import Testing
 @MainActor
 func quietMonthPreview() async throws -> AppDependencies {
     let store = try SwiftDataStore(inMemory: true)
-    let dependencies = AppDependencies.make(
-        container: store.container, baseCurrency: .eur, userDefaultsSuiteName: "QuietMonth-\(UUID().uuidString)"
-    )
+    let dependencies = AppDependencies.make(container: store.container, baseCurrency: .eur)
     let account = Account(name: "Girokonto", type: .checking, currency: .eur, source: .manual)
     try await dependencies.accountRepository.upsert([account])
     let categories = [
