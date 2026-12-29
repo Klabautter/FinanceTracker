@@ -21,7 +21,12 @@ protocol HasTagRepository: Sendable { var tagRepository: any TagRepository { get
 protocol HasTransactionSplitRepository: Sendable { var transactionSplitRepository: any TransactionSplitRepository { get } }
 protocol HasSharedExpenseShareRepository: Sendable { var sharedExpenseShareRepository: any SharedExpenseShareRepository { get } }
 protocol HasRecurringCommitmentRepository: Sendable { var recurringCommitmentRepository: any RecurringCommitmentRepository { get } }
-protocol HasTransactionAttachmentRepository: Sendable { var transactionAttachmentRepository: any TransactionAttachmentRepository { get } }
+/// Einträge der Belege und der Ordner ihrer Dateien gehören zusammen.
+protocol HasTransactionAttachmentRepository: Sendable {
+    var transactionAttachmentRepository: any TransactionAttachmentRepository { get }
+    /// `nil`, wenn das System keinen Ordner liefert.
+    var attachmentsDirectory: URL? { get }
+}
 protocol HasBankProviderFactory: Sendable { var bankProviderFactory: any BankProviderResolving { get } }
 protocol HasImportProviders: Sendable { var importProviders: [any ImportProvider] { get } }
 protocol HasChangeTracker: Sendable { var changeTracker: DataChangeTracker { get } }

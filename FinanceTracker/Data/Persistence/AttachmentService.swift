@@ -35,13 +35,12 @@ struct AttachmentService: Sendable {
         self.limits = limits
     }
 
-    static func defaultBaseDirectory() throws -> URL {
-        // Über `AppDataDirectory`: isolierte Testläufe schreiben nie in den
-        // echten App-Ordner.
-        guard let root = AppDataDirectory.root() else {
-            throw AttachmentServiceError.applicationSupportUnavailable
-        }
-        return root.appendingPathComponent("Attachments", isDirectory: true)
+    /// Belegordner der App. Wer Belege liest oder schreibt, nimmt den Ordner
+    /// aus seinen Abhängigkeiten (`attachmentsDirectory`): Die Demo hat einen
+    /// eigenen. Über `AppDataDirectory`: isolierte Testläufe schreiben nie in
+    /// den echten App-Ordner.
+    static var appDirectory: URL? {
+        AppDataDirectory.root()?.appendingPathComponent("Attachments", isDirectory: true)
     }
 
     /// WP31 (§214): Kopiert die Quelldatei OHNE vollständiges RAM-Load

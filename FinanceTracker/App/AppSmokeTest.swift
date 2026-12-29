@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// Rauchtest der fertigen App (Roadmap 4.5, `Scripts/smoke-test-app.sh`):
 /// Mit `-smoke-test <name>` richtet die App einen isolierten Ordner ein
@@ -49,6 +49,17 @@ struct AppSmokeTest: Sendable {
         }
         guard result == KERN_SUCCESS else { return nil }
         return info.ledger_phys_footprint_peak / 1_024 / 1_024
+    }
+
+    /// Räumt den Testordner weg und beendet die App.
+    @MainActor
+    func quit() {
+        removeIsolatedStore()
+        #if os(macOS)
+        NSApplication.shared.terminate(nil)
+        #else
+        exit(0)
+        #endif
     }
 
     func recordOpenFailure() {

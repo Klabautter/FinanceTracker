@@ -42,6 +42,7 @@ struct DashboardView: View {
     }
 
     @State private var activeSheet: ActiveSheet?
+    @Environment(\.demoMode) private var demoMode
 
     init(
         dependencies: AppDependencies,
@@ -138,8 +139,15 @@ struct DashboardView: View {
             if let onShowSettings {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onShowSettings) {
-                        Label("Einstellungen", systemImage: "gearshape")
+                        // Dass die Zahlen erfunden sind, steht dort, wo man
+                        // die Demo auch beendet.
+                        if demoMode?.isOn == true {
+                            Text("Demo")
+                        } else {
+                            Label("Einstellungen", systemImage: "gearshape")
+                        }
                     }
+                    .accessibilityLabel(demoMode?.isOn == true ? Text("Einstellungen, Demo-Modus ist an") : Text("Einstellungen"))
                     .accessibilityIdentifier("dashboard-settings")
                 }
             }

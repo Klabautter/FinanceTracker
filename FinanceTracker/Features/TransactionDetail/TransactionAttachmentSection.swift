@@ -177,7 +177,7 @@ final class TransactionAttachmentModel {
     init(transactionID: Transaction.ID, dependencies: Dependencies, baseDirectory: URL? = nil) {
         self.transactionID = transactionID
         self.dependencies = dependencies
-        self.baseDirectory = baseDirectory
+        self.baseDirectory = baseDirectory ?? dependencies.attachmentsDirectory
     }
 
     nonisolated static let supportedExtensions: Set<String> = ["pdf", "png", "jpg", "jpeg", "heic"]
@@ -207,7 +207,10 @@ final class TransactionAttachmentModel {
     /// Ohne Belegordner gibt es keinen stillen Ersatzort (Regel 17): Ein
     /// temporärer Ordner würde Belege beim nächsten Aufräumen verlieren.
     private func service() throws -> AttachmentService {
-        AttachmentService(attachmentsBaseDirectory: try baseDirectory ?? AttachmentService.defaultBaseDirectory())
+        guard let baseDirectory else {
+            throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+        }
+        return AttachmentService(attachmentsBaseDirectory: baseDirectory)
     }
 
     func load() async {

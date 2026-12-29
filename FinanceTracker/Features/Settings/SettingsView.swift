@@ -1,17 +1,40 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Reiter des Einstellungsfensters auf dem Mac.
+enum SettingsTab: Hashable {
+    case general, privacy, accounts, data
+}
+
 struct SettingsView: View {
+    let dependencies: SettingsPage.Dependencies
+    /// Plattform-Zusatz unter „Allgemein“, z. B. Updates (macOS).
+    var updatesContent: AnyView?
+    @State var tab: SettingsTab = .general
+
+    var body: some View {
+        // Wechselt der Demo-Modus die Daten, entsteht die Seite neu; der
+        // Reiter mit dem Schalter bleibt offen.
+        SettingsPage(dependencies: dependencies, updatesContent: updatesContent, tab: $tab)
+            .id(ObjectIdentifier(dependencies.changeTracker))
+    }
+}
+
+struct SettingsPage: View {
     typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankInstitutionCache & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasImportProviders & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults & HasUndoService & HasWalletPaymentGate & HasWalletCaptureStore
 
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     @State private var confirmsDeleteAll = false
     @AppStorage(AppDependencies.baseCurrencyDefaultsKey) private var baseCurrency = CurrencyCode.eur.rawValue
     let dependencies: Dependencies
-    /// Plattform-Zusatz unter „Allgemein“, z. B. Updates (macOS).
-    var updatesContent: AnyView?
+    let updatesContent: AnyView?
+    @Binding var tab: SettingsTab
     @State private var model: SettingsModel
     @Environment(PrivacyPresentationState.self) private var privacyState
+    @Environment(\.demoMode) private var demoMode
+    /// In der Demo fehlt, was nur für die eigenen Daten gilt: Ein Backup oder
+    /// Löschen sähe dort aus, als beträfe es sie.
+    private var showsDemo: Bool { demoMode?.isOn == true }
     @State private var exportDocument: TransactionsCSVDocument?
     @State private var showsCSVExporter = false
     @State private var backupDocument: BackupPackageDocument?
@@ -26,9 +49,10 @@ struct SettingsView: View {
     /// Das Backup ist fertig; der Speichern-Dialog folgt, sobald der
     /// Backup-Dialog geschlossen ist.
     @State private var exportsAfterBackupSheet = false
-    init(dependencies: Dependencies, updatesContent: AnyView? = nil) {
+    init(dependencies: Dependencies, updatesContent: AnyView?, tab: Binding<SettingsTab>) {
         self.dependencies = dependencies
         self.updatesContent = updatesContent
+        _tab = tab
         _model = State(initialValue: SettingsModel(dependencies: dependencies))
     }
 
@@ -133,15 +157,21 @@ struct SettingsView: View {
         #if os(macOS)
         // Mac-typisch: Reiter oben im Einstellungsfenster statt einer
         // langen Seite.
-        TabView {
+        TabView(selection: $tab) {
             settingsTab { generalSections }
                 .tabItem { Label("Allgemein", systemImage: "gearshape") }
+                .tag(SettingsTab.general)
             settingsTab { privacySections }
                 .tabItem { Label("Datenschutz", systemImage: "hand.raised") }
+                .tag(SettingsTab.privacy)
             settingsTab { accountSections }
                 .tabItem { Label("Konten", systemImage: "building.columns") }
-            settingsTab { dataSections }
-                .tabItem { Label("Daten", systemImage: "externaldrive") }
+                .tag(SettingsTab.accounts)
+            if !showsDemo {
+                settingsTab { dataSections }
+                    .tabItem { Label("Daten", systemImage: "externaldrive") }
+                    .tag(SettingsTab.data)
+            }
         }
         #else
         Form { settingsSections }
@@ -198,22 +228,24 @@ struct SettingsView: View {
             generalSections
             privacySections
             accountSections
-            dataSections
+            if !showsDemo { dataSections }
         }
     }
 
     @ViewBuilder
     private var generalSections: some View {
             settingsSection(String(localized: "Allgemein", comment: "Settings-Sektion: allgemeine Angaben")) {
-                settingsPickerRow(String(localized: "Basiswährung")) {
-                    Picker("Basiswährung", selection: $baseCurrency) {
-                        ForEach(AppDependencies.selectableBaseCurrencies, id: \.self) { code in
-                            Text(code.rawValue).tag(code.rawValue)
+                if !showsDemo {
+                    settingsPickerRow(String(localized: "Basiswährung")) {
+                        Picker("Basiswährung", selection: $baseCurrency) {
+                            ForEach(AppDependencies.selectableBaseCurrencies, id: \.self) { code in
+                                Text(code.rawValue).tag(code.rawValue)
+                            }
                         }
+                        .accessibilityIdentifier("settings-base-currency")
                     }
-                    .accessibilityIdentifier("settings-base-currency")
                 }
-                if baseCurrency != model.baseCurrency.rawValue {
+                if !showsDemo, baseCurrency != model.baseCurrency.rawValue {
                     Text("Summen, Budgets und Prognose rechnen ab dem nächsten Start der App in \(baseCurrency). Konten behalten ihre Währung.")
                         .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(AppPalette.warning)
@@ -266,9 +298,27 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityLabel("Beträge in der gesamten App verbergen oder anzeigen")
+
+                if let demoMode {
+                    Toggle(isOn: Binding(
+                        get: { demoMode.isOn },
+                        set: { newValue in Task { await demoMode.setOn(newValue) } }
+                    )) {
+                        Label("Demo-Modus", systemImage: "theatermasks")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .disabled(demoMode.isSwitching)
+                    .accessibilityIdentifier("settings-demo-mode")
+
+                    Text(Self.showsLongExplanations
+                        ? String(localized: "Zeigt überall erfundene Finanzen, auch in Widgets, wenn du jemandem die App zeigen möchtest. Deine Daten bleiben unverändert; Banken, iCloud und Mitteilungen pausieren. Änderungen in der Demo werden beim Ausschalten verworfen.")
+                        : String(localized: "Zeigt überall erfundene Finanzen, auch in Widgets. Deine Daten bleiben unverändert."))
+                        .font(AppTypography.sectionSubtitle)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            mitteilungenSection
+            if !showsDemo { mitteilungenSection }
     }
 
     @ViewBuilder

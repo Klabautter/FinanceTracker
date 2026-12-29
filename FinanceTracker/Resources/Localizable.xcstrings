@@ -7835,6 +7835,16 @@
         }
       }
     },
+    "Demo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demo"
+          }
+        }
+      }
+    },
     "Demo-Daten" : {
       "localizations" : {
         "de" : {
@@ -7847,6 +7857,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Demo Data"
+          }
+        }
+      }
+    },
+    "Demo-Modus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demo Mode"
+          }
+        }
+      }
+    },
+    "Demo-Modus beenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn Off Demo Mode"
           }
         }
       }
@@ -8829,6 +8859,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choosing the file failed. Please try again."
+          }
+        }
+      }
+    },
+    "Die Demo konnte nicht geöffnet werden. Deine Daten sind unverändert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The demo could not be opened. Your data is unchanged."
           }
         }
       }
@@ -10340,6 +10380,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Settings"
+          }
+        }
+      }
+    },
+    "Einstellungen, Demo-Modus ist an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings, demo mode is on"
           }
         }
       }
@@ -24594,6 +24644,26 @@
         }
       }
     },
+    "Zeigt überall erfundene Finanzen, auch in Widgets, wenn du jemandem die App zeigen möchtest. Deine Daten bleiben unverändert; Banken, iCloud und Mitteilungen pausieren. Änderungen in der Demo werden beim Ausschalten verworfen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows made-up finances everywhere, including widgets, for when you want to show someone the app. Your data stays unchanged; banks, iCloud and notifications are paused. Changes made in the demo are discarded when you turn it off."
+          }
+        }
+      }
+    },
+    "Zeigt überall erfundene Finanzen, auch in Widgets. Deine Daten bleiben unverändert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows made-up finances everywhere, including widgets. Your data stays unchanged."
+          }
+        }
+      }
+    },
     "Zeigt, wie gerechnet wird." : {
       "localizations" : {
         "en" : {
@@ -25584,6 +25654,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud Sync requires a signed build of the app with the iCloud container enabled."
+          }
+        }
+      }
+    },
+    "iCloud-Sync ist in der Demo nicht verfügbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync is not available in the demo."
           }
         }
       }

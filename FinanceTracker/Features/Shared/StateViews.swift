@@ -140,6 +140,7 @@ struct ErrorStateText: Equatable {
 struct ErrorStateView: View {
     let message: String
     var fallbackTitle = String(localized: "Das hat nicht geklappt")
+    var retryTitle = String(localized: "Erneut versuchen")
     var retryAction: (() -> Void)?
 
     var body: some View {
@@ -151,7 +152,7 @@ struct ErrorStateView: View {
             tint: AppPalette.critical
         ) {
             if let retryAction {
-                Button("Erneut versuchen", action: retryAction)
+                Button(retryTitle, action: retryAction)
                     .primaryActionStyle()
             }
         }

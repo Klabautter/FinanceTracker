@@ -18,7 +18,6 @@ struct SettingsDeleteAllTests {
         )])
         let model = SettingsModel(
             dependencies: dependencies,
-            defaults: .temporary(),
             notificationService: SettingsNotificationsTests.MockNotificationService(granted: false)
         )
 

@@ -10,6 +10,8 @@ private actor FailableAttachmentRepository: TransactionAttachmentRepository, Has
     private let base: any TransactionAttachmentRepository
     private var failsWrites = false
     nonisolated var transactionAttachmentRepository: any TransactionAttachmentRepository { self }
+    /// Der Test nennt den Ordner selbst.
+    nonisolated var attachmentsDirectory: URL? { nil }
 
     init(base: any TransactionAttachmentRepository) { self.base = base }
 

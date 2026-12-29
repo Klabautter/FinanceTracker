@@ -6,7 +6,7 @@ final class SettingsModel {
     typealias Dependencies = any HasAccountRepository & HasBackupRestoreService & HasBankProviderFactory & HasBankSyncCoordinator & HasBaseCurrency & HasBudgetRepository & HasCategoryRepository & HasChangeTracker & HasCloudSyncCoordinator & HasConnectionRepository & HasEnableBankingCredentialStore & HasFxRateProvider & HasImportBatchRepository & HasMerchantRepository & HasNotificationScheduler & HasPreferences & HasRecurringCommitmentRepository & HasRuleRepository & HasSharedExpenseShareRepository & HasTagRepository & HasTransactionAnnotationRepository & HasTransactionAttachmentRepository & HasTransactionCollectionOverrideRepository & HasTransactionCollectionRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUndoService & HasUserDefaults & HasWalletCaptureStore
 
     private let dependencies: Dependencies
-    private let defaults: UserDefaults
+    private var defaults: UserDefaults { dependencies.userDefaults }
     private let notificationService: any LocalNotificationScheduling
     private let notificationRefresher: LocalNotificationRefresher
 
@@ -72,7 +72,10 @@ final class SettingsModel {
     /// Vollständige Sicherheitskopie neben dem Anhangsordner.
     private static func writeSafetyBackup(prefix: String, dependencies: Dependencies) async throws -> URL {
         let data = try await BackupService.makeBackupPackage(dependencies: dependencies)
-        let target = try AttachmentService.defaultBaseDirectory().deletingLastPathComponent()
+        guard let attachments = dependencies.attachmentsDirectory else {
+            throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+        }
+        let target = attachments.deletingLastPathComponent()
             .appendingPathComponent("RestoreSafety", isDirectory: true)
             .appendingPathComponent("\(prefix)\(UUID().uuidString).ftbackup")
         try await Task.detached(priority: .userInitiated) {
@@ -182,8 +185,10 @@ final class SettingsModel {
             // wiederhergestellten Bestand.
             let dependencies = dependencies
             try await dependencies.bankSyncCoordinator.runExclusively {
+                guard let attachments = dependencies.attachmentsDirectory else {
+                    throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+                }
                 safetyURL = try await Self.writeSafetyBackup(prefix: "FinanceTracker-", dependencies: dependencies)
-                let attachments = try AttachmentService.defaultBaseDirectory()
                 try await dependencies.backupRestoreService.replace(with: preparedRestore, attachmentsDirectory: attachments)
             }
             let catalog = SystemCatalogSeeder(dependencies: dependencies)
@@ -217,13 +222,11 @@ final class SettingsModel {
 
     init(
         dependencies: Dependencies,
-        defaults: UserDefaults = .standard,
         notificationService: any LocalNotificationScheduling = LocalNotificationService()
     ) {
         self.dependencies = dependencies
-        self.defaults = defaults
         self.notificationService = notificationService
-        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: notificationService)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, service: notificationService)
         self.notificationRefresher = refresher
         self.notificationsEnabled = refresher.isEnabled
         self.cashWithdrawalTargetAccountID = dependencies.preferences.cashWithdrawalTargetAccountID

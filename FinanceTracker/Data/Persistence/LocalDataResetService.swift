@@ -14,7 +14,7 @@ struct LocalDataResetService: Sendable {
     func wipe(attachmentsDirectory: URL? = nil) async throws {
         try await AttachmentCleanup.removingFiles(
             of: dependencies.transactionAttachmentRepository.allAttachments(),
-            baseDirectory: attachmentsDirectory
+            baseDirectory: attachmentsDirectory ?? dependencies.attachmentsDirectory
         ) {
             try await dependencies.backupRestoreService.deleteAllData()
         }

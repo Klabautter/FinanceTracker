@@ -27,6 +27,7 @@ struct MacRootView: View {
     @Environment(ImportFileInbox.self) private var importFileInbox: ImportFileInbox?
     @State private var pendingRoute: PaletteRoute?
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.demoMode) private var demoMode
 
     init(dependencies: AppDependencies, initialSection: AppSection = .overview) {
         self.dependencies = dependencies
@@ -77,6 +78,7 @@ struct MacRootView: View {
                         Label(String(localized: "Einstellungen", comment: "Sidebar-Eintrag: Einstellungen öffnen"), systemImage: "gearshape")
                     }
                     .buttonStyle(.plain)
+                    .badge(demoMode?.isOn == true ? Text("Demo") : nil)
                     .accessibilityLabel(String(localized: "Einstellungen", comment: "Sidebar-Eintrag: Einstellungen öffnen"))
                     .accessibilityIdentifier("sidebar-Einstellungen")
                 }

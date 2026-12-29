@@ -312,7 +312,9 @@ enum BackupService {
             }.value
         }
 
-        let baseDirectory = try attachmentsBaseDirectory ?? AttachmentService.defaultBaseDirectory()
+        guard let baseDirectory = attachmentsBaseDirectory ?? dependencies.attachmentsDirectory else {
+            throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+        }
 
         // Gesamtgröße VOR dem RAM-Load bestimmen.
         let totalBytes = try await Task.detached(priority: .userInitiated) {

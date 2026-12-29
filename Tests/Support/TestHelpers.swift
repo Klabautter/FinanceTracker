@@ -50,7 +50,8 @@ extension AppDependencies {
             fxRateProvider: fxRateProvider,
             backupRestoreService: backupRestoreService,
             preferences: preferences,
-            userDefaultsSuiteName: userDefaultsSuiteName
+            userDefaultsSuiteName: userDefaultsSuiteName,
+            attachmentsDirectory: attachmentsDirectory
         )
     }
 }

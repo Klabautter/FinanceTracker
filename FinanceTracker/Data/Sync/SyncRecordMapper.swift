@@ -26,7 +26,7 @@ struct SyncRecordMapper: Sendable {
 
     init(dependencies: Dependencies, attachmentsDirectoryURL: URL? = nil) {
         self.dependencies = dependencies
-        self.attachmentsDirectoryURL = attachmentsDirectoryURL
+        self.attachmentsDirectoryURL = attachmentsDirectoryURL ?? dependencies.attachmentsDirectory
     }
 
     private static func makeEncoder() -> JSONEncoder {
@@ -43,7 +43,9 @@ struct SyncRecordMapper: Sendable {
     }
 
     private func resolvedAttachmentService() throws -> AttachmentService {
-        let base = try attachmentsDirectoryURL ?? AttachmentService.defaultBaseDirectory()
+        guard let base = attachmentsDirectoryURL else {
+            throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+        }
         return AttachmentService(attachmentsBaseDirectory: base)
     }
 

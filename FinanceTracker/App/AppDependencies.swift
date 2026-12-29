@@ -18,6 +18,7 @@ struct AppDependencies: Sendable {
     let sharedExpenseShareRepository: any SharedExpenseShareRepository
     let recurringCommitmentRepository: any RecurringCommitmentRepository
     let transactionAttachmentRepository: any TransactionAttachmentRepository
+    let attachmentsDirectory: URL?
     let bankProviderFactory: any BankProviderResolving
     let importProviders: [any ImportProvider]
     let changeTracker: DataChangeTracker
@@ -98,8 +99,9 @@ struct AppDependencies: Sendable {
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
         enableBankingCredentialStore: any EnableBankingCredentialStoring = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
-        cloudSyncCoordinator: CloudSyncCoordinator = CloudSyncCoordinator(),
-        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore()
+        cloudSyncCoordinator: CloudSyncCoordinator = .disconnected(),
+        walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore(),
+        attachmentsDirectory: URL? = AttachmentService.appDirectory
     ) {
         self.transactionRepository = transactionRepository
         self.transactionAnnotationRepository = transactionAnnotationRepository
@@ -133,6 +135,7 @@ struct AppDependencies: Sendable {
         self.enableBankingCredentialStore = enableBankingCredentialStore
         self.cloudSyncCoordinator = cloudSyncCoordinator
         self.walletCaptureStore = walletCaptureStore
+        self.attachmentsDirectory = attachmentsDirectory
     }
 
     /// Einstellungen im selben Bereich wie `userDefaults`: Demo- und
@@ -202,7 +205,7 @@ struct AppDependencies: Sendable {
             questionInterpreter: FinanceQuestionInterpreterFactory.systemInterpreter(),
             cloudSyncCoordinator: usesRealSecrets
                 ? CloudSyncCoordinator()
-                : CloudSyncCoordinator(stateStore: .inMemory(), keyStore: InMemorySyncKeyStore()),
+                : .disconnected(),
             walletCaptureStore: LocalWalletCaptureStore(fileURL: LocalWalletCaptureStore.defaultFileURL()),
             enableBankingCredentialStore: usesRealSecrets
                 ? KeychainEnableBankingCredentialStore()
@@ -221,9 +224,10 @@ struct AppDependencies: Sendable {
         userDefaultsSuiteName: String? = nil,
         categoryAdvisor: (any MerchantCategoryAdvisor)? = nil,
         questionInterpreter: (any FinanceQuestionInterpreter)? = nil,
-        cloudSyncCoordinator: CloudSyncCoordinator? = nil,
+        cloudSyncCoordinator: CloudSyncCoordinator = .disconnected(),
         walletCaptureStore: any WalletCaptureStore = LocalWalletCaptureStore(),
-        enableBankingCredentialStore: any EnableBankingCredentialStoring = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil)
+        enableBankingCredentialStore: any EnableBankingCredentialStoring = InMemoryEnableBankingCredentialStore(applicationID: nil, privateKeyPEM: nil),
+        attachmentsDirectory: URL? = AttachmentService.appDirectory
     ) -> AppDependencies {
         return AppDependencies(
             transactionRepository: LocalTransactionRepository(modelContainer: container),
@@ -260,11 +264,9 @@ struct AppDependencies: Sendable {
             categoryAdvisor: categoryAdvisor,
             questionInterpreter: questionInterpreter,
             enableBankingCredentialStore: enableBankingCredentialStore,
-            cloudSyncCoordinator: cloudSyncCoordinator ?? CloudSyncCoordinator(
-                stateStore: .inMemory(),
-                keyStore: InMemorySyncKeyStore()
-            ),
-            walletCaptureStore: walletCaptureStore
+            cloudSyncCoordinator: cloudSyncCoordinator,
+            walletCaptureStore: walletCaptureStore,
+            attachmentsDirectory: attachmentsDirectory
         )
     }
 }

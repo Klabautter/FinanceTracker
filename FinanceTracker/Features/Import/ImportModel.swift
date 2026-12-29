@@ -600,7 +600,7 @@ final class ImportModel {
             lastCompletedAccount = accounts.first { $0.id == prepared.targetAccountID }
             lastCommittedIssues = prepared.issues
             lastCompletedBatchID = result.batchID
-            if let batchID = result.batchID {
+            if result.batchID != nil {
                 await result.followUp(.cashCredit) {
                     try await mirrorCashWithdrawals(in: prepared)
                 }

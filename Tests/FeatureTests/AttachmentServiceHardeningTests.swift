@@ -89,9 +89,9 @@ struct AttachmentServiceHardeningTests {
         try service.delete(relativePath: stored.relativePath) // kein Crash
     }
 
-    @Test("defaultBaseDirectory ist throwing und zeigt ins App-Verzeichnis")
-    func defaultBaseDirectoryThrowsInsteadOfCrash() throws {
-        let url = try AttachmentService.defaultBaseDirectory()
+    @Test("Der Belegordner liegt im App-Verzeichnis")
+    func appDirectoryIsTheAttachmentsFolder() throws {
+        let url = try #require(AttachmentService.appDirectory)
         #expect(url.path.contains("FinanceTracker"))
         #expect(url.lastPathComponent == "Attachments")
     }

@@ -80,127 +80,42 @@ struct FinanceTrackerApp: App {
     @State private var sheetUndoRouting = SheetUndoRouting()
     #endif
     @State private var bootstrapper: AppBootstrapper
-    /// Katalog und Migrationen des Starts sind durch.
-    @State private var startupFinished = false
-    /// Ein neuer Kalendertag schreibt Widget und Hinweise neu.
-    @State private var today = Calendar.current.startOfDay(for: Date())
     /// Dateien, die aufs Dock-Symbol gezogen oder mit der App geöffnet werden.
     @State private var importFileInbox = ImportFileInbox()
     @State private var privacyState = PrivacyPresentationState(
         forcedHidesAmounts: AppLaunchEnvironment.live.forcedPrivacyHidesAmounts
     )
+    /// Eigener Schalter für die Demo: Wer dort Beträge ein- oder ausblendet,
+    /// ändert die eigene Einstellung nicht.
+    @State private var demoPrivacyState = PrivacyPresentationState(
+        defaults: UserDefaults(suiteName: DemoMode.settingsSuite) ?? .standard, forcedHidesAmounts: false
+    )
+    private var shownPrivacyState: PrivacyPresentationState {
+        bootstrapper.demo == nil ? privacyState : demoPrivacyState
+    }
+
     init() {
         let bootstrapper = AppBootstrapper()
         _bootstrapper = State(initialValue: bootstrapper)
         // Kurzbefehle (App Intents) bekommen dieselben Abhängigkeiten wie die
         // App, sobald die Datenbank offen ist.
         AppDependencyManager.shared.add { try await bootstrapper.readyDependencies() }
-    }
-
-    /// Beendet die App nach dem Rauchtest (`-smoke-test`).
-    private static func quitAfterSmokeTest() {
-        #if os(macOS)
-        NSApplication.shared.terminate(nil)
-        #else
-        exit(0)
-        #endif
+        AppDependencyManager.shared.add(key: ShownData.dependencyKey) { try await bootstrapper.shownDependencies() }
     }
 
     var body: some Scene {
         WindowGroup {
             Group {
-                switch bootstrapper.state {
+                switch bootstrapper.shown {
                 case .loading:
                     LoadingStateView(label: String(localized: "Öffne lokale Datenbank …"), showsLabel: true)
                         // Dieselbe Arbeitsfläche wie danach, kein Weiß-Blitz.
                         .background(AppPalette.canvas.ignoresSafeArea())
 
                 case .ready(let dependencies):
-                    RootView(dependencies: dependencies)
-                        .task {
-                            // MacUX-Automatisierung: System-Katalog (Standard-
-                            // kategorien + Händler-Regeln) für JEDER Installation,
-                            // inkl. einmaligem Rückfill offener Buchungen.
-                            await SystemCatalogSeeder(dependencies: dependencies).seedIfNeeded()
-                            // Reste früherer Import-Rückgängig-Läufe entfernen,
-                            // sonst ließen sich Backups nicht wiederherstellen.
-                            _ = try? await dependencies.transactionRepository.purgeOrphanedDependents()
-                            // Doppelte Buchungen zusammenführen (Enable Banking).
-                            _ = try? await EnableBankingExternalIDMigration(
-                                transactionRepository: dependencies.transactionRepository
-                            ).run()
-                            // Fixkosten eines gelöschten Kontos aufs verbleibende umhängen.
-                            _ = try? await RelinkOrphanedCommitments(
-                                commitmentRepository: dependencies.recurringCommitmentRepository,
-                                accountRepository: dependencies.accountRepository,
-                                transactionRepository: dependencies.transactionRepository
-                            ).run()
-                            #if DEBUG
-                            if AppLaunchEnvironment.live.showsSampleBankSyncNotice {
-                                dependencies.bankSyncCoordinator.presentSampleSummaryForScreenshots()
-                            }
-                            if AppLaunchEnvironment.live.simulatesBankSync {
-                                dependencies.bankSyncCoordinator.simulateSyncForScreenshots()
-                            }
-                            #endif
-                            if let smokeTest = AppSmokeTest.current {
-                                await smokeTest.recordOpened(dependencies)
-                                smokeTest.removeIsolatedStore()
-                                Self.quitAfterSmokeTest()
-                                return
-                            }
-                            if AppLaunchEnvironment.isRegularLaunch {
-                                await dependencies.cloudSyncCoordinator.startIfEnabled(dependencies: dependencies)
-                            }
-                            await runAutomaticBankSync(dependencies)
-                        }
-                        .onChange(of: dependencies.changeTracker.localRevision) {
-                            guard startupFinished, AppLaunchEnvironment.isRegularLaunch else { return }
-                            dependencies.cloudSyncCoordinator.handleLocalChange(dependencies: dependencies)
-                        }
-                        // Widgets (Roadmap 10.4) und Hinweise: Stand nach jeder Änderung,
-                        // an jedem neuen Tag und bei Umschalten des Privatsphäre-Modus neu schreiben.
-                        // Test-, Demo- und Rauchtest-Läufe schreiben nichts.
-                        .task(id: WidgetRefreshKey(
-                            revision: dependencies.changeTracker.revision,
-                            hidesAmounts: privacyState.hidesAmounts,
-                            day: today
-                        )) {
-                            guard AppLaunchEnvironment.isRegularLaunch else { return }
-                            try? await Task.sleep(for: .seconds(2))
-                            guard !Task.isCancelled else { return }
-                            await WidgetSnapshotPublisher.publish(
-                                dependencies: dependencies,
-                                hidesAmounts: privacyState.hidesAmounts
-                            )
-                            // Erst nach den Migrationen des Starts: Doppelte Buchungen
-                            // davor könnten ein Budget scheinbar überschreiten.
-                            guard startupFinished else { return }
-                            try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
-                        }
-                        .onCalendarDayChange { today = $0 }
-                        .onReceive(NotificationCenter.default.publisher(for: Self.didBecomeActiveNotification)) { _ in
-                            // Zurück in der App: sofort prüfen, statt auf die
-                            // nächste Zeitprüfung zu warten.
-                            guard startupFinished, AppLaunchEnvironment.isRegularLaunch else { return }
-                            Task {
-                                await dependencies.cloudSyncCoordinator.syncWithBanks(
-                                    trigger: .automatic,
-                                    dependencies: dependencies
-                                )
-                            }
-                        }
-                        .environment(\.syncCloudBeforeRefresh, CloudRefreshAction {
-                            guard AppLaunchEnvironment.isRegularLaunch else { return }
-                            await dependencies.cloudSyncCoordinator.syncNow(dependencies: dependencies)
-                        })
-                        .environment(\.syncBanksBeforeRefresh, CloudRefreshAction {
-                            guard AppLaunchEnvironment.isRegularLaunch else { return }
-                            await dependencies.cloudSyncCoordinator.syncWithBanks(
-                                trigger: .manual,
-                                dependencies: dependencies
-                            )
-                        })
+                    RunningAppView(dependencies: dependencies, isDemo: bootstrapper.demo != nil)
+                        // Andere Daten: Auswahl, Modelle und Aufgaben neu.
+                        .id(ObjectIdentifier(dependencies.changeTracker))
 
                 case .failed(let message):
                     StorageRecoveryView(message: message) {
@@ -209,8 +124,7 @@ struct FinanceTrackerApp: App {
                     .task {
                         if let smokeTest = AppSmokeTest.current {
                             smokeTest.recordOpenFailure()
-                            smokeTest.removeIsolatedStore()
-                            Self.quitAfterSmokeTest()
+                            smokeTest.quit()
                         }
                     }
                 }
@@ -226,7 +140,8 @@ struct FinanceTrackerApp: App {
                 #endif
             }
             #endif
-            .environment(privacyState)
+            .environment(shownPrivacyState)
+            .environment(\.demoMode, bootstrapper.demoSwitch)
             .environment(importFileInbox)
             // Eine Datei (Dock-Symbol, „Öffnen mit") geht in den Import; der
             // Rücksprung der Bank-Anmeldung (financetracker://bank-callback)
@@ -255,38 +170,16 @@ struct FinanceTrackerApp: App {
         #if os(macOS)
         Settings {
             settingsContent
-                .environment(privacyState)
+                .environment(shownPrivacyState)
+                .environment(\.demoMode, bootstrapper.demoSwitch)
         }
-        #endif
-    }
-
-    /// Verbundene Banken von selbst abrufen: gleich nach dem Start und
-    /// danach, solange die App läuft, sobald der letzte Abruf alt genug ist
-    /// (`BankSyncPolicy`). Erst nach Katalog und Migrationen, damit neue
-    /// Umsätze sofort richtig eingeordnet werden.
-    private func runAutomaticBankSync(_ dependencies: AppDependencies) async {
-        startupFinished = true
-        guard AppLaunchEnvironment.isRegularLaunch else { return }
-        while !Task.isCancelled {
-            await dependencies.bankSyncCoordinator.syncAll(trigger: .automatic, dependencies: dependencies)
-            // Auch ohne neue Daten: Ein neuer Tag kann einen Hinweis auslösen.
-            try? await LocalNotificationRefresher(dependencies: dependencies).refresh()
-            try? await Task.sleep(for: .seconds(30 * 60))
-        }
-    }
-
-    private static var didBecomeActiveNotification: Notification.Name {
-        #if os(macOS)
-        NSApplication.didBecomeActiveNotification
-        #else
-        UIApplication.didBecomeActiveNotification
         #endif
     }
 
     #if os(macOS)
     @ViewBuilder
     private var settingsContent: some View {
-        if case .ready(let dependencies) = bootstrapper.state {
+        if case .ready(let dependencies) = bootstrapper.shown {
             // P1 UX: NavigationStack, damit der Datenquellen-Link auf
             // Konten & Verbindungen auch im Settings-Fenster funktioniert.
             NavigationStack {
@@ -325,11 +218,4 @@ struct FinanceTrackerApp: App {
 extension Notification.Name {
     /// Von außen geöffnete App-Adresse (z. B. Rücksprung der Bank-Anmeldung).
     static let financeTrackerOpenURL = Notification.Name("de.klabautter.FinanceTracker.openURL")
-}
-
-/// Auslöser für das Neuschreiben des Widget-Stands.
-private struct WidgetRefreshKey: Equatable {
-    let revision: Int
-    let hidesAmounts: Bool
-    let day: Date
 }

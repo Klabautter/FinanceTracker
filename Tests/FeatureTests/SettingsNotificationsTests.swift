@@ -23,16 +23,11 @@ struct SettingsNotificationsTests {
         func clearAll() async { clearedCount += 1 }
     }
 
-    private func isolatedDefaults() -> UserDefaults {
-        .temporary()
-    }
-
-    private func makeModel(granted: Bool, defaults: UserDefaults? = nil) throws -> (SettingsModel, MockNotificationService, UserDefaults) {
+    private func makeModel(granted: Bool) throws -> (SettingsModel, MockNotificationService, UserDefaults) {
         let dependencies = try AppDependencies.inMemory()
         let service = MockNotificationService(granted: granted)
-        let suite = defaults ?? isolatedDefaults()
-        let model = SettingsModel(dependencies: dependencies, defaults: suite, notificationService: service)
-        return (model, service, suite)
+        let model = SettingsModel(dependencies: dependencies, notificationService: service)
+        return (model, service, dependencies.userDefaults)
     }
 
     @Test("Opt-in ist standardmäßig aus")
@@ -85,10 +80,10 @@ struct SettingsNotificationsTests {
                         amount: Money(amount: -85, currency: .eur),
                         bookedAt: calendar.date(from: DateComponents(year: 2026, month: 8, day: 20)), categoryID: categoryID)
         ])
-        let defaults = isolatedDefaults()
+        let defaults = dependencies.userDefaults
         defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, service: service)
         try await refresher.refresh(now: now)
         #expect(await service.scheduledBatches.last?.map { $0.id.hasPrefix("budget-warning-") } == [true])
 
@@ -144,10 +139,10 @@ struct SettingsNotificationsTests {
                         amount: Money(amount: -13, currency: .eur), bookedAt: lastPayment,
                         rawDescription: "Netflix", rawMerchantName: "Netflix", merchantDisplayName: "Netflix")
         ])
-        let defaults = isolatedDefaults()
+        let defaults = dependencies.userDefaults
         defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, service: service)
 
         // Eine Woche vorher: für den 12.11. um 10 Uhr eingeplant, bei jedem Lauf aufs Neue.
         let planned = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12, hour: 10))
@@ -170,10 +165,10 @@ struct SettingsNotificationsTests {
     @Test("Eine Bankstörung meldet sich einmal und nach der Behebung erneut; selbst getrennt bleibt still")
     func syncIssueOncePerOccurrence() async throws {
         let dependencies = try AppDependencies.inMemory()
-        let defaults = isolatedDefaults()
+        let defaults = dependencies.userDefaults
         defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, service: service)
         let now = Date()
         let id = UUID()
         func areSyncIssues(status: ConnectionStatus) async throws -> [Bool]? {
@@ -194,10 +189,10 @@ struct SettingsNotificationsTests {
     @Test("Vom System abgelehnte Hinweise gelten nicht als zugestellt")
     func rejectedNoticeComesAgain() async throws {
         let dependencies = try AppDependencies.inMemory()
-        let defaults = isolatedDefaults()
+        let defaults = dependencies.userDefaults
         defaults.set(true, forKey: LocalNotificationRefresher.enabledKey)
         let service = MockNotificationService(granted: true)
-        let refresher = LocalNotificationRefresher(dependencies: dependencies, defaults: defaults, service: service)
+        let refresher = LocalNotificationRefresher(dependencies: dependencies, service: service)
         let now = Date()
         try await dependencies.connectionRepository.upsert([Connection(
             id: UUID(), userID: UUID(), provider: .enablebanking, providerConnectionID: "s", institutionID: "DE|Testbank",
@@ -235,7 +230,7 @@ struct SettingsNotificationsTests {
         let dependencies = base.replacing(accounts: accounts)
         dependencies.preferences.setCashWithdrawalTargetAccountID(cash.id)
         let model = SettingsModel(
-            dependencies: dependencies, defaults: isolatedDefaults(),
+            dependencies: dependencies,
             notificationService: MockNotificationService(granted: false)
         )
 

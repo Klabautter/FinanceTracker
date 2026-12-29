@@ -78,7 +78,7 @@ enum AttachmentCleanup {
         } else {
             attachments = try await repository.allAttachments().filter { transactionIDs.contains($0.transactionID) }
         }
-        try await removingFiles(of: attachments, baseDirectory: baseDirectory, perform: perform)
+        try await removingFiles(of: attachments, baseDirectory: baseDirectory ?? dependencies.attachmentsDirectory, perform: perform)
         return attachments.count
     }
 
@@ -104,7 +104,7 @@ enum AttachmentCleanup {
     /// läuft nie auf dem Actor des Aufrufers.
     static func removingFiles(
         of attachments: [TransactionAttachment],
-        baseDirectory: URL? = nil,
+        baseDirectory: URL?,
         isolation: isolated (any Actor)? = #isolation,
         perform: () async throws -> Void
     ) async throws {
@@ -112,7 +112,9 @@ enum AttachmentCleanup {
             try await perform()
             return
         }
-        let base = try baseDirectory ?? AttachmentService.defaultBaseDirectory()
+        guard let base = baseDirectory else {
+            throw AttachmentService.AttachmentServiceError.applicationSupportUnavailable
+        }
         let quarantine = try await Task.detached(priority: .userInitiated) {
             try stage(attachments, base: base)
         }.value

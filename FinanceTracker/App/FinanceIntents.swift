@@ -51,6 +51,12 @@ struct MonthSummary: Sendable {
     }
 }
 
+/// Auskünfte und Widgets nennen dieselben Zahlen wie die App, im Demo-Modus
+/// also die erfundenen.
+enum ShownData {
+    static let dependencyKey = "shown-data"
+}
+
 enum FinanceIntentError: Error, CustomLocalizedStringResourceConvertible {
     case loadFailed
     case noData
@@ -148,7 +154,9 @@ struct RecordWalletPaymentIntent: AppIntent {
     )
     var cardName: String?
 
+    /// Zahlungen landen immer in den eigenen Daten, auch im Demo-Modus.
     @Dependency private var dependencies: AppDependencies
+    @Dependency(key: ShownData.dependencyKey) private var shownDependencies: AppDependencies
 
     static var parameterSummary: some ParameterSummary {
         Summary("Erfasse Zahlung auf \(\.$account)") {
@@ -188,7 +196,7 @@ struct RecordWalletPaymentIntent: AppIntent {
             // Der Kurzbefehl läuft meist ohne Fenster; dort hängt sonst das
             // Schreiben des Widget-Stands.
             if AppLaunchEnvironment.isRegularLaunch {
-                await WidgetSnapshotPublisher.publish(dependencies: dependencies)
+                await WidgetSnapshotPublisher.publish(dependencies: shownDependencies)
             }
             let formatted = MoneyFormatter.decimalString(abs(transaction.amount.amount), currency: transaction.amount.currency)
             if let merchantName = transaction.merchantDisplayName ?? transaction.rawMerchantName {
@@ -211,7 +219,7 @@ struct MonthSpendingIntent: AppIntent {
     static let title: LocalizedStringResource = "Ausgaben diesen Monat"
     static let description = IntentDescription("Sagt, wie viel du im laufenden Monat ausgegeben hast.")
 
-    @Dependency private var dependencies: AppDependencies
+    @Dependency(key: ShownData.dependencyKey) private var dependencies: AppDependencies
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<Double> {
@@ -228,7 +236,7 @@ struct AvailableUntilMonthEndIntent: AppIntent {
     static let title: LocalizedStringResource = "Noch frei"
     static let description = IntentDescription("Sagt, wie viel von deinem Betrag im Plan noch frei ist.")
 
-    @Dependency private var dependencies: AppDependencies
+    @Dependency(key: ShownData.dependencyKey) private var dependencies: AppDependencies
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

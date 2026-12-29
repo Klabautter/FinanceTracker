@@ -10,7 +10,7 @@ import Foundation
 /// Zukunft, ist der Hinweis erst eingeplant und lässt sich noch ändern.
 @MainActor
 struct LocalNotificationRefresher {
-    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasConnectionRepository & HasFxRateProvider & HasNotificationScheduler & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository
+    typealias Dependencies = any HasBaseCurrency & HasBudgetRepository & HasConnectionRepository & HasFxRateProvider & HasNotificationScheduler & HasRecurringCommitmentRepository & HasTransactionAnnotationRepository & HasTransactionRepository & HasTransactionSplitRepository & HasUserDefaults
 
     static let enabledKey = "localNotificationsEnabled"
     static let deliveredKey = "localNotificationsDelivered"
@@ -18,9 +18,9 @@ struct LocalNotificationRefresher {
     private static let memoryDuration: TimeInterval = 400 * 24 * 3600
 
     let dependencies: Dependencies
-    var defaults: UserDefaults = .standard
     var service: any LocalNotificationScheduling = LocalNotificationService()
 
+    private var defaults: UserDefaults { dependencies.userDefaults }
     var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
 
     func refresh(now: Date = Date(), calendar: Calendar = .current) async throws {
@@ -40,6 +40,15 @@ struct LocalNotificationRefresher {
     func clear() async {
         defaults.removeObject(forKey: Self.deliveredKey)
         await service.clearAll()
+    }
+
+    /// Eingeplantes zurückziehen, solange der Demo-Modus läuft. Der nächste
+    /// `refresh` plant es neu; bereits Zugestelltes bleibt gemerkt.
+    func suspend(now: Date = Date()) async {
+        if let stored = defaults.dictionary(forKey: Self.deliveredKey) as? [String: Date] {
+            defaults.set(stored.filter { $0.value <= now }, forKey: Self.deliveredKey)
+        }
+        _ = await service.replaceScheduled(with: [])
     }
 
     private func takeUndelivered(from current: [PendingLocalNotification], now: Date) -> [PendingLocalNotification] {
