@@ -4,14 +4,14 @@
     <title>FinanceTracker</title>
     <link>https://github.com/Klabautter/FinanceTracker</link>
     <item>
-      <title>Version 0.9.2</title>
-      <pubDate>Wed, 23 Dec 2026 10:05:13 +0000</pubDate>
-      <sparkle:version>35</sparkle:version>
-      <sparkle:shortVersionString>0.9.2</sparkle:shortVersionString>
+      <title>Version 0.9.3</title>
+      <pubDate>Tue, 29 Dec 2026 14:17:15 +0000</pubDate>
+      <sparkle:version>36</sparkle:version>
+      <sparkle:shortVersionString>0.9.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[Notifications that keep themselves up to date, one backup dialog, the same loading line everywhere, and fewer features nobody needed.]]></description>
-      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.9.2/FinanceTracker-0.9.2.zip"
-                 sparkle:edSignature="P2Q2EvHk4LFoEZHwplB2ZxkqYX+jMkJn/dKHDaU/2i3RZRt9OlUUYug30ligL1GuJft0zDYbaFrR85vzcikyCQ==" length="11590016" type="application/octet-stream"/>
+      <description><![CDATA[A demo mode for showing the app without revealing your finances, and more reliable file import, bank sync and iCloud sync.]]></description>
+      <enclosure url="https://github.com/Klabautter/FinanceTracker/releases/download/v0.9.3/FinanceTracker-0.9.3.zip"
+                 sparkle:edSignature="KYZK8su0pq5vSu+9h2dWf90PGPLCSiEOPpRTqGJTedGJ8oLGtb8z1t2TC9fooPK8lPY8HQDKXKK2qmQQxD9aBw==" length="11638883" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
