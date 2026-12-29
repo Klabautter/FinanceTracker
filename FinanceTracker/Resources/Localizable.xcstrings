@@ -24654,12 +24654,12 @@
         }
       }
     },
-    "Zeigt überall erfundene Finanzen, auch in Widgets. Deine Daten bleiben unverändert." : {
+    "Zeigt überall erfundene Finanzen. Deine Daten bleiben unverändert." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Shows made-up finances everywhere, including widgets. Your data stays unchanged."
+            "value" : "Shows made-up finances everywhere. Your data stays unchanged."
           }
         }
       }

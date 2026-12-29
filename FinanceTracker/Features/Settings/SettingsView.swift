@@ -312,7 +312,7 @@ struct SettingsPage: View {
 
                     Text(Self.showsLongExplanations
                         ? String(localized: "Zeigt überall erfundene Finanzen, auch in Widgets, wenn du jemandem die App zeigen möchtest. Deine Daten bleiben unverändert; Banken, iCloud und Mitteilungen pausieren. Änderungen in der Demo werden beim Ausschalten verworfen.")
-                        : String(localized: "Zeigt überall erfundene Finanzen, auch in Widgets. Deine Daten bleiben unverändert."))
+                        : String(localized: "Zeigt überall erfundene Finanzen. Deine Daten bleiben unverändert."))
                         .font(AppTypography.sectionSubtitle)
                         .foregroundStyle(.secondary)
                 }
